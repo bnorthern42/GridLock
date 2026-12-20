@@ -39,12 +39,10 @@ public:
     bool showEdgeColumn() const;
     /// @brief Returns the column number for the right-margin guide.
     int edgeColumn() const;
-    /// @brief Returns true if a translucent shadow band is drawn past the edge column.
-    bool showEdgeColumnShadow() const;
-    /// @brief Returns the configured edge column shadow hex color (empty = theme default).
-    QString edgeColumnShadowColor() const;
-    /// @brief Updates the staged edge column shadow hex color and refreshes the swatch button.
-    void setEdgeColumnShadowColor(const QString& colorHex);
+    /// @brief Returns the configured edge column line hex color (empty = theme default).
+    QString edgeColumnLineColor() const;
+    /// @brief Updates the staged edge column line hex color and refreshes the swatch button.
+    void setEdgeColumnLineColor(const QString& colorHex);
     /// @brief Returns the minimum typed identifier length before auto-triggering LSP completion.
     int lspCompletionMinChars() const;
     /// @brief Returns true if rainbow bracket matching is enabled.
@@ -84,8 +82,8 @@ public:
 
     /// @brief Populates controls from `ConfigManager`.
     void loadFromSettings();
-    /// @brief Refreshes the edge-column shadow swatch button preview for the active theme.
-    void refreshEdgeColumnShadowSwatch();
+    /// @brief Refreshes the edge-column line color swatch button preview for the active theme.
+    void refreshEdgeColumnLineSwatch();
 
 private:
     QSpinBox* m_tabWidthBox = nullptr;
@@ -94,10 +92,9 @@ private:
     QCheckBox* m_wordWrapCheck = nullptr;
     QCheckBox* m_showEdgeColumnCheck = nullptr;
     QSpinBox* m_edgeColumnBox = nullptr;
-    QCheckBox* m_showEdgeColumnShadowCheck = nullptr;
-    QToolButton* m_edgeColumnShadowColorBtn = nullptr;
-    QPushButton* m_edgeColumnShadowResetBtn = nullptr;
-    QString m_edgeColumnShadowColor;
+    QToolButton* m_edgeColumnLineColorBtn = nullptr;
+    QPushButton* m_edgeColumnLineResetBtn = nullptr;
+    QString m_edgeColumnLineColor;
     QSpinBox* m_lspCompletionMinCharsBox = nullptr;
     QCheckBox* m_rainbowBracketsCheck = nullptr;
     QCheckBox* m_dataDocHighlightingCheck = nullptr;

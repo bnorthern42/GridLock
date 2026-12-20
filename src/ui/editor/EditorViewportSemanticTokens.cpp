@@ -9,6 +9,7 @@
 #include "core/managers/ThemeManager.hpp"
 
 #include <QFont>
+#include <QFontMetricsF>
 #include <QPainter>
 #include <QScrollBar>
 #include <QTextCharFormat>
@@ -230,48 +231,42 @@ void EditorViewport::shift_semantic_tokens_for_change(
   }
 }
 
-void EditorViewport::set_edge_column_config(int column, bool show_line, bool show_shadow,
-                                            const QColor& shadow_color) {
+void EditorViewport::set_edge_column_config(int column, bool show_line, const QColor& line_color) {
   const int clamped = std::clamp(column, 1, 300);
   if (m_edgeColumn == clamped && m_showEdgeColumnLine == show_line &&
-      m_showEdgeColumnShadow == show_shadow && m_edgeColumnShadowColor == shadow_color) {
+      m_edgeColumnLineColor == line_color) {
     return;
   }
   m_edgeColumn = clamped;
   m_showEdgeColumnLine = show_line;
-  m_showEdgeColumnShadow = show_shadow;
-  m_edgeColumnShadowColor = shadow_color;
+  m_edgeColumnLineColor = line_color;
   if (viewport()) viewport()->update();
 }
 
-QColor EditorViewport::effective_edge_column_shadow_color() const noexcept {
-  if (m_edgeColumnShadowColor.isValid()) return m_edgeColumnShadowColor;
-  const int bg_l = m_palette.background.lightness();
-  if (bg_l < 128) return (bg_l < 26) ? QColor(255, 255, 255, 16) : QColor(0, 0, 0, 56);
-  return QColor(15, 23, 42, 20);
+QColor EditorViewport::effective_edge_column_line_color() const noexcept {
+  if (m_edgeColumnLineColor.isValid()) return m_edgeColumnLineColor;
+  QColor line_col = m_palette.foreground;
+  line_col.setAlpha(m_palette.background.lightness() < 128 ? 38 : 42);
+  return line_col;
+}
+
+qreal EditorViewport::edge_column_x() const noexcept {
+  if (m_edgeColumn <= 0) return -1.0;
+  const qreal char_w = QFontMetricsF(font()).horizontalAdvance(QLatin1Char('0'));
+  const qreal advance = (char_w > 0.0) ? char_w : m_layoutCache.space_advance();
+  if (advance <= 0.0) return -1.0;
+  const int scroll_x = horizontalScrollBar() ? horizontalScrollBar()->value() : 0;
+  return m_leftPaddingPx + static_cast<qreal>(m_edgeColumn) * advance - static_cast<qreal>(scroll_x);
 }
 
 void EditorViewport::paint_edge_column_background(QPainter& painter, const QRect& clip_rect) const {
-  if ((!m_showEdgeColumnShadow && !m_showEdgeColumnLine) || m_edgeColumn <= 0) return;
-  const qreal char_w = m_layoutCache.space_advance();
-  if (char_w <= 0.0) return;
-  const int scroll_x = horizontalScrollBar() ? horizontalScrollBar()->value() : 0;
-  const qreal edge_x =
-      m_leftPaddingPx + static_cast<qreal>(m_edgeColumn) * char_w - static_cast<qreal>(scroll_x);
-  const qreal rect_l = static_cast<qreal>(clip_rect.left());
-  const qreal rect_r = static_cast<qreal>(clip_rect.right() + 1);
-  const qreal rect_t = static_cast<qreal>(clip_rect.top());
-  const qreal rect_h = static_cast<qreal>(clip_rect.height());
-  if (m_showEdgeColumnShadow && edge_x < rect_r) {
-    const qreal band_l = (std::max)(edge_x, rect_l);
-    painter.fillRect(QRectF(band_l, rect_t, rect_r - band_l, rect_h),
-                     effective_edge_column_shadow_color());
-  }
-  if (m_showEdgeColumnLine && edge_x >= rect_l - 1.0 && edge_x <= rect_r) {
-    QColor line_col = m_palette.foreground;
-    line_col.setAlpha(m_palette.background.lightness() < 128 ? 34 : 38);
-    painter.fillRect(QRectF(std::floor(edge_x), rect_t, 1.0, rect_h), line_col);
-  }
+  if (!m_showEdgeColumnLine || m_edgeColumn <= 0) return;
+  const qreal edge_x = edge_column_x();
+  if (edge_x < 0.0) return;
+  const int x_px = qRound(edge_x);
+  if (x_px < clip_rect.left() || x_px > clip_rect.right()) return;
+  painter.fillRect(QRect(x_px, clip_rect.top(), 1, clip_rect.height()),
+                   effective_edge_column_line_color());
 }
 
 }  // namespace gridlock::ui::editor

@@ -378,8 +378,7 @@ void PreferencesDialog::apply() {
         s.setValue(QStringLiteral("editor.sticky_scroll"), m_editingPage->stickyScroll());
         cfg.setShowEdgeColumn(m_editingPage->showEdgeColumn());
         cfg.setEdgeColumn(m_editingPage->edgeColumn());
-        cfg.setShowEdgeColumnShadow(m_editingPage->showEdgeColumnShadow());
-        cfg.setEdgeColumnShadowColor(m_editingPage->edgeColumnShadowColor());
+        cfg.setEdgeColumnLineColor(m_editingPage->edgeColumnLineColor());
         cfg.setLspCompletionMinChars(m_editingPage->lspCompletionMinChars());
         cfg.setRainbowBracketsEnabled(m_editingPage->rainbowBrackets());
         cfg.setDataDocHighlightingEnabled(m_editingPage->dataDocHighlighting());
@@ -570,7 +569,7 @@ void PreferencesDialog::syncCategoryTreeChrome() {
 
     if (m_toolbarPage) m_toolbarPage->syncThemeChrome(pal);
     if (m_docksPanelsPage) m_docksPanelsPage->reloadTheme();
-    if (m_editingPage) m_editingPage->refreshEdgeColumnShadowSwatch();
+    if (m_editingPage) m_editingPage->refreshEdgeColumnLineSwatch();
     if (!m_categoryTree) return;
 
     const QFont uiF = gridlock::core::ThemeManager::uiFont();

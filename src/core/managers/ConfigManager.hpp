@@ -483,14 +483,10 @@ class ConfigManager {
   int edgeColumn() const;
   /** @brief Sets and persists `editor.edge_column` clamped to 1..300. */
   void setEdgeColumn(int column);
-  /** @brief Returns whether a translucent shaded band is painted past the edge column (`editor.show_edge_column_shadow`, default: false). */
-  bool showEdgeColumnShadow() const;
-  /** @brief Sets and persists `editor.show_edge_column_shadow`. */
-  void setShowEdgeColumnShadow(bool enabled);
-  /** @brief Returns the optional `#rrggbb` or `#aarrggbb` tint for the edge column shadow (`editor.edge_column_shadow_color`, empty = theme-aware default). */
-  QString edgeColumnShadowColor() const;
-  /** @brief Sets and persists `editor.edge_column_shadow_color` (empty or invalid resets to theme-aware default). */
-  void setEdgeColumnShadowColor(const QString& colorHex);
+  /** @brief Returns the optional `#rrggbb` or `#aarrggbb` color for the edge column line (`editor.edge_column_line_color`, empty = theme-aware default). */
+  QString edgeColumnLineColor() const;
+  /** @brief Sets and persists `editor.edge_column_line_color` (empty or invalid resets to theme-aware default). */
+  void setEdgeColumnLineColor(const QString& colorHex);
   /** @brief Returns whether LSP inlay hints are hidden while ZEN Editing Mode is active (default: true). */
   bool hideInlayHintsInZenMode() const;
   /** @brief Sets and persists `editor.hide_inlay_hints_in_zen_mode`. */

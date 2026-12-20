@@ -63,64 +63,61 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
 
     // Edge column guide marker controls.
     m_showEdgeColumnCheck = new QCheckBox(tr("Show Edge Column Line"), this);
+    m_showEdgeColumnCheck->setObjectName(QStringLiteral("showEdgeColumnCheck"));
     m_showEdgeColumnCheck->setToolTip(
-        tr("Display a vertical line at the specified edge column."));
+        tr("Display a faint vertical guide line at the specified character column."));
     form->addRow(QString(), m_showEdgeColumnCheck);
 
     m_edgeColumnBox = new QSpinBox(this);
     m_edgeColumnBox->setRange(1, 300);
     m_edgeColumnBox->setValue(80);
     m_edgeColumnBox->setToolTip(
-        tr("The column index at which the edge line and optional shadow band start."));
+        tr("The character column index at which the faint vertical edge line is drawn."));
     form->addRow(tr("Edge Column:"), m_edgeColumnBox);
 
-    m_showEdgeColumnShadowCheck = new QCheckBox(tr("Show edge column shadow"), this);
-    m_showEdgeColumnShadowCheck->setObjectName(QStringLiteral("showEdgeColumnShadowCheck"));
-    m_showEdgeColumnShadowCheck->setToolTip(
-        tr("Shade the editor viewport region past the configured edge column."));
-    form->addRow(QString(), m_showEdgeColumnShadowCheck);
-
-    auto* shadowColorRow = new QWidget(this);
-    auto* shadowColorLay = new QHBoxLayout(shadowColorRow);
-    shadowColorLay->setContentsMargins(0, 0, 0, 0);
-    shadowColorLay->setSpacing(8);
-    m_edgeColumnShadowColorBtn = new QToolButton(shadowColorRow);
-    m_edgeColumnShadowColorBtn->setObjectName(QStringLiteral("edgeColumnShadowColorBtn"));
-    m_edgeColumnShadowColorBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    m_edgeColumnShadowColorBtn->setCursor(Qt::PointingHandCursor);
-    m_edgeColumnShadowColorBtn->setMinimumHeight(26);
-    m_edgeColumnShadowColorBtn->setMinimumWidth(116);
-    connect(m_edgeColumnShadowColorBtn, &QToolButton::clicked, this, [this]() {
+    auto* lineColorRow = new QWidget(this);
+    auto* lineColorLay = new QHBoxLayout(lineColorRow);
+    lineColorLay->setContentsMargins(0, 0, 0, 0);
+    lineColorLay->setSpacing(8);
+    m_edgeColumnLineColorBtn = new QToolButton(lineColorRow);
+    m_edgeColumnLineColorBtn->setObjectName(QStringLiteral("edgeColumnLineColorBtn"));
+    m_edgeColumnLineColorBtn->setAccessibleName(tr("Edge column line color"));
+    m_edgeColumnLineColorBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_edgeColumnLineColorBtn->setCursor(Qt::PointingHandCursor);
+    m_edgeColumnLineColorBtn->setMinimumHeight(26);
+    m_edgeColumnLineColorBtn->setMinimumWidth(116);
+    connect(m_edgeColumnLineColorBtn, &QToolButton::clicked, this, [this]() {
         const auto pal = gridlock::core::managers::ThemeManager::activePalette();
-        const QColor fallback = pal.isDark ? QColor(0, 0, 0, 56) : QColor(15, 23, 42, 24);
-        const QColor initial = (!m_edgeColumnShadowColor.isEmpty() && QColor::isValidColorName(m_edgeColumnShadowColor))
-                                   ? QColor(m_edgeColumnShadowColor)
+        QColor fallback(pal.textHex);
+        fallback.setAlpha(pal.isDark ? 38 : 42);
+        const QColor initial = (!m_edgeColumnLineColor.isEmpty() && QColor::isValidColorName(m_edgeColumnLineColor))
+                                   ? QColor(m_edgeColumnLineColor)
                                    : fallback;
         const QColor picked = QColorDialog::getColor(
-            initial, this, tr("Select Edge Column Shadow Color"), QColorDialog::ShowAlphaChannel);
+            initial, this, tr("Select Edge Column Line Color"), QColorDialog::ShowAlphaChannel);
         if (!picked.isValid()) return;
-        m_edgeColumnShadowColor =
+        m_edgeColumnLineColor =
             picked.name(picked.alpha() < 255 ? QColor::HexArgb : QColor::HexRgb).toLower();
-        refreshEdgeColumnShadowSwatch();
+        refreshEdgeColumnLineSwatch();
     });
-    m_edgeColumnShadowResetBtn = new QPushButton(tr("Reset Default"), shadowColorRow);
-    m_edgeColumnShadowResetBtn->setObjectName(QStringLiteral("edgeColumnShadowResetBtn"));
-    m_edgeColumnShadowResetBtn->setCursor(Qt::PointingHandCursor);
-    m_edgeColumnShadowResetBtn->setToolTip(
-        tr("Reset the edge column shadow color back to the active theme default."));
-    connect(m_edgeColumnShadowResetBtn, &QPushButton::clicked, this, [this]() {
-        m_edgeColumnShadowColor.clear();
-        refreshEdgeColumnShadowSwatch();
+    m_edgeColumnLineResetBtn = new QPushButton(tr("Reset Default"), lineColorRow);
+    m_edgeColumnLineResetBtn->setObjectName(QStringLiteral("edgeColumnLineResetBtn"));
+    m_edgeColumnLineResetBtn->setCursor(Qt::PointingHandCursor);
+    m_edgeColumnLineResetBtn->setToolTip(
+        tr("Reset the edge column line color back to the active theme default."));
+    connect(m_edgeColumnLineResetBtn, &QPushButton::clicked, this, [this]() {
+        m_edgeColumnLineColor.clear();
+        refreshEdgeColumnLineSwatch();
     });
-    shadowColorLay->addWidget(m_edgeColumnShadowColorBtn);
-    shadowColorLay->addWidget(m_edgeColumnShadowResetBtn);
-    shadowColorLay->addStretch(1);
-    form->addRow(tr("Edge Column Shadow Color:"), shadowColorRow);
-    connect(m_showEdgeColumnShadowCheck, &QCheckBox::toggled, this,
-            [this](bool) { refreshEdgeColumnShadowSwatch(); });
+    lineColorLay->addWidget(m_edgeColumnLineColorBtn);
+    lineColorLay->addWidget(m_edgeColumnLineResetBtn);
+    lineColorLay->addStretch(1);
+    form->addRow(tr("Edge Column Line Color:"), lineColorRow);
+    connect(m_showEdgeColumnCheck, &QCheckBox::toggled, this,
+            [this](bool) { refreshEdgeColumnLineSwatch(); });
     connect(&gridlock::core::managers::ThemeManager::instance(),
             &gridlock::core::managers::ThemeManager::themeChanged, this,
-            [this](const QString&) { refreshEdgeColumnShadowSwatch(); });
+            [this](const QString&) { refreshEdgeColumnLineSwatch(); });
 
     // Rainbow Brackets nesting depth highlighting toggle.
     m_rainbowBracketsCheck = new QCheckBox(
@@ -305,33 +302,29 @@ bool EditingSettingsPage::showWhitespace() const { return m_whitespaceCombo->cur
 bool EditingSettingsPage::wordWrap() const { return m_wordWrapCheck->isChecked(); }
 bool EditingSettingsPage::showEdgeColumn() const { return m_showEdgeColumnCheck->isChecked(); }
 int EditingSettingsPage::edgeColumn() const { return m_edgeColumnBox->value(); }
-bool EditingSettingsPage::showEdgeColumnShadow() const {
-    return m_showEdgeColumnShadowCheck && m_showEdgeColumnShadowCheck->isChecked();
-}
-QString EditingSettingsPage::edgeColumnShadowColor() const { return m_edgeColumnShadowColor; }
-void EditingSettingsPage::setEdgeColumnShadowColor(const QString& colorHex) {
+QString EditingSettingsPage::edgeColumnLineColor() const { return m_edgeColumnLineColor; }
+void EditingSettingsPage::setEdgeColumnLineColor(const QString& colorHex) {
     const QString trimmed = colorHex.trimmed();
     if (trimmed.isEmpty() || !QColor::isValidColorName(trimmed)) {
-        m_edgeColumnShadowColor.clear();
+        m_edgeColumnLineColor.clear();
     } else {
         const QColor c(trimmed);
-        m_edgeColumnShadowColor = c.name(c.alpha() < 255 ? QColor::HexArgb : QColor::HexRgb).toLower();
+        m_edgeColumnLineColor = c.name(c.alpha() < 255 ? QColor::HexArgb : QColor::HexRgb).toLower();
     }
-    refreshEdgeColumnShadowSwatch();
+    refreshEdgeColumnLineSwatch();
 }
 int EditingSettingsPage::lspCompletionMinChars() const {
     return m_lspCompletionMinCharsBox ? m_lspCompletionMinCharsBox->value() : 3;
 }
 
-void EditingSettingsPage::refreshEdgeColumnShadowSwatch() {
-    const bool enabled = showEdgeColumnShadow();
+void EditingSettingsPage::refreshEdgeColumnLineSwatch() {
+    const bool enabled = showEdgeColumn();
     const auto pal = gridlock::core::managers::ThemeManager::activePalette();
     const QColor canvas(pal.canvasHex);
-    const QColor defShadow = pal.isDark
-                                 ? (canvas.lightness() < 26 ? QColor(255, 255, 255, 16) : QColor(0, 0, 0, 56))
-                                 : QColor(15, 23, 42, 20);
-    const bool isCustom = !m_edgeColumnShadowColor.isEmpty() && QColor::isValidColorName(m_edgeColumnShadowColor);
-    const QColor overlay = isCustom ? QColor(m_edgeColumnShadowColor) : defShadow;
+    QColor defLine(pal.textHex);
+    defLine.setAlpha(pal.isDark ? 38 : 42);
+    const bool isCustom = !m_edgeColumnLineColor.isEmpty() && QColor::isValidColorName(m_edgeColumnLineColor);
+    const QColor overlay = isCustom ? QColor(m_edgeColumnLineColor) : defLine;
     const double a = overlay.alphaF();
     const QColor blended(
         static_cast<int>(std::round(canvas.red() * (1.0 - a) + overlay.red() * a)),
@@ -340,21 +333,21 @@ void EditingSettingsPage::refreshEdgeColumnShadowSwatch() {
     const double lum = 0.299 * blended.red() + 0.587 * blended.green() + 0.114 * blended.blue();
     const QString fgHex = (lum >= 145.0) ? pal.contrastDarkTextHex : pal.contrastLightTextHex;
 
-    if (m_edgeColumnShadowColorBtn) {
-        m_edgeColumnShadowColorBtn->setEnabled(enabled);
-        m_edgeColumnShadowColorBtn->setText(isCustom ? m_edgeColumnShadowColor : tr("Theme Default"));
-        m_edgeColumnShadowColorBtn->setToolTip(
-            isCustom ? tr("Edge column shadow color: %1 (click to change)").arg(m_edgeColumnShadowColor)
-                     : tr("Using theme-aware translucent default (click to pick custom color)"));
-        m_edgeColumnShadowColorBtn->setStyleSheet(
-            QStringLiteral("QToolButton#edgeColumnShadowColorBtn { background-color: %1; color: %2; "
+    if (m_edgeColumnLineColorBtn) {
+        m_edgeColumnLineColorBtn->setEnabled(enabled);
+        m_edgeColumnLineColorBtn->setText(isCustom ? m_edgeColumnLineColor : tr("Theme Default"));
+        m_edgeColumnLineColorBtn->setToolTip(
+            isCustom ? tr("Edge column line color: %1 (click to change)").arg(m_edgeColumnLineColor)
+                     : tr("Using subtle theme-aware default line color (click to pick custom color)"));
+        m_edgeColumnLineColorBtn->setStyleSheet(
+            QStringLiteral("QToolButton#edgeColumnLineColorBtn { background-color: %1; color: %2; "
                            "border: 1px solid %3; border-radius: 5px; padding: 3px 10px; font-weight: 600; }"
-                           "QToolButton#edgeColumnShadowColorBtn:hover { border: 1.5px solid %4; }"
-                           "QToolButton#edgeColumnShadowColorBtn:disabled { background-color: %5; color: %6; border: 1px solid %3; }")
+                           "QToolButton#edgeColumnLineColorBtn:hover { border: 1.5px solid %4; }"
+                           "QToolButton#edgeColumnLineColorBtn:disabled { background-color: %5; color: %6; border: 1px solid %3; }")
                 .arg(blended.name(), fgHex, pal.borderHex, pal.accentHex, pal.disabledBgHex, pal.disabledTextHex));
     }
-    if (m_edgeColumnShadowResetBtn) {
-        m_edgeColumnShadowResetBtn->setEnabled(enabled && isCustom);
+    if (m_edgeColumnLineResetBtn) {
+        m_edgeColumnLineResetBtn->setEnabled(enabled && isCustom);
     }
 }
 bool EditingSettingsPage::rainbowBrackets() const { return m_rainbowBracketsCheck->isChecked(); }
@@ -410,9 +403,8 @@ void EditingSettingsPage::loadFromSettings() {
     m_wordWrapCheck->setChecked(s.value("editing/word_wrap", false).toBool());
     m_showEdgeColumnCheck->setChecked(cfg.showEdgeColumn());
     m_edgeColumnBox->setValue(cfg.edgeColumn());
-    if (m_showEdgeColumnShadowCheck) m_showEdgeColumnShadowCheck->setChecked(cfg.showEdgeColumnShadow());
-    m_edgeColumnShadowColor = cfg.edgeColumnShadowColor();
-    refreshEdgeColumnShadowSwatch();
+    m_edgeColumnLineColor = cfg.edgeColumnLineColor();
+    refreshEdgeColumnLineSwatch();
     m_rainbowBracketsCheck->setChecked(cfg.rainbowBracketsEnabled());
     m_dataDocHighlightingCheck->setChecked(cfg.dataDocHighlightingEnabled());
     m_inlineVarValuesCheck->setChecked(cfg.inlineVariableValuesEnabled());

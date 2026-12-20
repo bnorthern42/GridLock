@@ -445,24 +445,7 @@ void ConfigManager::setEdgeColumn(int column) {
   m_cachedDebuggerIniMtimeMs = -2;
 }
 
-bool ConfigManager::showEdgeColumnShadow() const {
-  return readEditorBoolPref(m_tomlState->config, debuggerSettingsPath(),
-                            QStringLiteral("editing/show_edge_column_shadow"), "show_edge_column_shadow", false);
-}
-
-void ConfigManager::setShowEdgeColumnShadow(bool enabled) {
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("show_edge_column_shadow", enabled);
-  m_tomlState->config.insert_or_assign("editor", edTbl);
-  saveGlobalConfig();
-  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
-  s.setValue(QStringLiteral("editing/show_edge_column_shadow"), enabled);
-  s.sync();
-  m_cachedDebuggerIniMtimeMs = -2;
-}
-
-QString ConfigManager::edgeColumnShadowColor() const {
+QString ConfigManager::edgeColumnLineColor() const {
   auto normalizeColor = [](const QString& raw) -> QString {
     const QString trimmed = raw.trimmed();
     if (trimmed.isEmpty() || !QColor::isValidColorName(trimmed)) return QString();
@@ -471,10 +454,16 @@ QString ConfigManager::edgeColumnShadowColor() const {
     return c.name(c.alpha() < 255 ? QColor::HexArgb : QColor::HexRgb).toLower();
   };
   const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editing/edge_column_line_color"))) {
+    return normalizeColor(s.value(QStringLiteral("editing/edge_column_line_color")).toString());
+  }
   if (s.contains(QStringLiteral("editing/edge_column_shadow_color"))) {
     return normalizeColor(s.value(QStringLiteral("editing/edge_column_shadow_color")).toString());
   }
   if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("edge_column_line_color"); v && v->is_string()) {
+      return normalizeColor(QString::fromStdString(v->as_string()->get()));
+    }
     if (const auto* v = ed->get("edge_column_shadow_color"); v && v->is_string()) {
       return normalizeColor(QString::fromStdString(v->as_string()->get()));
     }
@@ -482,7 +471,7 @@ QString ConfigManager::edgeColumnShadowColor() const {
   return QString();
 }
 
-void ConfigManager::setEdgeColumnShadowColor(const QString& colorHex) {
+void ConfigManager::setEdgeColumnLineColor(const QString& colorHex) {
   QString clean;
   const QString trimmed = colorHex.trimmed();
   if (!trimmed.isEmpty() && QColor::isValidColorName(trimmed)) {
@@ -493,11 +482,15 @@ void ConfigManager::setEdgeColumnShadowColor(const QString& colorHex) {
   }
   toml::table edTbl;
   if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("edge_column_shadow_color", clean.toStdString());
+  edTbl.insert_or_assign("edge_column_line_color", clean.toStdString());
+  edTbl.erase("edge_column_shadow_color");
+  edTbl.erase("show_edge_column_shadow");
   m_tomlState->config.insert_or_assign("editor", edTbl);
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
-  s.setValue(QStringLiteral("editing/edge_column_shadow_color"), clean);
+  s.setValue(QStringLiteral("editing/edge_column_line_color"), clean);
+  s.remove(QStringLiteral("editing/edge_column_shadow_color"));
+  s.remove(QStringLiteral("editing/show_edge_column_shadow"));
   s.sync();
   m_cachedDebuggerIniMtimeMs = -2;
 }

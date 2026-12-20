@@ -893,10 +893,10 @@ void SourceCodeView::reloadStyle() {
         vpPal.virt_info_fg = QColor(isDark ? activePal.infoHex : QStringLiteral("#0e7490"));
         m_editorViewport->set_palette_colors(vpPal);
         const auto& cfg = core::ConfigManager::instance();
-        const QString shadowHex = cfg.edgeColumnShadowColor();
+        const QString lineHex = cfg.edgeColumnLineColor();
         m_editorViewport->set_edge_column_config(
-            cfg.edgeColumn(), cfg.showEdgeColumn(), cfg.showEdgeColumnShadow(),
-            shadowHex.isEmpty() ? QColor() : QColor(shadowHex));
+            cfg.edgeColumn(), cfg.showEdgeColumn(),
+            lineHex.isEmpty() ? QColor() : QColor(lineHex));
     }
     if (m_treeSitter) {
         auto syn = services::editor::SyntaxPalette::forTheme(

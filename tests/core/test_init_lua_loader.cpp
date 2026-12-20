@@ -106,6 +106,7 @@ class TestInitLuaLoader : public QObject {
             "gridlock.settings({\n"
             "  editor = {\n"
             "    show_edge_column_shadow = true,\n"
+            "    edge_column_line_color = '#445566',\n"
             "    lsp_completion_min_chars = 4,\n"
             "  },\n"
             "  behavior = { confirm_quit = false },\n"
@@ -136,7 +137,7 @@ class TestInitLuaLoader : public QObject {
     QCOMPARE(report.requestedTheme, QStringLiteral("tokyo_night"));
     QCOMPARE(ConfigManager::instance().themeName(), QStringLiteral("tokyo_night"));
     QCOMPARE(ConfigManager::instance().edgeColumn(), 108);
-    QCOMPARE(ConfigManager::instance().showEdgeColumnShadow(), true);
+    QCOMPARE(ConfigManager::instance().edgeColumnLineColor(), QStringLiteral("#445566"));
     QCOMPARE(ConfigManager::instance().lspCompletionMinChars(), 4);
     QCOMPARE(ConfigManager::instance().confirmQuitEnabled(), false);
     QCOMPARE(ConfigManager::instance().isPluginGloballyEnabled(

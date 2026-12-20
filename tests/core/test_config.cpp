@@ -609,42 +609,45 @@ void TestConfig::testEdgeColumnShadowAndLspMinCharsTomlRoundTrip() {
     auto& cfg = gridlock::core::ConfigManager::instance();
     const bool origShowEdge = cfg.showEdgeColumn();
     const int origEdgeCol = cfg.edgeColumn();
-    const bool origShowShadow = cfg.showEdgeColumnShadow();
-    const QString origShadowColor = cfg.edgeColumnShadowColor();
+    const QString origLineColor = cfg.edgeColumnLineColor();
     const int origMinChars = cfg.lspCompletionMinChars();
 
     // Clear INI keys to verify defaults first.
     {
         QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-        s.remove(QStringLiteral("editing/show_edge_column_shadow"));
+        s.remove(QStringLiteral("editing/edge_column_line_color"));
         s.remove(QStringLiteral("editing/edge_column_shadow_color"));
         s.remove(QStringLiteral("editor/lsp_completion_min_chars"));
         s.sync();
     }
-    QCOMPARE(cfg.showEdgeColumnShadow(), false);
-    QCOMPARE(cfg.edgeColumnShadowColor(), QString());
+    QCOMPARE(cfg.edgeColumnLineColor(), QString());
     QCOMPARE(cfg.lspCompletionMinChars(), 3);
+
+    // Legacy shadow color INI key falls back cleanly into edgeColumnLineColor().
+    {
+        QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+        s.setValue(QStringLiteral("editing/edge_column_shadow_color"), QStringLiteral("#22446688"));
+        s.sync();
+    }
+    QCOMPARE(cfg.edgeColumnLineColor(), QStringLiteral("#22446688"));
 
     // Persist values and verify both live getter and config.toml serialization.
     cfg.setShowEdgeColumn(true);
     cfg.setEdgeColumn(100);
-    cfg.setShowEdgeColumnShadow(true);
-    cfg.setEdgeColumnShadowColor(QStringLiteral("#382B4C7E"));
+    cfg.setEdgeColumnLineColor(QStringLiteral("#382B4C7E"));
     cfg.setLspCompletionMinChars(5);
 
     QCOMPARE(cfg.showEdgeColumn(), true);
     QCOMPARE(cfg.edgeColumn(), 100);
-    QCOMPARE(cfg.showEdgeColumnShadow(), true);
-    QCOMPARE(cfg.edgeColumnShadowColor(), QStringLiteral("#382b4c7e"));
+    QCOMPARE(cfg.edgeColumnLineColor(), QStringLiteral("#382b4c7e"));
     QCOMPARE(cfg.lspCompletionMinChars(), 5);
 
     {
         QFile tomlFile(cfg.configFilePath());
         QVERIFY(tomlFile.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString text = QString::fromUtf8(tomlFile.readAll());
-        QVERIFY(text.contains(QStringLiteral("show_edge_column_shadow = true")));
-        QVERIFY(text.contains(QStringLiteral("edge_column_shadow_color = '#382b4c7e'")) ||
-                text.contains(QStringLiteral("edge_column_shadow_color = \"#382b4c7e\"")));
+        QVERIFY(text.contains(QStringLiteral("edge_column_line_color = '#382b4c7e'")) ||
+                text.contains(QStringLiteral("edge_column_line_color = \"#382b4c7e\"")));
         QVERIFY(text.contains(QStringLiteral("lsp_completion_min_chars = 5")));
     }
 
@@ -653,15 +656,14 @@ void TestConfig::testEdgeColumnShadowAndLspMinCharsTomlRoundTrip() {
         QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
         s.remove(QStringLiteral("editing/show_edge_column"));
         s.remove(QStringLiteral("editing/edge_column"));
-        s.remove(QStringLiteral("editing/show_edge_column_shadow"));
+        s.remove(QStringLiteral("editing/edge_column_line_color"));
         s.remove(QStringLiteral("editing/edge_column_shadow_color"));
         s.remove(QStringLiteral("editor/lsp_completion_min_chars"));
         s.sync();
     }
     cfg.loadConfig();
     QCOMPARE(cfg.edgeColumn(), 100);
-    QCOMPARE(cfg.showEdgeColumnShadow(), true);
-    QCOMPARE(cfg.edgeColumnShadowColor(), QStringLiteral("#382b4c7e"));
+    QCOMPARE(cfg.edgeColumnLineColor(), QStringLiteral("#382b4c7e"));
     QCOMPARE(cfg.lspCompletionMinChars(), 5);
 
     // Clamping and invalid color sanitization.
@@ -672,16 +674,15 @@ void TestConfig::testEdgeColumnShadowAndLspMinCharsTomlRoundTrip() {
     cfg.setLspCompletionMinChars(42);
     QCOMPARE(cfg.lspCompletionMinChars(), 10);
 
-    cfg.setEdgeColumnShadowColor(QStringLiteral("not-a-valid-color"));
-    QCOMPARE(cfg.edgeColumnShadowColor(), QString());
-    cfg.setEdgeColumnShadowColor(QStringLiteral("#112233"));
-    QCOMPARE(cfg.edgeColumnShadowColor(), QStringLiteral("#112233"));
+    cfg.setEdgeColumnLineColor(QStringLiteral("not-a-valid-color"));
+    QCOMPARE(cfg.edgeColumnLineColor(), QString());
+    cfg.setEdgeColumnLineColor(QStringLiteral("#112233"));
+    QCOMPARE(cfg.edgeColumnLineColor(), QStringLiteral("#112233"));
 
     // Restore prior state.
     cfg.setShowEdgeColumn(origShowEdge);
     cfg.setEdgeColumn(origEdgeCol);
-    cfg.setShowEdgeColumnShadow(origShowShadow);
-    cfg.setEdgeColumnShadowColor(origShadowColor);
+    cfg.setEdgeColumnLineColor(origLineColor);
     cfg.setLspCompletionMinChars(origMinChars);
 }
 

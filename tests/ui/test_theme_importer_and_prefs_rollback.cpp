@@ -447,8 +447,8 @@ class TestThemeImporterAndPrefsRollback : public QObject {
     auto& cfg = ConfigManager::instance();
     cfg.setShowEdgeColumn(true);
     cfg.setEdgeColumn(80);
-    cfg.setShowEdgeColumnShadow(false);
-    cfg.setEdgeColumnShadowColor(QString());
+    cfg.setShowEdgeColumn(true);
+    cfg.setEdgeColumnLineColor(QString());
     cfg.setLspCompletionMinChars(3);
 
     // 1. Cancel rollback + control enablement + compact sidebar width check.
@@ -474,21 +474,23 @@ class TestThemeImporterAndPrefsRollback : public QObject {
 
       auto* page = dlg.editingPage();
       QVERIFY(page != nullptr);
-      auto* shadowChk = page->findChild<QCheckBox*>(QStringLiteral("showEdgeColumnShadowCheck"));
-      auto* colorBtn = page->findChild<QToolButton*>(QStringLiteral("edgeColumnShadowColorBtn"));
-      auto* resetBtn = page->findChild<QPushButton*>(QStringLiteral("edgeColumnShadowResetBtn"));
+      QVERIFY(page->findChild<QCheckBox*>(QStringLiteral("showEdgeColumnShadowCheck")) == nullptr);
+      auto* edgeChk = page->findChild<QCheckBox*>(QStringLiteral("showEdgeColumnCheck"));
+      auto* colorBtn = page->findChild<QToolButton*>(QStringLiteral("edgeColumnLineColorBtn"));
+      auto* resetBtn = page->findChild<QPushButton*>(QStringLiteral("edgeColumnLineResetBtn"));
       auto* minCharsSpin = page->findChild<QSpinBox*>(QStringLiteral("lspCompletionMinCharsSpin"));
-      QVERIFY(shadowChk && colorBtn && resetBtn && minCharsSpin);
+      QVERIFY(edgeChk && colorBtn && resetBtn && minCharsSpin);
 
-      QCOMPARE(shadowChk->isChecked(), false);
-      QCOMPARE(colorBtn->isEnabled(), false);
+      QCOMPARE(edgeChk->isChecked(), true);
+      QCOMPARE(colorBtn->isEnabled(), true);
       QCOMPARE(resetBtn->isEnabled(), false);
       QCOMPARE(minCharsSpin->value(), 3);
 
-      shadowChk->setChecked(true);
+      edgeChk->setChecked(false);
+      QCOMPARE(colorBtn->isEnabled(), false);
+      edgeChk->setChecked(true);
       QCOMPARE(colorBtn->isEnabled(), true);
-      QCOMPARE(resetBtn->isEnabled(), false);
-      page->setEdgeColumnShadowColor(QStringLiteral("#30445566"));
+      page->setEdgeColumnLineColor(QStringLiteral("#30445566"));
       QCOMPARE(resetBtn->isEnabled(), true);
       minCharsSpin->setValue(6);
 
@@ -496,28 +498,28 @@ class TestThemeImporterAndPrefsRollback : public QObject {
       QApplication::processEvents();
     }
 
-    QCOMPARE(cfg.showEdgeColumnShadow(), false);
-    QCOMPARE(cfg.edgeColumnShadowColor(), QString());
+    QCOMPARE(cfg.showEdgeColumn(), true);
+    QCOMPARE(cfg.edgeColumnLineColor(), QString());
     QCOMPARE(cfg.lspCompletionMinChars(), 3);
 
-    // 2. Apply commits edge column shadow, custom color, and LSP min chars.
+    // 2. Apply commits edge column toggle, custom line color, and LSP min chars.
     {
       PreferencesDialog dlg(nullptr, /*lazyPages=*/false, /*initialPage=*/1);
       auto* page = dlg.editingPage();
       QVERIFY(page != nullptr);
-      auto* shadowChk = page->findChild<QCheckBox*>(QStringLiteral("showEdgeColumnShadowCheck"));
+      auto* edgeChk = page->findChild<QCheckBox*>(QStringLiteral("showEdgeColumnCheck"));
       auto* minCharsSpin = page->findChild<QSpinBox*>(QStringLiteral("lspCompletionMinCharsSpin"));
-      QVERIFY(shadowChk && minCharsSpin);
-      shadowChk->setChecked(true);
-      page->setEdgeColumnShadowColor(QStringLiteral("#30445566"));
+      QVERIFY(edgeChk && minCharsSpin);
+      edgeChk->setChecked(false);
+      page->setEdgeColumnLineColor(QStringLiteral("#30445566"));
       minCharsSpin->setValue(5);
 
       dlg.apply();
       QApplication::processEvents();
     }
 
-    QCOMPARE(cfg.showEdgeColumnShadow(), true);
-    QCOMPARE(cfg.edgeColumnShadowColor(), QStringLiteral("#30445566"));
+    QCOMPARE(cfg.showEdgeColumn(), false);
+    QCOMPARE(cfg.edgeColumnLineColor(), QStringLiteral("#30445566"));
     QCOMPARE(cfg.lspCompletionMinChars(), 5);
   }
 

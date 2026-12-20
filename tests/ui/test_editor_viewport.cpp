@@ -8,6 +8,7 @@
 #include "ui/editor/TextLayoutCache.hpp"
 
 #include <QFontDatabase>
+#include <QFontMetricsF>
 #include <QPixmap>
 #include <QScrollBar>
 #include <QTextCharFormat>
@@ -183,46 +184,65 @@ class EditorViewportTests : public QObject {
     viewport.resize(640, 220);
     viewport.show();
 
-    const qreal char_w = viewport.layout_cache().space_advance();
+    const qreal char_w = QFontMetricsF(viewport.font()).horizontalAdvance(QLatin1Char('0'));
     QVERIFY(char_w > 0.0);
     constexpr int kEdgeCol = 20;
     const int sampleY = 140;  // Empty region below line 0 (no current-line highlight).
-    const int leftX = static_cast<int>(viewport.left_padding_px() + 5.0 * char_w);
-    const int rightX = static_cast<int>(viewport.left_padding_px() + (kEdgeCol + 10.0) * char_w);
+    const int expectedEdgeX = qRound(viewport.left_padding_px() + static_cast<qreal>(kEdgeCol) * char_w);
+    const int leftX = (std::max)(2, expectedEdgeX - 24);
+    const int rightX = expectedEdgeX + 24;
+    QVERIFY(expectedEdgeX > kEdgeCol * 2);  // Character-column position, not raw N pixels.
     QVERIFY(leftX > 0 && rightX < viewport.width() - 4);
 
-    // 1. Dark theme: disabled vs theme-default shadow vs custom translucent tint.
+    // 1. Dark theme: disabled vs theme-default faint line vs custom line color (zero shadow band).
     gridlock::ui::editor::EditorViewportPalette darkPal;
     darkPal.background = QColor(0x1E, 0x24, 0x30);
     darkPal.foreground = QColor(0xDC, 0xE2, 0xF0);
     viewport.set_palette_colors(darkPal);
 
-    viewport.set_edge_column_config(kEdgeCol, false, false);
+    viewport.set_edge_column_config(kEdgeCol, false);
+    QCOMPARE(qRound(viewport.edge_column_x()), expectedEdgeX);
     const QImage darkOff = viewport.grab().toImage();
     QCOMPARE(darkOff.pixelColor(leftX, sampleY), darkPal.background);
+    QCOMPARE(darkOff.pixelColor(expectedEdgeX, sampleY), darkPal.background);
     QCOMPARE(darkOff.pixelColor(rightX, sampleY), darkPal.background);
 
-    viewport.set_edge_column_config(kEdgeCol, true, true);
+    viewport.set_edge_column_config(kEdgeCol, true);
     const QImage darkDef = viewport.grab().toImage();
     QCOMPARE(darkDef.pixelColor(leftX, sampleY), darkPal.background);
-    QVERIFY2(darkDef.pixelColor(rightX, sampleY) != darkPal.background,
-             "Dark theme default edge column shadow must visibly shade pixels past edge column");
+    QVERIFY2(darkDef.pixelColor(expectedEdgeX, sampleY) != darkPal.background,
+             "Dark theme default edge column line must be painted at character column N");
+    QCOMPARE(darkDef.pixelColor(rightX, sampleY), darkPal.background);
 
-    viewport.set_edge_column_config(kEdgeCol, false, true, QColor(0xE0, 0x30, 0x30, 0x90));
+    viewport.set_edge_column_config(kEdgeCol, true, QColor(0xE0, 0x30, 0x30, 0xCC));
     const QImage darkCustom = viewport.grab().toImage();
     QCOMPARE(darkCustom.pixelColor(leftX, sampleY), darkPal.background);
-    QVERIFY(darkCustom.pixelColor(rightX, sampleY).red() > darkPal.background.red() + 20);
+    QVERIFY(darkCustom.pixelColor(expectedEdgeX, sampleY).red() > darkPal.background.red() + 40);
+    QCOMPARE(darkCustom.pixelColor(rightX, sampleY), darkPal.background);
 
-    // 2. Light theme: theme-default shadow renders cleanly without obscuring left side.
+    // Resetting custom color back to invalid QColor restores subtle theme default.
+    viewport.set_edge_column_config(kEdgeCol, true, QColor());
+    QCOMPARE(viewport.effective_edge_column_line_color().alpha(), 38);
+
+    // Horizontal scroll shifts edge_column_x() by exact scroll offset.
+    if (QScrollBar* hbar = viewport.horizontalScrollBar()) {
+      hbar->setRange(0, 200);
+      hbar->setValue(30);
+      QCOMPARE(qRound(viewport.edge_column_x()), expectedEdgeX - 30);
+      hbar->setValue(0);
+    }
+
+    // 2. Light theme: faint vertical line renders cleanly with no shaded region.
     gridlock::ui::editor::EditorViewportPalette lightPal;
     lightPal.background = QColor(0xF8, 0xFA, 0xFC);
     lightPal.foreground = QColor(0x1E, 0x29, 0x3B);
     viewport.set_palette_colors(lightPal);
-    viewport.set_edge_column_config(kEdgeCol, true, true);
+    viewport.set_edge_column_config(kEdgeCol, true);
     const QImage lightDef = viewport.grab().toImage();
     QCOMPARE(lightDef.pixelColor(leftX, sampleY), lightPal.background);
-    QVERIFY2(lightDef.pixelColor(rightX, sampleY) != lightPal.background,
-             "Light theme default edge column shadow must visibly shade pixels past edge column");
+    QVERIFY2(lightDef.pixelColor(expectedEdgeX, sampleY) != lightPal.background,
+             "Light theme default edge column line must be painted at character column N");
+    QCOMPARE(lightDef.pixelColor(rightX, sampleY), lightPal.background);
   }
 };
 

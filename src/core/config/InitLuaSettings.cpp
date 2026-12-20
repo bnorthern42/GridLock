@@ -199,11 +199,12 @@ bool applyInitLuaSetting(const QString& rawKey,
     return true;
   }
   if (key == QLatin1String("editor.show_edge_column_shadow")) {
+    // Legacy key accepted as a no-op for backward compatibility with older init.lua configs.
     if (!requireBool(key, value, &b, warningOut)) return false;
-    cfg.setShowEdgeColumnShadow(b);
     return true;
   }
-  if (key == QLatin1String("editor.edge_column_shadow_color")) {
+  if (key == QLatin1String("editor.edge_column_line_color") ||
+      key == QLatin1String("editor.edge_column_shadow_color")) {
     if (!requireString(key, value, &s, warningOut)) return false;
     const QString trimmed = s.trimmed();
     if (!trimmed.isEmpty() && !QColor::isValidColorName(trimmed)) {
@@ -212,7 +213,7 @@ bool applyInitLuaSetting(const QString& rawKey,
       }
       return false;
     }
-    cfg.setEdgeColumnShadowColor(trimmed);
+    cfg.setEdgeColumnLineColor(trimmed);
     return true;
   }
   if (key == QLatin1String("editor.hide_inlay_hints_in_zen_mode")) {
