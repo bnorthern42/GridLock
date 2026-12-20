@@ -447,6 +447,7 @@ add_library(gridlock_core STATIC
   src/core/refactor/ExtractRefactorEngine.cpp
   src/core/refactor/ExtractRefactorSyntax.cpp
   src/core/refactor/ConstructorGenerator.cpp
+  src/core/refactor/SpecialMembersGenerator.cpp
   src/core/refactor/WorkspaceEditTransaction.cpp
   src/core/refactor/languages/LineCommentAction.cpp
   src/core/refactor/languages/CRefactorProvider.cpp
@@ -1843,6 +1844,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_constructor_generator tests/core/test_constructor_generator.cpp)
   target_link_libraries(test_constructor_generator PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_constructor_generator test_constructor_generator)
+
+  add_executable(test_special_members_generator tests/core/test_special_members_generator.cpp)
+  target_link_libraries(test_special_members_generator PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_special_members_generator test_special_members_generator)
 
   add_executable(test_refactor_editor_integration tests/ui/test_refactor_editor_integration.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(test_refactor_editor_integration PRIVATE gridlock_ui gridlock_core Qt6::Test)

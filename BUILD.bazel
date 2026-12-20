@@ -278,6 +278,7 @@ cc_library(
         "src/core/refactor/ExtractRefactorEngine.cpp",
         "src/core/refactor/ExtractRefactorSyntax.cpp",
         "src/core/refactor/ConstructorGenerator.cpp",
+        "src/core/refactor/SpecialMembersGenerator.cpp",
         "src/core/refactor/WorkspaceEditTransaction.cpp",
         "src/core/refactor/languages/LineCommentAction.cpp",
         "src/core/refactor/languages/CRefactorProvider.cpp",
@@ -1571,6 +1572,19 @@ cc_test(
     copts = HOST_COPTS,
     linkopts = QT6_TEST_LINKOPTS,
     deps = [":gridlock_core", ":test_constructor_generator_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_special_members_generator_moc",
+    src = "tests/core/test_special_members_generator.cpp",
+)
+
+cc_test(
+    name = "test_special_members_generator",
+    srcs = ["tests/core/test_special_members_generator.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":test_special_members_generator_moc"],
 )
 
 qt_moc_cpp(
