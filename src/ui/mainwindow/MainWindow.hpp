@@ -506,6 +506,8 @@ public:
     void resetForTestReuse(int width = 1440, int height = 900);
     /** @brief Returns the canonical or absolute path of the active workspace directory. */
     QString activeWorkspaceDirectory() const { return m_activeWorkspaceDir; }
+    /** @brief Resolves the active workspace directory, falling back to Project Explorer or current file. */
+    QString effectiveWorkspaceDirectory() const;
 
 public slots:
     /** @brief Opens the split-pane New Project dialog and onboards the scaffolded workspace. */

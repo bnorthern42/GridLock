@@ -7,6 +7,7 @@
 #include "../../core/git/GitGutterWorker.hpp"
 #include "../../core/git/GitPowerOpsService.hpp"
 #include "../../core/git/GitProcessTeardown.hpp"
+#include "../../core/git/GitRepoLocator.hpp"
 #include "../docks/git/GitDockWidget.hpp"
 #include "../docks/git/GitNotesTab.hpp"
 #include "../docks/git/GitPatchEmailDialog.hpp"
@@ -35,13 +36,6 @@
 namespace gridlock::ui {
 
 namespace {
-
-bool isGitRepoDirectory(const QString& dirPath) {
-  const QString clean = dirPath.trimmed();
-  if (clean.isEmpty() || !QFileInfo(clean).isDir()) return false;
-  if (QFileInfo::exists(QDir(clean).filePath(QStringLiteral(".git")))) return true;
-  return core::git::GitGutterWorker::isFileInGitRepo(QDir(clean).filePath(QStringLiteral("HEAD")));
-}
 
 class VcsMenuProcessRunner final : public QObject {
  public:
@@ -159,10 +153,7 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
   vcsMenu->setToolTipsVisible(true);
 
   auto activeRepoRoot = [this]() -> QString {
-    const QString candidate = !m_activeWorkspaceDir.isEmpty()
-                                  ? m_activeWorkspaceDir
-                                  : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
-    return isGitRepoDirectory(candidate) ? candidate : QString();
+    return core::git::GitRepoLocator::findWorkTreeRoot(effectiveWorkspaceDirectory());
   };
 
   auto addVcsAction = [&](const QString& text, const QString& objName, bool requiresRepo,
@@ -319,26 +310,59 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
   refreshVcsMenuActionStates();
 }
 
+QString MainWindow::effectiveWorkspaceDirectory() const {
+  if (!m_activeWorkspaceDir.trimmed().isEmpty()) {
+    return m_activeWorkspaceDir.trimmed();
+  }
+  if (m_projectExplorerWidget) {
+    const QString root = m_projectExplorerWidget->rootPath().trimmed();
+    if (!root.isEmpty()) return root;
+  }
+  if (!m_currentFile.trimmed().isEmpty()) {
+    const QFileInfo fi(m_currentFile.trimmed());
+    if (fi.exists()) return fi.absolutePath();
+  }
+  return QString();
+}
+
 bool MainWindow::hasActiveGitRepository() const {
-  const QString candidate = !m_activeWorkspaceDir.isEmpty()
-                                ? m_activeWorkspaceDir
-                                : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
-  return isGitRepoDirectory(candidate);
+  return core::git::GitRepoLocator::isInsideRepository(effectiveWorkspaceDirectory());
 }
 
 void MainWindow::refreshVcsMenuActionStates() {
-  const bool hasRepo = hasActiveGitRepository();
+  const QString wsDir = effectiveWorkspaceDirectory();
+  const auto repoInfo = core::git::GitRepoLocator::locate(wsDir);
+  const bool hasRepo = repoInfo.valid;
+  const bool hasWsDir = !wsDir.isEmpty() && QFileInfo(wsDir).isDir();
+  const bool canInitRepo = hasWsDir && !hasRepo;
+  const QString initTip =
+      hasRepo ? tr("A Git repository already exists at %1.").arg(repoInfo.workTreeRoot)
+              : (!hasWsDir ? tr("Open a folder first to initialize a Git repository.")
+                           : tr("Initialize a new Git repository in the current folder."));
+
+  auto applyInitState = [&](QAction* act) {
+    if (!act) return;
+    act->setVisible(true);
+    act->setEnabled(canInitRepo);
+    act->setToolTip(initTip);
+    act->setStatusTip(initTip);
+  };
+
+  if (QMenu* fileMenu = findChild<QMenu*>(QStringLiteral("menuFile"))) {
+    for (QAction* act : fileMenu->actions()) {
+      if (act && act->objectName() == QLatin1String("actionFileInitGitRepo")) {
+        applyInitState(act);
+        break;
+      }
+    }
+  }
+
   QMenu* vcsMenu = findChild<QMenu*>(QStringLiteral("vcsMenu"));
   if (!vcsMenu) return;
   for (QAction* act : vcsMenu->actions()) {
     if (!act || act->isSeparator()) continue;
     if (act->objectName() == QLatin1String("actionVcsInitRepo")) {
-      act->setVisible(true);
-      act->setEnabled(!hasRepo);
-      const QString tip = hasRepo ? tr("A Git repository already exists in this folder.")
-                                  : tr("Initialize a new Git repository in the current folder.");
-      act->setToolTip(tip);
-      act->setStatusTip(tip);
+      applyInitState(act);
     } else if (act->property("vcsRequiresRepo").toBool()) {
       act->setEnabled(hasRepo);
     }
@@ -346,11 +370,9 @@ void MainWindow::refreshVcsMenuActionStates() {
 }
 
 void MainWindow::openGitSetupConfigDialog(int initialPage) {
-  const QString wsRoot = !m_activeWorkspaceDir.isEmpty()
-                             ? m_activeWorkspaceDir
-                             : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
-  const QString repoRoot = isGitRepoDirectory(wsRoot) ? wsRoot : QString();
-  GitSetupConfigDialog dlg(repoRoot.isEmpty() ? wsRoot : repoRoot, initialPage, this);
+  const QString wsRoot = effectiveWorkspaceDirectory();
+  const auto repoInfo = core::git::GitRepoLocator::locate(wsRoot);
+  GitSetupConfigDialog dlg(repoInfo.valid ? repoInfo.workTreeRoot : wsRoot, initialPage, this);
   connect(&dlg, &GitSetupConfigDialog::repositoryReady, this, [this](const QString& newRepoPath) {
     if (!newRepoPath.isEmpty()) {
       (void)switchWorkspaceDirectory(newRepoPath);

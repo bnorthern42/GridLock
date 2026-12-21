@@ -529,6 +529,8 @@ void MainWindow::setupMenu() {
     // Construct File menu with workspace, project wizard, and session triggers.
     QMenu* fileMenu = menuBar->addMenu(tr("&File"));
     fileMenu->setObjectName(QStringLiteral("menuFile"));
+    fileMenu->setToolTipsVisible(true);
+    connect(fileMenu, &QMenu::aboutToShow, this, [this]() { refreshVcsMenuActionStates(); });
 
     QAction* newAction = fileMenu->addAction(tr("&New Project..."));
     newAction->setObjectName(QStringLiteral("file.new_project"));

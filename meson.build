@@ -291,6 +291,7 @@ core_src_files = [
   'src/core/git/GitPlumbingService.cpp',
   'src/core/git/GitCommitGraph.cpp',
   'src/core/git/GitConflictResolver.cpp',
+  'src/core/git/GitRepoLocator.cpp',
   'src/core/git/GitPowerOpsHistoryExtras.cpp',
   'src/core/FileColorHighlightService.cpp',
   'src/core/refactor/RefactorValidator.cpp',

@@ -593,12 +593,52 @@ class TestGitDetachablePanes final : public QObject {
     QVERIFY(!afterRemove.contains(QStringLiteral("*.local")));
     QVERIFY(afterRemove.contains(QStringLiteral("build-debug/")));
 
-    // 2. Non-repo directory disables Apply to Current Repo with explanatory tooltip.
+    // 2. Nested subfolder and `.git` file (worktree with commondir) both resolve info/exclude
+    //    and enable Apply to Current Repo.
+    const QString nestedSub = repoDir.filePath(QStringLiteral("src/sub/deep"));
+    QVERIFY(QDir().mkpath(nestedSub));
+    gridlock::ui::PreferencesGitPage nestedPage(nestedSub);
+    QCOMPARE(nestedPage.resolvedExcludeFilePath(), QFileInfo(excludePath).canonicalFilePath());
+    auto* nestedApplyBtn = nestedPage.findChild<QPushButton*>(QStringLiteral("gitExcludeApplyRepoBtn"));
+    QVERIFY(nestedApplyBtn && nestedApplyBtn->isEnabled());
+
+    QTemporaryDir wtBase;
+    QVERIFY(wtBase.isValid());
+    const QString commonGit = wtBase.filePath(QStringLiteral("main.git"));
+    const QString linkedGit = wtBase.filePath(QStringLiteral("main.git/worktrees/wt1"));
+    const QString wtDir = wtBase.filePath(QStringLiteral("worktree_checkout"));
+    QVERIFY(QDir().mkpath(linkedGit) && QDir().mkpath(wtDir));
+    QVERIFY(writeTextFile(QDir(linkedGit).filePath(QStringLiteral("commondir")), "../..\n"));
+    QVERIFY(writeTextFile(QDir(wtDir).filePath(QStringLiteral(".git")),
+                          QStringLiteral("gitdir: %1\n").arg(linkedGit).toUtf8()));
+    gridlock::ui::PreferencesGitPage wtPage(wtDir);
+    const QString expectedWtExclude =
+        QDir(QFileInfo(commonGit).canonicalFilePath()).filePath(QStringLiteral("info/exclude"));
+    QCOMPARE(wtPage.resolvedExcludeFilePath(), expectedWtExclude);
+    auto* wtApplyBtn = wtPage.findChild<QPushButton*>(QStringLiteral("gitExcludeApplyRepoBtn"));
+    QVERIFY(wtApplyBtn && wtApplyBtn->isEnabled());
+
+    // 3. Non-repo directory disables Apply to Current Repo with explanatory tooltip.
     gridlock::ui::PreferencesGitPage noRepoPage(nonRepoDir.path());
     QVERIFY(noRepoPage.resolvedExcludeFilePath().isEmpty());
     auto* applyRepoBtn = noRepoPage.findChild<QPushButton*>(QStringLiteral("gitExcludeApplyRepoBtn"));
     QVERIFY(applyRepoBtn && !applyRepoBtn->isEnabled() && !applyRepoBtn->toolTip().isEmpty());
     QVERIFY(!noRepoPage.applyExcludesToCurrentRepo());
+
+    // 4. PreferencesDialog forwards MainWindow's effective workspace directory (including nested
+    //    subfolders) into Preferences -> Git without leaving stale empty paths.
+    {
+      gridlock::ui::MainWindow mw;
+      QVERIFY(mw.switchWorkspaceDirectory(nestedSub));
+      gridlock::ui::PreferencesDialog hostPrefs(&mw, true, 14);
+      hostPrefs.selectCategoryPage(14);
+      auto* page = hostPrefs.findChild<gridlock::ui::PreferencesGitPage*>(
+          QStringLiteral("PreferencesGitPage"));
+      QVERIFY(page != nullptr);
+      QCOMPARE(page->resolvedExcludeFilePath(), QFileInfo(excludePath).canonicalFilePath());
+      auto* hostApplyBtn = page->findChild<QPushButton*>(QStringLiteral("gitExcludeApplyRepoBtn"));
+      QVERIFY(hostApplyBtn && hostApplyBtn->isEnabled());
+    }
 
     // 3. PreferencesDialog shows Git and Refactor pages, renders cleanly in Dark/Light themes,
     //    and persists settings across dialog restarts.

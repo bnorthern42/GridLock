@@ -481,27 +481,91 @@ class TestGitDockUi final : public QObject {
       QVERIFY(dlgInitBtn && dlgInitBtn->isEnabled());
     }
 
-    // Git repository workspace enables repo-dependent actions and greys out Init Repository.
+    // Git repository workspace enables repo-dependent actions and greys out Init Repository
+    // in both VCS and File menus (at repo root and in nested subfolders).
+    auto* fileMenu = mw.findChild<QMenu*>(QStringLiteral("menuFile"));
+    QVERIFY(fileMenu != nullptr);
+    QAction* fileInitAct = nullptr;
+    for (QAction* a : fileMenu->actions()) {
+      if (a && a->objectName() == QLatin1String("actionFileInitGitRepo")) {
+        fileInitAct = a;
+        break;
+      }
+    }
+    QVERIFY(fileInitAct != nullptr);
+    emit fileMenu->aboutToShow();
+    QVERIFY(fileInitAct->isEnabled());
+
     if (!QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
       (void)mw.switchWorkspaceDirectory(repoDir.path());
       emit vcsMenu->aboutToShow();
+      emit fileMenu->aboutToShow();
       QVERIFY(fetchAct->isEnabled());
       QVERIFY(startBisectAct->isEnabled());
       QVERIFY(initRepoAct->isVisible());
       QVERIFY(!initRepoAct->isEnabled());
       QVERIFY(initRepoAct->toolTip().contains(QStringLiteral("already exists"), Qt::CaseInsensitive));
+      QVERIFY(!fileInitAct->isEnabled());
+      QVERIFY(fileInitAct->toolTip().contains(QStringLiteral("already exists"), Qt::CaseInsensitive));
       QVERIFY(!dockInitBtn->isEnabled());
       QVERIFY(dockInitBtn->toolTip().contains(QStringLiteral("already exists"), Qt::CaseInsensitive));
+
+      // Nested subfolder inside the repo also greys out File -> Init Repo & VCS -> Init Repo.
+      const QString nestedDir = QDir(repoDir.path()).filePath(QStringLiteral("nested/sub"));
+      QVERIFY(QDir().mkpath(nestedDir));
+      (void)mw.switchWorkspaceDirectory(nestedDir);
+      emit fileMenu->aboutToShow();
+      emit vcsMenu->aboutToShow();
+      QVERIFY(!fileInitAct->isEnabled());
+      QVERIFY(!initRepoAct->isEnabled());
+      QVERIFY(fileInitAct->toolTip().contains(QStringLiteral("already exists"), Qt::CaseInsensitive));
 
       gridlock::ui::GitSetupConfigDialog repoSetupDlg(repoDir.path());
       auto* dlgInitBtn = repoSetupDlg.findChild<QPushButton*>(QStringLiteral("gitInitRunBtn"));
       QVERIFY(dlgInitBtn && !dlgInitBtn->isEnabled());
 
+      // Clone destination safety checks:
+      // 1) Inside existing repo (root or nested non-existent subdir) -> conflict.
+      const auto insideRootCheck =
+          gridlock::ui::GitSetupConfigDialog::validateCloneDestination(repoDir.path());
+      QVERIFY(insideRootCheck.hasConflict);
+      QVERIFY(insideRootCheck.insideExistingRepo);
+      QVERIFY(!insideRootCheck.existingRepoRoot.isEmpty());
+      QVERIFY(!insideRootCheck.reason.isEmpty());
+
+      const auto insideNestedNewCheck = gridlock::ui::GitSetupConfigDialog::validateCloneDestination(
+          QDir(nestedDir).filePath(QStringLiteral("cloned_here")));
+      QVERIFY(insideNestedNewCheck.hasConflict);
+      QVERIFY(insideNestedNewCheck.insideExistingRepo);
+
+      // 2) Existing non-empty directory outside any repo -> conflict.
+      QFile seedFile(QDir(nonRepoDir.path()).filePath(QStringLiteral("existing.txt")));
+      QVERIFY(seedFile.open(QIODevice::WriteOnly));
+      seedFile.write("hello\n");
+      seedFile.close();
+      const auto nonEmptyCheck =
+          gridlock::ui::GitSetupConfigDialog::validateCloneDestination(nonRepoDir.path());
+      QVERIFY(nonEmptyCheck.hasConflict);
+      QVERIFY(nonEmptyCheck.targetNonEmpty);
+      QVERIFY(!nonEmptyCheck.insideExistingRepo);
+
+      // 3) Clean empty directory or fresh non-existent directory outside any repo -> allowed.
+      QTemporaryDir cleanEmptyDir;
+      QVERIFY(cleanEmptyDir.isValid());
+      const auto emptyCheck =
+          gridlock::ui::GitSetupConfigDialog::validateCloneDestination(cleanEmptyDir.path());
+      QVERIFY(!emptyCheck.hasConflict);
+      const auto freshNewCheck = gridlock::ui::GitSetupConfigDialog::validateCloneDestination(
+          QDir(cleanEmptyDir.path()).filePath(QStringLiteral("fresh_clone_target")));
+      QVERIFY(!freshNewCheck.hasConflict);
+
       // Switching back to a non-Git folder re-enables Init Repository cleanly.
       (void)mw.switchWorkspaceDirectory(nonRepoDir.path());
       emit vcsMenu->aboutToShow();
+      emit fileMenu->aboutToShow();
       QVERIFY(initRepoAct->isVisible());
       QVERIFY(initRepoAct->isEnabled());
+      QVERIFY(fileInitAct->isEnabled());
       QVERIFY(dockInitBtn->isEnabled());
     }
   }

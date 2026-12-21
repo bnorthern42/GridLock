@@ -21,6 +21,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
@@ -273,10 +274,7 @@ void GitSetupConfigDialog::buildInitClonePage(QWidget* page) {
   cloneRunBtn->setObjectName(QStringLiteral("gitCloneRunBtn"));
   cloneRunBtn->setAccessibleName(tr("Run git clone"));
   connect(cloneRunBtn, &QPushButton::clicked, this, [this]() {
-    if (m_progressLog) m_progressLog->clear();
-    m_service->cloneRepo(m_cloneUrlEdit->text().trimmed(), m_cloneDestEdit->text().trimmed(),
-                         m_cloneBranchEdit->text().trimmed(), m_cloneDepthSpin->value(),
-                         m_cloneRecursiveCheck->isChecked());
+    triggerCloneWithValidation();
   });
   cloneOptsRow->addWidget(m_cloneBranchEdit, 1);
   cloneOptsRow->addWidget(m_cloneDepthSpin);
@@ -493,17 +491,70 @@ void GitSetupConfigDialog::setRepositoryRoot(const QString& repoRoot) {
   updateInitButtonState();
 }
 
+core::git::CloneDestinationCheck GitSetupConfigDialog::validateCloneDestination(
+    const QString& destPath, const QString& repoUrl) {
+  return core::git::GitRepoLocator::checkCloneDestination(destPath, repoUrl);
+}
+
+void GitSetupConfigDialog::triggerCloneWithValidation() {
+  const QString url = m_cloneUrlEdit ? m_cloneUrlEdit->text().trimmed() : QString();
+  const QString dest = m_cloneDestEdit ? m_cloneDestEdit->text().trimmed() : QString();
+  if (!dest.isEmpty()) {
+    const auto check = validateCloneDestination(dest, url);
+    if (check.hasConflict) {
+      QMessageBox box(this);
+      box.setObjectName(QStringLiteral("gitCloneDestinationWarningBox"));
+      box.setIcon(QMessageBox::Warning);
+      box.setWindowTitle(tr("Clone Destination Conflict"));
+      box.setText(check.reason);
+      box.setInformativeText(
+          tr("Choose an empty folder outside any existing Git repository to avoid nested "
+             "repositories or overwriting existing files."));
+      QPushButton* chooseBtn =
+          box.addButton(tr("Choose Different Directory..."), QMessageBox::AcceptRole);
+      box.addButton(QMessageBox::Cancel);
+      box.setDefaultButton(chooseBtn);
+      const auto pal = core::ThemeManager::activePalette();
+      box.setStyleSheet(QStringLiteral(
+          "QMessageBox#gitCloneDestinationWarningBox { background-color: %1; color: %2; }"
+          "QMessageBox#gitCloneDestinationWarningBox QLabel { color: %2; }")
+                            .arg(pal.canvasHex, pal.textHex));
+      box.exec();
+      if (box.clickedButton() == chooseBtn) {
+        const QString startDir = !check.existingRepoRoot.isEmpty()
+                                     ? QFileInfo(check.existingRepoRoot).absolutePath()
+                                     : QDir::homePath();
+        const QString picked = FileDialogHelper::getExistingDirectory(
+            this, tr("Choose Different Clone Destination"), startDir);
+        if (!picked.isEmpty() && m_cloneDestEdit) {
+          m_cloneDestEdit->setText(picked);
+        }
+        if (m_cloneDestEdit) {
+          m_cloneDestEdit->setFocus();
+          m_cloneDestEdit->selectAll();
+        }
+      }
+      return;
+    }
+  }
+  if (m_progressLog) m_progressLog->clear();
+  m_service->cloneRepo(url, dest, m_cloneBranchEdit ? m_cloneBranchEdit->text().trimmed() : QString(),
+                       m_cloneDepthSpin ? m_cloneDepthSpin->value() : 0,
+                       m_cloneRecursiveCheck ? m_cloneRecursiveCheck->isChecked() : false);
+}
+
 void GitSetupConfigDialog::updateInitButtonState() {
   if (!m_initRunBtn) return;
   const QString candidate = m_initPathEdit ? m_initPathEdit->text().trimmed() : m_repoRoot;
-  const bool alreadyRepo =
-      !candidate.isEmpty() && QFileInfo(candidate).isDir() &&
-      (QFileInfo::exists(QDir(candidate).filePath(QStringLiteral(".git"))) ||
-       core::git::GitGutterWorker::isFileInGitRepo(QDir(candidate).filePath(QStringLiteral("HEAD"))));
-  m_initRunBtn->setEnabled(!alreadyRepo);
+  const bool hasDir = !candidate.isEmpty() && QFileInfo(candidate).isDir();
+  const auto repoInfo = hasDir ? core::git::GitRepoLocator::locate(candidate)
+                               : core::git::GitRepoInfo{};
+  const bool alreadyRepo = repoInfo.valid;
+  m_initRunBtn->setEnabled(hasDir && !alreadyRepo);
   m_initRunBtn->setToolTip(
-      alreadyRepo ? tr("A Git repository already exists in this folder.")
-                  : tr("Initialize a new Git repository in the selected folder."));
+      alreadyRepo ? tr("A Git repository already exists at %1.").arg(repoInfo.workTreeRoot)
+                  : (!hasDir ? tr("Select an existing folder to initialize a Git repository.")
+                             : tr("Initialize a new Git repository in the selected folder.")));
 }
 
 void GitSetupConfigDialog::selectPage(int index) {

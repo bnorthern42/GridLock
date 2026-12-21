@@ -7,6 +7,7 @@
 #include "PreferencesFormHelpers.hpp"
 
 #include "../../utils/FileDialogHelper.hpp"
+#include "../../../core/git/GitRepoLocator.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
@@ -49,47 +50,10 @@ QStringList normalizePatterns(const QStringList& raw) {
   return out;
 }
 
-QString resolveGitDir(const QString& workspaceDir) {
-  const QString cleaned = workspaceDir.trimmed();
-  if (cleaned.isEmpty()) return {};
-  QDir dir(cleaned);
-  if (!dir.exists()) return {};
-
-  for (int depth = 0; depth < 32; ++depth) {
-    const QString dotGitPath = dir.filePath(QStringLiteral(".git"));
-    const QFileInfo fi(dotGitPath);
-    if (fi.exists()) {
-      if (fi.isDir()) {
-        return fi.canonicalFilePath().isEmpty() ? fi.absoluteFilePath() : fi.canonicalFilePath();
-      }
-      if (fi.isFile()) {
-        QFile f(dotGitPath);
-        if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-          const QString firstLine = QString::fromUtf8(f.readLine()).trimmed();
-          static const QString kGitDirPrefix = QStringLiteral("gitdir:");
-          if (firstLine.startsWith(kGitDirPrefix, Qt::CaseInsensitive)) {
-            const QString rawTarget = firstLine.mid(kGitDirPrefix.size()).trimmed();
-            const QFileInfo targetInfo(QDir::isAbsolutePath(rawTarget) ? rawTarget
-                                                                       : dir.filePath(rawTarget));
-            if (targetInfo.exists() && targetInfo.isDir()) {
-              return targetInfo.canonicalFilePath().isEmpty() ? targetInfo.absoluteFilePath()
-                                                              : targetInfo.canonicalFilePath();
-            }
-          }
-        }
-      }
-    }
-    if (!dir.cdUp()) break;
-  }
-  return {};
-}
-
 }  // namespace
 
 QString PreferencesGitPage::resolveGitInfoExcludePath(const QString& workspaceDir) {
-  const QString gitDir = resolveGitDir(workspaceDir);
-  if (gitDir.isEmpty()) return {};
-  return QDir(gitDir).filePath(QStringLiteral("info/exclude"));
+  return core::git::GitRepoLocator::resolveInfoExcludePath(workspaceDir);
 }
 
 QStringList PreferencesGitPage::parseManagedExcludePatterns(const QString& fileContent) {

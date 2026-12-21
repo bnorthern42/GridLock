@@ -365,7 +365,7 @@ void PreferencesDialog::ensurePageCreated(int pageIdx) {
             break;
         }
         case 14: {
-            const QString wsDir = hostMainWin ? hostMainWin->activeWorkspaceDirectory() : QString();
+            const QString wsDir = hostMainWin ? hostMainWin->effectiveWorkspaceDirectory() : QString();
             m_gitPage = new PreferencesGitPage(wsDir, scroll);
             wireBehaviorGitSync();
             page = m_gitPage;
@@ -600,6 +600,11 @@ void PreferencesDialog::showEvent(QShowEvent* event) {
     if (m_docksPanelsPage) {
         m_docksPanelsPage->refreshProfilePreview();
     }
+    if (m_gitPage) {
+        if (auto* hostMainWin = qobject_cast<MainWindow*>(parentWidget())) {
+            m_gitPage->setActiveWorkspaceDirectory(hostMainWin->effectiveWorkspaceDirectory());
+        }
+    }
 }
 
 void PreferencesDialog::reject() {
@@ -745,6 +750,11 @@ void PreferencesDialog::updateCategoryItemIcon(QTreeWidgetItem* item, bool selec
 
 void PreferencesDialog::selectCategoryPage(int pageIndex) {
     ensurePageCreated(pageIndex);
+    if (pageIndex == 14 && m_gitPage) {
+        if (auto* hostMainWin = qobject_cast<MainWindow*>(parentWidget())) {
+            m_gitPage->setActiveWorkspaceDirectory(hostMainWin->effectiveWorkspaceDirectory());
+        }
+    }
     if (m_categoryTree) {
         std::function<QTreeWidgetItem*(QTreeWidgetItem*)> findByPage = [&](QTreeWidgetItem* n) -> QTreeWidgetItem* {
             if (!n) return nullptr;

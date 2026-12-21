@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "../../../core/git/GitRepoLocator.hpp"
 #include "../../../core/git/GitSetupConfigService.hpp"
 
 #include <QDialog>
@@ -43,6 +44,10 @@ class GitSetupConfigDialog final : public QDialog {
   [[nodiscard]] QTabWidget* tabWidget() const noexcept { return m_tabs; }
   [[nodiscard]] core::git::GitSetupConfigService* service() const noexcept { return m_service; }
 
+  /** @brief Validates a proposed `git clone` destination for existing repo or non-empty collisions. */
+  [[nodiscard]] static core::git::CloneDestinationCheck validateCloneDestination(
+      const QString& destPath, const QString& repoUrl = QString());
+
  signals:
   void repositoryReady(const QString& repoPath);
 
@@ -53,6 +58,7 @@ class GitSetupConfigDialog final : public QDialog {
   void refreshConfigAndAliases();
   void refreshCredentials();
   void updateInitButtonState();
+  void triggerCloneWithValidation();
   [[nodiscard]] core::git::GitConfigScope selectedScope() const;
 
   QString m_repoRoot;

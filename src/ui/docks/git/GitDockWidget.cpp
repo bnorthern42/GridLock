@@ -15,6 +15,7 @@
 #include "GitStagingTab.hpp"
 #include "GitWorktreesMaintenanceTab.hpp"
 #include "../../../core/git/GitGutterWorker.hpp"
+#include "../../../core/git/GitRepoLocator.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
 
@@ -37,17 +38,6 @@
 #include <algorithm>
 
 namespace gridlock::ui {
-
-namespace {
-
-bool isGitRepositoryDir(const QString& dirPath) {
-  const QString clean = dirPath.trimmed();
-  if (clean.isEmpty() || !QFileInfo(clean).isDir()) return false;
-  if (QFileInfo::exists(QDir(clean).filePath(QStringLiteral(".git")))) return true;
-  return core::git::GitGutterWorker::isFileInGitRepo(QDir(clean).filePath(QStringLiteral("HEAD")));
-}
-
-}  // namespace
 
 GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
   setObjectName(QStringLiteral("GitDockWidget"));
@@ -199,14 +189,17 @@ GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
 
 void GitDockWidget::setRepositoryRoot(const QString& repoRoot) {
   const QString clean = repoRoot.trimmed();
-  const bool validRepo = isGitRepositoryDir(clean);
+  const auto repoInfo = core::git::GitRepoLocator::locate(clean);
+  const bool validRepo = repoInfo.valid;
+  const bool hasDir = !clean.isEmpty() && QFileInfo(clean).isDir();
   if (m_emptyInitRepoBtn) {
-    m_emptyInitRepoBtn->setEnabled(!validRepo);
+    m_emptyInitRepoBtn->setEnabled(hasDir && !validRepo);
     m_emptyInitRepoBtn->setToolTip(
-        validRepo ? tr("A Git repository already exists in this folder.")
-                  : tr("Initialize a new Git repository in the current folder."));
+        validRepo ? tr("A Git repository already exists at %1.").arg(repoInfo.workTreeRoot)
+                  : (!hasDir ? tr("Open a folder first to initialize a Git repository.")
+                             : tr("Initialize a new Git repository in the current folder.")));
   }
-  const QString nextRoot = validRepo ? clean : QString();
+  const QString nextRoot = validRepo ? repoInfo.workTreeRoot : QString();
   if (nextRoot == m_repoRoot && (!m_repoRoot.isEmpty() || !validRepo)) {
     return;
   }
