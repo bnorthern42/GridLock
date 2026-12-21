@@ -193,7 +193,7 @@ apply_preset_defaults() {
             PRESET="hpc"
             MODE="full"
             BACKEND="spack"
-            FEAT_TERMINAL="disabled"
+            FEAT_TERMINAL="auto"
             FEAT_SQL="auto"
             FEAT_SVG="auto"
             FEAT_CAPSTONE="auto"

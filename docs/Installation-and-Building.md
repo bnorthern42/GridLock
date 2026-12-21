@@ -64,14 +64,14 @@ QT_QPA_PLATFORM=offscreen bazel test --config=ci //... --test_output=errors
 | Profile | `./scripts/install.sh` Preset | Included / Excluded Components | Build Flags |
 | :--- | :--- | :--- | :--- |
 | **Workstation Full** | `--preset workstation` | Full desktop IDE, MPI/OpenMP/Caliper debugger, Git workbench, refactoring suite, SQL docsets, SVG export, optional `qtermwidget6` and Lua. | Bazel: `bazel build //...` (default `HOST_COPTS`: `GRIDLOCK_HAS_QT_SVG=1`, `GRIDLOCK_HAS_QT_SQL=1`, `HAVE_QTERMWIDGET6=0`, `GRIDLOCK_HAS_LUA=0`)<br>CMake: `-DBUILD_TESTING=ON`<br>Meson: `-Dplugin_playground=false` |
-| **HPC Cluster** | `--preset hpc` | Full MPI/OpenMP/Slurm/Remote Target debugging stack built via Spack (`scripts/spack_env.sh`) **without** external `qtermwidget6` (uses built-in Qt 6 fallback terminal so compute/login nodes need zero LXQt terminal packages). | `./scripts/install.sh --yes --preset hpc --build-system bazel --prefix ~/.local`<br>Meson: `-Dqtermwidget=disabled -Dplugin_playground=false`<br>CMake: `-DGRIDLOCK_ENABLE_QTERMWIDGET=OFF -DGRIDLOCK_PLUGIN_PLAYGROUND=OFF` |
+| **HPC Cluster** | `--preset hpc` | Full MPI/OpenMP/Slurm/Remote Target debugging stack built via Spack (`scripts/spack_env.sh`) with optional desktop libraries auto-detected (`auto`) and cleanly degradable when absent on minimal compute/login nodes. | `./scripts/install.sh --yes --preset hpc --build-system bazel --prefix ~/.local`<br>Minimal cluster node flags (Meson): `-Dqtermwidget=disabled -Dsql=disabled -Dsvg=disabled -Dcapstone=disabled -Dlibdw=disabled -Dlua=disabled -Dtreesitter=disabled -Dplugin_playground=false` |
 | **Light (Headless / Minimal)** | `--preset lite` (`--mode lite`) | Minimal pure-Qt6 Widgets footprint: disables `qtermwidget6`, offline `Qt6::Sql` docsets, `Qt6::Svg` export, `Lua` scripting bridge, and `Plugin Playground`. | `./scripts/install.sh --yes --preset lite --prefix ~/.local`<br>Meson: `-Dqtermwidget=disabled -Dsql=disabled -Dsvg=disabled -Dlua=disabled -Dplugin_playground=false`<br>CMake: `-DGRIDLOCK_ENABLE_QTERMWIDGET=OFF -DGRIDLOCK_ENABLE_LUA=OFF -DGRIDLOCK_PLUGIN_PLAYGROUND=OFF` |
 
 ### Cluster Install UI Overview
 
-The **HPC Cluster** build (`--preset hpc`, `-Dqtermwidget=disabled`) provides the full multi-rank MPI, OpenMP, Slurm, and binary debugging workbench while eliminating the external `qtermwidget6` dependency. All top-level menus (`File`, `Edit`, `Refactor`, `View`, `Debug`, `VCS`, `Tools`, `Window`, `Help`) and detachable dock panes operate cleanly without X11/LXQt terminal libraries.
+The **HPC Cluster** build (`--preset hpc`) auto-detects optional desktop libraries (`auto` in `scripts/install.sh`) and runs cleanly even on minimal cluster nodes where `qtermwidget6`, `Qt6::Sql`, `Qt6::Svg`, `Capstone`, `libdw`, `Lua`, and `Tree-sitter` are all disabled. The capture below is from a minimal cluster binary built with every optional library disabled (`-Dqtermwidget=disabled -Dsql=disabled -Dsvg=disabled -Dcapstone=disabled -Dlibdw=disabled -Dlua=disabled -Dtreesitter=disabled -Dplugin_playground=false`).
 
-![GridLock HPC Cluster install UI overview running with 8 MPI ranks and clean dock chrome](screenshots/cluster-install-ui-dark.png)
+![GridLock HPC Cluster minimal install UI overview running with 8 MPI ranks and optional dependencies disabled](screenshots/cluster-install-ui-dark.png)
 
 ### Light Install UI Overview
 
