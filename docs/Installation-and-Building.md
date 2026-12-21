@@ -1,125 +1,237 @@
-# Installation and Building
+# Installing and building GridLock
 
-GridLock is a native Linux IDE and parallel debugger built in **pure C++23 and Qt 6 Widgets** (zero QML, no GPU rendering or `QRhiWidget`, and no `QtWebEngine`). It runs on **`x86_64`** and native **`aarch64` (ARM64)** Linux under Wayland, X11/XWayland, and `offscreen` headless modes.
+**Bazel is GridLock’s canonical build system** and the default for development and CI. **For most users, we recommend [CMake with the installer](#cmake)**. Both build the same IDE. You only need one build system.
 
----
+GridLock runs on Linux (`x86_64` and `aarch64`) with Wayland, X11/XWayland, or Qt’s offscreen platform for headless use.
 
-## 1. Prebuilt Releases (AppImage & Debian `.deb`)
+[Install from source](#install-from-source) · [Prebuilt packages](#prebuilt-packages) · [Nix](#nix) · [Manual builds](#manual-builds) · [Troubleshooting](#troubleshooting)
 
-Download standalone **`v0.18.0`** Linux packages from [GitHub Releases](https://github.com/bnorthern42/GridLock/releases):
+## Install from source
 
-| Artifact | Architecture | Contents |
-| :--- | :--- | :--- |
-| `GridLock-0.18.0-x86_64.AppImage` / `GridLock-0.18.0-aarch64.AppImage` | `x86_64`, `aarch64` | **Lite Edition:** `gridlock`, Qt 6 Wayland/XCB/offscreen plugins, `libqtadvancedcss`, `qtermwidget6` assets, SQLite3 docset driver, desktop/AppStream metadata. |
-| `GridLock-0.18.0-Tutorials-x86_64.AppImage` / `GridLock-0.18.0-Tutorials-aarch64.AppImage` | `x86_64`, `aarch64` | **Tutorials Edition:** Lite Edition plus pre-compiled native debug binaries under `usr/share/gridlock/tutorial/` (`x86_64_asm_demo` on `x86_64`, `armv8_asm_demo` on `aarch64`). |
-| `gridlock_0.18.0_amd64.deb` / `gridlock_0.18.0_arm64.deb` | `amd64`, `arm64` | **Debian / Ubuntu `.deb`:** Installs `gridlock`, `libgridlock_pmpi.so`, `libgridlock_lua.so`, desktop/AppStream metadata, icons, and tutorial sources. |
-
-### Run an AppImage
-
-```bash
-chmod +x GridLock-0.18.0-Tutorials-x86_64.AppImage
-./GridLock-0.18.0-Tutorials-x86_64.AppImage
-
-# Without libfuse2 (containers or minimal hosts):
-./GridLock-0.18.0-x86_64.AppImage --appimage-extract-and-run
-```
-
-### Install a Debian / Ubuntu `.deb`
-
-```bash
-sudo apt install ./gridlock_0.18.0_amd64.deb
-# ARM64 hosts:
-sudo apt install ./gridlock_0.18.0_arm64.deb
-```
-
-> [!NOTE]
-> **Platform Selection:** When both `WAYLAND_DISPLAY` and `DISPLAY` are set and `QT_QPA_PLATFORM` is unset, `AppRun` exports `QT_QPA_PLATFORM="wayland;xcb"`. Set `QT_QPA_PLATFORM=xcb` to force X11/XWayland.
-
----
-
-## 2. Canonical Bazel Source Build & Test (Primary Build, CI & Dev Runner)
-
-Bazel (`MODULE.bazel`, `BUILD.bazel`, `qt_moc.bzl`, `.bazelrc`) is GridLock's **canonical** build system for source builds, CI verification, and incremental development (`gridlock`, `libgridlock_pmpi.so`, `libgridlock_pthread.so`, `libgridlock_lua.so`, static `qtadvancedcss`, and 49 headless test targets). **CMake** (`CMakeLists.txt`) and **Meson + Ninja** (`meson.build`) remain fully supported alternatives. Run all configure, compile, and test steps as your normal user (never run `sudo` on configure or compile steps).
+Start with Git installed. Clone the repository and its submodules once, then choose **one** of the commands below.
 
 ```bash
 git clone --recurse-submodules https://github.com/bnorthern42/GridLock.git
 cd GridLock
-
-# 1. Build all targets with Bazel (canonical):
-bazel build //...
-
-# 2. Launch directly from bazel-bin:
-./bazel-bin/gridlock
-
-# 3. Run all headless offscreen test suites:
-QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors
-
-# 4. Fail-fast bounded-memory CI profile:
-bazel build --config=ci //...
-QT_QPA_PLATFORM=offscreen bazel test --config=ci //... --test_output=errors
 ```
 
-### Install Profiles & Build Flags
+On most Linux distributions, `scripts/install.sh` installs the required dependencies for you. Run it as your regular user. It requests `sudo` only to install system packages or write to a protected directory.
 
-| Profile | `./scripts/install.sh` Preset | Included / Excluded Components | Build Flags |
-| :--- | :--- | :--- | :--- |
-| **Workstation Full** | `--preset workstation` | Full desktop IDE, MPI/OpenMP/Caliper debugger, Git workbench, refactoring suite, SQL docsets, SVG export, optional `qtermwidget6` and Lua. | Bazel: `bazel build //...` (default `HOST_COPTS`: `GRIDLOCK_HAS_QT_SVG=1`, `GRIDLOCK_HAS_QT_SQL=1`, `HAVE_QTERMWIDGET6=0`, `GRIDLOCK_HAS_LUA=0`)<br>CMake: `-DBUILD_TESTING=ON`<br>Meson: `-Dplugin_playground=false` |
-| **HPC Cluster** | `--preset hpc` | Full MPI/OpenMP/Slurm/Remote Target debugging stack built via Spack (`scripts/spack_env.sh`) with optional desktop libraries auto-detected (`auto`) and cleanly degradable when absent on minimal compute/login nodes. | `./scripts/install.sh --yes --preset hpc --build-system bazel --prefix ~/.local`<br>Minimal cluster node flags (Meson): `-Dqtermwidget=disabled -Dsql=disabled -Dsvg=disabled -Dcapstone=disabled -Dlibdw=disabled -Dlua=disabled -Dtreesitter=disabled -Dplugin_playground=false` |
-| **Light (Headless / Minimal)** | `--preset lite` (`--mode lite`) | Minimal pure-Qt6 Widgets footprint: disables `qtermwidget6`, offline `Qt6::Sql` docsets, `Qt6::Svg` export, `Lua` scripting bridge, and `Plugin Playground`. | `./scripts/install.sh --yes --preset lite --prefix ~/.local`<br>Meson: `-Dqtermwidget=disabled -Dsql=disabled -Dsvg=disabled -Dlua=disabled -Dplugin_playground=false`<br>CMake: `-DGRIDLOCK_ENABLE_QTERMWIDGET=OFF -DGRIDLOCK_ENABLE_LUA=OFF -DGRIDLOCK_PLUGIN_PLAYGROUND=OFF` |
+> [!IMPORTANT]
+> If the installer misses a required dependency, please [open an issue](https://github.com/bnorthern42/GridLock/issues/new) with your distribution and version, CPU architecture, build system, and the missing package or error message. We’ll add the dependency to the installer in the next release.
 
-### Cluster Install UI Overview
+### Bazel
 
-The **HPC Cluster** build (`--preset hpc`) auto-detects optional desktop libraries (`auto` in `scripts/install.sh`) and runs cleanly even on minimal cluster nodes where `qtermwidget6`, `Qt6::Sql`, `Qt6::Svg`, `Capstone`, `libdw`, `Lua`, and `Tree-sitter` are all disabled. The capture below is from a minimal cluster binary built with every optional library disabled (`-Dqtermwidget=disabled -Dsql=disabled -Dsvg=disabled -Dcapstone=disabled -Dlibdw=disabled -Dlua=disabled -Dtreesitter=disabled -Dplugin_playground=false`).
+Use Bazel to match the project’s development and CI builds. The installer defaults to Bazel if you omit `--build-system` or set it to `auto`.
 
-![GridLock HPC Cluster minimal install UI overview running with 8 MPI ranks and optional dependencies disabled](screenshots/cluster-install-ui-dark.png)
-
-### Light Install UI Overview
-
-The **Light** build (`--preset lite`, `-Dqtermwidget=disabled -Dsql=disabled -Dsvg=disabled -Dlua=disabled -Dplugin_playground=false`) trims optional desktop and scripting dependencies for constrained hosts, containers, and minimal workstations. Feature-gated entries (such as Lua `init.lua` triggers) are cleanly disabled with explanatory tooltips rather than exposing broken or empty panels.
-
-![GridLock Light minimal install UI overview showing clean chrome and feature-gated controls](screenshots/light-install-ui-dark.png)
-
-> [!TIP]
-> On 6 GB `aarch64` single-board computers (such as Orange Pi 4 Pro or Raspberry Pi 5), pass `--jobs=2` to Bazel (or `-j 2` to `cmake --build` / `meson compile`) to stay within physical RAM.
-
----
-
-## 3. Supported Alternatives: CMake & Meson + Ninja
+```bash
+./scripts/install.sh --yes --preset workstation --build-system bazel --prefix ~/.local
+```
 
 ### CMake
 
-```bash
-# 1. Build the bundled Qt-Advanced-Stylesheets submodule once (if not installed system-wide):
-cmake -S external/Qt-Advanced-Stylesheets \
-      -B external/Qt-Advanced-Stylesheets/build \
-      -G Ninja -DQT_VERSION_MAJOR=6 -DCMAKE_BUILD_TYPE=Release
-ninja -C external/Qt-Advanced-Stylesheets/build
-
-# 2. Configure and compile GridLock with CMake (as normal user):
-cmake -S . -B build-cmake -G Ninja -DBUILD_TESTING=ON
-cmake --build build-cmake -j
-
-# 3. Launch and run headless CTest suites:
-./build-cmake/gridlock
-QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
-```
-
-### Meson + Ninja
+After [cloning the repository](#install-from-source), run this command for a standard desktop installation. The installer handles the CMake build for you.
 
 ```bash
-meson setup builddir
-meson compile -C builddir
-QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
+./scripts/install.sh --yes --preset workstation --build-system cmake --prefix ~/.local
 ```
 
----
+### Meson
 
-## Reference Sections
+Meson is also fully supported and is used for release packaging.
+
+```bash
+./scripts/install.sh --yes --preset workstation --build-system meson --prefix ~/.local
+```
+
+### Launch GridLock
+
+After installing with any of the commands above, check the installed version and start the IDE.
+
+```bash
+~/.local/bin/gridlock --version
+~/.local/bin/gridlock
+```
+
+## Customize your installation
+
+To choose a profile, compiler, optional features, install directory, and parallel job count, run the interactive installer in place of a command above.
+
+```bash
+./scripts/install.sh --interactive
+```
+
+| Preset | When to use it |
+| --- | --- |
+| `workstation` | Standard desktop setup with MPI/OpenMP debugging, Git, refactoring, offline documentation, and SVG export. Lua and the external terminal are optional. |
+| `hpc` | Cluster installations with MPI, OpenMP, Slurm, and remote debugging. The installer detects optional desktop libraries. Use `--spack` for a Spack environment. |
+| `lite` | Minimal workstations and containers. Omits the external terminal, SQL docsets, SVG export, Lua, and Plugin Playground. The built-in terminal remains available. |
+
+On memory-constrained systems such as a 6 GB ARM64 board, start with two parallel jobs. For manual builds, use `--jobs=2` with Bazel or `-j 2` with `cmake --build` or `meson compile`.
 
 <details>
-<summary><strong>System Dependencies by Distro (Arch, Ubuntu/Debian, Fedora/RHEL)</strong></summary>
+<summary><strong>Interactive installer walkthrough</strong></summary>
 
-GridLock requires a C++23 compiler (`GCC 13+`, `Clang 17+`, or Intel oneAPI `icpx 2024+`), `Meson >= 1.3.0`, `Ninja`, `CMake` (for building `Qt-Advanced-Stylesheets`), **Qt 6 Widgets** (`Core`, `Gui`, `Widgets`, `Network`, `Concurrent`, optional `Svg`, optional `Sql`, and `Test` for unit tests; zero QML or GPU rendering required by GridLock), `tomlplusplus` (auto-fetched via `external/tomlplusplus.wrap` if absent), and an MPI implementation (`OpenMPI` or `MPICH`). `qtermwidget6` is optional (`-Dqtermwidget=auto`).
+**1. Select Install Profile / Preset (`Workstation Full`, `HPC Cluster`, `Headless / Minimal`)**
+
+![GridLock installer step 1 profile selection](screenshots/installer-step1-profile.png)
+
+**2. Select Build System (`bazel` canonical, `cmake` supported, `meson` supported)**
+
+![GridLock installer step 2 build system selection with Bazel canonical](screenshots/installer-step2-build-system.png)
+
+**3. Optional Feature Toggles (`Plugin Playground`, `qtermwidget`, `SQL`, `SVG`)**
+
+![GridLock installer step 3 optional feature toggles](screenshots/installer-step3-features.png)
+
+**4. Select C++23 Compiler Toolchain (`auto`, `g++`, `clang++`, `mpicxx`)**
+
+![GridLock installer step 4 compiler toolchain selection](screenshots/installer-step4-compiler.png)
+
+**5. Installation Prefix (`~/.local` rootless, `/usr/local`, or custom path)**
+
+![GridLock installer step 5 installation prefix selection](screenshots/installer-step5-prefix.png)
+
+**6. Parallel Build Jobs (`nproc`)**
+
+![GridLock installer step 6 parallel build jobs input](screenshots/installer-step6-jobs.png)
+
+**7. Configuration Confirmation (`Proceed with installation?`)**
+
+![GridLock installer step 7 proceed confirmation dialog](screenshots/installer-step7-confirm.png)
+
+**8. Dry-Run Execution & Saved Config Summary (`install-config.env`)**
+
+![GridLock installer step 8 dry-run completion summary](screenshots/installer-step8-summary.png)
+
+</details>
+
+<details>
+<summary><strong>Cluster and minimal installation examples</strong></summary>
+
+For a system-wide cluster installation using Spack, run:
+
+```bash
+./scripts/install.sh --yes --preset hpc --spack --without-terminal --prefix /opt/gridlock
+```
+
+This screenshot shows the cluster build running an 8-rank MPI session with all optional desktop libraries disabled.
+
+![GridLock HPC Cluster minimal install UI overview running with 8 MPI ranks and optional dependencies disabled](screenshots/cluster-install-ui-dark.png)
+
+For a minimal user-local installation with CMake, run:
+
+```bash
+./scripts/install.sh --yes --preset lite --build-system cmake --without-playground --prefix ~/.local
+```
+
+The Lite interface hides unavailable optional-library controls (Lua menu/action items, SQL docset preferences, SVG export buttons, and qtermwidget6-only terminal color presets) so no dead controls appear.
+
+![GridLock Lite minimal install UI overview showing clean chrome and feature-gated controls](screenshots/light-install-ui-dark.png)
+
+</details>
+
+## Check, update, or remove an installation
+
+Run the command you need from the repository root.
+
+```bash
+# Preview the installation without dependency setup:
+./scripts/install.sh --interactive --dry-run --no-deps
+
+# Check your toolchain
+./scripts/install.sh --doctor
+
+# Upgrade using the saved configuration
+./scripts/install.sh --upgrade
+
+# Remove the user-local installation
+./scripts/install.sh --uninstall --prefix ~/.local
+
+# Incremental git pull + rebuild + install:
+./scripts/update.sh --test
+```
+
+<details>
+<summary><strong>Example diagnostic output</strong></summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/installer-doctor-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/installer-doctor-light.png">
+  <img alt="GridLock Environment Doctor output" src="screenshots/installer-doctor-dark.png">
+</picture>
+
+</details>
+
+## Prebuilt packages
+
+To skip compilation, download **one** package from [GitHub Releases](https://github.com/bnorthern42/GridLock/releases). The examples use v0.18.0. Run `uname -m` to check your architecture.
+
+| Package | x86_64 | ARM64 (aarch64) |
+| --- | --- | --- |
+| Lite AppImage | `GridLock-0.18.0-x86_64.AppImage` | `GridLock-0.18.0-aarch64.AppImage` |
+| Tutorials AppImage | `GridLock-0.18.0-Tutorials-x86_64.AppImage` | `GridLock-0.18.0-Tutorials-aarch64.AppImage` |
+| Debian or Ubuntu | `gridlock_0.18.0_amd64.deb` | `gridlock_0.18.0_arm64.deb` |
+
+The **Lite AppImage** bundles GridLock, Qt platform plugins, `libqtadvancedcss`, terminal assets, the SQLite docset driver, and desktop metadata. Choose **Tutorials** for precompiled examples, including the native assembly demo. The **Debian package** installs the IDE, PMPI and Lua libraries, desktop files, icons, and tutorial sources.
+
+### Run an AppImage
+
+From the download directory, substitute the filename you downloaded.
+
+```bash
+app=GridLock-0.18.0-Tutorials-x86_64.AppImage
+chmod +x "$app"
+./"$app"
+```
+
+If `libfuse.so.2` is unavailable, use `./"$app" --appimage-extract-and-run` in the same shell.
+
+When both `WAYLAND_DISPLAY` and `DISPLAY` are set, AppRun defaults to `wayland;xcb` unless you set `QT_QPA_PLATFORM`. To force X11/XWayland, run `QT_QPA_PLATFORM=xcb ./"$app"`.
+
+### Install a Debian or Ubuntu package
+
+Run the command for your architecture from the download directory.
+
+```bash
+# x86_64
+sudo apt install ./gridlock_0.18.0_amd64.deb
+
+# ARM64
+sudo apt install ./gridlock_0.18.0_arm64.deb
+```
+
+## Nix
+
+The flake supports `x86_64-linux` and `aarch64-linux`. Choose the command for your workflow.
+
+```bash
+# Run directly (full or minimal lite edition):
+nix run github:bnorthern42/GridLock
+nix run github:bnorthern42/GridLock#lite
+
+# Install in your Nix profile:
+nix profile install github:bnorthern42/GridLock
+
+# Contributor development shell from the repository root:
+nix develop
+```
+
+## Manual builds
+
+Use this section to build and test directly from a checkout. If you used the installer, you’re done. Otherwise, clone the repository with submodules as shown [above](#install-from-source) and run the commands from its root as your regular user.
+
+GridLock uses C++23 and Qt 6 Widgets. It requires no QML, Qt WebEngine, or GPU rendering. For a manual build, install the following dependencies.
+
+- **Compiler:** GCC 13+, Clang 17+, or Intel oneAPI `icpx` 2024+.
+- **Qt 6:** Core, Gui, Widgets, Network, and Concurrent. Add Test for unit tests, Svg for vector export, and Sql for offline docsets.
+- **Libraries:** Open MPI or MPICH and `tomlplusplus`. Meson can fetch the latter through `external/tomlplusplus.wrap`.
+- **Build tools:** Bazel, CMake, or Meson 1.3+. Building the bundled Qt-Advanced-Stylesheets separately also requires CMake.
+
+<details>
+<summary><strong>Manual package lists by distribution</strong></summary>
+
+These lists include optional development and packaging tools. Install your chosen build system separately if it is missing. Package names and available versions vary by release.
 
 ### Arch Linux (`pacman`)
 
@@ -166,126 +278,74 @@ export PATH="/usr/lib64/openmpi/bin:${PATH}"
 
 </details>
 
-<details>
-<summary><strong>Interactive TUI Installer, CLI Automation &amp; Nix Flake</strong></summary>
-
-### Source Installer (`scripts/install.sh` & `scripts/update.sh`)
-
-`scripts/install.sh` provides an interactive TUI wizard (`gum` / `whiptail` / pure-Bash ANSI fallback) and non-interactive flags. It installs under `$HOME/.local` without root and only invokes `sudo` when installing distro packages or writing to a system prefix.
+### Build with Bazel
 
 ```bash
-# Interactive TUI wizard:
-./scripts/install.sh --interactive
-
-# Non-interactive installs (Bazel is canonical default when --build-system is omitted or auto):
-./scripts/install.sh --yes --preset workstation --build-system bazel --prefix ~/.local
-./scripts/install.sh --yes --preset hpc --spack --without-terminal --prefix /opt/gridlock
-./scripts/install.sh --yes --preset lite --build-system cmake --without-playground --prefix ~/.local
-
-# Dry-run preview without modifying the filesystem:
-./scripts/install.sh --interactive --dry-run --no-deps
-
-# Toolchain diagnostics, replay saved upgrade, or uninstall:
-./scripts/install.sh --doctor
-./scripts/install.sh --upgrade
-./scripts/install.sh --uninstall --prefix ~/.local
-
-# Incremental git pull + rebuild + install:
-./scripts/update.sh --test
-```
-
-![GridLock interactive installer step 1 profile selection](screenshots/installer-step1-profile.png)
-
-<details>
-<summary><strong>Full <code>./scripts/install.sh</code> Interactive Menu Walkthrough</strong></summary>
-
-**Step 1/4: Select Install Profile / Preset (`Workstation Full`, `HPC Cluster`, `Headless / Minimal`)**
-
-![GridLock installer step 1 profile selection](screenshots/installer-step1-profile.png)
-
-**Step 2/4: Select Build System (`bazel` canonical, `cmake` supported, `meson` supported)**
-
-![GridLock installer step 2 build system selection with Bazel canonical](screenshots/installer-step2-build-system.png)
-
-**Step 3/4: Optional Feature Toggles (`Plugin Playground`, `qtermwidget`, `SQL`, `SVG`)**
-
-![GridLock installer step 3 optional feature toggles](screenshots/installer-step3-features.png)
-
-**Step 4/4: Select C++23 Compiler Toolchain (`auto`, `g++`, `clang++`, `mpicxx`)**
-
-![GridLock installer step 4 compiler toolchain selection](screenshots/installer-step4-compiler.png)
-
-**Installation Prefix (`~/.local` rootless, `/usr/local`, or custom path)**
-
-![GridLock installer step 5 installation prefix selection](screenshots/installer-step5-prefix.png)
-
-**Parallel Build Jobs (`nproc`)**
-
-![GridLock installer step 6 parallel build jobs input](screenshots/installer-step6-jobs.png)
-
-**Configuration Confirmation (`Proceed with installation?`)**
-
-![GridLock installer step 7 proceed confirmation dialog](screenshots/installer-step7-confirm.png)
-
-**Dry-Run Execution & Saved Config Summary (`install-config.env`)**
-
-![GridLock installer step 8 dry-run completion summary](screenshots/installer-step8-summary.png)
-
-</details>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/installer-doctor-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="screenshots/installer-doctor-light.png">
-  <img alt="GridLock Environment Doctor output" src="screenshots/installer-doctor-dark.png">
-</picture>
-
-### Nix Flake (`x86_64-linux` & `aarch64-linux`)
-
-```bash
-# Run directly (full or minimal lite edition):
-nix run github:bnorthern42/GridLock
-nix run github:bnorthern42/GridLock#lite
-
-# Imperative profile install:
-nix profile install github:bnorthern42/GridLock
-
-# Contributor development shell:
-nix develop
-```
-
-</details>
-
-<details>
-<summary><strong>Bazel Targets &amp; Configuration Details</strong></summary>
-
-Root `MODULE.bazel`, `BUILD.bazel`, `qt_moc.bzl`, and `.bazelrc` define GridLock's canonical Bzlmod build graph (`gridlock`, `libgridlock_pmpi.so`, `libgridlock_pthread.so`, `libgridlock_lua.so`, static `qtadvancedcss`, and 49 headless test targets). `.bazelrc` configures standard Fedora/Arch and Debian/Ubuntu Qt 6, LuaJIT, and OpenMPI search paths plus `QT_QPA_PLATFORM=offscreen` automatically:
-
-```bash
+# 1. Build all targets with Bazel (canonical):
 bazel build //...
-QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors
 
+# 2. Launch directly from bazel-bin:
+./bazel-bin/gridlock
+
+# 3. Run all headless offscreen test suites:
+QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors
+```
+
+<details>
+<summary><strong>Bazel targets and CI configuration</strong></summary>
+
+Root `MODULE.bazel`, `BUILD.bazel`, `qt_moc.bzl`, and `.bazelrc` define GridLock's canonical Bzlmod build graph (`gridlock`, `libgridlock_pmpi.so`, `libgridlock_pthread.so`, `libgridlock_lua.so`, static `qtadvancedcss`, and 50 headless test targets). `.bazelrc` configures standard Fedora/Arch and Debian/Ubuntu Qt 6, LuaJIT, and OpenMPI search paths plus `QT_QPA_PLATFORM=offscreen` automatically.
+
+```bash
 # Fail-fast bounded-memory CI profile:
 bazel build --config=ci //...
 QT_QPA_PLATFORM=offscreen bazel test --config=ci //... --test_output=errors
 ```
 
+Default `HOST_COPTS` include `GRIDLOCK_HAS_QT_SVG=1`, `GRIDLOCK_HAS_QT_SQL=1`, `HAVE_QTERMWIDGET6=0`, `GRIDLOCK_HAS_CAPSTONE=0`, `GRIDLOCK_HAS_LIBDW=0`, `GRIDLOCK_HAS_TREESITTER=0`, and `GRIDLOCK_HAS_LUA=0`.
+
 </details>
 
+### Build with CMake
+
+```bash
+# 1. Build the bundled Qt-Advanced-Stylesheets submodule once (if not installed system-wide):
+cmake -S external/Qt-Advanced-Stylesheets \
+      -B external/Qt-Advanced-Stylesheets/build \
+      -G Ninja -DQT_VERSION_MAJOR=6 -DCMAKE_BUILD_TYPE=Release
+ninja -C external/Qt-Advanced-Stylesheets/build
+
+# 2. Configure and compile GridLock with CMake (as normal user):
+cmake -S . -B build-cmake -G Ninja -DBUILD_TESTING=ON
+cmake --build build-cmake --parallel
+
+# 3. Launch and run headless CTest suites:
+./build-cmake/gridlock
+QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
+```
+
 <details>
-<summary><strong>CMake Options &amp; Meson Build (Supported)</strong></summary>
+<summary><strong>CMake options and individual tests</strong></summary>
 
-### CMake Cache Toggles (`CMakeLists.txt`)
+Pass these options to `cmake -S . -B build-cmake`.
 
-Optional CMake cache toggles mirror `meson_options.txt`: `-DBUILD_TESTING=ON|OFF` (or `-DGRIDLOCK_BUILD_TESTS=ON|OFF`), `-DGRIDLOCK_ENABLE_LUA=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_QTERMWIDGET=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_CAPSTONE=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_ELFUTILS=AUTO|ON|OFF`, `-DGRIDLOCK_ENABLE_TREESITTER=AUTO|ON|OFF`, and `-DGRIDLOCK_PLUGIN_PLAYGROUND=ON|OFF`.
+| Option | Values |
+| --- | --- |
+| `BUILD_TESTING` or `GRIDLOCK_BUILD_TESTS` | `ON`, `OFF` |
+| `GRIDLOCK_ENABLE_LUA`, `GRIDLOCK_ENABLE_QTERMWIDGET` | `AUTO`, `ON`, `OFF` |
+| `GRIDLOCK_ENABLE_CAPSTONE`, `GRIDLOCK_ENABLE_ELFUTILS`, `GRIDLOCK_ENABLE_TREESITTER` | `AUTO`, `ON`, `OFF` |
+| `GRIDLOCK_PLUGIN_PLAYGROUND` | `ON`, `OFF` |
+
+For example, use `-DGRIDLOCK_ENABLE_LUA=OFF` to disable Lua.
 
 ```bash
 # Run a single targeted CTest suite:
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake -R test_editor_core --output-on-failure
 ```
 
-### Meson + Ninja Build (Supported)
+</details>
 
-Meson (`meson.build`) remains fully supported for source builds and `.deb`/AppImage release packaging:
+### Build with Meson
 
 ```bash
 meson setup builddir
@@ -293,16 +353,8 @@ meson compile -C builddir
 QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 ```
 
-</details>
-
 <details>
-<summary><strong>Optional Integrations (LLNL Caliper, MPI/OpenMP, clangd, Meson Options)</strong></summary>
-
-* **LLNL Caliper (Optional Runtime Only):** `libcaliper` is **not** a build dependency in Meson, CMake, or Bazel. At runtime, GridLock injects `CALI_CONFIG` / `CALI_USE_OMPT` / optional `LD_PRELOAD` presets from **Execution Control Center -> PROFILING -> Caliper Profiler** and parses `.cali` files asynchronously via `cali-query` when present on `PATH`. See [LLNL Caliper Integration](Caliper-Integration).
-* **Debuggers, MPI & OpenMP:** Uses `gdb` (`10+`, default), `lldb-dap`, `mpirun`/`mpiexec`, `mpicxx`/`mpicc`/`mpifort`, and optional `libompd.so` (with automatic GCC `libgomp` fallback).
-* **LSP & Formatting:** Uses `clangd` / `clang-format` for C/C++ and `fortls` / `fprettify` for Fortran when installed on `PATH`.
-
-### Meson Build Options (`meson_options.txt`)
+<summary><strong>Meson options</strong></summary>
 
 | Option | Type / Default | Purpose |
 | :--- | :--- | :--- |
@@ -315,14 +367,42 @@ QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 | `-Dlua` | `feature` (`auto`) | Optional LuaJIT / Lua 5.4 scripting host plugin (`libgridlock_lua.so`). |
 | `-Dplugin_playground` | `boolean` (`false`) | Opt-in live Plugin Playground sidebar tab for Lua and C99 prototyping. |
 
+For a minimal cluster build, add these flags to `meson setup`.
+
+```text
+-Dqtermwidget=disabled -Dsql=disabled -Dsvg=disabled -Dcapstone=disabled -Dlibdw=disabled -Dlua=disabled -Dtreesitter=disabled -Dplugin_playground=false
+```
+
+</details>
+
+## Troubleshooting
+
+Start with `./scripts/install.sh --doctor` from the repository root. If the installer missed a dependency, [report it here](https://github.com/bnorthern42/GridLock/issues/new).
+
+* **Root-owned `builddir/` permission errors:** Never run `sudo meson setup` or `sudo meson compile`. If `builddir/` was previously created with `sudo`, reclaim ownership with `sudo chown -R "$USER:$USER" builddir` (or remove and re-run `meson setup builddir` as your normal user).
+* **Missing Qt 6 development packages:** Verify `pkg-config --modversion Qt6Widgets` returns `6.x`. Install `qt6-base-dev` (Ubuntu/Debian), `qt6-qtbase-devel` (Fedora), or `qt6-base` (Arch).
+* **Headless test failures (`Could not load the Qt platform plugin`):** Always run tests with `QT_QPA_PLATFORM=offscreen` (for example, `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`).
+* **Missing `qtermwidget6`:** `qtermwidget6` is optional. Pass `-Dqtermwidget=disabled` (or leave default `auto`) and GridLock automatically uses its built-in Qt 6 terminal widget.
+* **`mpicxx` / `mpirun` not found on Fedora:** Export `PATH="/usr/lib64/openmpi/bin:${PATH}"` (or run `module load mpi/openmpi-x86_64`).
+* **AppImage fails with `dlopen(): error loading libfuse.so.2`:** Run with `--appimage-extract-and-run` or `APPIMAGE_EXTRACT_AND_RUN=1`.
+
+## Reference
+
+<details>
+<summary><strong>Debuggers, profiling, and language tools</strong></summary>
+
+* **LLNL Caliper (Optional Runtime Only):** `libcaliper` is **not** a build dependency in Meson, CMake, or Bazel. At runtime, GridLock injects `CALI_CONFIG` / `CALI_USE_OMPT` / optional `LD_PRELOAD` presets from **Execution Control Center -> PROFILING -> Caliper Profiler** and parses `.cali` files asynchronously via `cali-query` when present on `PATH`. See [LLNL Caliper Integration](Caliper-Integration).
+* **Debuggers, MPI & OpenMP:** Uses `gdb` (`10+`, default), `lldb-dap`, `mpirun`/`mpiexec`, `mpicxx`/`mpicc`/`mpifort`, and optional `libompd.so` (with automatic GCC `libgomp` fallback).
+* **LSP & Formatting:** Uses `clangd` / `clang-format` for C/C++ and `fortls` / `fprettify` for Fortran when installed on `PATH`.
+
 </details>
 
 <details>
-<summary><strong>System-Wide Install, Tutorial Files &amp; Packaging Scripts</strong></summary>
+<summary><strong>Installation paths and release packaging</strong></summary>
 
 ### User-Prefix or System-Wide Install
 
-Configure and compile as your normal user first; use `sudo` **only** for `meson install` when targeting a system prefix such as `/usr/local`:
+Choose one installation prefix and start with a fresh build directory. Configure and compile as your regular user. Use `sudo` **only** for `meson install` when targeting a system prefix such as `/usr/local`:
 
 ```bash
 # User-local install (no sudo required):
@@ -343,7 +423,9 @@ sudo meson install -C builddir
 * `<prefix>/share/icons/hicolor/<size>x<size>/apps/gridlock.png`
 * `<prefix>/share/gridlock/tutorial/` (bundled C, C++, Fortran, and Assembly tutorial sources)
 
-### Building Local AppImages and `.deb` Packages
+### Building local AppImages and Debian packages
+
+Use a fresh `builddir` for Debian packaging so the install prefix is `/usr`.
 
 ```bash
 # Build both Lite and Tutorials AppImages:
@@ -360,6 +442,11 @@ meson compile -C builddir -j 2
 BUILD_JOBS=2 ./scripts/build_appimage.sh --output-dir dist
 ```
 
+</details>
+
+<details>
+<summary><strong>Tested hardware and RISC-V support</strong></summary>
+
 ### Verified Hardware Testbenches & RISC-V Policy
 
 * **`x86_64` Workstation (Brad Northern / `@bnorthern42`):** AMD Ryzen 9 5900XT CPU and AMD Radeon RX 7700 XT GPU.
@@ -368,9 +455,14 @@ BUILD_JOBS=2 ./scripts/build_appimage.sh --output-dir dist
 
 ![GridLock running natively on Orange Pi 4 Pro (aarch64) showing side-by-side C stencil source, compiled ARMv8-A disassembly, and AArch64 registers at 2x HiDPI](screenshots/arm64-armv8-disassembly.png)
 
+</details>
+
+<details>
+<summary><strong>Building tutorials manually</strong></summary>
+
 ### Compiling Tutorial Targets Manually
 
-GridLock compiles selected `tutorial/*` sources automatically on **`Run`** or **`Build`** (`Ctrl+B`). To compile all bundled tutorials manually with `-g -O0`:
+GridLock compiles selected `tutorial/*` sources automatically on **`Run`** or **`Build`** (`Ctrl+B`). To compile these examples manually with `-g -O0`:
 
 ```bash
 for prog in inspection_demo deadlock_ring collective_mismatch ghost_cell_drift \
@@ -381,13 +473,14 @@ done
 mpicc -g -O0 tutorial/deadlock_demo.c -o tutorial/deadlock_demo
 mpicc -g -O0 tutorial/mpi_mm.c        -o tutorial/mpi_mm
 mpifort -g -O0 -fopenmp tutorial/stencil_omp.f90 -o tutorial/stencil_omp
+# x86_64 only
 gcc -g -no-pie tutorial/x86_64_asm_demo.s -o tutorial/x86_64_asm_demo
 ```
 
 </details>
 
 <details>
-<summary><strong>Command-Line Options &amp; Environment Variables</strong></summary>
+<summary><strong>Command-line options and environment variables</strong></summary>
 
 ### CLI Flags (`src/main.cpp`, `src/core/utils/CliParser.cpp`)
 
@@ -416,17 +509,5 @@ gcc -g -no-pie tutorial/x86_64_asm_demo.s -o tutorial/x86_64_asm_demo
 | `GRIDLOCK_TEST_CONFIG_DIR` | Redirects `ConfigManager`'s global `config.toml` directory during isolated tests. |
 | `GRIDLOCK_MEMTRACK_SO` | Path to the heap-caller interposition `.so` injected via `LD_PRELOAD` in `MemoryProfilerWidget`. |
 | `SHELL` | Default login shell executed inside `TerminalDockWidget` (falls back to `/bin/bash`). |
-
-</details>
-
-<details>
-<summary><strong>Troubleshooting</strong></summary>
-
-* **Root-owned `builddir/` permission errors:** Never run `sudo meson setup` or `sudo meson compile`. If `builddir/` was previously created with `sudo`, reclaim ownership with `sudo chown -R "$USER:$USER" builddir` (or remove and re-run `meson setup builddir` as your normal user).
-* **Missing Qt 6 development packages:** Verify `pkg-config --modversion Qt6Widgets` returns `6.x`. Install `qt6-base-dev` (Ubuntu/Debian), `qt6-qtbase-devel` (Fedora), or `qt6-base` (Arch).
-* **Headless test failures (`Could not load the Qt platform plugin`):** Always run tests with `QT_QPA_PLATFORM=offscreen` (for example, `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`).
-* **Missing `qtermwidget6`:** `qtermwidget6` is optional. Pass `-Dqtermwidget=disabled` (or leave default `auto`) and GridLock automatically uses its built-in Qt 6 terminal widget.
-* **`mpicxx` / `mpirun` not found on Fedora:** Export `PATH="/usr/lib64/openmpi/bin:${PATH}"` (or run `module load mpi/openmpi-x86_64`).
-* **AppImage fails with `dlopen(): error loading libfuse.so.2`:** Run with `--appimage-extract-and-run` or `APPIMAGE_EXTRACT_AND_RUN=1`.
 
 </details>
