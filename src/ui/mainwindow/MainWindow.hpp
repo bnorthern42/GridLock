@@ -754,7 +754,7 @@ private:
     QComboBox* m_watchCommCombo = nullptr;
     MpiCartesianGridWidget* m_serverRackCartGrid = nullptr;
     QWidget* m_bottomToolRail = nullptr; QTabWidget* m_bottomTabs = nullptr;
-    QWidget* m_bottomTabsCorner = nullptr; QToolButton* m_bottomTabsPopOutBtn = nullptr; QToolButton* m_bottomTabsMoveBtn = nullptr;
+    QWidget* m_bottomTabsCorner = nullptr; QToolButton* m_bottomTabsPopOutBtn = nullptr;
     QLineEdit* m_programLaunchCommandEdit = nullptr; QPlainTextEdit* m_programOutputView = nullptr;
     QComboBox* m_programOutputRankFilter = nullptr;
     QVector<std::pair<int, QString>> m_programOutputLines;

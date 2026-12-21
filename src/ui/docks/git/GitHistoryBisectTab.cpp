@@ -259,15 +259,16 @@ GitHistoryBisectTab::GitHistoryBisectTab(QWidget* parent) : QWidget(parent) {
   m_reflogHost->attachToTabSlot(m_subTabs, tr("History && Reflog"));
   connect(m_graphView, &GitCommitGraphView::moveMenuRequested, this,
           [this](const QPoint& globalPos) {
-            if (m_graphHost) m_graphHost->showMoveContextMenu(globalPos, m_graphView);
+            if (m_graphHost) m_graphHost->showContextMenu(globalPos, m_graphView);
           });
   if (QTabBar* subBar = m_subTabs->tabBar()) {
     subBar->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(subBar, &QTabBar::customContextMenuRequested, this, [this, subBar](const QPoint& pos) {
-      const int idx = subBar->tabAt(pos);
+      int idx = subBar->tabAt(pos);
+      if (idx < 0) idx = subBar->currentIndex();
       DetachablePaneHost* targetHost = (idx == 0) ? m_graphHost : ((idx == 1) ? m_reflogHost : nullptr);
       if (targetHost) {
-        targetHost->showMoveContextMenu(subBar->mapToGlobal(pos), subBar);
+        targetHost->showContextMenu(subBar->mapToGlobal(pos), subBar);
       }
     });
   }

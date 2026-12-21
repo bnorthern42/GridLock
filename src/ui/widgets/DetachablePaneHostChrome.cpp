@@ -121,44 +121,64 @@ QString DetachablePaneHost::hostHeaderStyleSheet(const QString& barObjectName,
   const auto pal = core::ThemeManager::activePalette();
   const QFont uiFont = core::ThemeManager::uiFont();
   const int btnMinH = (std::max)(24, QFontMetrics(uiFont).height() + 6);
-  // Strictly %1..%9 in a single 9-arg .arg() call so QString::arg never shifts or leaves literals.
+  // Strictly %1..%8 in a single 8-arg .arg() call so QString::arg never shifts or leaves literals.
   return QStringLiteral(
              "QWidget#%1 { background-color: %3; border-bottom: 1px solid %4; }"
              "QLabel#%2 { color: %5; font-weight: 600; background: transparent; }"
              "QWidget#%1 > QToolButton[paneHostRole=\"popout\"] {"
              "  background-color: transparent; color: %5;"
              "  border: 1px solid transparent; border-radius: 4px;"
-             "  min-height: %9px; min-width: %9px; padding: 2px 4px;"
+             "  min-height: %8px; min-width: %8px; padding: 2px 4px;"
              "}"
              "QWidget#%1 > QToolButton[paneHostRole=\"popout\"]:hover {"
-             "  background-color: %7; border-color: %8;"
+             "  background-color: %6; border-color: %7;"
              "}"
              "QWidget#%1 > QToolButton[paneHostRole=\"popout\"]:pressed {"
-             "  background-color: %7; border-color: %8;"
+             "  background-color: %6; border-color: %7;"
              "}"
              "QWidget#%1 > QToolButton[paneHostRole=\"popout\"]:focus {"
-             "  border: 1.5px solid %8; outline: none;"
-             "}"
-             "QWidget#%1 > QToolButton[paneHostRole=\"move\"] {"
-             "  background-color: %6; color: %5;"
-             "  border: 1px solid %4; border-radius: 4px;"
-             "  min-height: %9px; padding: 2px 20px 2px 8px;"
-             "}"
-             "QWidget#%1 > QToolButton[paneHostRole=\"move\"]:hover {"
-             "  background-color: %7; border-color: %8;"
-             "}"
-             "QWidget#%1 > QToolButton[paneHostRole=\"move\"]:pressed,"
-             "QWidget#%1 > QToolButton[paneHostRole=\"move\"]:open {"
-             "  background-color: %7; color: %5; border-color: %8;"
-             "}"
-             "QWidget#%1 > QToolButton[paneHostRole=\"move\"]:focus {"
-             "  border: 1.5px solid %8; outline: none;"
-             "}"
-             "QWidget#%1 > QToolButton[paneHostRole=\"move\"]::menu-indicator {"
-             "  subcontrol-origin: padding; subcontrol-position: right center; right: 5px;"
+             "  border: 1.5px solid %7; outline: none;"
              "}")
       .arg(barObjectName, labelObjectName, pal.headerHex, pal.borderHex, pal.textHex,
-           pal.surfaceHex, pal.hoverHex, pal.accentHex, QString::number(btnMinH));
+           pal.hoverHex, pal.accentHex, QString::number(btnMinH));
+}
+
+QString DetachablePaneHost::contextMenuStyleSheet() {
+  const auto pal = core::ThemeManager::activePalette();
+  const QFont uiFont = core::ThemeManager::uiFont();
+  const QString uiStack = core::ThemeManager::uiFontCssStack();
+  const qreal pt = uiFont.pointSizeF() > 0.0 ? uiFont.pointSizeF() : 9.5;
+  const QString uiPtStr = QString::number(pt, 'g', 4);
+  const int itemMinH = (std::max)(22, QFontMetrics(uiFont).height() + 4);
+  // Strictly %1..%9 in a single 9-arg .arg() call so QString::arg never shifts or leaves literals.
+  return QStringLiteral(
+             "QMenu#detachablePaneContextMenu, QMenu#detachablePaneContextMenu QMenu {"
+             "  background-color: %1; color: %2; border: 1px solid %3;"
+             "  border-radius: 6px; padding: 4px; font-family: %7; font-size: %8pt;"
+             "}"
+             "QMenu#detachablePaneContextMenu::item,"
+             "QMenu#detachablePaneContextMenu QMenu::item {"
+             "  background-color: transparent; color: %2; border: none;"
+             "  border-radius: 4px; min-height: %9px; padding: 4px 24px 4px 10px;"
+             "}"
+             "QMenu#detachablePaneContextMenu::item:selected,"
+             "QMenu#detachablePaneContextMenu QMenu::item:selected {"
+             "  background-color: %4; color: %2;"
+             "}"
+             "QMenu#detachablePaneContextMenu::item:disabled,"
+             "QMenu#detachablePaneContextMenu QMenu::item:disabled {"
+             "  color: %5; background-color: transparent;"
+             "}"
+             "QMenu#detachablePaneContextMenu::separator,"
+             "QMenu#detachablePaneContextMenu QMenu::separator {"
+             "  height: 1px; background-color: %3; margin: 4px 8px;"
+             "}"
+             "QMenu#detachablePaneContextMenu::item:checked,"
+             "QMenu#detachablePaneContextMenu QMenu::item:checked {"
+             "  border-left: 2px solid %6;"
+             "}")
+      .arg(pal.surfaceHex, pal.textHex, pal.borderHex, pal.hoverHex, pal.mutedTextHex,
+           pal.accentHex, uiStack, uiPtStr, QString::number(itemMinH));
 }
 
 QToolButton* DetachablePaneHost::createPopOutToolButton(QWidget* parent,
@@ -193,50 +213,6 @@ void DetachablePaneHost::syncPopOutButtonVisuals(QToolButton* btn,
     btn->setToolTip(QObject::tr("Pop Out"));
     btn->setAccessibleName(QObject::tr("Pop Out %1").arg(paneTitle));
   }
-}
-
-QToolButton* DetachablePaneHost::createMoveToolButton(
-    QWidget* parent,
-    const QString& objectName,
-    const QString& paneTitle,
-    std::function<void(QMenu*)> menuPopulator) {
-  auto* btn = new QToolButton(parent);
-  btn->setObjectName(objectName);
-  btn->setProperty("paneHostRole", QStringLiteral("move"));
-  btn->setText(QObject::tr("Move"));
-  btn->setFont(core::ThemeManager::uiFont());
-  btn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  btn->setAutoRaise(false);
-  btn->setFocusPolicy(Qt::StrongFocus);
-  btn->setPopupMode(QToolButton::InstantPopup);
-  auto* moveMenu = new QMenu(btn);
-  QObject::connect(moveMenu, &QMenu::aboutToShow, btn,
-                   [moveMenu, pop = std::move(menuPopulator)]() {
-                     if (pop) pop(moveMenu);
-                   });
-  btn->setMenu(moveMenu);
-  syncMoveButtonVisuals(btn, paneTitle);
-  return btn;
-}
-
-void DetachablePaneHost::syncMoveButtonVisuals(QToolButton* btn, const QString& paneTitle) {
-  if (!btn) return;
-  const auto pal = core::ThemeManager::activePalette();
-  const QFont uiFont = core::ThemeManager::uiFont();
-  const int iconPx = (std::max)(13, QFontMetrics(uiFont).height() - 3);
-  btn->setFont(uiFont);
-  btn->setIconSize(QSize(iconPx, iconPx));
-  btn->setIcon(core::ThemeManager::faIcon(fa::fa_solid, fa::fa_arrows_up_down_left_right,
-                                          QColor(pal.textHex)));
-  btn->setToolTip(
-      QObject::tr("Move %1 to Bottom, Left, Right, or Pop Out / Redock").arg(paneTitle));
-  btn->setAccessibleName(QObject::tr("Move %1 to another dock area").arg(paneTitle));
-}
-
-QToolButton* DetachablePaneHost::createOwnedMoveButton(QWidget* parent,
-                                                       const QString& objectName) {
-  return createMoveToolButton(parent, objectName, m_title,
-                              [this](QMenu* menu) { populateMoveMenu(menu); });
 }
 
 void DetachablePaneHost::attachToggleButton(QToolButton* button) {
@@ -297,44 +273,65 @@ QToolButton* DetachablePaneHost::embeddedPopOutButton() const noexcept {
   return m_embeddedPopOutBtn.data();
 }
 
-QToolButton* DetachablePaneHost::embeddedMoveButton() const noexcept {
-  return m_embeddedMoveBtn.data();
-}
-
 QToolButton* DetachablePaneHost::floatingPopOutButton() const noexcept {
   return m_standalonePopOutBtn.data();
 }
 
-QToolButton* DetachablePaneHost::floatingMoveButton() const noexcept {
-  return m_standaloneMoveBtn.data();
+QMenu* DetachablePaneHost::activeContextMenu() const noexcept {
+  return m_activeContextMenu.data();
 }
 
 void DetachablePaneHost::populateMoveMenu(QMenu* menu) {
   if (!menu) return;
   menu->clear();
+  menu->setObjectName(QStringLiteral("detachablePaneContextMenu"));
+  const QFont uiFont = core::ThemeManager::uiFont();
+  menu->setFont(uiFont);
+  menu->setStyleSheet(contextMenuStyleSheet());
+
+  QMenu* moveToSub = menu->addMenu(tr("Move To"));
+  moveToSub->setObjectName(QStringLiteral("detachablePaneMoveToSubMenu"));
+  moveToSub->setFont(uiFont);
   auto addAreaAction = [&](const QString& label, PaneDockArea area) {
-    QAction* act = menu->addAction(label);
+    QAction* act = moveToSub->addAction(label);
     act->setCheckable(true);
-    act->setChecked(m_location == area);
+    const bool isCurrent = (m_location == area);
+    act->setChecked(isCurrent);
+    act->setEnabled(!isCurrent);
     connect(act, &QAction::triggered, this, [this, area]() { moveToArea(area, true); });
   };
   addAreaAction(tr("Bottom"), PaneDockArea::Bottom);
   addAreaAction(tr("Left"), PaneDockArea::Left);
   addAreaAction(tr("Right"), PaneDockArea::Right);
+
   menu->addSeparator();
 
   QAction* floatAct = menu->addAction(tr("Pop Out / Float"), this, [this]() { popOut(true); });
+  floatAct->setCheckable(true);
+  floatAct->setChecked(isFloating());
   floatAct->setEnabled(!isFloating());
 
-  QAction* redockAct = menu->addAction(tr("Redock"), this, [this]() { redock(true); });
+  QAction* redockAct = menu->addAction(tr("Redock"), this, [this]() {
+    if (isFloating()) {
+      redock(true);
+    } else if (m_location != m_homeArea) {
+      moveToArea(m_homeArea, true);
+    }
+  });
   redockAct->setEnabled(isFloating() || m_location != m_homeArea);
 }
 
-void DetachablePaneHost::showMoveContextMenu(const QPoint& globalPos, QWidget* anchorWidget) {
-  QMenu menu(anchorWidget ? anchorWidget : m_content.data());
-  QMenu* moveSub = menu.addMenu(tr("Move Pane To"));
-  populateMoveMenu(moveSub);
-  menu.exec(globalPos);
+QMenu* DetachablePaneHost::showContextMenu(const QPoint& globalPos, QWidget* anchorWidget) {
+  if (m_activeContextMenu) {
+    m_activeContextMenu->close();
+    m_activeContextMenu = nullptr;
+  }
+  auto* menu = new QMenu(anchorWidget ? anchorWidget : m_content.data());
+  menu->setAttribute(Qt::WA_DeleteOnClose, true);
+  populateMoveMenu(menu);
+  m_activeContextMenu = menu;
+  menu->popup(globalPos);
+  return menu;
 }
 
 void DetachablePaneHost::syncButtonVisuals(QToolButton* btn) const {
@@ -354,9 +351,6 @@ void DetachablePaneHost::syncAllButtons() {
   syncButtonVisuals(m_embeddedPopOutBtn.data());
   syncButtonVisuals(m_dockTitlePopOutBtn.data());
   syncButtonVisuals(m_standalonePopOutBtn.data());
-  syncMoveButtonVisuals(m_embeddedMoveBtn.data(), m_title);
-  syncMoveButtonVisuals(m_dockMoveBtn.data(), m_title);
-  syncMoveButtonVisuals(m_standaloneMoveBtn.data(), m_title);
 }
 
 void DetachablePaneHost::notifyDetachedIfChanged(bool wasFloating) {
@@ -451,6 +445,16 @@ void DetachablePaneHost::reloadStyle() {
   if (m_placeholder) {
     m_placeholder->setStyleSheet(
         QStringLiteral("QLabel#gitPanePlaceholderLabel { color: %1; }").arg(pal.mutedTextHex));
+  }
+  if (m_activeContextMenu) {
+    const QFont uiFont = core::ThemeManager::uiFont();
+    m_activeContextMenu->setFont(uiFont);
+    m_activeContextMenu->setStyleSheet(contextMenuStyleSheet());
+    for (QAction* act : m_activeContextMenu->actions()) {
+      if (act && act->menu()) {
+        act->menu()->setFont(uiFont);
+      }
+    }
   }
   if (auto* iface = detachableInterface()) {
     iface->onThemeChanged();

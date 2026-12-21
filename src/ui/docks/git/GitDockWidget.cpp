@@ -98,9 +98,10 @@ GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
       QStringLiteral("git.branches"), tr("Git Branches, Tags & Remotes"), m_branchesTab, this);
   m_branchesHost->attachToTabSlot(m_tabs, tr("Branches, Tags && Remotes"));
 
-  // Left-aligned Pop Out / Redock + Move controls right next to the Git tab strip.
+  // Left-aligned Pop Out / Redock button right next to the Git tab strip.
   m_leftCorner = new QWidget(m_tabs);
   m_leftCorner->setObjectName(QStringLiteral("gitDockLeftCorner"));
+  m_leftCorner->setContextMenuPolicy(Qt::CustomContextMenu);
   auto* leftLay = new QHBoxLayout(m_leftCorner);
   leftLay->setContentsMargins(2, 0, 2, 0);
   leftLay->setSpacing(3);
@@ -111,15 +112,13 @@ GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
       host->togglePopOut();
     }
   });
-  m_tabMoveBtn = DetachablePaneHost::createMoveToolButton(
-      m_leftCorner, QStringLiteral("gitDockMoveBtn"), tr("Active Git Pane"),
-      [this](QMenu* menu) {
-        if (DetachablePaneHost* host = paneHostForTabIndex(m_tabs ? m_tabs->currentIndex() : -1)) {
-          host->populateMoveMenu(menu);
-        }
-      });
+  connect(m_leftCorner, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+    if (DetachablePaneHost* host = paneHostForTabIndex(m_tabs ? m_tabs->currentIndex() : -1);
+        host && m_leftCorner) {
+      host->showContextMenu(m_leftCorner->mapToGlobal(pos), m_leftCorner);
+    }
+  });
   leftLay->addWidget(m_tabPopOutBtn);
-  leftLay->addWidget(m_tabMoveBtn);
   m_tabs->setCornerWidget(m_leftCorner, Qt::TopLeftCorner);
 
   for (DetachablePaneHost* h :
@@ -130,9 +129,10 @@ GitDockWidget::GitDockWidget(QWidget* parent) : QWidget(parent) {
   if (QTabBar* tb = m_tabs->tabBar()) {
     tb->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(tb, &QTabBar::customContextMenuRequested, this, [this, tb](const QPoint& pos) {
-      const int idx = tb->tabAt(pos);
+      int idx = tb->tabAt(pos);
+      if (idx < 0) idx = tb->currentIndex();
       if (DetachablePaneHost* host = paneHostForTabIndex(idx)) {
-        host->showMoveContextMenu(tb->mapToGlobal(pos), tb);
+        host->showContextMenu(tb->mapToGlobal(pos), tb);
       }
     });
   }
@@ -401,15 +401,10 @@ void GitDockWidget::syncActiveTabPopOutButton() {
   DetachablePaneHost* host = paneHostForTabIndex(m_tabs->currentIndex());
   if (!host) {
     m_tabPopOutBtn->setEnabled(false);
-    if (m_tabMoveBtn) m_tabMoveBtn->setEnabled(false);
     return;
   }
   m_tabPopOutBtn->setEnabled(true);
   DetachablePaneHost::syncPopOutButtonVisuals(m_tabPopOutBtn, host->isFloating(), host->title());
-  if (m_tabMoveBtn) {
-    m_tabMoveBtn->setEnabled(true);
-    DetachablePaneHost::syncMoveButtonVisuals(m_tabMoveBtn, host->title());
-  }
 }
 
 void GitDockWidget::registerPanesWith(GitPaneLayoutController* controller) {

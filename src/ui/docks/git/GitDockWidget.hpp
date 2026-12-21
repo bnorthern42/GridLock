@@ -69,7 +69,6 @@ class GitDockWidget final : public QWidget, public IDetachablePane {
 
   [[nodiscard]] QTabWidget* tabWidget() const noexcept { return m_tabs; }
   [[nodiscard]] QToolButton* popOutButton() const noexcept { return m_tabPopOutBtn; }
-  [[nodiscard]] QToolButton* moveButton() const noexcept { return m_tabMoveBtn; }
   [[nodiscard]] DetachablePaneHost* paneHostForTabIndex(int index) const noexcept;
   [[nodiscard]] QStackedWidget* contentStack() const noexcept { return m_stack; }
   [[nodiscard]] QListWidget* emptyStateView() const noexcept { return m_emptyStateView; }
@@ -103,7 +102,6 @@ class GitDockWidget final : public QWidget, public IDetachablePane {
   QTabWidget* m_tabs = nullptr;
   QWidget* m_leftCorner = nullptr;
   QToolButton* m_tabPopOutBtn = nullptr;
-  QToolButton* m_tabMoveBtn = nullptr;
   GitNotesTab* m_notesTab = nullptr;
   GitStagingTab* m_stagingTab = nullptr;
   GitHistoryBisectTab* m_historyTab = nullptr;

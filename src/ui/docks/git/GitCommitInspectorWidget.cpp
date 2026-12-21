@@ -342,6 +342,7 @@ GitCommitInspectorWidget::GitCommitInspectorWidget(QWidget* parent) : QWidget(pa
   // Summary bar: [Left Pop Out] "Commit <sha>: <subject>" + Info toggle
   m_summaryBar = new QFrame(this);
   m_summaryBar->setObjectName(QStringLiteral("gitCommitSummaryBar"));
+  m_summaryBar->setFocusPolicy(Qt::ClickFocus);
   m_summaryBar->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(m_summaryBar, &QFrame::customContextMenuRequested, this, [this](const QPoint& pos) {
     if (m_summaryBar) emit moveMenuRequested(m_summaryBar->mapToGlobal(pos));

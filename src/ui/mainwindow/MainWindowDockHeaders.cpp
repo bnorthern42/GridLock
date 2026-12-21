@@ -126,6 +126,8 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   if (!dock) return nullptr;
   auto* header = new CollapsibleDockHeader(dock);
   header->setObjectName(QStringLiteral("customDockHeader"));
+  header->setFocusPolicy(Qt::ClickFocus);
+  header->setAccessibleName(tr("%1 dock header").arg(titleText));
   header->setProperty("associatedDock", QVariant::fromValue(static_cast<void*>(dock)));
 
   const auto& tm = gridlock::core::ThemeManager::instance();
@@ -161,24 +163,6 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
   titleLabel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
   titleLabel->installEventFilter(this);
   hLayout->addWidget(titleLabel, 1);
-
-  const QPointer<QDockWidget> dockGuard(dock);
-  auto* moveBtn = DetachablePaneHost::createMoveToolButton(
-      header, QStringLiteral("dockMoveBtn"), titleText,
-      [this, dockGuard](QMenu* menu) {
-        if (!menu || !dockGuard) return;
-        if (auto* host = qobject_cast<DetachablePaneHost*>(
-                dockGuard->property("gl_detachable_pane_host").value<QObject*>())) {
-          host->populateMoveMenu(menu);
-          return;
-        }
-        menu->clear();
-        menu->addAction(isDockFloating(dockGuard) ? tr("Redock") : tr("Pop Out / Float"), this,
-                        [this, dockGuard]() {
-                          if (dockGuard) toggleDockFloating(dockGuard);
-                        });
-      });
-  hLayout->addWidget(moveBtn);
 
   auto* closeBtn = new QToolButton(header);
   closeBtn->setObjectName(QStringLiteral("dockCloseBtn"));
@@ -316,7 +300,8 @@ void MainWindow::ensureDockTabBarContextMenus() {
     const QPointer<QTabBar> tbGuard(tb);
     connect(tb, &QWidget::customContextMenuRequested, this, [this, tbGuard](const QPoint& pos) {
       if (!tbGuard) return;
-      const int idx = tbGuard->tabAt(pos);
+      int idx = tbGuard->tabAt(pos);
+      if (idx < 0) idx = tbGuard->currentIndex();
       if (idx < 0) return;
 
       QDockWidget* targetDock = nullptr;
@@ -342,13 +327,17 @@ void MainWindow::ensureDockTabBarContextMenus() {
       const QPointer<QDockWidget> dockGuard(targetDock);
       auto* menu = new QMenu(tbGuard);
       menu->setAttribute(Qt::WA_DeleteOnClose, true);
-      menu->addAction(tr("Float / Pop Out"), this, [this, dockGuard]() {
-        if (dockGuard) toggleDockFloating(dockGuard);
-      });
       if (auto* host = qobject_cast<DetachablePaneHost*>(
               targetDock->property("gl_detachable_pane_host").value<QObject*>())) {
-        QMenu* moveSub = menu->addMenu(tr("Move Pane To"));
-        host->populateMoveMenu(moveSub);
+        host->populateMoveMenu(menu);
+        menu->addSeparator();
+      } else {
+        menu->setObjectName(QStringLiteral("detachablePaneContextMenu"));
+        menu->setFont(gridlock::core::ThemeManager::uiFont());
+        menu->setStyleSheet(DetachablePaneHost::contextMenuStyleSheet());
+        menu->addAction(tr("Pop Out / Float"), this, [this, dockGuard]() {
+          if (dockGuard) toggleDockFloating(dockGuard);
+        });
       }
       menu->addAction(tr("Hide Tab"), this, [this, dockGuard]() {
         if (dockGuard) {

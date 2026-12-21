@@ -14,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMainWindow>
+#include <QMenu>
 #include <QPushButton>
 #include <QSizePolicy>
 #include <QSplitter>
@@ -126,6 +127,8 @@ void DetachablePaneHost::initCommon() {
 
     auto* hdr = new QWidget(this);
     hdr->setObjectName(QStringLiteral("detachablePaneEmbeddedHeader_%1").arg(cleanId));
+    hdr->setFocusPolicy(Qt::ClickFocus);
+    hdr->setAccessibleName(tr("%1 header").arg(m_title));
     hdr->setContextMenuPolicy(Qt::CustomContextMenu);
     auto* hdrLay = new QHBoxLayout(hdr);
     hdrLay->setContentsMargins(6, 3, 6, 3);
@@ -138,14 +141,10 @@ void DetachablePaneHost::initCommon() {
     auto* lbl = new QLabel(m_title, hdr);
     lbl->setObjectName(QStringLiteral("detachablePaneEmbeddedTitle_%1").arg(cleanId));
 
-    m_embeddedMoveBtn =
-        createOwnedMoveButton(hdr, QStringLiteral("detachablePaneEmbeddedMoveBtn_%1").arg(cleanId));
-
     hdrLay->addWidget(m_embeddedPopOutBtn);
     hdrLay->addWidget(lbl, 1);
-    hdrLay->addWidget(m_embeddedMoveBtn);
     connect(hdr, &QWidget::customContextMenuRequested, this, [this, hdr](const QPoint& p) {
-      showMoveContextMenu(hdr->mapToGlobal(p), hdr);
+      showContextMenu(hdr->mapToGlobal(p), hdr);
     });
     m_embeddedHeader = hdr;
     m_embeddedLayout->addWidget(hdr);
@@ -165,6 +164,10 @@ void DetachablePaneHost::initCommon() {
 
 DetachablePaneHost::~DetachablePaneHost() {
   m_destroying = true;
+  if (m_activeContextMenu) {
+    m_activeContextMenu->close();
+    delete m_activeContextMenu.data();
+  }
   if (m_managedDock) m_managedDock->removeEventFilter(this);
   if (m_location == PaneDockArea::Floating) {
     if (m_standaloneWin) persistFloatingGeometry(m_standaloneWin.data());
@@ -460,6 +463,8 @@ void DetachablePaneHost::ensureExternalDock(QMainWindow* mw) {
 
   auto* titleBar = new QWidget(dock);
   titleBar->setObjectName(QStringLiteral("gitPaneDockTitleBar"));
+  titleBar->setFocusPolicy(Qt::ClickFocus);
+  titleBar->setAccessibleName(tr("%1 dock title bar").arg(m_title));
   titleBar->setContextMenuPolicy(Qt::CustomContextMenu);
   auto* tbLay = new QHBoxLayout(titleBar);
   tbLay->setContentsMargins(6, 3, 6, 3);
@@ -472,14 +477,10 @@ void DetachablePaneHost::ensureExternalDock(QMainWindow* mw) {
   auto* titleLbl = new QLabel(m_title, titleBar);
   titleLbl->setObjectName(QStringLiteral("gitPaneDockTitleLabel"));
 
-  m_dockMoveBtn =
-      createOwnedMoveButton(titleBar, QStringLiteral("gitPaneDockMoveBtn_%1").arg(cleanId));
-
   tbLay->addWidget(m_dockTitlePopOutBtn);
   tbLay->addWidget(titleLbl, 1);
-  tbLay->addWidget(m_dockMoveBtn);
   connect(titleBar, &QWidget::customContextMenuRequested, this, [this, titleBar](const QPoint& p) {
-    showMoveContextMenu(titleBar->mapToGlobal(p), titleBar);
+    showContextMenu(titleBar->mapToGlobal(p), titleBar);
   });
   dock->setTitleBarWidget(titleBar);
   dock->setOnCloseRequested([this]() { handleExternalWindowClosed(); });
@@ -551,6 +552,8 @@ void DetachablePaneHost::ensureStandaloneFloatingWindow() {
 
   auto* hdr = new QWidget(win);
   hdr->setObjectName(QStringLiteral("gitPaneFloatingHeader"));
+  hdr->setFocusPolicy(Qt::ClickFocus);
+  hdr->setAccessibleName(tr("%1 floating header").arg(m_title));
   hdr->setContextMenuPolicy(Qt::CustomContextMenu);
   auto* hdrLay = new QHBoxLayout(hdr);
   hdrLay->setContentsMargins(6, 3, 6, 3);
@@ -563,14 +566,10 @@ void DetachablePaneHost::ensureStandaloneFloatingWindow() {
   auto* lbl = new QLabel(m_title, hdr);
   lbl->setObjectName(QStringLiteral("gitPaneFloatingTitleLabel"));
 
-  m_standaloneMoveBtn =
-      createOwnedMoveButton(hdr, QStringLiteral("gitPaneFloatingMoveBtn_%1").arg(cleanId));
-
   hdrLay->addWidget(m_standalonePopOutBtn);
   hdrLay->addWidget(lbl, 1);
-  hdrLay->addWidget(m_standaloneMoveBtn);
   connect(hdr, &QWidget::customContextMenuRequested, this, [this, hdr](const QPoint& p) {
-    showMoveContextMenu(hdr->mapToGlobal(p), hdr);
+    showContextMenu(hdr->mapToGlobal(p), hdr);
   });
   root->addWidget(hdr);
 

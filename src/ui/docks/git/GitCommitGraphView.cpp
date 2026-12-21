@@ -64,6 +64,7 @@ GitCommitGraphView::GitCommitGraphView(QWidget* parent) : QWidget(parent) {
 
   m_headerBar = new QWidget(this);
   m_headerBar->setObjectName(QStringLiteral("gitCommitGraphHeaderBar"));
+  m_headerBar->setFocusPolicy(Qt::ClickFocus);
   m_headerBar->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(m_headerBar, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
     if (m_headerBar) emit moveMenuRequested(m_headerBar->mapToGlobal(pos));
@@ -153,7 +154,7 @@ GitCommitGraphView::GitCommitGraphView(QWidget* parent) : QWidget(parent) {
   m_inspectorHost->attachToggleButton(m_inspector->popOutButton());
   connect(m_inspector, &GitCommitInspectorWidget::moveMenuRequested, this,
           [this](const QPoint& globalPos) {
-            if (m_inspectorHost) m_inspectorHost->showMoveContextMenu(globalPos, m_inspector);
+            if (m_inspectorHost) m_inspectorHost->showContextMenu(globalPos, m_inspector);
           });
 
   connect(m_workflow, &core::git::GitWorkflowService::operationFinished, this,

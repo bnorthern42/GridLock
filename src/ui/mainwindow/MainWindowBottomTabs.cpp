@@ -292,16 +292,13 @@ void MainWindow::registerManagedSidebarDock(QDockWidget* dock,
     if (auto* floatBtn = hdr->findChild<QToolButton*>(QStringLiteral("dockFloatBtn"))) {
       DetachablePaneHost::syncPopOutButtonVisuals(floatBtn, isDockFloating(dock), title);
     }
-    if (auto* moveBtn = hdr->findChild<QToolButton*>(QStringLiteral("dockMoveBtn"))) {
-      DetachablePaneHost::syncMoveButtonVisuals(moveBtn, title);
-    }
   }
   dock->setProperty("gl_detachable_pane_host", QVariant::fromValue<QObject*>(host));
   m_gitPaneLayoutController->registerPane(host);
 }
 
 void MainWindow::syncBottomTabsCornerControls() {
-  if (!m_bottomTabs || !m_bottomTabsPopOutBtn || !m_bottomTabsMoveBtn) return;
+  if (!m_bottomTabs || !m_bottomTabsPopOutBtn) return;
   QWidget* page = m_bottomTabs->currentWidget();
   DetachablePaneHost* activeHost = nullptr;
   const QList<DetachablePaneHost*> hosts =
@@ -314,14 +311,11 @@ void MainWindow::syncBottomTabsCornerControls() {
   }
   if (!activeHost) {
     m_bottomTabsPopOutBtn->setEnabled(false);
-    m_bottomTabsMoveBtn->setEnabled(false);
     return;
   }
   m_bottomTabsPopOutBtn->setEnabled(true);
-  m_bottomTabsMoveBtn->setEnabled(true);
   DetachablePaneHost::syncPopOutButtonVisuals(m_bottomTabsPopOutBtn, activeHost->isFloating(),
                                               activeHost->title());
-  DetachablePaneHost::syncMoveButtonVisuals(m_bottomTabsMoveBtn, activeHost->title());
 
   // Prevent duplicate Pop Out icons when the docked active tab already renders its own inner
   // left-aligned Pop Out button (Memory View #memPopOutBtn or Git #gitDockPopOutBtn).
@@ -341,6 +335,7 @@ void MainWindow::registerAllDetachablePanes() {
   if (m_bottomTabs && !m_bottomTabsCorner) {
     m_bottomTabsCorner = new QWidget(m_bottomTabs);
     m_bottomTabsCorner->setObjectName(QStringLiteral("bottomTabsLeftCorner"));
+    m_bottomTabsCorner->setContextMenuPolicy(Qt::CustomContextMenu);
     auto* lay = new QHBoxLayout(m_bottomTabsCorner);
     lay->setContentsMargins(3, 0, 3, 0);
     lay->setSpacing(3);
@@ -361,15 +356,14 @@ void MainWindow::registerAllDetachablePanes() {
     connect(m_bottomTabsPopOutBtn, &QToolButton::clicked, this, [resolveActiveBottomHost]() {
       if (DetachablePaneHost* h = resolveActiveBottomHost()) h->togglePopOut();
     });
-
-    m_bottomTabsMoveBtn = DetachablePaneHost::createMoveToolButton(
-        m_bottomTabsCorner, QStringLiteral("bottomTabsMoveBtn"), tr("Active Console Pane"),
-        [resolveActiveBottomHost](QMenu* menu) {
-          if (DetachablePaneHost* h = resolveActiveBottomHost()) h->populateMoveMenu(menu);
-        });
+    connect(m_bottomTabsCorner, &QWidget::customContextMenuRequested, this,
+            [this, resolveActiveBottomHost](const QPoint& pos) {
+              if (DetachablePaneHost* h = resolveActiveBottomHost(); h && m_bottomTabsCorner) {
+                h->showContextMenu(m_bottomTabsCorner->mapToGlobal(pos), m_bottomTabsCorner);
+              }
+            });
 
     lay->addWidget(m_bottomTabsPopOutBtn);
-    lay->addWidget(m_bottomTabsMoveBtn);
     m_bottomTabsCorner->setStyleSheet(DetachablePaneHost::hostHeaderStyleSheet(
         QStringLiteral("bottomTabsLeftCorner"), QStringLiteral("bottomTabsLeftCornerLabel")));
     m_bottomTabs->setCornerWidget(m_bottomTabsCorner, Qt::TopLeftCorner);
@@ -377,14 +371,15 @@ void MainWindow::registerAllDetachablePanes() {
     if (QTabBar* tb = m_bottomTabs->tabBar()) {
       tb->setContextMenuPolicy(Qt::CustomContextMenu);
       connect(tb, &QTabBar::customContextMenuRequested, this, [this, tb](const QPoint& pos) {
-        const int idx = tb->tabAt(pos);
+        int idx = tb->tabAt(pos);
+        if (idx < 0) idx = tb->currentIndex();
         if (idx < 0 || !m_bottomTabs) return;
         QWidget* page = m_bottomTabs->widget(idx);
         const QList<DetachablePaneHost*> hosts =
             findChildren<DetachablePaneHost*>(QString(), Qt::FindDirectChildrenOnly);
         for (DetachablePaneHost* h : hosts) {
           if (h && !h->isManagedDock() && h->matchesTabWidgetPage(page)) {
-            h->showMoveContextMenu(tb->mapToGlobal(pos), tb);
+            h->showContextMenu(tb->mapToGlobal(pos), tb);
             break;
           }
         }

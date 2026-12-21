@@ -76,6 +76,13 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     auto* headerBar = new QWidget(m_contentContainer);
     m_headerBar = headerBar;
     headerBar->setObjectName("cutterMemHeader");
+    headerBar->setFocusPolicy(Qt::ClickFocus);
+    headerBar->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(headerBar, &QWidget::customContextMenuRequested, this, [this, headerBar](const QPoint& pos) {
+        if (DetachablePaneHost* host = m_paneHost ? m_paneHost.data() : ensureStandalonePaneHost()) {
+            host->showContextMenu(headerBar->mapToGlobal(pos), headerBar);
+        }
+    });
     headerBar->setMinimumHeight(ctrlH + 6);
     headerBar->setMaximumHeight(QWIDGETSIZE_MAX);
     auto* topLayout = new QHBoxLayout(headerBar);

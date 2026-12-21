@@ -20,12 +20,14 @@
 #include "ui/widgets/PaneLayoutController.hpp"
 
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QDir>
 #include <QDockWidget>
 #include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLayout>
+#include <QMainWindow>
 #include <QMenu>
 #include <QPointer>
 #include <QRegularExpression>
@@ -76,6 +78,33 @@ int countVisiblePopOutButtons(QWidget* root) {
   return count;
 }
 
+int countPhysicalMoveButtons(QWidget* root) {
+  if (!root) return 0;
+  int count = 0;
+  for (QToolButton* btn : root->findChildren<QToolButton*>()) {
+    if (!btn) continue;
+    const QString role = btn->property("paneHostRole").toString();
+    const QString obj = btn->objectName();
+    if (role == QLatin1String("move") || obj.contains(QStringLiteral("MoveBtn")) ||
+        btn->text().compare(QStringLiteral("Move"), Qt::CaseInsensitive) == 0) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+QAction* findMenuActionByText(QMenu* menu, const QString& text) {
+  if (!menu) return nullptr;
+  for (QAction* act : menu->actions()) {
+    if (!act) continue;
+    if (act->text() == text) return act;
+    if (QMenu* sub = act->menu()) {
+      if (QAction* nested = findMenuActionByText(sub, text)) return nested;
+    }
+  }
+  return nullptr;
+}
+
 class SampleDetachablePane final : public QWidget, public gridlock::ui::IDetachablePane {
  public:
   explicit SampleDetachablePane(QWidget* parent = nullptr) : QWidget(parent) {
@@ -112,26 +141,75 @@ class TestGitDetachablePanes final : public QObject {
     auto restoreTheme = qScopeGuard([&tm, origTheme]() { tm.setTheme(origTheme); });
     tm.setTheme(QStringLiteral("gridlock_slate"));
 
+    QMainWindow hostMainWin;
+    hostMainWin.resize(900, 600);
     QPointer<SampleDetachablePane> sample = new SampleDetachablePane();
     gridlock::ui::DetachablePaneHost host(sample.data());
-    host.resize(640, 400);
-    host.show();
+    host.setMainWindow(&hostMainWin);
+    hostMainWin.setCentralWidget(&host);
+    hostMainWin.show();
     QApplication::processEvents();
 
-    // 1. Identity, left-side Pop Out button, and single visible popout button while docked.
+    // 1. Identity, left-side Pop Out button, zero physical Move buttons while docked.
     QCOMPARE(host.paneId(), QStringLiteral("sample.custom_pane"));
     QCOMPARE(host.title(), QStringLiteral("Sample Custom Pane"));
     QCOMPARE(countVisiblePopOutButtons(&host), 1);
+    QCOMPARE(countPhysicalMoveButtons(&host), 0);
     QVERIFY(host.embeddedPopOutButton() != nullptr);
     QCOMPARE(host.embeddedPopOutButton()->toolTip(), QStringLiteral("Pop Out"));
+    QVERIFY(!host.embeddedPopOutButton()->accessibleName().isEmpty());
 
-    // 2. Pop out: resizable floating Qt::Window, single visible Redock button, Move menu entries.
-    QVERIFY(host.popOut(false));
+    // 2. Right-click / keyboard context menu on docked header exposes Move To (Bottom/Left/Right),
+    //    Pop Out / Float, and Redock, checks/disables current area, and moves cleanly.
+    auto* embeddedHeader =
+        host.findChild<QWidget*>(QStringLiteral("detachablePaneEmbeddedHeader_sample_custom_pane"));
+    QVERIFY(embeddedHeader != nullptr);
+    QCOMPARE(embeddedHeader->contextMenuPolicy(), Qt::CustomContextMenu);
+    QContextMenuEvent kbdCtx(QContextMenuEvent::Keyboard, embeddedHeader->rect().center(),
+                             embeddedHeader->mapToGlobal(embeddedHeader->rect().center()));
+    QApplication::sendEvent(embeddedHeader, &kbdCtx);
+    QApplication::processEvents();
+    QPointer<QMenu> ctxMenu = host.activeContextMenu();
+    QVERIFY(ctxMenu != nullptr);
+    QVERIFY(findMenuActionByText(ctxMenu, QStringLiteral("Move To")) != nullptr);
+    QAction* bottomAct = findMenuActionByText(ctxMenu, QStringLiteral("Bottom"));
+    QAction* leftAct = findMenuActionByText(ctxMenu, QStringLiteral("Left"));
+    QAction* rightAct = findMenuActionByText(ctxMenu, QStringLiteral("Right"));
+    QAction* popOutAct = findMenuActionByText(ctxMenu, QStringLiteral("Pop Out / Float"));
+    QAction* redockAct = findMenuActionByText(ctxMenu, QStringLiteral("Redock"));
+    QVERIFY(bottomAct && leftAct && rightAct && popOutAct && redockAct);
+    QVERIFY(bottomAct->isChecked() && !bottomAct->isEnabled());
+    QVERIFY(!leftAct->isChecked() && leftAct->isEnabled());
+    QVERIFY(!rightAct->isChecked() && rightAct->isEnabled());
+    QVERIFY(!popOutAct->isChecked() && popOutAct->isEnabled());
+    QVERIFY(!redockAct->isEnabled());
+
+    // Trigger Move To -> Left from context menu and verify zero physical Move buttons on dock title bar.
+    leftAct->trigger();
+    QApplication::processEvents();
+    QCOMPARE(host.location(), gridlock::ui::PaneDockArea::Left);
+    QVERIFY(host.externalDockWidget() != nullptr);
+    QCOMPARE(countPhysicalMoveButtons(host.externalDockWidget()), 0);
+    QCOMPARE(countVisiblePopOutButtons(host.externalDockWidget()), 1);
+
+    // Reopen context menu on Left dock title bar and trigger Pop Out / Float.
+    QWidget* dockTitleBar = host.externalDockWidget()->titleBarWidget();
+    QVERIFY(dockTitleBar != nullptr);
+    emit dockTitleBar->customContextMenuRequested(dockTitleBar->rect().center());
+    QApplication::processEvents();
+    ctxMenu = host.activeContextMenu();
+    QVERIFY(ctxMenu != nullptr);
+    QAction* leftCheckAct = findMenuActionByText(ctxMenu, QStringLiteral("Left"));
+    QAction* floatTriggerAct = findMenuActionByText(ctxMenu, QStringLiteral("Pop Out / Float"));
+    QVERIFY(leftCheckAct && leftCheckAct->isChecked() && !leftCheckAct->isEnabled());
+    QVERIFY(floatTriggerAct && floatTriggerAct->isEnabled());
+    floatTriggerAct->trigger();
     QApplication::processEvents();
     QVERIFY(host.isFloating());
     QCOMPARE(sample->detachedEvents, 1);
     QVERIFY(sample->lastDetached);
 
+    // 3. Floating window: resizable Qt::Window, single visible Redock button, zero physical Move buttons.
     QWidget* floatWin = host.floatingHostWidget();
     QVERIFY(floatWin != nullptr);
     QVERIFY(floatWin->windowFlags().testFlag(Qt::Window));
@@ -144,42 +222,55 @@ class TestGitDetachablePanes final : public QObject {
     QApplication::processEvents();
     QCOMPARE(floatWin->size(), QSize(860, 560));
     QCOMPARE(countVisiblePopOutButtons(floatWin), 1);
+    QCOMPARE(countPhysicalMoveButtons(floatWin), 0);
     QCOMPARE(host.floatingPopOutButton()->toolTip(), QStringLiteral("Redock"));
+    QVERIFY(!host.floatingPopOutButton()->accessibleName().isEmpty());
 
-    QToolButton* moveBtn = host.floatingMoveButton();
-    QVERIFY(moveBtn && !moveBtn->icon().isNull() && moveBtn->menu() != nullptr);
-    QCOMPARE(moveBtn->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
-    QCOMPARE(moveBtn->popupMode(), QToolButton::InstantPopup);
-    emit moveBtn->menu()->aboutToShow();
-    QStringList moveLabels;
-    for (QAction* act : moveBtn->menu()->actions()) {
-      if (!act->isSeparator()) moveLabels.append(act->text());
-    }
-    for (const QString& expected : {QStringLiteral("Bottom"), QStringLiteral("Left"),
-                                    QStringLiteral("Right"), QStringLiteral("Pop Out / Float"),
-                                    QStringLiteral("Redock")}) {
-      QVERIFY2(moveLabels.contains(expected), qPrintable(expected));
-    }
+    // Open context menu on floating header, verify live Dark <-> Light QSS with zero placeholders.
+    auto* floatHdr = floatWin->findChild<QWidget*>(QStringLiteral("gitPaneFloatingHeader"));
+    QVERIFY(floatHdr != nullptr);
+    emit floatHdr->customContextMenuRequested(floatHdr->rect().center());
+    QApplication::processEvents();
+    ctxMenu = host.activeContextMenu();
+    QVERIFY(ctxMenu != nullptr);
+    QAction* floatingPopOutAct = findMenuActionByText(ctxMenu, QStringLiteral("Pop Out / Float"));
+    QAction* floatingRedockAct = findMenuActionByText(ctxMenu, QStringLiteral("Redock"));
+    QVERIFY(floatingPopOutAct && floatingPopOutAct->isChecked() && !floatingPopOutAct->isEnabled());
+    QVERIFY(floatingRedockAct && floatingRedockAct->isEnabled());
 
-    // 3. Live Dark <-> Light theme QSS refresh with zero unreplaced QString::arg placeholders.
     static const QRegularExpression kPlaceholderRe(QStringLiteral("%[0-9]"));
+    QVERIFY(!ctxMenu->styleSheet().contains(kPlaceholderRe));
     const int preThemeEvents = sample->themeEvents;
     tm.setTheme(QStringLiteral("one_light"));
     QApplication::processEvents();
     QVERIFY(sample->themeEvents > preThemeEvents);
-    for (QWidget* w : {static_cast<QWidget*>(&host), floatWin,
-                       floatWin->findChild<QWidget*>(QStringLiteral("gitPaneFloatingHeader"))}) {
+    for (QWidget* w : {static_cast<QWidget*>(&host), floatWin, floatHdr,
+                       static_cast<QWidget*>(ctxMenu.data())}) {
       if (w) QVERIFY(!w->styleSheet().contains(kPlaceholderRe));
     }
 
+    // Trigger Redock via context menu -> returns to last docked area (Left), then move back Bottom.
+    floatingRedockAct->trigger();
+    QApplication::processEvents();
+    QVERIFY(!host.isFloating());
+    QCOMPARE(host.location(), gridlock::ui::PaneDockArea::Left);
+    QCOMPARE(sample->detachedEvents, 2);
+    QVERIFY(!sample->lastDetached);
+    QVERIFY(host.moveToArea(gridlock::ui::PaneDockArea::Bottom, false));
+
     // 4. Closing floating window auto-redocks without destroying the hosted widget.
+    QVERIFY(host.popOut(false));
+    QApplication::processEvents();
+    floatWin = host.floatingHostWidget();
+    QVERIFY(floatWin != nullptr);
     (void)floatWin->close();
     QApplication::processEvents();
     QVERIFY(!sample.isNull());
     QVERIFY(!host.isFloating());
-    QCOMPARE(sample->detachedEvents, 2);
+    QCOMPARE(sample->detachedEvents, 4);
     QVERIFY(!sample->lastDetached);
     QVERIFY(host.isAncestorOf(sample.data()));
+    hostMainWin.takeCentralWidget();
   }
 
   void testMainWindowSingleButtonAntiDuplicationAndLuaLoop() {
@@ -218,6 +309,7 @@ class TestGitDetachablePanes final : public QObject {
     auto* bottomPopBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomTabsPopOutBtn"));
     QVERIFY(bottomTabs && bottomPopBtn);
     QVERIFY(bottomPopBtn->isVisibleTo(bottomTabs));
+    QCOMPARE(countPhysicalMoveButtons(&mw), 0);
 
     // Docked MemView hides #bottomTabsPopOutBtn so only #memPopOutBtn is visible; popping out hides #memPopOutBtn.
     mw.openMemoryView();
@@ -237,6 +329,7 @@ class TestGitDetachablePanes final : public QObject {
     // Docked GitCommitInspectorWidget & sidebar QDockWidget left-side button placement.
     auto* gitDock = mw.gitDockWidget();
     QVERIFY(gitDock != nullptr);
+    QCOMPARE(countPhysicalMoveButtons(gitDock), 0);
     gitDock->openHistoryTab();
     QApplication::processEvents();
     auto* graphView = gitDock->historyTab()->graphView();

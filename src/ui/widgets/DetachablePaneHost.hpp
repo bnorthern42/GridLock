@@ -110,25 +110,21 @@ class DetachablePaneHost final : public QWidget {
   /** @brief Updates a Pop Out / Redock QToolButton's FA7 vector icon, tooltip, and accessible name. */
   static void syncPopOutButtonVisuals(QToolButton* btn, bool floating, const QString& paneTitle);
 
-  /** @brief Creates a compact ThemeManager-styled Move dropdown button with dynamic menu callback. */
-  [[nodiscard]] static QToolButton* createMoveToolButton(
-      QWidget* parent,
-      const QString& objectName,
-      const QString& paneTitle,
-      std::function<void(QMenu*)> menuPopulator);
-
-  /** @brief Updates a Move dropdown QToolButton's FA7 vector icon and tooltip. */
-  static void syncMoveButtonVisuals(QToolButton* btn, const QString& paneTitle);
-
-  /** @brief Builds a scoped header stylesheet (%1..%9 single-pass) for detachable chrome bars. */
+  /** @brief Builds a scoped header stylesheet (%1..%8 single-pass) for detachable chrome bars. */
   [[nodiscard]] static QString hostHeaderStyleSheet(const QString& barObjectName,
                                                     const QString& labelObjectName);
 
-  /** @brief Populates a Move menu with Bottom, Left, Right, Pop Out / Float, and Redock entries. */
+  /** @brief Builds a scoped ThemeManager stylesheet (%1..%9 single-pass) for pane context menus. */
+  [[nodiscard]] static QString contextMenuStyleSheet();
+
+  /** @brief Populates a context menu with Move To (Bottom/Left/Right), Pop Out / Float, and Redock. */
   void populateMoveMenu(QMenu* menu);
 
-  /** @brief Shows the "Move Pane To" context menu at global coordinates @p globalPos. */
-  void showMoveContextMenu(const QPoint& globalPos, QWidget* anchorWidget = nullptr);
+  /** @brief Shows the styled pane context menu at global coordinates @p globalPos (non-blocking). */
+  QMenu* showContextMenu(const QPoint& globalPos, QWidget* anchorWidget = nullptr);
+
+  /** @brief Returns the currently open context menu, if any. */
+  [[nodiscard]] QMenu* activeContextMenu() const noexcept;
 
   [[nodiscard]] QString paneId() const { return m_paneId; }
   [[nodiscard]] QString title() const { return m_title; }
@@ -143,9 +139,7 @@ class DetachablePaneHost final : public QWidget {
   [[nodiscard]] QWidget* floatingHostWidget() const noexcept;
   [[nodiscard]] QDockWidget* externalDockWidget() const noexcept;
   [[nodiscard]] QToolButton* embeddedPopOutButton() const noexcept;
-  [[nodiscard]] QToolButton* embeddedMoveButton() const noexcept;
   [[nodiscard]] QToolButton* floatingPopOutButton() const noexcept;
-  [[nodiscard]] QToolButton* floatingMoveButton() const noexcept;
 
   /** @brief Notifies this host when an externally managed QDockWidget changed floating/area state. */
   void notifyManagedDockStateChanged(PaneDockArea newArea);
@@ -183,7 +177,6 @@ class DetachablePaneHost final : public QWidget {
   [[nodiscard]] QWidget* ensureContentWidget();
   [[nodiscard]] QMainWindow* resolveMainWindow() const;
   [[nodiscard]] QSize effectivePreferredFloatingSize() const;
-  [[nodiscard]] QToolButton* createOwnedMoveButton(QWidget* parent, const QString& objectName);
   void applyResizableBounds(QWidget* hostWidget) const;
   void ensurePlaceholderWidget();
   void swapHomeToPlaceholder();
@@ -216,7 +209,6 @@ class DetachablePaneHost final : public QWidget {
   QVBoxLayout* m_embeddedLayout = nullptr;
   QPointer<QWidget> m_embeddedHeader;
   QPointer<QToolButton> m_embeddedPopOutBtn;
-  QPointer<QToolButton> m_embeddedMoveBtn;
 
   QPointer<QTabWidget> m_homeTabs;
   QString m_homeTabLabel;
@@ -230,10 +222,9 @@ class DetachablePaneHost final : public QWidget {
 
   QPointer<QDockWidget> m_externalDock;
   QPointer<QToolButton> m_dockTitlePopOutBtn;
-  QPointer<QToolButton> m_dockMoveBtn;
   QPointer<QWidget> m_standaloneWin;
   QPointer<QToolButton> m_standalonePopOutBtn;
-  QPointer<QToolButton> m_standaloneMoveBtn;
+  QPointer<QMenu> m_activeContextMenu;
   QVector<QPointer<QToolButton>> m_attachedButtons;
 
   PaneDockArea m_location = PaneDockArea::Bottom;
