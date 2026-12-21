@@ -65,9 +65,13 @@ GridLock provides a dedicated **Caliper Report** viewer (`CaliperReportWidget`) 
    - Double-click any `*.cali` file to open it directly in **Caliper Report**.
    - Right-click any `*.cali` file to choose **Open in Caliper Report (cali-query)** or **Run cali-query in Terminal**.
 
-![Tools menu showing Open Caliper Report (.cali) action (dark theme; right-edge shortcut labels clipped)](screenshots/caliper-menu-dark.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-menu-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-menu-light.png">
+  <img alt="Tools menu showing Open Caliper Report (.cali) action and keyboard shortcuts" src="screenshots/caliper-menu-dark.png">
+</picture>
 
-*Top-level **Tools** menu entry for opening `.cali` reports directly. Showing the single dark-theme capture until both a light-theme recapture and wider right-margin capture are available.*
+*Top-level **Tools** menu entry for opening `.cali` reports directly.*
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-file-context-dark.png">
