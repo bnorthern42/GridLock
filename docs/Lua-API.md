@@ -1,6 +1,6 @@
 # GridLock Lua 5.1 / LuaJIT `gl.*` API Hub
 
-GridLock ships an optional Tier-2 scripting host (`plugins/gridlock_lua/libgridlock_lua.so`, configured via `-Dlua=auto|enabled|disabled` / `-DGRIDLOCK_ENABLE_LUA=AUTO|ON|OFF`) compiled strictly against the pure-C99 `v2.x` ABI. Core `gridlock` has zero `liblua` dependency.
+GridLock ships an optional Tier-2 scripting host (`plugins/gridlock_lua/libgridlock_lua.so`, configured via `-Dlua=auto|enabled|disabled` / `-DGRIDLOCK_ENABLE_LUA=AUTO|ON|OFF`) compiled strictly against the pure-C99 `v2.x` ABI. When Lua is enabled in CMake or Meson, core `gridlock` also links Lua/LuaJIT for its separate `InitLuaLoader` (`gridlock.*` API); `--no-init-lua` skips only the core loader, not `libgridlock_lua.so`. Place `gl.*`-only scripts under `<config-dir>/plugins/<name>/init.lua` (in a trusted isolated profile for testing) so the core loader does not evaluate them.
 
 See also: [Plugin API Hub](Plugin-API-Hub) · [C99 ABI Reference](Plugin-C99-ABI) · [C++23 Plugin Guide](Plugin-CPP23-API) · [Global `init.lua` Configuration](Init-Lua) · [Using Plugins](Plugins)
 
@@ -24,7 +24,7 @@ See also: [Plugin API Hub](Plugin-API-Hub) · [C99 ABI Reference](Plugin-C99-ABI
 - **Offline LuaRocks (Zero Networking):** Prepends `<config-dir>/lua/?.lua`, `<config-dir>/data/luarocks/share/lua/<abi>/?.lua`, and `<config-dir>/data/luarocks/lib/lua/<abi>/?.so` (matching `5.1` for LuaJIT or `5.4` for PUC Lua) and runs `pcall(require, "luarocks.loader")`.
 - **Instruction-Count Watchdog:** Every `lua_pcall` runs under a `1,000,000`-instruction `lua_sethook` timeout guard so infinite loops never freeze the IDE.
 - **Untrusted Workspace Sandbox:** Workspace `.gridlock/init.lua` scripts execute in a restricted environment stripping `os.execute`, `os.remove`, `os.rename`, `io.popen`, and `package.loadlib` unless the workspace is explicitly trusted.
-- **Hot Reload:** Run **`Reload Lua Configuration`** (`lua.reload_init`) from the Command Palette (`Ctrl+Shift+P`), or iterate live in the `PLAYGROUND` sidebar (`Ctrl+Shift+R`).
+- **Hot Reload:** Run **`Reload Lua Configuration`** (`lua.reload_init`) from the Command Palette (`Ctrl+Shift+P`), or iterate live in the `PLAYGROUND` sidebar (`Ctrl+Alt+Shift+R`; `Ctrl+Shift+R` is reserved for Redock).
 
 ---
 

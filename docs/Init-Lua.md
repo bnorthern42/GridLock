@@ -263,19 +263,28 @@ To keep startup safe and deterministic:
 - Every execution runs inside a protected call (`lua_pcall`) guarded by an instruction-count and wall-clock watchdog (`1500 ms` / `2,000,000` instructions by default; LuaJIT JIT compilation is disabled inside the `init.lua` VM so tight loops like `while true do end` abort deterministically).
 - A syntax error, runtime error, or watchdog abort **never** crashes or blocks GridLock from starting. The full Lua error and stack traceback are written to `GridlockLog` (`init.lua` category), printed to the UI console (`[init.lua] Error: ...`), and summarized in the status bar.
 
-### Safe Mode (`--no-init-lua`)
+### Two Separate `init.lua` Environments
 
-If a broken `init.lua` causes unwanted settings or keybindings, start GridLock with `--no-init-lua` to skip loading `<global_config_dir>/init.lua` entirely:
+GridLock has two distinct Lua consumers that can both read `<global_config_dir>/init.lua`:
+
+1. **Core `InitLuaLoader` (built into `gridlock` when Lua is linked in CMake/Meson):** Exposes `gridlock.*` configuration helpers (`gridlock.theme`, `gridlock.settings`, `gridlock.snippets`, `gridlock.keymap`, `gridlock.plugin`) inside a restricted VM stripping `os`, `io`, `debug`, `dofile`, and `loadfile`.
+2. **Optional Tier-2 plugin host (`libgridlock_lua.so`):** When installed under `<global_config_dir>/plugins/`, `LuaVmRuntime` independently executes `<global_config_dir>/init.lua` (plus `<global_config_dir>/plugins/<name>/init.lua` and workspace `.gridlock/init.lua` / `.gridlock/plugins/<name>/init.lua`) exposing `gl.*` APIs.
+
+**Important:** Place `gl.*`-only plugin scripts inside `<global_config_dir>/plugins/<name>/init.lua` (using a trusted isolated `--config-dir` profile during testing) so the core `InitLuaLoader` does not attempt to run them.
+
+### Safe Mode (`--no-init-lua`) and Recovery
+
+`--no-init-lua` skips **only** the core `InitLuaLoader`. If `libgridlock_lua.so` is installed, it still runs `<global_config_dir>/init.lua` when the plugin host initializes.
 
 ```bash
+# Skip the core InitLuaLoader:
 gridlock --no-init-lua
-```
 
-You can also test a separate configuration directory without touching your personal setup:
-
-```bash
+# Test or recover cleanly in an isolated profile without loading personal plugins:
 gridlock --config-dir /tmp/gridlock-test-config
 ```
+
+To recover from a broken `<global_config_dir>/init.lua` when `libgridlock_lua.so` is installed, start with `--config-dir <empty-dir>` or rename `<global_config_dir>/init.lua` before launching GridLock.
 
 ### Live Reloading (`Reload init.lua`)
 

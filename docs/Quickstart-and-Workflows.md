@@ -36,8 +36,8 @@ This guide covers the five main workflows in GridLock (`v0.18.0`): local MPI deb
 
 ### Creating or Configuring a Workspace Project
 
-* **`File -> New Project...` (`Ctrl+Shift+N`):** Single-screen split-pane dialog (`1040x760`) that scaffolds ready-to-debug HPC workspaces (`MPI C++23`, `MPI C17`, `MPI + OpenMP Hybrid`, `Fortran MPI`, `Import Existing Source Tree`, and `Existing Binary / Slurm Target`) across `CMake` (`CMAKE_EXPORT_COMPILE_COMMANDS ON`), `Meson`, `Makefile`, or `Single-File` compilation. Synthesizes `<BaseLocation>/<ProjectName>` live, probes host compilers/debuggers, configures MPI launcher dialect (`Auto`, `OpenMPI`, `MPICH / Hydra`, `Custom`), rank count (`-np` spinbox with one-click `2` / `4` / `8` / `16` / `32` presets), and topology/binding flags in a collapsible drawer, writes `.gridlock/settings.toml` and `.gridlock/workspace.toml`, opens the primary source file with a starter breakpoint, and leaves the workspace ready to build and debug with `F5`.
-* **`File -> Project Settings`:** Edits `Target Binary`, per-target `Program Arguments`, `Working Directory`, `MPI Ranks (-np)` (`1..1024`), and extra `MPI Args` for the current workspace.
+* **`File -> New Project...` (`Ctrl+Shift+N`):** Single-screen split-pane dialog (`1040x760`) that scaffolds ready-to-debug HPC workspaces (`MPI C++23`, `MPI C17`, `MPI + OpenMP Hybrid`, `Fortran MPI`, `x86-64 Assembly`, `ARM64 / AArch64 Assembly`, `Custom` global TOML/Lua templates, `Import Existing Source Tree`, and `Existing Binary / Slurm Target`) across `CMake` (`CMAKE_EXPORT_COMPILE_COMMANDS ON`), `Meson`, `Makefile`, or `Single-File` compilation. Synthesizes `<BaseLocation>/<ProjectName>` live, probes host compilers/debuggers, configures MPI launcher dialect (`Auto`, `OpenMPI`, `MPICH / Hydra`, `Custom`), rank count (`-np` spinbox with one-click `2` / `4` / `8` / `16` / `32` presets), and topology/binding flags in a collapsible drawer, writes `.gridlock/settings.toml` and `.gridlock/workspace.toml`, opens the primary source file with a starter breakpoint, and leaves the workspace ready to build and debug with `F5`.
+* **`File -> Project Settings`:** Edits `Target Binary`, per-target `Program Arguments`, `Working Directory`, `MPI Ranks (-np)` (toolbar, analyzers, and PMPI shared-memory buffer enforce a single-host cap of `256` ranks), and extra `MPI Args` for the current workspace.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/new_project_dialog-dark.png">
@@ -53,23 +53,19 @@ When switching between multiple bug scenarios on the same repository (for exampl
 2. Choose **File -> Session Snapshots -> Save Named Snapshot...**, enter a snapshot name (letters, digits, `.`, `_`, or `-`, such as `halo_drift_r3`), and press **OK**.
 3. To switch profiles later, open **File -> Session Snapshots** and click any saved profile name to restore all breakpoints, watches, graph roots, rank count, and target launch configuration together, or pass `--session <name>` on the command line at startup.
 
-### Launch and Attach From the Command Line
+### Launch Options From the Command Line
 
-Automate scripted test runs, core dump triage, and remote attaches directly from your terminal:
+Pass target paths, rank counts, and named session snapshots directly from your terminal:
 
 ```bash
 # Restore a named workspace snapshot at 16 ranks and pass inferior flags cleanly
 gridlock --session halo_drift_r3 --ranks 16 ./build/solver -- --steps 200 --cfl 0.45
-
-# Attach directly to a running local PID on startup
-gridlock --attach 48219 ./build/solver
-
-# Connect to a remote gdbserver or qemu-user stub and inspect a core dump
-gridlock --remote localhost:1234 ./build-arm64/solver
-gridlock --core ./core.48219 ./build/solver
 ```
 
-All automation flags are validated up front (`--ranks` / `-np` in `1..4096`, positive `--attach` PIDs, `host:port` endpoints with ports `1..65535`, readable `--core` files, and path-safe `--session` names). See [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference) for the complete flag table.
+> [!NOTE]
+> **CLI Flags vs. Active Session Limits:** Interactive `--ranks` / `-np` accepts `1..4096` during argument parsing, but the toolbar spin box, analyzers, and PMPI shared-memory buffer clamp the effective single-host limit to **`256`**. Headless `--batch` and `--mcp-stdio` modes reject values outside `1..256` immediately at parse time. In the current release, `--attach <pid>`, `--remote <host:port>`, and `--core <file>` are validated and display a status-bar message at startup rather than automatically attaching or loading a core dump; use **File -> Attach to Process...** (`Ctrl+Alt+P`) to attach to a running local PID or remote `gdbserver` endpoint.
+
+See [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference) for the complete flag table.
 
 ---
 
@@ -98,15 +94,12 @@ All sibling ranks belonging to the same job appear under an expandable **`MPI Jo
 1. Start your target in an external terminal (for example, `mpirun -np 4 ./wave_solver` or a hung MPI job).
 2. Press **`Ctrl+Alt+P`** in GridLock.
 3. Check the top of the dialog for the **`kernel.yama.ptrace_scope`** banner:
-   * On many Linux distributions, `/proc/sys/kernel/yama/ptrace_scope` defaults to `1`, which blocks non-parent `ptrace` attaches with `EPERM`.
-   * Click **`Copy sysctl Fix`** and run the copied command in a root-capable shell:
-     ```bash
-     echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope
-     ```
-   * Alternatively, grant `CAP_SYS_PTRACE` directly to your local `gdb` binary (`sudo setcap cap_sys_ptrace=eip /usr/bin/gdb`) or set `kernel.yama.ptrace_scope = 0` in `/etc/sysctl.d/10-ptrace.conf`.
+   * On many Linux distributions, `/proc/sys/kernel/yama/ptrace_scope` defaults to `1` (or higher), which restricts attaching to non-child processes (`EPERM`). See [Linux Yama LSM documentation](https://docs.kernel.org/admin-guide/LSM/Yama.html) for policy semantics.
+   * **Preferred approach:** Launch the target directly from GridLock (`F5` / **Run**) so it starts as a child of the debugger without modifying host security policy.
+   * **Attaching to an existing job:** Do not change host-wide `ptrace` sysctls or add `CAP_SYS_PTRACE` to a shared `/usr/bin/gdb` binary as routine troubleshooting. On shared workstations or HPC clusters, ask your system or cluster administrator which attach method is permitted by site policy.
 
 > [!WARNING]
-> When `kernel.yama.ptrace_scope` is `1` (or `2`), GridLock's `process_vm_readv` direct memory reader and `gdb -p <pid>` attach calls fail with `EPERM` on external MPI jobs started from a separate terminal until one of the permissions above is granted.
+> When `kernel.yama.ptrace_scope` is `1` (or `2`), `process_vm_readv` direct memory reads and `gdb -p <pid>` attaches to external processes fail with `EPERM`. Prefer launching targets under GridLock when possible, and escalate external attach requirements to your cluster administrator.
 4. Filter the list using the **`Filter:`** box (matches PID, rank label, binary name, command line, or MPI job tag) and click **`Refresh`** if you started the process after opening the dialog.
 5. Select what to attach:
    * **Entire MPI Job**: Click the top-level **`MPI Job (N ranks)`** row to select all child rank PIDs in world-rank order.
@@ -213,5 +206,5 @@ Prototype Lua (`gl.*`) and C99 (`v2.0` ABI) extensions without modifying your pe
    ./builddir/gridlock --config-dir /tmp/gl-sandbox
    ```
 2. Open the **`PLAYGROUND`** tab in the left sidebar (`FILES | SYMBOLS | STRINGS | PLAYGROUND`) and pick a starter template or **`Blank Scratchpad (Lua)`** / **`Blank Plugin (C99)`**.
-3. Press **`Ctrl+Shift+R`** (or click **`Run / Reload`**) to execute immediately, open floating `Qt::Tool` 2D canvas popups (`gl.ui.create_canvas`), and inspect live GDB/MI data (`gl.dbg.read_register`, `gl.dbg.read_memory`).
+3. Press **`Ctrl+Alt+Shift+R`** (or click **`Run / Reload`**) to execute immediately, open floating `Qt::Tool` 2D canvas popups (`gl.ui.create_canvas`), and inspect live GDB/MI data (`gl.dbg.read_register`, `gl.dbg.read_memory`). (`Ctrl+Shift+R` is reserved for **View -> Redock All Floating Panels**.)
 4. Press **`Ctrl+S`** (or **`Save File...`**) to export your script to disk, or click **`Unload`** to tear down all playground panels, timers, and keymaps cleanly. See the [Plugin API Hub](Plugin-API-Hub) for full C99, C++23, and Lua references.

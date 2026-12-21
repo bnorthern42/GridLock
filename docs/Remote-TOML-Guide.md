@@ -144,7 +144,11 @@ scp dev@compute01.lab.internal:/scratch/dev/solver/build/solver /home/dev/solver
 ```
 
 #### Step 3: Start `gdbserver` Over an SSH Local Port Forward
-Start `gdbserver --multi` on the remote host and forward local port `2345` to the remote host's `127.0.0.1:2345` so you never need to expose debugger ports on the network interface:
+
+> [!WARNING]
+> **`gdbserver` has no built-in authentication or encryption**, and per the [GNU `gdbserver` manual](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Server.html), it may ignore the host part of a `host:port` argument and listen on all interfaces. Before launching `gdbserver`, confirm host firewall rules or network isolation restrict reachability to trusted hosts, and verify the actual listening socket (for example, `ss -lntp`). **SSH local port forwarding (`-L`) alone does not close or restrict the remote listening port.**
+
+Start `gdbserver --multi` on the remote host (only when port reachability is restricted by firewall or isolated network) and tunnel local port `2345` over SSH:
 
 ```bash
 ssh -L 2345:127.0.0.1:2345 dev@compute01.lab.internal \
@@ -191,6 +195,10 @@ GridLock supports two complementary Slurm workflows:
 2. **Manual / Existing Allocation + `remote.toml` Preset (shown below):** Ideal when your cluster uses custom launchers, interactive `salloc` sessions, or pre-existing job scripts.
 
 #### Step 1: Launch Ranks Under Per-Rank `gdbserver` Inside Slurm
+
+> [!WARNING]
+> **`gdbserver` provides zero built-in authentication or encryption** and may bind on all interfaces (`0.0.0.0:${PORT}` below, matching GridLock's generated Slurm wrapper). Run this only inside an isolated cluster compute network or behind strict host firewalling that blocks untrusted clients. Confirm the active listener and firewall policy before starting; SSH `-L` forwarding does not close the compute-node port.
+
 Create a Slurm job script `debug_mpi.sbatch`:
 
 ```bash
@@ -211,7 +219,7 @@ module load gcc/13 openmpi/5 gdb
 # source /opt/spack/share/spack/setup-env.sh
 # spack env activate my_solver_env
 
-BASE_PORT=2345
+export BASE_PORT=2345
 srun bash -c '
   RANK=${SLURM_PROCID:-0}
   PORT=$((BASE_PORT + RANK))
@@ -406,8 +414,8 @@ When finished, cleanly close the master SSH socket with `ssh -O exit hpc-login`.
 | Symptom | Root Cause | Fix |
 | :--- | :--- | :--- |
 | **GridLock shows `[ASM STEP]` / disassembly instead of `.cpp`/`.s` source** | The DWARF `DW_AT_comp_dir` path compiled on the remote cluster does not match your local filesystem path. | Check the remote compile directory (`readelf --debug-dump=info <symbol_binary> \| grep -m3 DW_AT_comp_dir`) and add `{ from = "<remote_dir>", to = "<local_dir>" }` under `[paths] substitute` in `remote.toml` (or in `Preferences -> Debugger -> Source Path Mappings`). |
-| **`Connection refused` or attach timeout on compute nodes** | Compute-node firewall blocks inbound TCP ports from login/workstation subnets, or `gdbserver` bound to `127.0.0.1` instead of `0.0.0.0`. | Use SSH `-L` port forwarding (Tutorial 3) so traffic tunnels over port `22`, or bind `gdbserver` to `0.0.0.0:<port>` on an open cluster debug subnet. Also check `Attach Retry Timeout` (`2..120 s`, default `15 s`) under `Preferences -> HPC / Cluster`. |
-| **`ptrace: Operation not permitted` (`EPERM`) when attaching to remote PIDs** | Remote Linux host enforces `/proc/sys/kernel/yama/ptrace_scope = 1` (or `2`). | Launch the process directly under `gdbserver` instead of `--attach`, or ask your administrator / run `echo 0 \| sudo tee /proc/sys/kernel/yama/ptrace_scope` on dedicated test nodes. |
+| **`Connection refused` or attach timeout on compute nodes** | Compute-node firewall blocks inbound TCP ports from login/workstation subnets, or `gdbserver` is not reachable on the expected interface. | Confirm network/firewall policy restricts access to trusted debug hosts, check the actual listening socket (`ss -lntp`), and use SSH `-L` port forwarding (Tutorial 3) over port `22`. Note that SSH forwarding alone does not close the remote port, and `gdbserver` has no built-in security (and may ignore the host portion of a bind argument). Also check `Attach Retry Timeout` (`2..120 s`, default `15 s`) under `Preferences -> HPC / Cluster`. |
+| **`ptrace: Operation not permitted` (`EPERM`) when attaching to remote PIDs** | Remote Linux host enforces `/proc/sys/kernel/yama/ptrace_scope = 1` (or `2`). | Launch the process directly under `gdbserver` instead of `--attach` (preferred). Do not change host-wide `ptrace` sysctls or add capabilities to shared `gdb` binaries; ask your cluster administrator for permitted attach policy. See [Linux Yama LSM documentation](https://docs.kernel.org/admin-guide/LSM/Yama.html). |
 | **`Architecture rejected target-supplied description` or garbled registers** | Local `gdb_binary` was compiled only for host `x86_64` while the remote target is `AArch64`, `ARM`, or `RISC-V`. | Set `gdb_binary = "gdb-multiarch"` (Debian/Ubuntu) or the target cross-GDB (`aarch64-linux-gnu-gdb`, `riscv64-unknown-elf-gdb`) in `[target]`. |
 | **Restarting the target disconnects the stub** | `protocol_mode = "remote"` terminates `gdbserver` once the inferior exits. | Launch `gdbserver --multi` on the remote host and set `protocol_mode = "extended-remote"` in `remote.toml`. |
 | **Validation fails with `Invalid target.endpoints`** | Missing `:port`, whitespace in hostname, port outside `1..65535`, inverted range (`end < start`), or range exceeding `1025` ports. | Use valid `host:port`, `host:start..end`, or string-array entries (for example `endpoints = ["node01:2345..2348", "node02:2349..2352"]`). |

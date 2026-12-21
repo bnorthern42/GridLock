@@ -22,7 +22,10 @@ On most Linux distributions, `scripts/install.sh` installs the required dependen
 
 ### Bazel
 
-Use Bazel to match the project’s development and CI builds. The installer defaults to Bazel if you omit `--build-system` or set it to `auto`.
+> [!IMPORTANT]
+> **Prerequisite:** Install **Bazelisk** or **Bazel** on `PATH` before running the Bazel installer path (the installer does not download Bazel automatically).
+
+Use Bazel to match the project’s development and CI builds. In `auto` mode, `scripts/install.sh` checks `BUILD.bazel` first, then `CMakeLists.txt`, then `meson.build` (even though older `--help` text says `auto -> meson`). Note that Bazel compiles fixed targets (`//:gridlock`, `//:libgridlock_pmpi.so`, `//:libgridlock_pthread.so`, `//:libgridlock_lua.so`) using `HOST_COPTS` in `BUILD.bazel`, which do not map to `--preset lite` feature toggles; use CMake or Meson when you want Lite feature exclusions.
 
 ```bash
 ./scripts/install.sh --yes --preset workstation --build-system bazel --prefix ~/.local
@@ -65,7 +68,7 @@ To choose a profile, compiler, optional features, install directory, and paralle
 | --- | --- |
 | `workstation` | Standard desktop setup with MPI/OpenMP debugging, Git, refactoring, offline documentation, and SVG export. Lua and the external terminal are optional. |
 | `hpc` | Cluster installations with MPI, OpenMP, Slurm, and remote debugging. The installer detects optional desktop libraries. Use `--spack` for a Spack environment. |
-| `lite` | Minimal workstations and containers. Omits the external terminal, SQL docsets, SVG export, Lua, and Plugin Playground. The built-in terminal remains available. |
+| `lite` | Minimal workstations and containers. With **CMake** or **Meson**, omits the external terminal, SQL docsets, SVG export, Lua, and Plugin Playground (the built-in Qt 6 terminal remains available). Bazel builds fixed `HOST_COPTS` targets and does not apply Lite toggles. |
 
 On memory-constrained systems such as a 6 GB ARM64 board, start with two parallel jobs. For manual builds, use `--jobs=2` with Bazel or `-j 2` with `cmake --build` or `meson compile`.
 
@@ -142,13 +145,15 @@ Run the command you need from the repository root.
 # Check your toolchain
 ./scripts/install.sh --doctor
 
-# Upgrade using the saved configuration
-./scripts/install.sh --upgrade
+# Identify saved settings (build-cmake/install-config.env or builddir/install-config.env;
+# Bazel installs do not save install-config.env automatically), pull updates, then replay:
+git pull --ff-only
+./scripts/install.sh --upgrade --build-dir build-cmake   # or builddir for Meson
 
 # Remove the user-local installation
 ./scripts/install.sh --uninstall --prefix ~/.local
 
-# Incremental git pull + rebuild + install:
+# Incremental git pull + rebuild + install (Meson-only; manages builddir/ with Ninja):
 ./scripts/update.sh --test
 ```
 
@@ -221,12 +226,11 @@ nix develop
 
 Use this section to build and test directly from a checkout. If you used the installer, you’re done. Otherwise, clone the repository with submodules as shown [above](#install-from-source) and run the commands from its root as your regular user.
 
-GridLock uses C++23 and Qt 6 Widgets. It requires no QML, Qt WebEngine, or GPU rendering. For a manual build, install the following dependencies.
+GridLock uses C++23 and Qt 6 Widgets. It requires no QML, Qt WebEngine, or GPU rendering. Dependencies are grouped by role:
 
-- **Compiler:** GCC 13+, Clang 17+, or Intel oneAPI `icpx` 2024+.
-- **Qt 6:** Core, Gui, Widgets, Network, and Concurrent. Add Test for unit tests, Svg for vector export, and Sql for offline docsets.
-- **Libraries:** Open MPI or MPICH and `tomlplusplus`. Meson can fetch the latter through `external/tomlplusplus.wrap`.
-- **Build tools:** Bazel, CMake, or Meson 1.3+. Building the bundled Qt-Advanced-Stylesheets separately also requires CMake.
+- **Required (core IDE):** GCC 13+, Clang 17+, or Intel oneAPI `icpx` 2024+; Qt 6 (`Core`, `Gui`, `Widgets`, `Network`, and `Concurrent`); `tomlplusplus` (system `pkg-config`, bundled `external/tomlplusplus-3.4.0` in CMake, or `external/tomlplusplus.wrap` in Meson); and your chosen build tool (**Bazel/Bazelisk**, **CMake >= 3.25** plus **Ninja** for the `-G Ninja` commands below, or **Meson >= 1.3.0**). Building bundled `Qt-Advanced-Stylesheets` separately also requires CMake and Ninja.
+- **Optional (IDE features):** Qt 6 `Svg` (vector export), Qt 6 `Sql` (offline Dash/Zeal docsets), Qt 6 `Test` (unit tests), `qtermwidget6` (install separately if desired; otherwise GridLock uses its built-in Qt 6 fallback terminal), `Capstone`, `elfutils` `libdw`, `Tree-sitter`, and `LuaJIT` / `Lua 5.4` (linked into core for `InitLuaLoader` in CMake/Meson and built into the separate `libgridlock_lua.so` plugin host).
+- **Workload / MPI sidecar:** Open MPI or MPICH C development headers (optional at build time; needed to compile `libgridlock_pmpi.so` and run MPI targets), plus `gdb` / `lldb-dap`.
 
 <details>
 <summary><strong>Manual package lists by distribution</strong></summary>
@@ -249,8 +253,8 @@ sudo pacman -S --needed \
 sudo apt update
 sudo apt install -y \
   build-essential g++ gfortran clang clangd cmake meson ninja-build pkg-config git \
-  qt6-base-dev qt6-base-dev-tools qt6-svg-dev qt6-tools-dev qt6-tools-dev-tools \
-  qt6-wayland qt6-wayland-dev libqt6sql6-sqlite libqtermwidget6-dev \
+  qt6-base-dev qt6-base-dev-tools qt6-tools-dev qt6-tools-dev-tools \
+  qt6-wayland qt6-wayland-dev libqt6svg6-dev libqt6sql6-sqlite \
   libsqlite3-dev libluajit-5.1-dev openmpi-bin libopenmpi-dev \
   gdb gdb-multiarch lldb llvm binutils elfutils \
   libcapstone-dev libdw-dev libelf-dev libhwloc-dev \
@@ -258,7 +262,7 @@ sudo apt install -y \
 ```
 
 > [!NOTE]
-> On **Debian Bookworm (`aarch64`)**, `qt6-svg-dev` may be named `libqt6svg6-dev`, and Meson `>= 1.3.0` can be installed in a Python virtualenv if the distro package is older. If `libqtermwidget6-dev` is unavailable, GridLock automatically falls back to its built-in Qt 6 terminal widget.
+> On **Debian Bookworm (`aarch64`)**, install `libqt6svg6-dev` (some Ubuntu/Trixie repos also provide `qt6-svg-dev`), and install Meson `>= 1.3.0` in a Python virtualenv if the distro package is older. `qtermwidget6` (`libqtermwidget6-dev`) is optional and omitted from the required command above; install it separately with `sudo apt install -y libqtermwidget6-dev` if available, or let GridLock fall back to its built-in Qt 6 terminal widget.
 
 ### Fedora 40+ / Ultramarine / RHEL (`dnf`)
 
@@ -332,6 +336,7 @@ Pass these options to `cmake -S . -B build-cmake`.
 | Option | Values |
 | --- | --- |
 | `BUILD_TESTING` or `GRIDLOCK_BUILD_TESTS` | `ON`, `OFF` |
+| `GRIDLOCK_ENABLE_SVG`, `GRIDLOCK_ENABLE_SQL` | `AUTO`, `ON`, `OFF` |
 | `GRIDLOCK_ENABLE_LUA`, `GRIDLOCK_ENABLE_QTERMWIDGET` | `AUTO`, `ON`, `OFF` |
 | `GRIDLOCK_ENABLE_CAPSTONE`, `GRIDLOCK_ENABLE_ELFUTILS`, `GRIDLOCK_ENABLE_TREESITTER` | `AUTO`, `ON`, `OFF` |
 | `GRIDLOCK_PLUGIN_PLAYGROUND` | `ON`, `OFF` |
@@ -425,21 +430,29 @@ sudo meson install -C builddir
 
 ### Building local AppImages and Debian packages
 
-Use a fresh `builddir` for Debian packaging so the install prefix is `/usr`.
+> [!WARNING]
+> `scripts/build_appimage.sh` defaults `BUILD_DIR` to `builddir`, deletes `AppDir` and any existing `GridLock-*.AppImage` files in `OUTPUT_DIR`, and runs `meson setup` automatically if `BUILD_DIR` does not exist. Always use fresh, separate build and output directories for AppImage and `.deb` packaging so neither step reuses a stale prefix or overwrites earlier artifacts.
 
 ```bash
-# Build both Lite and Tutorials AppImages:
-bash scripts/build_appimage.sh --output-dir dist
+# 1. Build Lite and Tutorials AppImages in dedicated directories:
+BUILD_DIR=build-appimage bash scripts/build_appimage.sh --output-dir dist-appimage
 
-# Build Debian / Ubuntu .deb package (+ .sha256):
-meson setup builddir --prefix=/usr --buildtype=release -Dlua=auto -Dplugin_playground=false
-meson compile -C builddir
-./scripts/build_deb.sh --build-dir builddir --out-dir dist
+# 2. Build Debian / Ubuntu .deb package (+ .sha256) with prefix /usr:
+meson setup build-deb --prefix=/usr --buildtype=release -Dlua=auto -Dplugin_playground=false
+meson compile -C build-deb
+./scripts/build_deb.sh --build-dir build-deb --out-dir dist-deb
+```
 
-# Native ARM64 (6 GB SBCs):
-meson compile -C builddir -j 2
-./scripts/build_deb.sh --build-dir builddir --out-dir dist
-BUILD_JOBS=2 ./scripts/build_appimage.sh --output-dir dist
+For native **ARM64 (6 GB SBCs)**, cap parallelism to two jobs in fresh directories:
+
+```bash
+# ARM64 .deb:
+meson setup build-deb-arm64 --prefix=/usr --buildtype=release -Dlua=auto -Dplugin_playground=false
+meson compile -C build-deb-arm64 -j 2
+./scripts/build_deb.sh --build-dir build-deb-arm64 --out-dir dist-deb-arm64
+
+# ARM64 AppImages:
+BUILD_DIR=build-appimage-arm64 BUILD_JOBS=2 bash scripts/build_appimage.sh --output-dir dist-appimage-arm64
 ```
 
 </details>
@@ -490,8 +503,8 @@ gcc -g -no-pie tutorial/x86_64_asm_demo.s -o tutorial/x86_64_asm_demo
 | `--config-dir <path>` | Isolates `config.toml`, `plugins/`, and `init.lua` to `<path>` without touching `~/.config/gridlock`. |
 | `-h`, `--help`, `--help-all` | Prints GridLock CLI options (or GridLock + Qt 6 options) and exits `0`. |
 | `[target] [-- <args...>]` | Loads `[target]` (ELF binary, source file, or workspace directory) with target-scoped `<args...>`. |
-| `--ranks <N>` / `-np <N>` | Sets the initial MPI rank count (`1..256`) at startup. |
-| `--attach <pid>` / `--remote <host:port>` / `--core <file>` | Attaches to a local PID, connects to `gdbserver`/`qemu-user`, or opens a core dump. |
+| `--ranks <N>` / `-np <N>` | Parses `1..4096` interactively (clamped to `256` by toolbar/analyzers/PMPI SHM); headless `--batch`/`--mcp-stdio` reject values outside `1..256` at parse time. |
+| `--attach <pid>` / `--remote <host:port>` / `--core <file>` | Validated and shown as a startup status-bar message only (no automatic attach/connect/core load; use **File -> Attach to Process...**). |
 | `--session <name>` | Restores `.gridlock/sessions/<name>.toml` on startup. |
 | `--export-mi-trace <file>` | Captures a sanitized GDB/MI3 session transcript to `<file>`. |
 | `--verify-plugin <path>` | Runs headless `PluginVerifier::verifyBinary(<path>)` (`0` pass, `1` fail). |

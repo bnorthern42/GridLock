@@ -1,6 +1,6 @@
-# GridLock C99 Plugin ABI v2.0 Reference
+# GridLock C99 Plugin ABI v2.1 Reference
 
-Every GridLock native plugin targets the pure-C99 ABI defined in `include/gridlock/plugin_api.h` (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`, entry symbol `gridlock_plugin_init`). No Qt6 headers or C++ standard library symbols are required.
+Every GridLock native plugin targets the pure-C99 ABI defined in `include/gridlock/plugin_api.h` (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020001u`, `GRIDLOCK_PLUGIN_ABI_MAJOR = 2u`, `GRIDLOCK_PLUGIN_ABI_MINOR = 1u`, entry symbol `gridlock_plugin_init`). No Qt 6 headers or C++ standard library symbols are required. Host loaders accept any `MAJOR == 2` descriptor whose `struct_size` satisfies versioned bounds checks.
 
 ---
 
@@ -8,7 +8,7 @@ Every GridLock native plugin targets the pure-C99 ABI defined in `include/gridlo
 
 ```c
 #define GRIDLOCK_PLUGIN_ABI_MAJOR 2u
-#define GRIDLOCK_PLUGIN_ABI_MINOR 0u
+#define GRIDLOCK_PLUGIN_ABI_MINOR 1u
 #define GRIDLOCK_PLUGIN_API_VERSION \
   GRIDLOCK_MAKE_API_VERSION(GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR)
 #define GRIDLOCK_PLUGIN_INIT_SYMBOL "gridlock_plugin_init"
@@ -67,7 +67,7 @@ Every descriptor passed *into* a sub-table (`gridlock_command_desc_t`, `gridlock
 
 ## 2. Sub-Table Function Reference
 
-All calls pass `host->host_ctx` as the first argument and return `GridLockStatus` (`GRIDLOCK_OK = 0`, `GRIDLOCK_ERR_INVALID_ARG = -1`, `GRIDLOCK_ERR_ABI_MISMATCH = -2`, `GRIDLOCK_ERR_BUFFER_TOO_SMALL = -3`, `GRIDLOCK_ERR_NOT_STOPPED = -4`, `GRIDLOCK_ERR_INVALID_RANK = -5`, `GRIDLOCK_ERR_EVAL_FAILED = -6`, `GRIDLOCK_ERR_MEMORY_READ_FAILED = -7`, `GRIDLOCK_ERR_UNSUPPORTED = -8`, `GRIDLOCK_ERR_TIMEOUT = -9`, `GRIDLOCK_ERR_CANCELLED = -10`, `GRIDLOCK_ERR_NOT_FOUND = -11`).
+All calls pass `host->host_ctx` as the first argument. Except for `alloc_bytes` (returns `void*`) and `free_bytes` (returns `void`), calls return `GridLockStatus` (`GRIDLOCK_OK = 0`, `GRIDLOCK_ERR_INVALID_ARG = -1`, `GRIDLOCK_ERR_ABI_MISMATCH = -2`, `GRIDLOCK_ERR_BUFFER_TOO_SMALL = -3`, `GRIDLOCK_ERR_NOT_STOPPED = -4`, `GRIDLOCK_ERR_INVALID_RANK = -5`, `GRIDLOCK_ERR_EVAL_FAILED = -6`, `GRIDLOCK_ERR_MEMORY_READ_FAILED = -7`, `GRIDLOCK_ERR_UNSUPPORTED = -8`, `GRIDLOCK_ERR_TIMEOUT = -9`, `GRIDLOCK_ERR_CANCELLED = -10`, `GRIDLOCK_ERR_NOT_FOUND = -11`, `GRIDLOCK_ERR_PERMISSION_DENIED = -12`, `GRIDLOCK_ERR_READ_ONLY = -13`).
 
 ### `host->core` (`include/gridlock/plugin_core_api.h`)
 - `alloc_bytes(host_ctx, num_bytes)` / `free_bytes(host_ctx, ptr)` - Tracked host heap allocation; `gridlock --verify-plugin` fails if `outstandingAllocBytes() != 0` after `shutdown()`.
@@ -120,9 +120,9 @@ All calls pass `host->host_ctx` as the first argument and return `GridLockStatus
 
 | Category | Calling Thread Rules | Callback Delivery Thread |
 | :--- | :--- | :--- |
-| **`host->core` (`alloc_bytes`, `free_bytes`, `log_message`)** | Thread-safe from any thread (`std::atomic` / queued signal). | `defer_fn` always fires on the **Qt GUI thread**. |
-| **`host->ui`, `host->buf`, `host->keymap`, `host->autocmd`, `host->marks_regs`, `host->diag`** | Safe from the GUI thread or worker threads (host marshals UI mutations via `QMetaObject::invokeMethod`). | All command, keymap, autocmd, prompt, canvas click, and canvas key callbacks fire on the **Qt GUI thread**. |
-| **`host->dbg` (`send_mi_async`, `eval_expr`, `read_memory`, `write_memory`)** | Safe from GUI or worker threads; never call blocking `eval_expr` / `read_memory` from inside `shutdown()`. | `send_mi_async` replies marshal onto the **Qt GUI thread**; cancelled safely if the plugin unloads before GDB replies. |
+| **`host->core` (`alloc_bytes`, `free_bytes`, `log_message`, `defer_fn`)** | Per `include/gridlock/plugin_api.h`, default to the **Qt GUI thread** unless a specific sub-table documents otherwise. | `defer_fn` always fires on the **Qt GUI thread**. |
+| **`host->ui`, `host->buf`, `host->keymap`, `host->autocmd`, `host->marks_regs`, `host->diag`** | **Must be called on the Qt GUI thread** (per `plugin_api.h`, `plugin_ui_api.h`, and `plugin_buf_api.h`). | All command, keymap, autocmd, prompt, canvas click, and canvas key callbacks fire on the **Qt GUI thread**. |
+| **`host->dbg` (`send_mi_async`, `eval_expr`, `read_memory`, `write_memory`)** | Invoke on the **Qt GUI thread** unless a specific function explicitly permits worker threads; never call blocking `eval_expr` / `read_memory` from inside `shutdown()`. | `send_mi_async` replies marshal onto the **Qt GUI thread**; cancelled safely if the plugin unloads before GDB replies. |
 | **Shutdown Lockout** | Once `shutdown` begins, `PluginBindingContext::shuttingDown` is set (`memory_order_release`). | Late UI/registration/debugger calls return `GRIDLOCK_ERR_UNSUPPORTED` or `GRIDLOCK_ERR_NOT_STOPPED`. Release all `alloc_bytes` pointers before `shutdown` returns. |
 
 ### Symbol-Hiding Linker Version Script (`plugin.map`)
@@ -208,12 +208,12 @@ QT_QPA_PLATFORM=offscreen ./builddir/gridlock --verify-plugin ./libhello_c99.so
 
 ---
 
-## MCP Extension Sub-Table (`plugin_mcp_api.h`, ABI v2.0 `0x00020000u`)
+## MCP Extension Sub-Table (`plugin_mcp_api.h`, ABI v2.1 `0x00020001u`)
 
-GridLock exposes `const gridlock_mcp_api_t *mcp;` on `gridlock_host_api_t` (defined in `include/gridlock/plugin_mcp_api.h`) while keeping `GRIDLOCK_PLUGIN_API_VERSION == 0x00020000u` (`v2.0`):
+GridLock exposes `const gridlock_mcp_api_t *mcp;` on `gridlock_host_api_t` (defined in `include/gridlock/plugin_mcp_api.h`) while keeping `GRIDLOCK_PLUGIN_ABI_MAJOR == 2u` (current minor `1u`, `GRIDLOCK_PLUGIN_API_VERSION == 0x00020001u`):
 
-- **12 Reserved Slots Per Vtable:** `gridlock_host_api_t`, `gridlock_plugin_descriptor_t`, every sub-vtable (`gridlock_core_api_t`, `gridlock_buf_api_t`, `gridlock_keymap_api_t`, `gridlock_autocmd_api_t`, `gridlock_dbg_api_t`, `gridlock_ui_api_t`, `gridlock_marks_regs_api_t`, `gridlock_diag_api_t`, `gridlock_mcp_api_t`), and the MCP spec structs (`gridlock_mcp_tool_spec_t`, `gridlock_mcp_resource_spec_t`) each provide `uint32_t struct_size` as their first field and `12` zero-initialized trailing `void *_reserved[12]` pointer slots for forward compatibility without bumping ABI `v2.0`. Always zero-initialize specs (`{0}`) and set `spec.struct_size = sizeof(spec)`.
+- **12 Reserved Slots Per Vtable:** `gridlock_host_api_t`, `gridlock_plugin_descriptor_t`, every sub-vtable (`gridlock_core_api_t`, `gridlock_buf_api_t`, `gridlock_keymap_api_t`, `gridlock_autocmd_api_t`, `gridlock_dbg_api_t`, `gridlock_ui_api_t`, `gridlock_marks_regs_api_t`, `gridlock_diag_api_t`, `gridlock_mcp_api_t`), and the MCP spec structs (`gridlock_mcp_tool_spec_t`, `gridlock_mcp_resource_spec_t`) each provide `uint32_t struct_size` as their first field and `12` zero-initialized trailing `void *_reserved[12]` pointer slots for forward compatibility across ABI `v2.x`. Always zero-initialize specs (`{0}`) and set `spec.struct_size = sizeof(spec)`.
 - **Automatic Namespace & Ownership:** Tools are prefixed as `plugin.<plugin_id>.<name>` and resources as `gridlock://plugin/<plugin_id>/<uri_suffix>`. Attempts to shadow core MCP tools/resources or exceed `32` tools / `32` resources per plugin are rejected, serialized responses are capped at `256 KiB`, callbacks always execute on the Qt main thread, and all entries unregister automatically when the plugin unloads, disables, or hot-reloads.
 - **Read-Only vs. Read-Write Gating:** Tools with `read_only == 0` require MCP Read-Write mode (`--mcp-allow-write` or **Preferences -> Debugger -> Allow Mutating MCP Tools**).
-- **LP64 Zero-Implicit-Padding Layout (`v0.17`):** Every C99 ABI v2.0 vtable, descriptor, and record struct uses fixed-width integer types (`int32_t` / `uint32_t` / `GridLockStatus`), explicit `reserved_flags` / `_pad` fields at alignment boundaries, and compile-time LP64 `sizeof` / `offsetof` `static_assert` locks (e.g., `gridlock_draw_cmd_t` fits in a single 64-byte cache line; `gridlock_mcp_tool_spec_t` is 128 bytes). Always zero-initialize structs (`{0}`) and set `struct_size = sizeof(*s)` rather than relying on positional aggregate field order.
+- **LP64 Zero-Implicit-Padding Layout (`v0.17+`):** Every C99 ABI `v2.x` vtable, descriptor, and record struct uses fixed-width integer types (`int32_t` / `uint32_t` / `GridLockStatus`), explicit `reserved_flags` / `_pad` fields at alignment boundaries, and compile-time LP64 `sizeof` / `offsetof` `static_assert` locks (e.g., `gridlock_draw_cmd_t` fits in a single 64-byte cache line; `gridlock_mcp_tool_spec_t` is 128 bytes). Always zero-initialize structs (`{0}`) and set `struct_size = sizeof(*s)` rather than relying on positional aggregate field order.
 - **Upgrading GridLock (One-Click Local Recompile & Reload):** Whenever you upgrade GridLock, open **Preferences -> Plugins** and click **Reload / Recompile** to rebuild local C99 plugin sources (`.c` -> `.so`) against the current `include/gridlock/` headers and hot-reload all C99 and Lua plugins.

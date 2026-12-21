@@ -1,6 +1,6 @@
 # Developer Architecture and Testing
 
-GridLock is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt6 and Meson (`>= 1.3.0`), with modular translation units kept under 500 lines (hard repository ceiling `< 800` lines) and per-subdirectory architectural `README.md` guides across `src/`, `tests/`, and `scripts/`. For GridLock's required C++23 language/library idioms and Qt 6 ownership, threading, and HiDPI layout invariants, see the companion [C++23 Concepts & Qt 6 Developer Reference](Cpp23-and-Qt6-Developer-Reference).
+GridLock is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt 6 Widgets with **Bazel** (`BUILD.bazel`) as the primary CI and developer test runner, **CMake** (`CMakeLists.txt`) as the first-class end-user build system, and **Meson** (`meson.build`, `>= 1.3.0`) supported for builds and packaging. Every `.h`, `.hpp`, `.c`, and `.cpp` file under `include/`, `src/`, `plugins/`, and `tests/` must remain strictly under **950 lines** (see `agent.md` and `AGENTS.md`). For GridLock's required C++23 language/library idioms and Qt 6 ownership, threading, and HiDPI layout invariants, see the companion [C++23 Concepts & Qt 6 Developer Reference](Cpp23-and-Qt6-Developer-Reference).
 
 ---
 
@@ -8,10 +8,12 @@ GridLock is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt6 and Meson (`>= 
 
 ```text
 GridLock/
-├── meson.build                     # Build definition: gridlock, optional gridlock_lua & gridlock_pmpi, tutorials, and 63 test suites
+├── BUILD.bazel                     # Canonical CI/dev build definition (use bazel query for live test targets)
+├── CMakeLists.txt                  # First-class end-user CMake build definition (>= 3.25)
+├── meson.build                     # Supported Meson build & packaging definition (use meson test --list)
 ├── meson_options.txt               # Build options (-Dtreesitter, -Dlua, -Dplugin_playground, -Dcapstone, -Dlibdw, etc.)
-├── agent.md                        # Architectural invariants, Graphify workflow, and < 800-line style rules
-├── include/gridlock/               # Pure-C99 Plugin ABI v2.0 headers (plugin_api.h + 7 modular sub-table headers)
+├── agent.md                        # Architectural invariants, build rules, and < 950-line ceiling
+├── include/gridlock/               # Pure-C99 Plugin ABI v2.1 headers (plugin_api.h + sub-table headers)
 ├── plugins/
 │   ├── gridlock_lua/               # Optional Tier-2 Lua / LuaJIT scripting host (libgridlock_lua.so, zero core linkage)
 │   └── examples/                   # Reference v2.0 C99 (sparse_matrix_viz) & Lua (mpi_workflow_lua) plugins
@@ -22,7 +24,7 @@ GridLock/
 ├── resources/                      # Qt .qrc bundles (icons, Nerd Font glyphs, base stylesheets)
 ├── scripts/                        # init_plugin.lua, build_deb.sh, prepare_mkdocs_from_wiki.py, build_appimage.sh, capture_ui.sh
 ├── tutorial/                       # 14 bundled C, C++, and Fortran MPI/OpenMP tutorial targets
-├── tests/                          # 63 QtTest suites (editor/, ui/, dap/, hpc/, core/) + Python unittest suite (scripts/)
+├── tests/                          # QtTest suites (editor/, ui/, dap/, hpc/, core/) + Python unittest suite (scripts/)
 └── src/
     ├── main.cpp                    # CLI fast-path (--verify-plugin, --snapshot, --config-dir), Wayland/QPA setup
     ├── RankState.hpp               # Per-rank execution, frame, watch, and register telemetry model
@@ -65,16 +67,16 @@ GridLock/
 | Flag / Argument | Mode | Description |
 | :--- | :---: | :--- |
 | `[target] [-- <args...>]` *(or `--args <args...>`)* | Interactive / Headless | Opens an ELF binary, source file, or workspace directory and records `<args...>` as inferior program arguments. |
-| `--ranks <N>` / `-np <N>` | Interactive / Headless | Pre-populates the MPI rank count (`1..256`) at startup. |
-| `--attach <pid>` | Interactive | Attaches directly to a running local process `<pid>` at startup. |
-| `--remote <host:port>` | Interactive | Connects directly to a `gdbserver` or `qemu-user -g` remote stub at startup. |
-| `--core <file>` | Interactive | Loads a post-mortem core dump `<file>` alongside `[target]`. |
+| `--ranks <N>` / `-np <N>` | Interactive / Headless | Parses `1..4096` interactively (clamped to `256` by the toolbar, analyzers, and PMPI SHM buffer); headless `--batch`/`--mcp-stdio` reject values outside `1..256` at parse time. |
+| `--attach <pid>` | Interactive | Validates `<pid>` (`> 0`) and displays a startup status-bar message (does not attach automatically; use **File -> Attach to Process...**). |
+| `--remote <host:port>` | Interactive | Validates `<host:port>` (`1..65535`) and displays a startup status-bar message (does not connect automatically; use **File -> Attach to Process...**). |
+| `--core <file>` | Interactive | Validates readable `<file>` and displays a startup status-bar message (does not load the core dump automatically). |
 | `--session <name>` | Interactive | Loads the named session snapshot `.gridlock/sessions/<name>.toml` on launch. |
 | `--config-dir <path>` | Interactive / Headless | Overrides the configuration root (`--config-dir` > `GRIDLOCK_CONFIG_DIR` > `GRIDLOCK_TEST_CONFIG_DIR` > `~/.config/gridlock`), isolating `config.toml`, `plugins/`, and `init.lua`. |
 | `--export-mi-trace <file>` | Interactive / Headless | Captures and writes a sanitized GDB/MI3 session transcript to `<file>` for reproducible bug reports. |
 | `--headless` | Offscreen (`offscreen` QPA) | Runs GridLock without requiring an X11 or Wayland display server. |
 | `--snapshot <file.png>` | Offscreen (`offscreen` QPA) | Renders the workspace window headlessly and exports a PNG screenshot to `<file.png>`. |
-| `--verify-plugin <path>` | Headless Sandbox (`QCoreApplication`) | Runs `PluginVerifier::verifyBinary(<path>)` in an isolated sandbox (symbol hygiene, ABI v2.0 `0x00020000u` headers, command/visualizer validation, dry-run lifecycle, and leak check), exiting `0` on `[PASS]` or `1` on `[FAIL]`. |
+| `--verify-plugin <path>` | Headless (`QCoreApplication`) | Runs `PluginVerifier::verifyBinary(<path>)` with a mock 2-rank session (symbol hygiene, ABI `v2.x` major `2` + `struct_size`, command/visualizer validation, dry-run lifecycle, and leak check), exiting `0` on `[PASS]` or `1` on `[FAIL]`. **Loads native code in-process; verify trusted binaries only.** |
 | `--test-mode` | Automated Runner | Executes `GridLockAutomationRunner` against the supplied positional target. |
 | `--verbose` | Any | Enables verbose diagnostic logging on stderr and console streams. |
 
@@ -137,7 +139,7 @@ GridLock's source and disassembly editor stack uses zero `QPlainTextEdit`, `QTex
    * Speaks JSON-RPC 2.0 (`Content-Length` framing) to `lldb-dap` (or `lldb-vscode`), mapping 0-based `rankId` to 1-based DAP `threadId`, supporting `launch`, `attach`, `setBreakpoints` (`condition`, `hitCondition`, `logMessage`), `dataBreakpointInfo` / `setDataBreakpoints`, `stackTrace`, `scopes`, `variables`, `evaluate`, `readMemory` (with `NativeMemoryReader` fast path for reads `> 1024` doubles), and `stepBack` / `reverseContinue`.
 
 > [!WARNING]
-> **Coordinator & Translation-Unit Invariants (`agent.md`)**: Disassembly and register queries must never run until a `*stopped` record (with valid thread/frame context) has been parsed, and every `.hpp`/`.cpp` file under `src/`, `include/`, `plugins/`, and `tests/` must remain strictly under `800` lines (targeting `< 500` lines per module).
+> **Coordinator & Translation-Unit Invariants (`agent.md`):** Disassembly and register queries must never run until a `*stopped` record (with valid thread/frame context) has been parsed, and every `.h`/`.hpp`/`.c`/`.cpp` file under `src/`, `include/`, `plugins/`, and `tests/` must remain strictly under **950 lines**. Always register added/moved/removed source files in all three build systems (`BUILD.bazel`, `CMakeLists.txt`, and `meson.build`).
 
 ### Startup Performance, QSS Disk Cache & Knowledge Graph
 
@@ -148,12 +150,12 @@ GridLock's source and disassembly editor stack uses zero `QPlainTextEdit`, `QTex
 > [!NOTE]
 > `graphify-out/` is a local AST knowledge-graph cache ignored in `.gitignore`. Refresh it locally after adding, moving, or splitting source files via `graphify update . --force`.
 
-### Modular C99 Plugin ABI v2.0 (`include/gridlock/plugin_api.h`)
+### Modular C99 Plugin ABI v2.1 (`include/gridlock/plugin_api.h`)
 
-GridLock exposes a zero-core-linkage pure-C99 binary interface (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`, entry symbol `gridlock_plugin_init`) across 8 modular sub-tables (`core`, `buf`, `keymap`, `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`) with first-class authoring support for **C99**, **C++23**, and the optional **Lua / LuaJIT** scripting host (`plugins/gridlock_lua/`):
-* [Plugins (User Guide)](Plugins): Installing `.so` plugins and `init.lua` scripts, `--config-dir` sandboxing, multi-forge Git installation, `plugins.toml` + `plugins-lock.toml` sync, live **Hot-Reload Now**, workspace `SHA-256` trust approval, and `gridlock --verify-plugin <path>`.
+GridLock exposes a pure-C99 binary interface (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020001u`, `MAJOR == 2`, `MINOR == 1`, entry symbol `gridlock_plugin_init`) across 9 sub-tables (`core`, `buf`, `keymap`, `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`, `mcp`) with authoring support for **C99**, **C++23**, and the optional **Lua / LuaJIT** scripting host (`plugins/gridlock_lua/`):
+* [Plugins (User Guide)](Plugins): Installing `.so` plugins and `init.lua` scripts, `--config-dir` isolation, multi-forge Git installation, `plugins.toml` + `plugins-lock.toml` sync, live **Hot-Reload Now**, workspace `SHA-256` trust approval, and `gridlock --verify-plugin <path>`.
 * [Plugin Architecture, Lifecycle & Security](Plugin-Architecture-and-Lifecycle): `PluginHostBridge` + `IPluginSubsystem` architecture diagrams, direct `BufferEngine` + `AnchorStore` binding, `RTLD_GLOBAL` symbol visibility, pre-`dlopen` trust gating, `PluginVerifier`, and shell-free `PluginInstaller` internals.
-* [Plugin API v2.0 Documentation Hub](Plugin-API-Hub): Complete header-verified references for [C99 ABI v2.0](Plugin-C99-ABI), [C++23 Plugin Guide](Plugin-CPP23-API), and [Lua / LuaJIT `gl.*` API](Lua-API).
+* [Plugin API v2.1 Documentation Hub](Plugin-API-Hub): Complete header-verified references for [C99 ABI v2.1](Plugin-C99-ABI), [C++23 Plugin Guide](Plugin-CPP23-API), and [Lua / LuaJIT `gl.*` API](Lua-API).
 
 ```bash
 lua scripts/init_plugin.lua --yes --name "My Mesh Probe" --lang c++23 --build meson --dir /tmp/my_mesh_probe
@@ -164,22 +166,31 @@ ninja -C /tmp/my_mesh_probe/build
 
 ---
 
-## 3. Running the 63 Meson Test Suites, Python Script Tests & Wiki Verification
+## 3. Running Bazel (Primary), Meson, Python Script Tests & Wiki Verification
 
-Delete stale `.gcda` coverage counters (if coverage was previously enabled) and run all **63** Meson suites headlessly (`ConfigManager` automatically isolates test state into a temporary directory when `GRIDLOCK_TEST_CONFIG_DIR` is unset), followed by the Python `unittest` suite and Wiki sync check:
+Use **Bazel** for primary CI and headless verification (`bazel build //...` and `bazel test //... --test_env=QT_QPA_PLATFORM=offscreen --test_output=errors`). Query configured targets dynamically instead of relying on fixed suite counts:
 
 ```bash
-find builddir -name "*.gcda" -delete
+# Primary Bazel build & headless test runner:
+bazel query 'kind(".*_test", //...)'
+bazel build //...
+QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors
+
+# Optional Meson build (discover exact configured suites with --list):
+meson test -C builddir --list
 QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 
 # Python packaging & Wiki->MkDocs preprocessor test suite:
 python3 -m unittest discover -s tests/scripts -v
 
-# Dry-run GitHub Wiki synchronization:
+# Dry-run GitHub Wiki synchronization (use a fresh private directory!):
 bash scripts/sync_wiki.sh /tmp/gridlock-wiki-preview && rm -rf /tmp/gridlock-wiki-preview
 ```
 
-Every C++ test target in `meson.build` runs with `QT_QPA_PLATFORM=offscreen` (**63 suites total** when built with `-Dtreesitter=auto -Dlua=auto -Dplugin_playground=true`):
+> [!WARNING]
+> `scripts/sync_wiki.sh <dest>` deletes top-level `*.md` files inside `<dest>` before regenerating pages (`rm -f "${WIKI_DIR}"/*.md`). Always point it at a fresh, dedicated preview directory.
+
+Major test categories discovered by `bazel query` / `meson test --list` include:
 
 | # | Suite Name(s) | Scope Tested |
 | :--- | :--- | :--- |
@@ -200,10 +211,10 @@ Every C++ test target in `meson.build` runs with `QT_QPA_PLATFORM=offscreen` (**
 
 For complete usage of every script under `scripts/`, see [`scripts/README.md`](../scripts/README.md):
 
-* **Run a Single `QtTest` Slot in `gridlock_ui_tests`**:
+* **Run a Single `QtTest` Slot in `gridlock_ui_tests`:**
   ```bash
   ninja -C builddir gridlock_ui_tests
-  QT_QPA_PLATFORM=offscreen ./builddir/gridlock_ui_tests testWorkstationUiCohesionAndIntegratedDocViewer
+  QT_QPA_PLATFORM=offscreen ./builddir/gridlock_ui_tests testEndToEndStepDebuggingWorkflowAndToolbarState
   ```
 * **Manual Developer CLI & Tutorial End-to-End Suite (`scripts/e2e_cli_suite.mjs`)**:
   ```bash

@@ -178,6 +178,7 @@ mpi_launch_args = "--oversubscribe"
 [editor]
 inline_variable_values = true
 vim_mode = false
+sticky_scroll = true
 
 [debugger]
 default_ranks = 2
@@ -196,10 +197,6 @@ memory_map_color_scheme = "Distinct"
 rainbow_brackets = true
 data_doc_highlighting = true
 show_minimap = true
-
-[editor]
-inline_variable_values = true
-sticky_scroll = true
 
 [terminal]
 shell_path = "/bin/bash"

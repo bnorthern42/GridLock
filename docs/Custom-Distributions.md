@@ -146,37 +146,56 @@ Publish your directory as a Git repository with clear install and uninstall step
 
 ### Installing a Distribution (Linux Example)
 
-Back up any existing configuration, then clone or symlink the repository into `~/.config/gridlock`:
+Try the distribution in an isolated directory first without moving your personal configuration:
 
 ```bash
-# 1. Back up existing personal configuration (if present)
-mv ~/.config/gridlock ~/.config/gridlock.bak
+git clone https://example.org/you/my-gridlock-distro.git ~/src/my-gridlock-distro
+gridlock --config-dir ~/src/my-gridlock-distro
+```
+
+Once verified, close GridLock, back up any existing `~/.config/gridlock` to a timestamped path that does not already exist (avoiding nested backup directories), and clone or symlink the repository into `~/.config/gridlock`:
+
+```bash
+# 1. Close GridLock first, then back up existing config to an unused path
+BACKUP="$HOME/.config/gridlock.bak-$(date +%Y%m%d-%H%M%S)"
+if [ -e ~/.config/gridlock ] || [ -L ~/.config/gridlock ]; then
+  mv ~/.config/gridlock "$BACKUP"
+fi
 
 # 2a. Clone directly into the config directory
 git clone https://example.org/you/my-gridlock-distro.git ~/.config/gridlock
 
 # -- OR --
 # 2b. Keep the repo elsewhere and symlink it
-git clone https://example.org/you/my-gridlock-distro.git ~/src/my-gridlock-distro
 ln -s ~/src/my-gridlock-distro ~/.config/gridlock
 ```
 
-On macOS, target `~/Library/Preferences/gridlock`; on Windows, target `%LOCALAPPDATA%\gridlock`. Users can also try a distribution temporarily without moving their personal config:
+On macOS, target `~/Library/Preferences/gridlock`; on Windows, target `%LOCALAPPDATA%\gridlock`.
+
+### Updating a Distribution
 
 ```bash
-gridlock --config-dir ~/src/my-gridlock-distro
-```
-
-### Updating and Uninstalling
-
-```bash
-# Update a cloned distribution and reload live via Tools -> Reload init.lua
+# Update a cloned or symlinked distribution and reload live via Tools -> Reload init.lua
 git -C ~/.config/gridlock pull --ff-only
-
-# Uninstall and restore previous personal configuration
-rm -rf ~/.config/gridlock
-mv ~/.config/gridlock.bak ~/.config/gridlock
 ```
+
+### Uninstalling and Restoring Your Backup
+
+Close GridLock before restoring. Verify that your backup exists first, move the active distribution profile or symlink aside to an unused name (do not run `rm -rf` before verifying the backup), and then restore the backup:
+
+```bash
+BACKUP="$HOME/.config/gridlock.bak-YYYYMMDD-HHMMSS"  # replace with your actual backup path
+test -d "$BACKUP" || { echo "Backup not found: $BACKUP"; exit 1; }
+
+# Preserve the active distribution directory or symlink under an unused name
+if [ -e ~/.config/gridlock ] || [ -L ~/.config/gridlock ]; then
+  mv ~/.config/gridlock "$HOME/.config/gridlock.distro-old-$(date +%Y%m%d-%H%M%S)"
+fi
+
+mv "$BACKUP" ~/.config/gridlock
+```
+
+Open GridLock and confirm your settings and plugins are restored before deleting the `.distro-old-*` directory manually.
 
 ## Minimal Complete Example
 

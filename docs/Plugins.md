@@ -18,19 +18,21 @@ Plugins extend GridLock with custom inspection tools, 2D scientific canvases, so
 | **Lua Startup Script (`init.lua`)** | `~/.config/gridlock/init.lua` | `<workspace>/.gridlock/init.lua` *(sandboxed unless trusted)* |
 | **Local Lua Modules** | `~/.config/gridlock/lua/*.lua` | - |
 
-### Safe Sandbox Testing with `--config-dir`
+### Isolated Configuration Testing with `--config-dir`
 
-Before modifying your primary `~/.config/gridlock/` profile, test new native plugins or `init.lua` scripts in a throwaway directory:
+Before modifying your primary `~/.config/gridlock/` profile, test **trusted** native plugins or `init.lua` scripts in a separate directory:
 
 ```bash
 mkdir -p /tmp/gl-test/plugins
 cp builddir/plugins/gridlock_lua/libgridlock_lua.so /tmp/gl-test/plugins/
-cp plugins/examples/mpi_workflow_lua/init.lua /tmp/gl-test/init.lua
+# Install Lua plugin scripts under plugins/<name>/init.lua (trusted isolated profile)
+mkdir -p /tmp/gl-test/plugins/mpi_workflow_lua
+cp plugins/examples/mpi_workflow_lua/init.lua /tmp/gl-test/plugins/mpi_workflow_lua/init.lua
 
 gridlock --config-dir /tmp/gl-test
 ```
 
-`--config-dir` takes highest precedence (`--config-dir` > `GRIDLOCK_CONFIG_DIR` > `GRIDLOCK_TEST_CONFIG_DIR` > `~/.config/gridlock`) and isolates `config.toml`, `plugins/`, and `init.lua` completely.
+`--config-dir` takes highest precedence (`--config-dir` > `GRIDLOCK_CONFIG_DIR` > `GRIDLOCK_TEST_CONFIG_DIR` > `~/.config/gridlock`) and isolates `config.toml`, `plugins/`, and `init.lua` from your personal profile. It does **not** OS-sandbox native code: loaded `.so`/`.dylib`/`.dll` libraries execute with your user account's full privileges. Note that global `<config-dir>/init.lua` is executed independently by both the core `InitLuaLoader` (when Lua is linked into core) and the optional `libgridlock_lua.so` host when installed; `--no-init-lua` skips only the core loader. Place `gl.*`-only plugin scripts under `<config-dir>/plugins/<name>/init.lua` so the core loader does not evaluate them.
 
 ---
 
@@ -204,14 +206,17 @@ Depending on what a plugin provides, its features integrate into six areas of th
 
 ### Verifying a Plugin File from the Terminal (`--verify-plugin`)
 
-Before copying a pre-compiled plugin into a plugin folder or publishing a release in CI, run GridLock's isolated conformance verifier from the terminal:
+> [!WARNING]
+> **Native code execution:** Only verify plugin binaries you **trust**. `gridlock --verify-plugin <path.so>` loads the shared library into the GridLock process (`QLibrary::load`) and executes `gridlock_plugin_init` (and lifecycle hooks) against a mock 2-rank session. It is **not** a security sandbox, and a passing result does not certify that a binary is safe.
+
+After confirming you trust the library, run the conformance verifier from the terminal before copying it into a plugin folder or publishing a release in CI:
 
 ```bash
 gridlock --verify-plugin /path/to/libmy_plugin.so
 ```
 
 > [!NOTE]
-> `gridlock --verify-plugin <path.so>` runs headlessly inside a temporary sandbox without opening a window or touching `~/.config/gridlock/`. It validates dynamic symbol hygiene (`gridlock_plugin_init` visibility and `STB_GNU_UNIQUE` checks), ABI v2.0 (`0x00020000u`) descriptor headers, command/visualizer registrations, dry-run session lifecycle hooks, and zero leaked `alloc_bytes` allocations (`exit 0` on `[PASS]`, `exit 1` on `[FAIL]`).
+> `gridlock --verify-plugin <path.so>` runs headlessly without opening a window or modifying `~/.config/gridlock/`. It validates dynamic symbol hygiene (`gridlock_plugin_init` visibility and `STB_GNU_UNIQUE` checks), ABI `v2.x` (`GRIDLOCK_PLUGIN_ABI_MAJOR == 2` and `struct_size` checks; current headers are `v2.1` / `0x00020001u`), descriptor fields, command/visualizer registrations, dry-run session lifecycle hooks, and zero leaked `alloc_bytes` allocations (`exit 0` on `[PASS]`, `exit 1` on `[FAIL]`).
 
 ### Scaffolding or Manually Placing Plugins
 

@@ -2,7 +2,7 @@
 
 Focused engineering handbook for contributors working on **GridLock** (`src/` and `tests/`). GridLock is built in **ISO C++23** (`-Wall -Wextra -Wpedantic`) on a pure **Qt 6 Widgets** desktop stack (no QML or Qt Quick), with a strict **C99** binary plugin boundary (`include/gridlock/plugin_*.h`).
 
-> **Related Contributor Guides:** [Developer Architecture and Testing](Developer-Architecture-and-Testing) · [C++23 Plugin Guide](Plugin-CPP23-API) · [C99 Plugin ABI v2.0](Plugin-C99-ABI) · [C++ (C++17/20/23) Language Reference](reference/CPP.md) · [C (C11/17/23) Language Reference](reference/C.md)
+> **Related Contributor Guides:** [Developer Architecture and Testing](Developer-Architecture-and-Testing) · [C++23 Plugin Guide](Plugin-CPP23-API) · [C99 Plugin ABI v2.1](Plugin-C99-ABI) · [C++ (C++17/20/23) Language Reference](reference/CPP.md) · [C (C11/17/23) Language Reference](reference/C.md)
 
 ---
 
@@ -196,7 +196,7 @@ void filterAndClamp(QList<QString>& names, std::vector<int>& ranks, int maxRank)
 * **Strongly Typed Durations (`std::chrono` + `QDeadlineTimer`):** Express timeouts with `std::chrono::milliseconds` / `std::chrono::seconds` (`using namespace std::chrono_literals;`, e.g., `250ms`, `5s`) and track elapsed budgets with `QDeadlineTimer` rather than raw `int timeoutMs` parameters.
 * **Respect the Frozen C99 Plugin ABI Boundary (`include/gridlock/plugin_*.h`):**
   * **All C++23 code lives strictly inside `src/`, `tests/`, and out-of-tree C++23 plugins (`examples/plugins/`).**
-  * Headers under `include/gridlock/` are frozen **C99/C11** (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`) with zero C++ standard library, Qt 6, or Lua dependencies. Never reorder, remove, or alter existing function pointers in `plugin_*.h`, and always catch all exceptions (`noexcept` firewall) before returning across `extern "C"` callbacks (see [C++23 Plugin Guide](Plugin-CPP23-API)).
+  * Headers under `include/gridlock/` are binary-compatible **C99/C11** (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020001u`, `MAJOR == 2`, `MINOR == 1`) with zero C++ standard library, Qt 6, or Lua dependencies. Never reorder, remove, or alter existing function pointers in `plugin_*.h`, and always catch all exceptions (`noexcept` firewall) before returning across `extern "C"` callbacks (see [C++23 Plugin Guide](Plugin-CPP23-API)).
 
 ---
 
@@ -327,16 +327,16 @@ GridLock supports 19 dark and light themes (including High-Contrast Dark/Light) 
   2. Project headers (`"core/managers/ThemeManager.hpp"`)
   3. Qt headers (`<QComboBox>`, `<QFontMetrics>`, `<QPointer>`)
   4. C++ standard library headers (`<algorithm>`, `<cstdint>`, `<span>`, `<utility>`)
-* **File-Length Ceiling:** Every `.h`, `.hpp`, and `.cpp` file under `src/` and `tests/` must remain strictly **`< 1,000` lines** (`< 950` warning threshold; target **`< 800` lines** and `< 500` lines per cohesive split unit per `CONTRIBUTING.md`). Extract helpers into dedicated translation units before a file grows past `800` lines.
+* **File-Length Ceiling:** Every `.h`, `.hpp`, `.c`, and `.cpp` file under `include/`, `src/`, `plugins/`, and `tests/` must remain strictly **under 950 lines** (per `agent.md` and `AGENTS.md`). Split cohesive helpers into dedicated translation units and register them in all three build systems (`BUILD.bazel`, `CMakeLists.txt`, and `meson.build`) before approaching that limit.
 * **Headless Offscreen Testing (`QT_QPA_PLATFORM=offscreen`):**
-  * All Qt Test suites run headlessly via `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`.
+  * Primary CI and agent verification uses **Bazel**: `bazel build //... && QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors` (use `bazel query 'kind(".*_test", //...)'` to list targets). For optional Meson builds, list configured suites with `meson test -C builddir --list` and run `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`.
   * Isolate test config/settings via `QTemporaryDir` + `GRIDLOCK_TEST_CONFIG_DIR` (never mutate `~/.config/gridlock`), use `QSignalSpy` + `QTRY_VERIFY` instead of fixed `QTest::qWait` sleeps for async `QFutureWatcher` / `QProcess` completions, and test substantive multi-component workflows rather than trivial static labels.
 
 ---
 
-### 6. C99 Plugin ABI v2.0 MCP Bridge (`plugin_mcp_api.h`) & Reserved Slot Policy
+### 6. C99 Plugin ABI v2.1 MCP Bridge (`plugin_mcp_api.h`) & Reserved Slot Policy
 
-* **ABI v2.0 (`0x00020000u`) & 12-Slot Reserved Vtable Policy:** `GRIDLOCK_PLUGIN_API_VERSION` remains `0x00020000u` (`v2.0`). `gridlock_host_api_t` (including `const gridlock_mcp_api_t* mcp` from `include/gridlock/plugin_mcp_api.h`), `gridlock_plugin_descriptor_t`, all nine sub-vtables (`core`, `buf`, `keymap`, `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`, `mcp`), and both MCP spec structs (`gridlock_mcp_tool_spec_t`, `gridlock_mcp_resource_spec_t`) each carry `uint32_t struct_size` and `void* _reserved[12]` zero-initialized trailing pointer slots so upcoming GPU, parallel I/O, and hardware topology plugins have forward headroom without bumping the ABI version.
+* **ABI v2.1 (`0x00020001u`) & 12-Slot Reserved Vtable Policy:** `GRIDLOCK_PLUGIN_API_VERSION` is `0x00020001u` (`MAJOR == 2`, `MINOR == 1`). Host loaders accept any `MAJOR == 2` descriptor passing `struct_size` checks. `gridlock_host_api_t` (including `const gridlock_mcp_api_t* mcp` from `include/gridlock/plugin_mcp_api.h`), `gridlock_plugin_descriptor_t`, all nine sub-vtables (`core`, `buf`, `keymap`, `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`, `mcp`), and both MCP spec structs (`gridlock_mcp_tool_spec_t`, `gridlock_mcp_resource_spec_t`) each carry `uint32_t struct_size` and `void* _reserved[12]` zero-initialized trailing pointer slots so future additions remain binary-compatible within ABI `v2.x`.
 * **Unified `McpPluginBridge` (`src/core/mcp/McpPluginBridge.*`):** Owned by `PluginHostBridge` as an `IPluginSubsystem`, ensuring `unregisterAllForOwner()` runs automatically on every unload, disable, or hot-reload. Enforces `plugin.<plugin_id>.<name>` / `gridlock://plugin/<plugin_id>/<uri_suffix>` prefixing, `<= 32` tools/resources per plugin, `<= 256 KiB` output caps, read-only gating, and Qt main-thread callback execution (`Qt::BlockingQueuedConnection` when invoked off-thread).
 * **Local Recompile & Reload:** `PluginManager::recompileAndReloadLocalPlugins()` (surfaced via **Preferences -> Plugins -> Reload / Recompile**) rebuilds local `.c` plugin sources into `.so` against GridLock's `include/` headers before reloading all C99 and Lua plugins after a GridLock update.
 
