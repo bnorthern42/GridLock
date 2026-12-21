@@ -323,6 +323,12 @@ TerminalSettingsPage::TerminalSettingsPage(QWidget* parent)
     m_colorSchemeCombo->setToolTip(
         tr("Follow the active GridLock color theme and custom palette swatches automatically, or pin an explicit terminal color scheme."));
     form->addRow(tr("Color Palette:"), m_colorSchemeCombo);
+#if !(defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6)
+    m_colorSchemeCombo->setEnabled(false);
+    m_colorSchemeCombo->setToolTip(
+        tr("Konsole color scheme presets require qtermwidget6; the built-in Qt6 fallback terminal automatically follows the active GridLock theme."));
+    form->setRowVisible(m_colorSchemeCombo, false);
+#endif
 
     loadFromSettings();
 }

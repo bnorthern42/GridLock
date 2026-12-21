@@ -57,6 +57,13 @@ void ActionPipelineEditorWidget::buildUi() {
   for (int i = 0; i < defs.size(); ++i) {
     auto* cb = new QCheckBox(defs[i].second, this);
     cb->setChecked(defs[i].first == EventActionKind::Suspend);
+#if !(defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA)
+    if (defs[i].first == EventActionKind::ExecuteLua) {
+      cb->setEnabled(false);
+      cb->setVisible(false);
+      cb->setToolTip(tr("Lua scripting is disabled in this build."));
+    }
+#endif
     m_checks.insert(static_cast<int>(defs[i].first), cb);
     connect(cb, &QCheckBox::toggled, this, [this](bool) {
       updateParamVisibility();

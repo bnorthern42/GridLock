@@ -183,6 +183,7 @@ void PreferencesDialog::setupSidebar() {
     m_categoryTree->addTopLevelItem(appearanceItem);
 
     struct TopEntry { QString label; int pageIdx; QString iconGlyph; };
+    const bool sqlDocsetsAvailable = gridlock::core::DocsetManager::isSqlIndexingAvailable();
     for (const auto& e : {TopEntry{tr("Docks & Panels"), 11, QStringLiteral("\uf009")},
                           TopEntry{tr("Editing"), 1, QStringLiteral("\uf044")}, TopEntry{tr("Snippets"), 12, QStringLiteral("\uf121")},
                           TopEntry{tr("Refactor"), 13, QStringLiteral("\uf0d0")}, TopEntry{tr("Git"), 14, QStringLiteral("\uf126")},
@@ -191,6 +192,7 @@ void PreferencesDialog::setupSidebar() {
                           TopEntry{tr("HPC / Cluster"), 5, QStringLiteral("\uf233")}, TopEntry{tr("HPC Integration"), 6, QStringLiteral("\uf1c0")},
                           TopEntry{tr("Terminal"), 7, QStringLiteral("\uf120")}, TopEntry{tr("Docsets"), 8, QStringLiteral("\uf02d")},
                           TopEntry{tr("Plugins"), 10, QStringLiteral("\uf1e6")}}) {
+        if (e.pageIdx == 8 && !sqlDocsetsAvailable) continue;
         m_categoryTree->addTopLevelItem(makeNode(e.label, e.pageIdx, e.iconGlyph));
     }
     const int snugSideW = computeSnugSidebarWidth(sideFont);

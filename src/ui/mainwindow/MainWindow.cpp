@@ -736,7 +736,7 @@ void MainWindow::setupMenu() {
     uiShowcaseAct->setVisible(false);
     connect(uiShowcaseAct, &QAction::triggered, this, &MainWindow::openUiControlShowcase);
 
-    toolsMenu->addSeparator();
+    QAction* initLuaSep = toolsMenu->addSeparator();
     QAction* reloadInitLuaAct = toolsMenu->addAction(tr("Reload &init.lua"));
     reloadInitLuaAct->setObjectName(QStringLiteral("actionReloadInitLua"));
     connect(reloadInitLuaAct, &QAction::triggered, this, &MainWindow::reloadInitLua);
@@ -746,12 +746,17 @@ void MainWindow::setupMenu() {
     connect(openInitLuaAct, &QAction::triggered, this, &MainWindow::openOrCreateInitLua);
 #if !(defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA)
     const QString luaDisabledTip = tr("Lua scripting is disabled in this build.");
+    initLuaSep->setVisible(false);
     reloadInitLuaAct->setEnabled(false);
+    reloadInitLuaAct->setVisible(false);
     reloadInitLuaAct->setToolTip(luaDisabledTip);
     reloadInitLuaAct->setProperty("gl_feature_unavailable", true);
     openInitLuaAct->setEnabled(false);
+    openInitLuaAct->setVisible(false);
     openInitLuaAct->setToolTip(luaDisabledTip);
     openInitLuaAct->setProperty("gl_feature_unavailable", true);
+#else
+    Q_UNUSED(initLuaSep);
 #endif
 
     toolsMenu->addSeparator();

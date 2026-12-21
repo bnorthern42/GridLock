@@ -69,8 +69,10 @@ TimingPlotterDialog::TimingPlotterDialog(QWidget* parent)
 
   m_exportSvgBtn = new QPushButton(tr("Export SVG..."), this);
   m_exportSvgBtn->setObjectName(QStringLiteral("timingPlotExportSvgBtn"));
-  if (!TimingPlotCanvasWidget::isSvgExportAvailable()) {
+  const bool svgAvailable = TimingPlotCanvasWidget::isSvgExportAvailable();
+  if (!svgAvailable) {
     m_exportSvgBtn->setEnabled(false);
+    m_exportSvgBtn->setVisible(false);
     m_exportSvgBtn->setToolTip(
         tr("SVG export is unavailable because Qt6::Svg is not linked in this build."));
   } else {

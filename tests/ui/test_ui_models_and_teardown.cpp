@@ -456,13 +456,17 @@ class TestUiModelsAndTeardown : public QObject {
 
 #if !(defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA)
     QVERIFY(!reloadAct->isEnabled());
+    QVERIFY(!reloadAct->isVisible());
     QVERIFY(!openAct->isEnabled());
+    QVERIFY(!openAct->isVisible());
     QVERIFY(!reloadAct->toolTip().trimmed().isEmpty());
     QVERIFY(!openAct->toolTip().trimmed().isEmpty());
     QCOMPARE(palette.resultCount(), 0);
 #else
     QVERIFY(reloadAct->isEnabled());
+    QVERIFY(reloadAct->isVisible());
     QVERIFY(openAct->isEnabled());
+    QVERIFY(openAct->isVisible());
     QVERIFY(palette.resultCount() >= 2);
 #endif
     mw->close();
@@ -479,7 +483,9 @@ class TestUiModelsAndTeardown : public QObject {
     gridlock::ui::CaliperProfilerView calView;
     auto* svgBtn = calView.findChild<QPushButton*>(QStringLiteral("caliperProfExportSvgBtn"));
     QVERIFY(svgBtn != nullptr);
-    QCOMPARE(svgBtn->isEnabled(), gridlock::ui::TimingPlotCanvasWidget::isSvgExportAvailable());
+    const bool svgAvail = gridlock::ui::TimingPlotCanvasWidget::isSvgExportAvailable();
+    QCOMPARE(svgBtn->isEnabled(), svgAvail);
+    QCOMPARE(!svgBtn->isHidden(), svgAvail);
     QVERIFY(!svgBtn->toolTip().trimmed().isEmpty());
   }
 
