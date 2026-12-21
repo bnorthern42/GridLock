@@ -39,7 +39,7 @@ sudo apt install ./gridlock_0.18.0_arm64.deb
 
 ## 2. Canonical Bazel Source Build & Test (Primary Build, CI & Dev Runner)
 
-Bazel (`MODULE.bazel`, `BUILD.bazel`, `qt_moc.bzl`, `.bazelrc`) is GridLock's **canonical** build system for source builds, CI verification, and incremental development (`gridlock`, `libgridlock_pmpi.so`, `libgridlock_pthread.so`, `libgridlock_lua.so`, static `qtadvancedcss`, and 49 headless test targets). **CMake + Ninja** (`CMakeLists.txt`) and **Meson + Ninja** (`meson.build`) remain fully supported alternatives. Run all configure, compile, and test steps as your normal user (never run `sudo` on configure or compile steps).
+Bazel (`MODULE.bazel`, `BUILD.bazel`, `qt_moc.bzl`, `.bazelrc`) is GridLock's **canonical** build system for source builds, CI verification, and incremental development (`gridlock`, `libgridlock_pmpi.so`, `libgridlock_pthread.so`, `libgridlock_lua.so`, static `qtadvancedcss`, and 49 headless test targets). **CMake** (`CMakeLists.txt`) and **Meson + Ninja** (`meson.build`) remain fully supported alternatives. Run all configure, compile, and test steps as your normal user (never run `sudo` on configure or compile steps).
 
 ```bash
 git clone --recurse-submodules https://github.com/bnorthern42/GridLock.git
@@ -84,9 +84,9 @@ The **Light** build (`--preset lite`, `-Dqtermwidget=disabled -Dsql=disabled -Ds
 
 ---
 
-## 3. Supported Alternatives: CMake + Ninja & Meson + Ninja
+## 3. Supported Alternatives: CMake & Meson + Ninja
 
-### CMake + Ninja
+### CMake
 
 ```bash
 # 1. Build the bundled Qt-Advanced-Stylesheets submodule once (if not installed system-wide):
@@ -95,7 +95,7 @@ cmake -S external/Qt-Advanced-Stylesheets \
       -G Ninja -DQT_VERSION_MAJOR=6 -DCMAKE_BUILD_TYPE=Release
 ninja -C external/Qt-Advanced-Stylesheets/build
 
-# 2. Configure and compile GridLock with CMake + Ninja (as normal user):
+# 2. Configure and compile GridLock with CMake (as normal user):
 cmake -S . -B build-cmake -G Ninja -DBUILD_TESTING=ON
 cmake --build build-cmake -j
 

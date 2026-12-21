@@ -294,7 +294,7 @@ cmake -S external/Qt-Advanced-Stylesheets -B external/Qt-Advanced-Stylesheets/bu
       -G Ninja -DQT_VERSION_MAJOR=6 -DCMAKE_BUILD_TYPE=Release
 ninja -C external/Qt-Advanced-Stylesheets/build
 
-# 2. Configure, compile, and launch GridLock with CMake + Ninja:
+# 2. Configure, compile, and launch GridLock with CMake:
 cmake -S . -B build-cmake -G Ninja -DBUILD_TESTING=ON
 cmake --build build-cmake -j
 ./build-cmake/gridlock
