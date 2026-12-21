@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Optional override version (e.g. 0.17.5)'
+        description: 'Optional override version (e.g. 0.18.0)'
         required: false
         default: ''
       skip_tests:
@@ -214,6 +214,12 @@ jobs:
             if [ -f "$app" ]; then
               QT_QPA_PLATFORM=offscreen ./"$app" --appimage-extract-and-run --version
               xvfb-run -a env QT_QPA_PLATFORM=xcb ./"$app" --appimage-extract-and-run --help >/dev/null
+              TMP_EXT="$(mktemp -d)"
+              (cd "${TMP_EXT}" && "${GITHUB_WORKSPACE}/${app}" --appimage-extract >/dev/null)
+              for m in gridlock.desktop gridlock.png .DirIcon usr/share/metainfo/com.hpcdebug.GridLock.metainfo.xml usr/share/metainfo/gridlock.appdata.xml; do
+                test -e "${TMP_EXT}/squashfs-root/${m}" || { echo "ERROR: missing ${m} inside ${app}" >&2; exit 1; }
+              done
+              rm -rf "${TMP_EXT}"
               sha256sum "$app" > "${app}.sha256"
             fi
           done

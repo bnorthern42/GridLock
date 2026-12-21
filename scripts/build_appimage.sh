@@ -377,10 +377,13 @@ mkdir -p "${APPDIR}/usr/share/applications" "${APPDIR}/usr/share/metainfo" "${AP
 cp -af "${ROOT_DIR}/data/gridlock.desktop" "${APPDIR}/gridlock.desktop"
 cp -af "${ROOT_DIR}/data/gridlock.desktop" "${APPDIR}/usr/share/applications/gridlock.desktop"
 if [ -f "${ROOT_DIR}/data/gridlock.metainfo.xml" ]; then
-    cp -af "${ROOT_DIR}/data/gridlock.metainfo.xml" "${APPDIR}/usr/share/metainfo/gridlock.metainfo.xml"
+    METAINFO_DST="${APPDIR}/usr/share/metainfo/com.hpcdebug.GridLock.metainfo.xml"
+    APPDATA_DST="${APPDIR}/usr/share/metainfo/gridlock.appdata.xml"
+    cp -af "${ROOT_DIR}/data/gridlock.metainfo.xml" "${METAINFO_DST}"
     if [ -n "${VERSION:-}" ]; then
-        sed -i -E "s|<release version=\"[^\"]+\"|<release version=\"${VERSION}\"|" "${APPDIR}/usr/share/metainfo/gridlock.metainfo.xml"
+        sed -i -E "0,/<release version=\"[^\"]+\"/s|<release version=\"[^\"]+\"|<release version=\"${VERSION}\"|" "${METAINFO_DST}"
     fi
+    cp -af "${METAINFO_DST}" "${APPDATA_DST}"
 fi
 
 ICON_SRC="${ROOT_DIR}/resources/icon.png"
@@ -472,6 +475,28 @@ if [ "${#ALL_PLUGIN_SOS[@]}" -gt 0 ]; then
     fi
 fi
 echo "Verification gate passed: libqxcb.so, ${WAYLAND_PLUGINS[*]##*/}, libxcb-cursor.so.0 present; 0 missing ldd deps."
+
+echo "Running AppDir desktop, icon, and AppStream metadata verification gate (${APPIMAGE_ARCH})..."
+for req_meta in \
+    "${APPDIR}/gridlock.desktop" \
+    "${APPDIR}/usr/share/applications/gridlock.desktop" \
+    "${APPDIR}/gridlock.png" \
+    "${APPDIR}/.DirIcon" \
+    "${APPDIR}/usr/share/icons/hicolor/256x256/apps/gridlock.png" \
+    "${APPDIR}/usr/share/metainfo/com.hpcdebug.GridLock.metainfo.xml" \
+    "${APPDIR}/usr/share/metainfo/gridlock.appdata.xml"; do
+    if [ ! -e "${req_meta}" ]; then
+        echo "ERROR: Verification failed: required AppDir metadata missing: ${req_meta}" >&2
+        exit 1
+    fi
+done
+if command -v desktop-file-validate >/dev/null 2>&1; then
+    desktop-file-validate "${APPDIR}/gridlock.desktop"
+fi
+if command -v appstreamcli >/dev/null 2>&1; then
+    appstreamcli validate --no-net "${APPDIR}/usr/share/metainfo/com.hpcdebug.GridLock.metainfo.xml"
+fi
+echo "Metadata verification gate passed for ${APPIMAGE_ARCH}."
 
 if [ "${APPDIR_ONLY}" -eq 1 ]; then
     if [ "${BUILD_TUTORIALS}" -eq 1 ]; then

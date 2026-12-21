@@ -6,19 +6,19 @@ The following table indicates which versions of GridLock currently receive secur
 
 | Version | Supported | Notes |
 | :--- | :---: | :--- |
-| `0.17.x` (`>= 0.17.0`) | ✅ | Current `0.x` release line (`0.17.0`, best-effort pre-`1.0.0` security fixes) |
-| `< 0.17.0` | ❌ | Unsupported |
+| `0.18.x` (`>= 0.18.0`) | ✅ | Current `0.x` release line (`0.18.0`, best-effort pre-`1.0.0` security fixes) |
+| `< 0.18.0` | ❌ | Unsupported |
 
 > [!NOTE]
-> GridLock is pre-`1.0.0` software. Security fixes target the latest `0.17.x` release line on `master` rather than backporting to older `0.15.x` or earlier snapshots.
+> GridLock is pre-`1.0.0` software. Security fixes target the latest `0.18.x` release line on `master` rather than backporting to older `0.17.x` or earlier snapshots.
 
-## Plugin & Lua Sandbox Security Model (`v0.17.0`)
+## Plugin & Lua Sandbox Security Model (`v0.18.0`)
 
-GridLock's modular **C99 Plugin ABI v2.0** (`0x00020000u`) and optional Tier-2 **Lua / LuaJIT** host (`plugins/gridlock_lua/libgridlock_lua.so`) enforce defense-in-depth boundaries so opening an untrusted project directory never executes arbitrary native or scripted code:
+GridLock's modular **C99 Plugin ABI v2.1** (`0x00020001u`, binary-compatible with `v2.0`) and optional Tier-2 **Lua / LuaJIT** host (`plugins/gridlock_lua/libgridlock_lua.so`) enforce defense-in-depth boundaries so opening an untrusted project directory never executes arbitrary native or scripted code:
 
 * **Workspace Trust Prompts (`trusted_workspaces` & `SHA-256` Allowlist):**
   * Native shared libraries inside `<workspace>/.gridlock/plugins/` are hashed (`SHA-256`) **before** `dlopen()` (so ELF `.init_array` constructors never execute) and remain blocked until explicitly approved in the user-owned `[plugins.trusted_workspace_binaries]` allowlist inside `~/.config/gridlock/config.toml`.
-  * Workspace trust state (`trusted_workspaces`) is queried through `host->core->is_workspace_trusted()` (`gl.api.is_workspace_trusted()`) and persisted exclusively in user-owned configuration—never read from workspace files.
+  * Workspace trust state (`trusted_workspaces`) is queried through `host->core->is_workspace_trusted()` (`gl.api.is_workspace_trusted()`) and persisted exclusively in user-owned configuration, never read from workspace files.
   * `PluginManager` rejects world-writable directories/binaries (`st_mode & 002`) and symlinks escaping the plugin root prior to load.
 * **Lua Instruction-Count Watchdog (`lua_sethook`):** Every `lua_pcall` entry point (startup `init.lua`, commands, keymaps, autocmds, `gl.api.defer_fn` timers, async MI replies, canvas click/key handlers, and Plugin Playground evaluations) executes under a `1,000,000`-instruction `lua_sethook` timeout guard in `LuaVmRuntime`, preventing runaway or malicious infinite loops from freezing the IDE.
 * **Untrusted Workspace Lua Restrictions:** When a workspace is not explicitly trusted, `<workspace>/.gridlock/init.lua` executes inside a restricted Lua environment that strips `os.execute`, `os.remove`, `os.rename`, `io.popen`, and `package.loadlib`.

@@ -96,6 +96,8 @@
                 "-Dsql=disabled"
                 "-Dsvg=disabled"
                 "-Dqtermwidget=disabled"
+                "-Dlua=disabled"
+                "-Dplugin_playground=false"
               ];
 
               qtWrapperArgs = lib.optionals (!lite) [
