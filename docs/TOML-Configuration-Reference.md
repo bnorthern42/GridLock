@@ -86,7 +86,10 @@ Created automatically on first launch (`ConfigManagerToml.cpp`). Reads up to `4 
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `vim_mode` | `boolean` | `false` | Enables opt-in Vim modal editing (`Normal`, `Insert`, `Visual`, `VisualLine`, `VisualBlock`, `:` Ex command bar). Can be overridden per workspace in `.gridlock.toml` or `.gridlock/settings.toml`. |
+| `vim_mode` | `boolean` | `false` | Enables opt-in Vim modal editing (`Normal`, `Insert`, `Visual`, `VisualLine`, `VisualBlock`, `:` Ex command bar). Mutually exclusive with `emacs_mode`. Can be overridden per workspace in `.gridlock.toml` or `.gridlock/settings.toml`. |
+| `emacs_mode` | `boolean` | `false` | Enables opt-in Emacs keymap mode. Mutually exclusive with `vim_mode`. Precedence: workspace `.gridlock.toml` -> workspace `.gridlock/settings.toml` -> QSettings INI (`editor.emacs_mode`, then `editor/emacs_mode`) -> global `config.toml` `[editor] emacs_mode` -> `false`. |
+| `inlay_hints` | `boolean` | `true` | Enables LSP inline type and parameter hints. Precedence: QSettings INI (`editor.inlay_hints`, then `editor/inlay_hints`) -> global `config.toml` `[editor] inlay_hints` -> `true`. |
+| `what_key_delay_ms` | `integer` | `350` | Delay in milliseconds before **What-Key** chord popup opens (clamped to `50..3000`). Precedence: QSettings INI (`editor/what_key_delay_ms`) -> global `config.toml` `[editor] what_key_delay_ms` -> `350`. |
 | `inline_variable_values` | `boolean` | `true` | Displays inline ghost variable values at end-of-line when paused in the debugger. |
 | `gutter_min_width_px` | `integer` | `28` | Minimum breakpoint/line-number gutter width in pixels (clamped to `20..64`). |
 | `gutter_max_width_px` | `integer` | `72` | Maximum breakpoint/line-number gutter width in pixels (clamped to `gutter_min_width_px..160`). |
@@ -571,6 +574,28 @@ Exported and imported from the **Execution Control Center** (`Ctrl+Shift+B`) to 
 | `suspend_scope` | `integer` | `0` | Halt scope for `kind = 0` (`Suspend`). |
 | `lua_mode` | `integer` | `0` | For `kind = 5` (`ExecuteLua`): `0` = ScriptFile, `1` = InlineSnippet. |
 | `lua_script_path` | `string` | `""` | Path to `.lua` file when `kind = 5` and `lua_mode = 0`. |
+| `lua_args` | `array<table\|string>` | `[]` | Variable/expression bindings for `ExecuteLua`. Export emits `{ name = "...", expression = "..." }` inline tables; import also accepts shorthand strings parsed via `LuaArgSpec::parseArgList` (empty `expression` entries are skipped). |
+
+#### Complete `ExecuteLua` `lua_args` Action Example
+
+```toml
+[[event_points]]
+id = 3
+display_code = "TP-003"
+type = "tracepoint"
+group = "Diagnostics"
+target = "src/halo.cpp:64"
+file = "/home/dev/projects/wave_solver/src/halo.cpp"
+line = 64
+enabled = true
+actions = [
+  { kind = 5, lua_mode = 1, payload = "local step = ...; if args.residual > 1e-4 then print(ctx.rank, step, args.residual, args.u0) end", lua_script_path = "", lua_args = [
+    { name = "residual", expression = "err" },
+    { name = "u0", expression = "u[0]" },
+    { name = "", expression = "iter" }
+  ] }
+]
+```
 
 ### Annotated EventPoint Preset Example
 

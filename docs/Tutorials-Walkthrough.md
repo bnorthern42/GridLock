@@ -588,6 +588,22 @@ weighted_accumulate:
 
 ---
 
+## Additional Bundled Labs (`fortran_stencil_demo` & `armv8_asm_demo`)
+
+### Fortran 2008 Allocatable 2D Stencil (`tutorial/fortran_stencil_demo.f90`)
+
+* **Prerequisites:** `gfortran` (or `mpifort` / `ifx`) with `-g -O0`; optional `fortls` for diagnostics, hover, and Go to Definition.
+* **Compile & Launch:** Select **`fortran_stencil_demo (Fortran 2008 Allocatable)`** in the **`TARGET:`** dropdown (`-np 1`), or compile manually with `gfortran -g -O0 tutorial/fortran_stencil_demo.f90 -o tutorial/fortran_stencil_demo`.
+* **Breakpoint Anchor & Expected State:** Set a breakpoint at line `74` (`checksum = compute_checksum(grid)`), press **`F5`**, and inspect `grid` and `next_grid` in **Variables** and **Array & Field Plotter** (`Ctrl+Alt+G`). Both arrays use custom non-1 lower bounds `0:7, -1:5` (`shape=(8x7)`, column-major). Stepping past line `74` produces `checksum=40.2266`.
+
+### ARM64 (AArch64) Assembly Lab (`tutorial/armv8_asm_demo.s`)
+
+* **Prerequisites:** Native `aarch64` Linux with `gcc -g -no-pie` (or cross-compile with `aarch64-linux-gnu-gcc -g -no-pie` and attach via `qemu-aarch64 -g 1234` + `gdb-multiarch`).
+* **Compile & Launch:** Select **`armv8_asm_demo (ARM64 AArch64 Assembly)`** (`-np 1`), or compile with `gcc -g -no-pie tutorial/armv8_asm_demo.s -o tutorial/armv8_asm_demo`.
+* **Breakpoint Anchor & Expected State:** Break in `weighted_accumulate` at line `119` (`mov x8, #1`), step across line `120` (`str x8, [sp, #24]`), and inspect `x0`..`x3`, `x8`, `x9`, NEON `v0.2d` / `d1`, and stack slots `[sp, #16]`..`[sp, #40]` in **Registers** and **Memory View**. Because `x8` starts at `1` instead of `0`, `sample_vec[0]` (`10`) is skipped and `accumulator` finishes at `185` (`0xb9`) with `MISMATCH`. Change `mov x8, #1` to `mov x8, #0`, rebuild, and verify `accumulator` equals `205` (`0xcd`) with `status=OK`.
+
+---
+
 ## Complete Bundled Target Catalog (`tutorial/`)
 
 All 17 bundled tutorial sources under `tutorial/` (including 10 guided walkthrough tutorials across this guide and the [Fortran + OpenMP Tutorial](Tutorial-Fortran-OpenMP), plus `fortran_stencil_demo` and `armv8_asm_demo`) are pre-registered in the toolbar **`TARGET:`** dropdown (`Help -> Interactive Tutorials...` presents 8 guided lessons). Clicking **`⚙ Build`** (`Ctrl+B`) or **`▶ Run Target`** compiles any selected tutorial automatically with `-g -O0` (adding `-fopenmp` for OpenMP targets, or `-g -no-pie` for assembly targets).
@@ -609,3 +625,5 @@ All 17 bundled tutorial sources under `tutorial/` (including 10 guided walkthrou
 | `mpi_mm (C Master/Worker Matrix Multiply MPI)` | `tutorial/mpi_mm.c` | `mpicc -g -O0 tutorial/mpi_mm.c -o tutorial/mpi_mm` | `-np 4`: Master/worker `500x500` dense matrix multiply (`MPI_Send` / `MPI_Recv` at lines `84, 99, 114, 130`). |
 | `register_demo (Registers & ABI MPI)` | `tutorial/register_demo.cpp` | `mpicxx -g -O0 tutorial/register_demo.cpp -o tutorial/register_demo` | `-np 2`: Break at line `24`, click **`↷ Step Inst`**, and watch `%eax` / `rax` update in **REGISTERS**. |
 | `stencil_omp (Fortran MPI+OpenMP)` | `tutorial/stencil_omp.f90` | `mpifort -g -O0 -fopenmp tutorial/stencil_omp.f90 -o tutorial/stencil_omp` | `-np 2` (Tutorial 10 / [Fortran OpenMP Guide](Tutorial-Fortran-OpenMP)): Hybrid MPI + OpenMP 2D stencil, `scheduler-locking`, 1-based array slicing, and **OpenMP Inspector**. |
+| `fortran_stencil_demo (Fortran 2008 Allocatable)` | `tutorial/fortran_stencil_demo.f90` | `gfortran -g -O0 tutorial/fortran_stencil_demo.f90 -o tutorial/fortran_stencil_demo` | `-np 1`: Allocatable 2D arrays with custom bounds `0:7, -1:5`, assumed-shape descriptor resolution, and `checksum=40.2266`. |
+| `armv8_asm_demo (ARM64 AArch64 Assembly)` | `tutorial/armv8_asm_demo.s` | `gcc -g -no-pie tutorial/armv8_asm_demo.s -o tutorial/armv8_asm_demo` | `-np 1`: AAPCS64 registers, NEON `v0.2d`/`d1`, `[sp, #16..#40]` stack slots, and off-by-one loop index (`185` vs `205`). |

@@ -238,6 +238,19 @@ Select **Timepoints** under `EVENT POINTS` in the **Execution Control Center** (
 
 * **Embedded Execution Control Center Pages (`Ctrl+Shift+B`)**: Switch between **Signal Disposition** (interactive `Stop`/`Print`/`Pass` POSIX signal matrix bound to the active coordinator), **Execution Scope** (MPI lockstep vs. focused rank stepping and GDB `set scheduler-locking` mode `off`/`step`/`on`), **Checkpoints**, **Snapshots**, **Hit History**, and **Groups & Presets** without leaving `ExecutionControlDock`.
 * **Signals & Catchpoints (`Ctrl+Alt+S`, GDB only)**: Configure `Stop`/`Print`/`Pass` per POSIX/HPC signal (`HPC Quiet Defaults` / `Trap Faults`) and install C++ `throw`/`rethrow`/`catch`, Linux syscall (`mmap`, `openat`, `futex`, `clone3`, ...), and `dlopen`/`dlclose` catchpoints. Signal-disposition and catchpoint operations require the **GDB** backend (`LLDB-DAP` equivalents are currently empty stubs).
+
+### Debugger Backend Parity Matrix (`GDB/MI` vs `LLDB-DAP`)
+
+| Capability | `GDB/MI` (`GdbRankCoordinator`) | `LLDB-DAP` (`DapCoordinator`) | Notes |
+| :--- | :--- | :--- | :--- |
+| Parallel launch & process attach | Supported | Supported | Both validate launch environment and attach single or multi-process targets. |
+| Stepping (`continue`, `pause`, `stepOver`, `stepInto`, `stepInstruction`) | Supported | Supported | `DapCoordinator` maps stepping requests directly to DAP commands. |
+| Source & address breakpoints | Supported | Supported | Both sync file breakpoints and support address breakpoints. |
+| Hardware data watchpoints | Supported | Supported | DAP uses `dataBreakpointInfo` + `setDataBreakpoints` (`read`, `write`, `readWrite`). |
+| Stack, threads, scopes, variables, eval, memory read | Supported | Supported | Both populate **Call Stack**, **Variables**, **Evaluator**, and **Memory View**. |
+| Variable & register writes | Supported | Supported | DAP uses `setVariable` (fallback `expr <name> = <val>`) and `register write <reg> <val>`. |
+| Signal dispositions (`Stop` / `Print` / `Pass`, `info handle`) | Supported | **Unavailable** (no-op stub) | `setSignalDisposition` and `requestSignalDispositions` are empty in `DapCoordinatorRequests.cpp`. |
+| Catchpoints (`throw`, `rethrow`, `catch`, `syscall`, `dlopen`) | Supported (up to 256 tracked) | **Unavailable** (no-op stub) | `insertCatchpoint` and `removeCatchpoint` are empty in `DapCoordinatorRequests.cpp`. |
 * **Per-Rank Process Checkpoints (`Ctrl+Alt+K` & `CheckpointPage`)**: Copy-on-Write (`fork`) snapshots operate **per individual rank process** (distinct from coordinated distributed MPI job snapshots). Before a live rank PID is attached, the safety banner reports a neutral **`Not Evaluated`** state (never `SAFE`); once attached, `/proc/[pid]/fd` and `/proc/[pid]/maps` are scanned for IPC/SHM/RDMA/GPU hazards. Event points configured with `Create checkpoint` automatically trigger per-rank snapshots through `CheckpointManager` with a configurable **rolling per-rank retention cap** so periodic iteration checkpoints never exhaust memory.
 * **Hardware Data Watchpoints**: Right-click any variable in **`Variables`** -> **`Watch Memory Write`**, **`Watch Memory Read`**, or **`Watch Memory Read/Write`**, or create one via **`+ New Event Point`** (`EventPointEditorDialog`) or `gl.dbg.add_event_point(...)`.
 
@@ -273,6 +286,16 @@ Select **Timepoints** under `EVENT POINTS` in the **Execution Control Center** (
 
 ---
 
-## 7. Quick Shortcut Summary
+## 7. Git Workbench & `VCS` Menu Workflow
+
+1. **Open the Git Dock:** Use the bottom-rail **Git** icon, **`VCS -> Open Git Dock`**, **`View -> Git Panel`**, or Command Palette **`Git: Open Panel`**. Tabs map directly to tasks: **Notes** (`0`), **Staging & Hunks** (`1`), **History / Reflog / Bisect** (`2`), **Worktrees & Maintenance** (`3`), and **Branches / Tags / Remotes** (`4`).
+2. **Stage Changes, Stash & Resolve Conflicts:** Open **`VCS -> Open Staging & Hunks`** to review diffs and stage selected changes. Use **`VCS -> Stash Changes...`** / **`Pop Stash`** for temporary work, or **`VCS -> Resolve Merge Conflicts...`** to jump straight to the first conflicted file in the resolver (which prompts for confirmation before destructive overwrites).
+3. **Inspect History, Recover & Sync:** Open **`VCS -> Open History / Reflog / Bisect`** (or Command Palette **`Git: Show Reflog`**) to inspect commits, recover detached or deleted refs from reflog, and run interactive bisect. Use **`VCS -> Fetch`**, **`Pull`**, and **`Push`** for async remote operations.
+4. **Maintenance & Safe Cleanup:** **`VCS -> Clean Preview...`** runs a dry-run (`git clean -ndx`) before deleting untracked files. **`VCS -> Run Garbage Collection / Fsck`** asks for confirmation before running `git gc --auto` and `git fsck --no-progress`.
+5. **Repository Detection & Private Ignores:** `GitRepoLocator::findWorkTreeRoot(...)` resolves active `.git` directories and worktree `gitdir:` files; **`VCS -> Init Repository...`** is disabled when already inside a Git repository. Manage private per-repo ignore patterns in **Edit -> Preferences -> Git** under **Local Ignore Patterns (`.git/info/exclude`)**, which writes to `<commonGitDir>/info/exclude` without modifying tracked `.gitignore` files.
+
+---
+
+## 8. Quick Shortcut Summary
 
 See [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference) for the complete categorized tables covering execution (`F5`, `F6`, `F10`, `F11`, `Shift+F11`, `Ctrl+F10`, `Ctrl+Shift+F10`), Search Everywhere & AST outline (`Double Shift`, `Ctrl+P`, `Ctrl+Shift+O`, `Ctrl+Shift+P`), native editor selection & splits (`Ctrl+D`, `Shift+Alt+Drag`, `Ctrl+Shift+Alt+Up/Down`, `Alt+Up/Down`, `Ctrl+\`), view modes & perspectives (`Alt+1..3`, `Alt+4..7`, `Ctrl+Alt+D`, `Ctrl+Shift+Alt+3/4`), and floating tools (`Ctrl+Alt+P/C/G/S/K`).

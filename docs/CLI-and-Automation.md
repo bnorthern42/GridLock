@@ -49,6 +49,20 @@ gridlock --batch \
 gridlock --batch --target ./build/stencil_test --ranks 2 --format junit --output reports/junit.xml
 ```
 
+### Headless Lua Batch Mode (`gridlock --batch-script`)
+
+`gridlock --batch-script <script.lua>` executes a standalone Lua automation script in a sandboxed, watchdog-guarded headless VM (`BatchLuaRunner`) before `QMainWindow` or theme initialization:
+
+```bash
+gridlock --batch-script ./ci/check_solver.lua --timeout 60 -- --steps 20
+```
+
+* **Script Path & Argument Passing:** `<script.lua>` must exist, be a regular file, and be readable (otherwise GridLock exits with code `1`). The path is resolved to an absolute path in Lua global `arg[0]`, and any trailing `-- <args...>` values populate `arg[1..N]`.
+* **Timeout & Watchdog Guards:** `--timeout <sec>` is clamped to `1..86400` s (default `30` s). A Lua instruction hook (`LUA_MASKCOUNT` every `4096` instructions) enforces a per-turn watchdog (`5000` ms / `5,000,000` instructions default); on LuaJIT builds, the JIT engine is disabled (`luaJIT_setmode(..., LUAJIT_MODE_ENGINE | LUAJIT_MODE_OFF)`) so tight loops are deterministically interrupted. `SIGTERM` and `SIGINT` request cooperative cancellation (`requestCancel()`) and trigger RAII session teardown.
+* **Exposed `batch.*` API:** `batch.build`, `batch.launch`, `batch.run`, `batch.continue`, `batch.stop`, `batch.exit([code])`, `batch.on_break(location, callback [, opts])`, plus I/O helpers.
+* **Exit & Result Handling:** Returns `0` when the script finishes cleanly, `1` on invalid/unreadable scripts, VM allocation failure, or Lua syntax/runtime errors, and `code` directly when the script calls `batch.exit(code)` (`ok = (code == 0)`).
+* **Lua Runtime Dependency:** Requires `GRIDLOCK_HAS_LUA=1`. When GridLock is compiled with `GRIDLOCK_HAS_LUA=0`, `--batch-script` prints `Lua scripting support is disabled in this build of GridLock (GRIDLOCK_HAS_LUA=0).` to `stderr` and exits with code `1`.
+
 ---
 
 ## 2. Core Model Context Protocol (MCP) Server
@@ -120,7 +134,14 @@ Both native C99 plugins (`host->mcp` in `include/gridlock/plugin_mcp_api.h`, ABI
 
 ---
 
-## Breakpoint `ExecuteLua` Variable & Expression Arguments
+### EventPoints C99 Plugin API (`query_event_points` & `add_event_point`)
+
+Native C99 plugins (ABI `v2.x`, `include/gridlock/plugin_dbg_api.h`) can inspect and register unified EventPoints via two `gridlock_dbg_api_t` vtable slots:
+
+* **`query_event_points(void* host_ctx, gridlock_event_point_record_t* out_records, size_t max_records, size_t* out_count)`:** Copies up to `max_records` active EventPoint snapshots into caller-allocated `gridlock_event_point_record_t` structs (with caller-filled `struct_size = sizeof(gridlock_event_point_record_t)`) and writes the count to `out_count`.
+* **`add_event_point(void* host_ctx, const gridlock_event_point_create_desc_t* desc, uint64_t* out_id)`:** Registers a new EventPoint from `desc` (caller-filled `struct_size = sizeof(gridlock_event_point_create_desc_t)`) and writes the assigned EventPoint ID to `out_id`.
+
+## 3. Breakpoint `ExecuteLua` Variable & Expression Arguments
 
 EventPoints (breakpoints, watchpoints, catchpoints, and tracepoints) with an **`ExecuteLua`** action can pass live inferior variables, expressions, registers, and literals directly into inline Lua snippets or `.lua` script files. Configure them in **Execution Control -> Actions -> Args** (or via `lua_args` in `.gridlock/workspace.toml` / `--pipeline <file.toml>`):
 
@@ -142,8 +163,29 @@ lua_args = [
 ]
 ```
 
+* **Accepted `lua_args` Forms:** Export writes `{ name = "...", expression = "..." }` tables. Import also accepts shorthand strings parsed via `LuaArgSpec::parseArgList` (for example, `"residual=err"`).
 * **Hit-Time Context:** Scripts receive `ctx` (`event_id`, `code`, `rank`, `thread_id`, `file`, `line`, `function`, `hit_count`, `timestamp_ns`, and `ctx.args`), top-level `args` (`args.<name>` and `args[1..N]`), standard Lua `arg`, and positional varargs `...`.
 * **Safe Read-Only Evaluation & Coercion:** Expressions are evaluated on the hit `(rank, thread_id)` under `MiSanitizer` and read-only mutation guards, with integers, floats, booleans (including Fortran `.TRUE.`/`.FALSE.`), strings, hex pointer addresses, and error tables (`{ error = "..." }`) coerced automatically. `print(...)` and non-nil return values are routed into the EventPoint hit history and `--batch` report logs.
+
+---
+
+## 4. Developer Telemetry Flags
+
+Use these GUI-mode flags when profiling frame timings or capturing performance HUD overlays (`src/core/utils/CliParser.cpp`, `src/ui/widgets/PerfHudOverlay.cpp`):
+
+| Flag | Environment Override | Behavior |
+| :--- | :--- | :--- |
+| `--perf-hud` | `GRIDLOCK_PERF_HUD=1` | Shows the real-time frame-time and render-stats developer HUD overlay inside `MainWindow`. |
+| `--capture-perf-hud` | `GRIDLOCK_CAPTURE_PERF_HUD=1` | Overrides automatic HUD suppression during `--snapshot`, `GRIDLOCK_SCREENSHOT_MODE=1`, or `QT_QPA_PLATFORM=offscreen` runs so screenshots include the HUD. |
+| `--perf-log <path>` | *(none)* | Creates missing parent directories and appends CSV telemetry rows to `<path>`. |
+
+**CSV Output Format:** When `<path>` does not exist or is empty, GridLock writes the header line:
+
+```text
+timestamp_ms,frame_ms,paint_ms,backend
+```
+
+Each sampled frame appends epoch milliseconds (`timestamp_ms`), `frame_ms` and `paint_ms` formatted to 3 decimal places, and the active backend label (`backend`).
 
 
 See also: [User Manual: UI and Debugging](User-Manual-UI-and-Debugging), [MPI Diagnostics and HPC Analysis](MPI-Diagnostics-and-HPC-Analysis), and [OpenMP OMPD Inspector](OpenMP-OMPD-Inspector).

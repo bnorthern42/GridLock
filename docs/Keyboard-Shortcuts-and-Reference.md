@@ -23,7 +23,7 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Debug -> Set Next Statement / Jump...` or drag gutter `▶` PC arrow | Move execution PC with lexical scope hazard check | `-exec-jump "<file>:<line>"` / `-exec-jump *0x<addr>` | `Debug` menu / Gutter / Disassembly |
 | `Debug -> Force Early Return...` or `CALL STACK` right-click | Return immediately from current frame (optional return expr) | `-exec-return [expr]` | `Debug` menu / `CALL STACK` |
 | **`● REC`** / `Step Back` / `Rev Continue` | Toggle Process Record and step or continue backward | `record full`, `-exec-next --reverse`, `-exec-continue --reverse` | Toolbar |
-| **`■ Stop`** | Stop session or detach attached processes cleanly | `-target-detach` / terminate | Toolbar |
+| **`■ Stop`** / `Shift+F5` | Stop session or detach attached processes cleanly | `-target-detach` / terminate | Global (`MainWindow`) |
 
 ---
 
@@ -87,7 +87,9 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Shift+Alt+Drag` / `Ctrl+Shift+Alt+Up/Down` | **Column / Rectangular Box Selection** across aligned UTF-8 columns (`O(P+K)` batch edits) | `EditorController` |
 | `i`/`I`/`a`/`A`/`o`/`O`, `v`/`V`/`Ctrl+V`, `:` *(Vim mode)* | Vim modal editing, operators, macros, folds, and Ex commands (`F5`/`F10`/`F11`/`Shift+F11` pass through) | [Vim Modal Editing](Vim-Modal-Editing) |
 | `<leader> ...`, `Ctrl+K ...` | Open **What-Key** chord popup (`+Debug`, `+MPI`, `+Code`, `+Snippets`, `+Window`, plus custom chords) | [Snippets](Snippets) |
-| `Ctrl+Space` / `Ctrl+Q` / `F12` | Open completion popup, toggle preview drawer, or jump to definition | `clangd` / `fortls` / snippets |
+| `Ctrl+Space` / `Ctrl+Q` / `F12` | Open completion popup, toggle preview drawer, or jump to definition | `clangd` / `fortls` / snippets (editor focus) |
+| `Ctrl+Alt+H` | Open **Call Hierarchy** at cursor | `clangd` / `fortls` (requires source editor focus) |
+| `Shift+Alt+H` | Open **Type Hierarchy** at cursor | `clangd` / `fortls` (requires source editor focus) |
 | `Tab` / `Shift+Tab` *(in active snippet)* | Move forward / backward through snippet tab-stops (`Esc` exits) | [Snippets](Snippets) |
 | `Alt+Enter` / Vim `ga` | Open **Code Actions & Quick Fixes** at cursor | `clangd` / `fortls` |
 | `Ctrl+Shift+I` / `Ctrl+K Ctrl+F` | Format document / selection in one undo step | `clang-format` / `fprettify` |
