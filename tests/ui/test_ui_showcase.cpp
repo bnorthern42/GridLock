@@ -230,6 +230,41 @@ void TestMainWindowUI::testWorkstationProxyStyleAndUiShowcaseCapture() {
   QCOMPARE(wizScroll->verticalScrollBar()->maximum(), 0);
   QVERIFY(wiz.rect().contains(footerWrap->geometry()));
 
+  // Verify built-in x86-64 / ARM64 assembly templates and dynamic global TOML template reload.
+  {
+    auto* previewEdit = wiz.findChild<QPlainTextEdit*>(QStringLiteral("wizardFilesPreviewEdit"));
+    QVERIFY(previewEdit != nullptr);
+    wiz.setSelectedTemplate(gridlock::core::ProjectTemplateId::AsmX86_64);
+    QCOMPARE(wiz.selectedTemplate(), gridlock::core::ProjectTemplateId::AsmX86_64);
+    QVERIFY(previewEdit->toPlainText().contains(QStringLiteral("src/main.s")));
+
+    wiz.setSelectedTemplate(gridlock::core::ProjectTemplateId::AsmArm64);
+    QCOMPARE(wiz.selectedTemplate(), gridlock::core::ProjectTemplateId::AsmArm64);
+    QVERIFY(previewEdit->toPlainText().contains(QStringLiteral("src/main.s")));
+
+    const QString tmplDir = gridlock::core::CustomProjectTemplateLoader::globalTemplatesDirectory();
+    QVERIFY(QDir().mkpath(tmplDir));
+    const QString customToml = QDir(tmplDir).filePath(QStringLiteral("zz_wizard_smoke.toml"));
+    {
+      QFile f(customToml);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write("id = \"wizard_smoke_toml\"\n"
+              "name = \"Wizard Smoke TOML\"\n"
+              "category = \"Custom\"\n"
+              "entry_file = \"src/custom_entry.txt\"\n"
+              "[[files]]\n"
+              "path = \"src/custom_entry.txt\"\n"
+              "content = \"Hello {{project_name}}\\n\"\n");
+    }
+    wiz.reloadCustomTemplates();
+    wiz.setSelectedCustomTemplate(QStringLiteral("wizard_smoke_toml"));
+    QCOMPARE(wiz.selectedTemplate(), gridlock::core::ProjectTemplateId::Custom);
+    QCOMPARE(wiz.selectedCustomTemplateId(), QStringLiteral("wizard_smoke_toml"));
+    QCOMPARE(wiz.scaffoldSpec().customTemplateId, QStringLiteral("wizard_smoke_toml"));
+    QVERIFY(previewEdit->toPlainText().contains(QStringLiteral("src/custom_entry.txt")));
+    QFile::remove(customToml);
+  }
+
   wiz.close();
 
   // 5. Verify CommandPaletteDialog (Search Everywhere) top-bar alignment, unclipped scope tabs,

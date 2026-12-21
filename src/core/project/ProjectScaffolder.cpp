@@ -4,6 +4,7 @@
  */
 
 #include "ProjectScaffolder.hpp"
+#include "CustomProjectTemplateLoader.hpp"
 #include "ProjectScaffolderTemplates.hpp"
 
 #include "../managers/ConfigManager.hpp"
@@ -92,6 +93,20 @@ QString findNearestExistingAncestor(const QString& targetPath) {
 QString computeDefaultRelativeBinary(const ProjectScaffoldSpec& spec, const QString& targetId) {
   if (!spec.targetBinaryPath.trimmed().isEmpty()) return spec.targetBinaryPath.trimmed();
   if (!ProjectScaffolder::isCreationTemplate(spec.templateId)) return QString();
+  if (spec.templateId == ProjectTemplateId::Custom) {
+    CustomProjectTemplate tmpl;
+    if (CustomProjectTemplateLoader::findTemplateById(
+            spec.customTemplateId, &tmpl, spec.customTemplatesDirOverride) &&
+        !tmpl.defaultBinary.trimmed().isEmpty()) {
+      CustomTemplateRenderContext ctx;
+      ctx.projectName = spec.projectName.trimmed();
+      ctx.targetId = targetId;
+      ctx.projectDir = QDir::cleanPath(QFileInfo(spec.projectRootDir.trimmed()).absoluteFilePath());
+      ctx.entryFile = tmpl.entryFile;
+      return CustomProjectTemplateLoader::substitutePlaceholders(tmpl.defaultBinary.trimmed(), ctx);
+    }
+    return QStringLiteral("build/") + targetId;
+  }
   switch (spec.buildSystem) {
     case BuildSystemKind::CMake:
     case BuildSystemKind::Make:
@@ -149,6 +164,11 @@ bool HostToolchainInfo::hasCompilerForTemplate(ProjectTemplateId id) const {
       return !mpiccPath.isEmpty();
     case ProjectTemplateId::MpiFortran:
       return !mpifortPath.isEmpty();
+    case ProjectTemplateId::AsmX86_64:
+      return !ccPath.isEmpty();
+    case ProjectTemplateId::AsmArm64:
+      return !aarch64CcPath.isEmpty() || !ccPath.isEmpty();
+    case ProjectTemplateId::Custom:
     case ProjectTemplateId::ImportExisting:
     case ProjectTemplateId::ExistingBinarySlurm:
       return true;
@@ -178,8 +198,13 @@ QStringList HostToolchainInfo::missingToolsFor(ProjectTemplateId id, BuildSystem
     if (mpiccPath.isEmpty()) missing << QStringLiteral("mpicc");
   } else if (id == ProjectTemplateId::MpiFortran) {
     if (mpifortPath.isEmpty()) missing << QStringLiteral("mpifort");
+  } else if (id == ProjectTemplateId::AsmX86_64) {
+    if (ccPath.isEmpty()) missing << QStringLiteral("gcc/cc");
+  } else if (id == ProjectTemplateId::AsmArm64) {
+    if (aarch64CcPath.isEmpty() && ccPath.isEmpty()) missing << QStringLiteral("aarch64-linux-gnu-gcc/gcc");
   }
-  if (ProjectScaffolder::isCreationTemplate(id)) {
+  const bool needsBuildTool = ProjectScaffolder::isCreationTemplate(id) && id != ProjectTemplateId::Custom;
+  if (needsBuildTool) {
     if (buildSystem == BuildSystemKind::CMake) {
       if (cmakePath.isEmpty()) missing << QStringLiteral("cmake");
       if (ninjaPath.isEmpty() && makePath.isEmpty()) missing << QStringLiteral("ninja/make");
@@ -190,10 +215,13 @@ QStringList HostToolchainInfo::missingToolsFor(ProjectTemplateId id, BuildSystem
       if (makePath.isEmpty()) missing << QStringLiteral("make");
     }
   }
-  if (mpirunPath.isEmpty() && mpiexecPath.isEmpty() && srunPath.isEmpty()) {
+  const bool usesMpi = (id == ProjectTemplateId::MpiCpp || id == ProjectTemplateId::MpiC ||
+                        id == ProjectTemplateId::MpiOpenMpCpp || id == ProjectTemplateId::MpiFortran ||
+                        id == ProjectTemplateId::ImportExisting || id == ProjectTemplateId::ExistingBinarySlurm);
+  if (usesMpi && mpirunPath.isEmpty() && mpiexecPath.isEmpty() && srunPath.isEmpty()) {
     missing << QStringLiteral("mpirun/mpiexec");
   }
-  if (gdbPath.isEmpty() && lldbDapPath.isEmpty()) {
+  if (id != ProjectTemplateId::Custom && gdbPath.isEmpty() && lldbDapPath.isEmpty()) {
     missing << QStringLiteral("gdb");
   }
   return missing;
@@ -205,6 +233,9 @@ QString ProjectScaffolder::templateKey(ProjectTemplateId id) {
     case ProjectTemplateId::MpiC: return QStringLiteral("mpi_c");
     case ProjectTemplateId::MpiOpenMpCpp: return QStringLiteral("mpi_openmp_cpp");
     case ProjectTemplateId::MpiFortran: return QStringLiteral("mpi_fortran");
+    case ProjectTemplateId::AsmX86_64: return QStringLiteral("asm_x86_64");
+    case ProjectTemplateId::AsmArm64: return QStringLiteral("asm_arm64");
+    case ProjectTemplateId::Custom: return QStringLiteral("custom");
     case ProjectTemplateId::ImportExisting: return QStringLiteral("import_existing");
     case ProjectTemplateId::ExistingBinarySlurm: return QStringLiteral("existing_binary_slurm");
   }
@@ -216,6 +247,11 @@ ProjectTemplateId ProjectScaffolder::templateFromKey(const QString& key) {
   if (k == QStringLiteral("mpi_c")) return ProjectTemplateId::MpiC;
   if (k == QStringLiteral("mpi_openmp_cpp")) return ProjectTemplateId::MpiOpenMpCpp;
   if (k == QStringLiteral("mpi_fortran")) return ProjectTemplateId::MpiFortran;
+  if (k == QStringLiteral("asm_x86_64") || k == QStringLiteral("x86_64_asm")) return ProjectTemplateId::AsmX86_64;
+  if (k == QStringLiteral("asm_arm64") || k == QStringLiteral("arm64_asm") || k == QStringLiteral("aarch64_asm")) {
+    return ProjectTemplateId::AsmArm64;
+  }
+  if (k == QStringLiteral("custom")) return ProjectTemplateId::Custom;
   if (k == QStringLiteral("import_existing")) return ProjectTemplateId::ImportExisting;
   if (k == QStringLiteral("existing_binary_slurm")) return ProjectTemplateId::ExistingBinarySlurm;
   return ProjectTemplateId::MpiCpp;
@@ -227,6 +263,9 @@ QString ProjectScaffolder::templateDisplayName(ProjectTemplateId id) {
     case ProjectTemplateId::MpiC: return QStringLiteral("MPI C17 Application");
     case ProjectTemplateId::MpiOpenMpCpp: return QStringLiteral("MPI + OpenMP Hybrid (C++23)");
     case ProjectTemplateId::MpiFortran: return QStringLiteral("Fortran MPI Application");
+    case ProjectTemplateId::AsmX86_64: return QStringLiteral("x86-64 Assembly (GAS)");
+    case ProjectTemplateId::AsmArm64: return QStringLiteral("ARM64 / AArch64 Assembly (GAS)");
+    case ProjectTemplateId::Custom: return QStringLiteral("Custom Global Template");
     case ProjectTemplateId::ImportExisting: return QStringLiteral("Import Existing Source Tree");
     case ProjectTemplateId::ExistingBinarySlurm: return QStringLiteral("Existing Binary / Slurm Target");
   }
@@ -243,6 +282,12 @@ QString ProjectScaffolder::templateDescription(ProjectTemplateId id) {
       return QStringLiteral("Scaffolds an MPI_THREAD_FUNNELED + OpenMP parallel reduction starter.");
     case ProjectTemplateId::MpiFortran:
       return QStringLiteral("Scaffolds a Fortran 2008 MPI starter program (.f90) with debug flags.");
+    case ProjectTemplateId::AsmX86_64:
+      return QStringLiteral("Scaffolds a debuggable x86-64 GNU Assembly starter (src/main.s) exercising general-purpose registers with -g -no-pie.");
+    case ProjectTemplateId::AsmArm64:
+      return QStringLiteral("Scaffolds a debuggable ARM64 (AArch64) GNU Assembly starter (src/main.s) supporting native builds and CROSS_COMPILE.");
+    case ProjectTemplateId::Custom:
+      return QStringLiteral("Scaffolds a project from a user-defined TOML or Lua template in the global GridLock config directory.");
     case ProjectTemplateId::ImportExisting:
       return QStringLiteral("Initializes .gridlock/ workspace config inside an existing repository without touching sources.");
     case ProjectTemplateId::ExistingBinarySlurm:
@@ -314,6 +359,13 @@ HostToolchainInfo ProjectScaffolder::detectHostToolchain(const QStringList& sear
   info.mpicxxPath = probeTool(QString(), {QStringLiteral("mpicxx"), QStringLiteral("mpic++")}, searchPathsOverride, useOverride);
   info.mpiccPath = probeTool(QString(), {QStringLiteral("mpicc")}, searchPathsOverride, useOverride);
   info.mpifortPath = probeTool(QString(), {QStringLiteral("mpifort"), QStringLiteral("mpif90")}, searchPathsOverride, useOverride);
+  info.ccPath = probeTool(QString(), {QStringLiteral("gcc"), QStringLiteral("cc"), QStringLiteral("clang")}, searchPathsOverride, useOverride);
+  info.aarch64CcPath = probeTool(
+      QString(), {QStringLiteral("aarch64-linux-gnu-gcc"), QStringLiteral("aarch64-unknown-linux-gnu-gcc")},
+      searchPathsOverride, useOverride);
+#if defined(__aarch64__) || defined(_M_ARM64)
+  if (info.aarch64CcPath.isEmpty()) info.aarch64CcPath = info.ccPath;
+#endif
 
   const QString cfgMpi = ds.mpiExecutable.trimmed();
   const QString mpirunOverride = (cfgMpi.endsWith(QStringLiteral("mpirun"))) ? cfgMpi : QString();
@@ -377,6 +429,36 @@ bool ProjectScaffolder::validateSpec(const ProjectScaffoldSpec& spec,
     return false;
   }
 
+  if (spec.templateId == ProjectTemplateId::Custom) {
+    const QString customId = spec.customTemplateId.trimmed();
+    if (customId.isEmpty()) {
+      if (errorOut) *errorOut = QStringLiteral("Custom template identifier is required.");
+      return false;
+    }
+    CustomProjectTemplate tmpl;
+    QString findWarn;
+    if (!CustomProjectTemplateLoader::findTemplateById(
+            customId, &tmpl, spec.customTemplatesDirOverride, &findWarn)) {
+      if (errorOut) {
+        *errorOut = findWarn.isEmpty()
+                        ? QStringLiteral("Custom template '%1' was not found.").arg(customId)
+                        : findWarn;
+      }
+      return false;
+    }
+    CustomTemplateRenderContext ctx;
+    ctx.projectName = name;
+    ctx.targetId = sanitizeTargetIdentifier(name);
+    ctx.projectDir = rootInfo.absoluteFilePath();
+    ctx.entryFile = tmpl.entryFile;
+    QList<ScaffoldedFilePreview> rendered;
+    QString renderErr;
+    if (!CustomProjectTemplateLoader::renderTemplateFiles(tmpl, ctx, &rendered, &renderErr)) {
+      if (errorOut) *errorOut = renderErr;
+      return false;
+    }
+  }
+
   if (spec.templateId == ProjectTemplateId::ImportExisting) {
     if (!rootInfo.exists() || !rootInfo.isDir()) {
       if (errorOut) *errorOut = QStringLiteral("Existing directory does not exist: %1").arg(rootInfo.absoluteFilePath());
@@ -432,7 +514,28 @@ QList<ScaffoldedFilePreview> ProjectScaffolder::generatedFilePreview(const Proje
   const QString targetId = sanitizeTargetIdentifier(spec.projectName);
   const QString relBin = computeDefaultRelativeBinary(spec, targetId);
 
-  if (isCreationTemplate(spec.templateId)) {
+  if (spec.templateId == ProjectTemplateId::Custom) {
+    CustomProjectTemplate tmpl;
+    if (CustomProjectTemplateLoader::findTemplateById(
+            spec.customTemplateId, &tmpl, spec.customTemplatesDirOverride)) {
+      CustomTemplateRenderContext ctx;
+      ctx.projectName = spec.projectName.trimmed();
+      ctx.targetId = targetId;
+      ctx.projectDir = QDir::cleanPath(QFileInfo(spec.projectRootDir.trimmed()).absoluteFilePath());
+      ctx.entryFile = tmpl.entryFile;
+      QList<ScaffoldedFilePreview> rendered;
+      if (CustomProjectTemplateLoader::renderTemplateFiles(tmpl, ctx, &rendered)) {
+        bool hasGitIgnore = false;
+        for (const auto& f : rendered) {
+          if (f.relativePath == QStringLiteral(".gitignore")) hasGitIgnore = true;
+          files.append(f);
+        }
+        if (spec.createGitIgnore && !hasGitIgnore) {
+          files.append({QStringLiteral(".gitignore"), detail::buildGitIgnore(), false});
+        }
+      }
+    }
+  } else if (isCreationTemplate(spec.templateId)) {
     const QString srcRel = detail::primarySourceRelativePath(spec.templateId);
     files.append({srcRel, detail::buildStarterSource(spec.templateId, targetId), false});
 
@@ -482,11 +585,20 @@ ProjectScaffoldResult ProjectScaffolder::scaffoldProject(const ProjectScaffoldSp
   const QList<ScaffoldedFilePreview> previews = generatedFilePreview(spec);
   for (const ScaffoldedFilePreview& item : previews) {
     if (item.relativePath.startsWith(QStringLiteral(".gridlock/"))) continue;
+    if (!CustomProjectTemplateLoader::validateSafeRelativeOutputPath(item.relativePath, &res.errorMessage)) {
+      return res;
+    }
     const QString absPath = QDir(res.resolvedProjectRoot).filePath(item.relativePath);
     if (QFileInfo::exists(absPath) && spec.allowNonEmptyDir) continue;
     const QString parentDir = QFileInfo(absPath).absolutePath();
     if (!QDir().mkpath(parentDir)) {
       res.errorMessage = QStringLiteral("Failed to create parent directory: %1").arg(parentDir);
+      return res;
+    }
+    const QString canonParent = QFileInfo(parentDir).canonicalFilePath();
+    if (!canonParent.isEmpty() && canonParent != res.resolvedProjectRoot &&
+        !canonParent.startsWith(res.resolvedProjectRoot + QLatin1Char('/'))) {
+      res.errorMessage = QStringLiteral("Refusing to write outside project root: %1").arg(item.relativePath);
       return res;
     }
     QSaveFile sf(absPath);
@@ -544,7 +656,33 @@ ProjectScaffoldResult ProjectScaffolder::scaffoldProject(const ProjectScaffoldSp
   if (QFileInfo::exists(settingsPath)) res.createdFiles.append(settingsPath);
   if (QFileInfo::exists(workspacePath)) res.createdFiles.append(workspacePath);
 
-  if (isCreationTemplate(spec.templateId)) {
+  if (spec.templateId == ProjectTemplateId::Custom) {
+    CustomProjectTemplate tmpl;
+    if (CustomProjectTemplateLoader::findTemplateById(
+            spec.customTemplateId, &tmpl, spec.customTemplatesDirOverride)) {
+      CustomTemplateRenderContext ctx;
+      ctx.projectName = spec.projectName.trimmed();
+      ctx.targetId = targetId;
+      ctx.projectDir = res.resolvedProjectRoot;
+      ctx.entryFile = tmpl.entryFile;
+      const QString renderedEntry =
+          CustomProjectTemplateLoader::substitutePlaceholders(tmpl.entryFile.trimmed(), ctx);
+      if (!renderedEntry.isEmpty() &&
+          CustomProjectTemplateLoader::validateSafeRelativeOutputPath(renderedEntry)) {
+        res.primarySourcePath = QDir(res.resolvedProjectRoot).filePath(renderedEntry);
+      }
+    }
+    if (res.primarySourcePath.isEmpty()) {
+      for (const ScaffoldedFilePreview& item : previews) {
+        if (!item.relativePath.startsWith(QStringLiteral(".gridlock/")) &&
+            item.relativePath != QStringLiteral(".gitignore") &&
+            item.relativePath != QStringLiteral("job.sbatch")) {
+          res.primarySourcePath = QDir(res.resolvedProjectRoot).filePath(item.relativePath);
+          break;
+        }
+      }
+    }
+  } else if (isCreationTemplate(spec.templateId)) {
     res.primarySourcePath = QDir(res.resolvedProjectRoot).filePath(detail::primarySourceRelativePath(spec.templateId));
     res.suggestedBreakpointLine = detail::starterBreakpointLine(spec.templateId);
   } else if (spec.templateId == ProjectTemplateId::ImportExisting) {

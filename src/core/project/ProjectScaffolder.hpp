@@ -19,6 +19,12 @@ enum class ProjectTemplateId {
   MpiOpenMpCpp,
   /// @brief Fortran 2008 MPI starter (`src/main.f90`).
   MpiFortran,
+  /// @brief x86-64 GNU Assembly starter (`src/main.s`).
+  AsmX86_64,
+  /// @brief ARM64 / AArch64 GNU Assembly starter (`src/main.s`).
+  AsmArm64,
+  /// @brief User-defined global TOML or Lua template loaded from `<config-dir>/templates/`.
+  Custom,
   /// @brief Import an existing C/C++/Fortran directory without overwriting sources.
   ImportExisting,
   /// @brief Configure an existing compiled ELF binary and optional Slurm batch script.
@@ -45,6 +51,10 @@ struct HostToolchainInfo {
   QString mpiccPath;
   /// @brief Resolved `mpifort` executable path.
   QString mpifortPath;
+  /// @brief Resolved native C/assembler driver (`gcc`, `cc`, or `clang`).
+  QString ccPath;
+  /// @brief Resolved AArch64 C/assembler driver (`aarch64-linux-gnu-gcc` or native `ccPath` on ARM64).
+  QString aarch64CcPath;
   /// @brief Resolved `mpirun` executable path.
   QString mpirunPath;
   /// @brief Resolved `mpiexec` executable path.
@@ -115,6 +125,10 @@ struct ProjectScaffoldSpec {
   bool generateSlurmBatchScript = false;
   /// @brief Whether scaffolding may write into a non-empty destination directory.
   bool allowNonEmptyDir = false;
+  /// @brief Custom template identifier when `templateId == ProjectTemplateId::Custom`.
+  QString customTemplateId;
+  /// @brief Optional override directory for custom template discovery (used by tests; empty uses global config dir).
+  QString customTemplatesDirOverride;
 };
 
 /// @brief In-memory preview of a file to be written during project scaffolding.

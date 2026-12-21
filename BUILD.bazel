@@ -330,6 +330,7 @@ cc_library(
         "src/core/lsp/WorkspaceEditApplier.cpp",
         "src/core/lsp/WorkspaceEditParser.cpp",
         "src/core/project/BuildProfileManager.cpp",
+        "src/core/project/CustomProjectTemplateLoader.cpp",
         "src/core/project/ProjectScaffolder.cpp",
         "src/core/project/ProjectScaffolderTemplates.cpp",
         "src/core/hpc/system/CaliperEnv.cpp",
@@ -1887,4 +1888,19 @@ cc_test(
     linkopts = QT6_TEST_LINKOPTS,
     tags = ["exclusive"],
     deps = [":gridlock_ui", ":test_refactor_e2e_moc"],
+)
+
+qt_moc_cpp(
+    name = "project_scaffolder_tests_moc",
+    src = "tests/core/test_project_scaffolder.cpp",
+)
+
+cc_test(
+    name = "project_scaffolder_tests",
+    srcs = [
+        "tests/core/test_project_scaffolder.cpp",
+    ],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":project_scaffolder_tests_moc"],
 )

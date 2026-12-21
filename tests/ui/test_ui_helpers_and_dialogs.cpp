@@ -47,6 +47,7 @@
 #include "ui/docks/CallStackDockWidget.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/dialogs/project/AboutDialog.hpp"
+#include "ui/dialogs/project/ProjectWizard.hpp"
 #include "ui/views/editor/GitGutterPopovers.hpp"
 #include "ui/dialogs/tutorial/TutorialDialog.hpp"
 #include "ui/docks/TerminalDockWidget.hpp"
@@ -866,6 +867,45 @@ class TestUiHelpersAndDialogs : public QObject {
       }
     }
     csDock.hide();
+  }
+
+  void testProjectWizardAssemblyAndGlobalTemplates() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    ScopedEnvGuard cfgGuard("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    const QString tmplDir = gridlock::core::CustomProjectTemplateLoader::globalTemplatesDirectory();
+    QVERIFY(QDir().mkpath(tmplDir));
+    const QString customToml = QDir(tmplDir).filePath(QStringLiteral("01_wizard_custom.toml"));
+    {
+      QFile f(customToml);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write("id = \"wizard_custom_demo\"\n"
+              "name = \"Wizard Custom Demo\"\n"
+              "category = \"Custom\"\n"
+              "entry_file = \"src/hello.txt\"\n"
+              "[[files]]\n"
+              "path = \"src/hello.txt\"\n"
+              "content = \"Hello {{project_name}}\\n\"\n");
+    }
+
+    gridlock::ui::dialogs::ProjectWizard wiz;
+    auto* previewEdit = wiz.findChild<QPlainTextEdit*>(QStringLiteral("wizardFilesPreviewEdit"));
+    QVERIFY(previewEdit != nullptr);
+
+    wiz.setSelectedTemplate(gridlock::core::ProjectTemplateId::AsmX86_64);
+    QCOMPARE(wiz.selectedTemplate(), gridlock::core::ProjectTemplateId::AsmX86_64);
+    QVERIFY(previewEdit->toPlainText().contains(QStringLiteral("src/main.s")));
+
+    wiz.setSelectedTemplate(gridlock::core::ProjectTemplateId::AsmArm64);
+    QCOMPARE(wiz.selectedTemplate(), gridlock::core::ProjectTemplateId::AsmArm64);
+    QVERIFY(previewEdit->toPlainText().contains(QStringLiteral("src/main.s")));
+
+    wiz.setSelectedCustomTemplate(QStringLiteral("wizard_custom_demo"));
+    QCOMPARE(wiz.selectedTemplate(), gridlock::core::ProjectTemplateId::Custom);
+    QCOMPARE(wiz.selectedCustomTemplateId(), QStringLiteral("wizard_custom_demo"));
+    QCOMPARE(wiz.scaffoldSpec().customTemplateId, QStringLiteral("wizard_custom_demo"));
+    QVERIFY(previewEdit->toPlainText().contains(QStringLiteral("src/hello.txt")));
   }
 };
 

@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "../../../core/project/CustomProjectTemplateLoader.hpp"
 #include "../../../core/project/ProjectScaffolder.hpp"
 
 #include <QCheckBox>
@@ -54,6 +55,15 @@ class ProjectWizard : public QDialog {
 
   /** @brief Programmatically selects @p id in the left template rail. */
   void setSelectedTemplate(core::ProjectTemplateId id);
+
+  /** @brief Returns the selected custom template ID when `selectedTemplate() == Custom`. */
+  [[nodiscard]] QString selectedCustomTemplateId() const;
+
+  /** @brief Programmatically selects the custom template matching @p customId. */
+  void setSelectedCustomTemplate(const QString &customId);
+
+  /** @brief Reloads global TOML/Lua templates from `<ConfigManager::configDirectory()>/templates/`. */
+  void reloadCustomTemplates();
 
   /** @brief Returns the selected `BuildSystemKind` (`CMake`, `Meson`, `Make`, `SingleFile`). */
   [[nodiscard]] core::BuildSystemKind selectedBuildSystem() const;
@@ -112,6 +122,8 @@ class ProjectWizard : public QDialog {
   void updateControlMetrics();
 
   core::HostToolchainInfo m_hostToolchain;
+  QList<core::CustomProjectTemplate> m_customTemplates;
+  QStringList m_customTemplateWarnings;
   bool m_manualWorkspaceOverride = false;
   bool m_updatingWorkspacePath = false;
   bool m_initialShowDone = false;

@@ -500,6 +500,7 @@ add_library(gridlock_core STATIC
   src/core/lsp/WorkspaceEditApplier.cpp
   src/core/lsp/WorkspaceEditParser.cpp
   src/core/project/BuildProfileManager.cpp
+  src/core/project/CustomProjectTemplateLoader.cpp
   src/core/project/ProjectScaffolder.cpp
   src/core/project/ProjectScaffolderTemplates.cpp
   src/core/hpc/system/CaliperEnv.cpp

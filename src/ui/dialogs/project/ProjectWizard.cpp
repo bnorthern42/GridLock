@@ -138,7 +138,7 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QDialog(parent) {
   footerLay->addWidget(m_footerButtons);
   rootLayout->addWidget(footerWrap, 0);
 
-  populateTemplateList();
+  reloadCustomTemplates();
   syncSynthesizedWorkspacePath();
   onTemplateSelectionChanged();
   reloadStyle();
@@ -153,6 +153,7 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QDialog(parent) {
 
 void ProjectWizard::showEvent(QShowEvent *event) {
   QDialog::showEvent(event);
+  reloadCustomTemplates();
   if (QGuiApplication::platformName() != QStringLiteral("offscreen")) {
     if (QScreen *scr = screen()) {
       const QRect avail = scr->availableGeometry();
@@ -191,6 +192,7 @@ QWidget *ProjectWizard::createTemplateRail(QWidget *parent) {
 
   m_templateList = new QListWidget(rail);
   m_templateList->setObjectName(QStringLiteral("wizardTemplateList"));
+  m_templateList->setAccessibleName(tr("Project templates list"));
   m_templateList->setSelectionMode(QAbstractItemView::SingleSelection);
   m_templateList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   connect(m_templateList, &QListWidget::currentRowChanged, this, [this](int) {
@@ -341,6 +343,23 @@ QWidget *ProjectWizard::createPreviewSection(QWidget *parent) {
   return group;
 }
 
+void ProjectWizard::reloadCustomTemplates() {
+  const auto prevTmpl = selectedTemplate();
+  const QString prevCustomId = selectedCustomTemplateId();
+
+  const auto report = core::CustomProjectTemplateLoader::loadTemplatesFromDirectory();
+  m_customTemplates = report.templates;
+  m_customTemplateWarnings = report.warnings;
+  populateTemplateList();
+
+  if (prevTmpl == core::ProjectTemplateId::Custom && !prevCustomId.isEmpty()) {
+    setSelectedCustomTemplate(prevCustomId);
+  } else {
+    setSelectedTemplate(prevTmpl);
+  }
+  onTemplateSelectionChanged();
+}
+
 void ProjectWizard::populateTemplateList() {
   if (!m_templateList) return;
   QSignalBlocker blocker(m_templateList);
@@ -351,6 +370,8 @@ void ProjectWizard::populateTemplateList() {
       core::ProjectTemplateId::MpiC,
       core::ProjectTemplateId::MpiOpenMpCpp,
       core::ProjectTemplateId::MpiFortran,
+      core::ProjectTemplateId::AsmX86_64,
+      core::ProjectTemplateId::AsmArm64,
       core::ProjectTemplateId::ImportExisting,
       core::ProjectTemplateId::ExistingBinarySlurm,
   };
@@ -366,20 +387,55 @@ void ProjectWizard::populateTemplateList() {
     item->setData(Qt::UserRole, static_cast<int>(id));
     item->setToolTip(core::ProjectScaffolder::templateDescription(id));
   }
+
+  for (const auto &tmpl : m_customTemplates) {
+    const QString fmtLabel =
+        (tmpl.format == core::CustomTemplateFormat::Lua) ? QStringLiteral("Lua") : QStringLiteral("TOML");
+    const QString cat = tmpl.category.trimmed().isEmpty() ? QStringLiteral("Custom") : tmpl.category.trimmed();
+    const QString badge = tr("[%1 | %2]").arg(cat, fmtLabel);
+    auto *item = new QListWidgetItem(QStringLiteral("%1\n%2").arg(tmpl.name, badge), m_templateList);
+    item->setData(Qt::UserRole, static_cast<int>(core::ProjectTemplateId::Custom));
+    item->setData(Qt::UserRole + 1, tmpl.id);
+    const QString tip = tmpl.description.isEmpty()
+                            ? tr("Custom %1 template (%2)").arg(fmtLabel, tmpl.sourceFilePath)
+                            : tmpl.description;
+    item->setToolTip(tip);
+  }
   m_templateList->setCurrentRow(0);
 }
 
 void ProjectWizard::onTemplateSelectionChanged() {
   const auto tmpl = selectedTemplate();
   const bool creation = core::ProjectScaffolder::isCreationTemplate(tmpl);
+  const bool isCustom = (tmpl == core::ProjectTemplateId::Custom);
 
-  if (m_templateTitleLabel) {
-    m_templateTitleLabel->setText(core::ProjectScaffolder::templateDisplayName(tmpl));
+  if (isCustom) {
+    const QString cid = selectedCustomTemplateId();
+    const core::CustomProjectTemplate *found = nullptr;
+    for (const auto &entry : m_customTemplates) {
+      if (entry.id == cid) {
+        found = &entry;
+        break;
+      }
+    }
+    if (m_templateTitleLabel) {
+      m_templateTitleLabel->setText(found ? found->name : core::ProjectScaffolder::templateDisplayName(tmpl));
+    }
+    if (m_templateDescLabel) {
+      const QString desc = (found && !found->description.isEmpty())
+                               ? found->description
+                               : core::ProjectScaffolder::templateDescription(tmpl);
+      m_templateDescLabel->setText(desc);
+    }
+  } else {
+    if (m_templateTitleLabel) {
+      m_templateTitleLabel->setText(core::ProjectScaffolder::templateDisplayName(tmpl));
+    }
+    if (m_templateDescLabel) {
+      m_templateDescLabel->setText(core::ProjectScaffolder::templateDescription(tmpl));
+    }
   }
-  if (m_templateDescLabel) {
-    m_templateDescLabel->setText(core::ProjectScaffolder::templateDescription(tmpl));
-  }
-  if (m_buildSystemCombo) m_buildSystemCombo->setEnabled(creation);
+  if (m_buildSystemCombo) m_buildSystemCombo->setEnabled(creation && !isCustom);
   if (m_gitIgnoreCheck) m_gitIgnoreCheck->setEnabled(creation);
   if (m_slurmScriptCheck && tmpl == core::ProjectTemplateId::ExistingBinarySlurm) {
     m_slurmScriptCheck->setChecked(true);
@@ -436,12 +492,15 @@ bool ProjectWizard::validateCurrentPage() {
               .arg(pal.errorBgHex, pal.errorHex, uiPt));
       m_workspaceValidationLabel->setText(err);
       m_workspaceValidationLabel->setVisible(true);
-    } else if (!warn.isEmpty() || !missing.isEmpty()) {
+    } else if (!warn.isEmpty() || !missing.isEmpty() || !m_customTemplateWarnings.isEmpty()) {
       QStringList notices;
       if (!warn.isEmpty()) notices << warn;
       if (!missing.isEmpty()) {
         notices << tr("Note: Host tool(s) not detected on PATH (%1). Project files will still be created.")
                        .arg(missing.join(QStringLiteral(", ")));
+      }
+      if (!m_customTemplateWarnings.isEmpty()) {
+        notices << tr("Custom template warning: %1").arg(m_customTemplateWarnings.first());
       }
       m_workspaceValidationLabel->setStyleSheet(
           QStringLiteral("background: %1; color: %2; border: 1px solid %2; border-radius: 3px; padding: 6px 8px; font-size: %3pt;")
@@ -472,6 +531,9 @@ core::ProjectScaffoldSpec ProjectWizard::scaffoldSpec() const {
   spec.createGitIgnore = m_gitIgnoreCheck && m_gitIgnoreCheck->isChecked();
   spec.generateSlurmBatchScript = m_slurmScriptCheck && m_slurmScriptCheck->isChecked();
   spec.allowNonEmptyDir = m_allowNonEmptyCheck && m_allowNonEmptyCheck->isChecked();
+  if (spec.templateId == core::ProjectTemplateId::Custom) {
+    spec.customTemplateId = selectedCustomTemplateId();
+  }
   return spec;
 }
 
@@ -484,6 +546,25 @@ void ProjectWizard::setSelectedTemplate(core::ProjectTemplateId id) {
   if (!m_templateList) return;
   for (int i = 0; i < m_templateList->count(); ++i) {
     if (m_templateList->item(i)->data(Qt::UserRole).toInt() == static_cast<int>(id)) {
+      m_templateList->setCurrentRow(i);
+      return;
+    }
+  }
+}
+
+QString ProjectWizard::selectedCustomTemplateId() const {
+  if (!m_templateList || !m_templateList->currentItem()) return QString();
+  if (selectedTemplate() != core::ProjectTemplateId::Custom) return QString();
+  return m_templateList->currentItem()->data(Qt::UserRole + 1).toString();
+}
+
+void ProjectWizard::setSelectedCustomTemplate(const QString &customId) {
+  if (!m_templateList || customId.trimmed().isEmpty()) return;
+  const QString target = customId.trimmed();
+  for (int i = 0; i < m_templateList->count(); ++i) {
+    auto *item = m_templateList->item(i);
+    if (item->data(Qt::UserRole).toInt() == static_cast<int>(core::ProjectTemplateId::Custom) &&
+        item->data(Qt::UserRole + 1).toString() == target) {
       m_templateList->setCurrentRow(i);
       return;
     }

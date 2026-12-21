@@ -133,6 +133,89 @@ QString buildMpiFortranSource(const QString& targetId) {
       .arg(targetId);
 }
 
+QString buildAsmX86_64Source(const QString& targetId) {
+  return QStringLiteral(
+             "/*\n"
+             " * x86-64 GNU Assembly (GAS) starter for GridLock\n"
+             " * Target: %1\n"
+             " * Exercises %rax, %rbx, %rcx, and %rdx in a small summation loop\n"
+             " * for breakpoints, register inspection, and stepi/nexti debugging.\n"
+             " */\n"
+             ".section .text\n"
+             ".globl main\n"
+             ".type main, @function\n"
+             "\n"
+             "main:\n"
+             "    pushq   %rbp\n"
+             "    movq    %rsp, %rbp\n"
+             "    pushq   %rbx\n"
+             "\n"
+             "    xorq    %rax, %rax          /* accumulator = 0 */\n"
+             "    movq    $1, %rbx            /* current term = 1 */\n"
+             "    movq    $10, %rcx           /* loop count = 10 */\n"
+             "    xorq    %rdx, %rdx          /* last term added */\n"
+             "\n"
+             ".Lsum_loop:\n"
+             "    addq    %rbx, %rax          /* accumulator += term */\n"
+             "    movq    %rbx, %rdx          /* record last term */\n"
+             "    incq    %rbx                /* term += 1 */\n"
+             "    decq    %rcx                /* count -= 1 */\n"
+             "    jnz     .Lsum_loop\n"
+             "\n"
+             "    /* Expected result: %rax == 55, %rdx == 10. Return 0 on success. */\n"
+             "    cmpq    $55, %rax\n"
+             "    sete    %al\n"
+             "    movzbq  %al, %rax\n"
+             "    xorq    $1, %rax\n"
+             "\n"
+             "    popq    %rbx\n"
+             "    popq    %rbp\n"
+             "    ret\n"
+             ".size main, .-main\n"
+             ".section .note.GNU-stack,\"\",@progbits\n")
+      .arg(targetId);
+}
+
+QString buildAsmArm64Source(const QString& targetId) {
+  return QStringLiteral(
+             "/*\n"
+             " * ARM64 (AArch64) GNU Assembly (GAS) starter for GridLock\n"
+             " * Target: %1\n"
+             " * Exercises x0-x3 and d0 in a small summation loop for breakpoints,\n"
+             " * register inspection, and stepi/nexti debugging.\n"
+             " */\n"
+             ".section .text\n"
+             ".global main\n"
+             ".type main, %function\n"
+             "\n"
+             "main:\n"
+             "    stp     x29, x30, [sp, #-16]!\n"
+             "    mov     x29, sp\n"
+             "\n"
+             "    mov     x0, #0                // accumulator = 0\n"
+             "    mov     x1, #1                // current term = 1\n"
+             "    mov     x2, #10               // loop count = 10\n"
+             "    mov     x3, #0                // last term added\n"
+             "    fmov    d0, #1.0              // FP register sample\n"
+             "\n"
+             ".Lsum_loop:\n"
+             "    add     x0, x0, x1            // accumulator += term\n"
+             "    mov     x3, x1                // record last term\n"
+             "    add     x1, x1, #1            // term += 1\n"
+             "    subs    x2, x2, #1            // count -= 1\n"
+             "    b.ne    .Lsum_loop\n"
+             "\n"
+             "    // Expected result: x0 == 55, x3 == 10. Return 0 on success.\n"
+             "    cmp     x0, #55\n"
+             "    cset    w0, ne\n"
+             "\n"
+             "    ldp     x29, x30, [sp], #16\n"
+             "    ret\n"
+             ".size main, .-main\n"
+             ".section .note.GNU-stack,\"\",@progbits\n")
+      .arg(targetId);
+}
+
 }  // namespace
 
 QString buildStarterSource(ProjectTemplateId tmpl, const QString& targetId) {
@@ -141,6 +224,9 @@ QString buildStarterSource(ProjectTemplateId tmpl, const QString& targetId) {
     case ProjectTemplateId::MpiC: return buildMpiCSource(targetId);
     case ProjectTemplateId::MpiOpenMpCpp: return buildMpiOpenMpCppSource(targetId);
     case ProjectTemplateId::MpiFortran: return buildMpiFortranSource(targetId);
+    case ProjectTemplateId::AsmX86_64: return buildAsmX86_64Source(targetId);
+    case ProjectTemplateId::AsmArm64: return buildAsmArm64Source(targetId);
+    case ProjectTemplateId::Custom:
     case ProjectTemplateId::ImportExisting:
     case ProjectTemplateId::ExistingBinarySlurm:
       return QString();
@@ -149,6 +235,23 @@ QString buildStarterSource(ProjectTemplateId tmpl, const QString& targetId) {
 }
 
 QString buildCMakeLists(ProjectTemplateId tmpl, const QString& targetId, const QString& srcRelPath) {
+  if (tmpl == ProjectTemplateId::AsmX86_64 || tmpl == ProjectTemplateId::AsmArm64) {
+    const QString crossHint =
+        (tmpl == ProjectTemplateId::AsmArm64)
+            ? QStringLiteral(
+                  "# For cross-compiling on x86-64, pass:\n"
+                  "#   -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc -DCMAKE_ASM_COMPILER=aarch64-linux-gnu-gcc\n")
+            : QString();
+    return QStringLiteral(
+               "cmake_minimum_required(VERSION 3.20)\n"
+               "%3"
+               "project(%1 LANGUAGES C ASM)\n\n"
+               "set(CMAKE_EXPORT_COMPILE_COMMANDS ON)\n\n"
+               "add_executable(%1 %2)\n"
+               "target_compile_options(%1 PRIVATE -g)\n"
+               "target_link_options(%1 PRIVATE -no-pie)\n")
+        .arg(targetId, srcRelPath, crossHint);
+  }
   if (tmpl == ProjectTemplateId::MpiC) {
     return QStringLiteral(
                "cmake_minimum_required(VERSION 3.20)\n"
@@ -191,6 +294,15 @@ QString buildCMakeLists(ProjectTemplateId tmpl, const QString& targetId, const Q
 }
 
 QString buildMesonFile(ProjectTemplateId tmpl, const QString& targetId, const QString& srcRelPath) {
+  if (tmpl == ProjectTemplateId::AsmX86_64 || tmpl == ProjectTemplateId::AsmArm64) {
+    return QStringLiteral(
+               "project('%1', 'c',\n"
+               "  default_options : ['optimization=0', 'debug=true'])\n\n"
+               "executable('%1', '%2',\n"
+               "  c_args : ['-g'],\n"
+               "  link_args : ['-no-pie'])\n")
+        .arg(targetId, srcRelPath);
+  }
   if (tmpl == ProjectTemplateId::MpiC) {
     return QStringLiteral(
                "project('%1', 'c',\n"
@@ -220,6 +332,36 @@ QString buildMesonFile(ProjectTemplateId tmpl, const QString& targetId, const QS
 }
 
 QString buildMakefile(ProjectTemplateId tmpl, const QString& targetId, const QString& srcRelPath) {
+  if (tmpl == ProjectTemplateId::AsmX86_64) {
+    return QStringLiteral(
+               "CC ?= gcc\n"
+               "ASFLAGS ?= -g -no-pie\n"
+               "TARGET := build/%1\n\n"
+               "all: $(TARGET)\n\n"
+               "$(TARGET): %2\n"
+               "\t@mkdir -p build\n"
+               "\t$(CC) $(ASFLAGS) $< -o $@\n\n"
+               "clean:\n"
+               "\trm -rf build\n\n"
+               ".PHONY: all clean\n")
+        .arg(targetId, srcRelPath);
+  }
+  if (tmpl == ProjectTemplateId::AsmArm64) {
+    return QStringLiteral(
+               "# Override CROSS_COMPILE (e.g., CROSS_COMPILE=aarch64-linux-gnu-) when building on x86-64.\n"
+               "CROSS_COMPILE ?=\n"
+               "CC ?= $(CROSS_COMPILE)gcc\n"
+               "ASFLAGS ?= -g -no-pie\n"
+               "TARGET := build/%1\n\n"
+               "all: $(TARGET)\n\n"
+               "$(TARGET): %2\n"
+               "\t@mkdir -p build\n"
+               "\t$(CC) $(ASFLAGS) $< -o $@\n\n"
+               "clean:\n"
+               "\trm -rf build\n\n"
+               ".PHONY: all clean\n")
+        .arg(targetId, srcRelPath);
+  }
   if (tmpl == ProjectTemplateId::MpiC) {
     return QStringLiteral(
                "CC ?= mpicc\n"
@@ -304,6 +446,10 @@ QString primarySourceRelativePath(ProjectTemplateId tmpl) {
       return QStringLiteral("src/main.c");
     case ProjectTemplateId::MpiFortran:
       return QStringLiteral("src/main.f90");
+    case ProjectTemplateId::AsmX86_64:
+    case ProjectTemplateId::AsmArm64:
+      return QStringLiteral("src/main.s");
+    case ProjectTemplateId::Custom:
     case ProjectTemplateId::ImportExisting:
     case ProjectTemplateId::ExistingBinarySlurm:
       return QString();
@@ -317,6 +463,9 @@ int starterBreakpointLine(ProjectTemplateId tmpl) {
     case ProjectTemplateId::MpiC: return 13;
     case ProjectTemplateId::MpiOpenMpCpp: return 24;
     case ProjectTemplateId::MpiFortran: return 15;
+    case ProjectTemplateId::AsmX86_64: return 16;
+    case ProjectTemplateId::AsmArm64: return 15;
+    case ProjectTemplateId::Custom:
     case ProjectTemplateId::ImportExisting:
     case ProjectTemplateId::ExistingBinarySlurm:
       return 0;
