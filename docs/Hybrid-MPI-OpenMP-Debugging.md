@@ -18,14 +18,15 @@ GridLock supports single-host hybrid **MPI + OpenMP** debugging (`1..256` MPI ra
 
 ---
 
-## 2. Live `MPI_Init_thread` Concurrency Linter (`HybridMpiOmpAnalyzer`)
+## 2. `MPI_Init_thread` Concurrency Rules (`HybridMpiOmpAnalyzer`)
 
-`HybridMpiOmpAnalyzer` continuously audits active OpenMP worker frames against the rank's `MPI_Init_thread` provided thread-support level and surfaces violations directly in the **`OpenMP Inspector`** alert banner:
+> [!NOTE]
+> `HybridMpiOmpAnalyzer` implements the rule checks below, and the UI currently calls `HybridMpiOmpAnalyzer::formatCorrelationBadge(...)` to format the `Rank -> Team -> OMP` badge. Continuous live concurrency linting is not yet wired into `OpenMpInspectorWidget` in production builds; verify thread-safety rules manually against your active stacks until that wiring is connected.
 
 | `MPI_Init_thread` Level | Permitted `MPI_*` Calls | Flagged Violation |
 | :--- | :--- | :--- |
 | **`MPI_THREAD_SINGLE`** | Single-threaded execution only (`threads == 1`) | Any `MPI_*` call while `activeTeamThreads > 1` (`SingleLevelMultiThreadMpi`) |
-| **`MPI_THREAD_FUNNELED`** | Only master thread (`omp_get_thread_num() == 0`) | Any `MPI_*` call from non-master `tid != 0` (`FunneledNonMasterMpi`) |
+| **`MPI_THREAD_FUNNELED`** | Only the thread that called `MPI_Init_thread` (typically master `omp_get_thread_num() == 0`) | Any `MPI_*` call from a thread other than the MPI-initializing thread (`FunneledNonMasterMpi`) |
 | **`MPI_THREAD_SERIALIZED`** | Any thread, one at a time (externally locked) | Two or more threads on the same rank simultaneously inside `MPI_*` frames (`SerializedConcurrentMpi`) |
 | **`MPI_THREAD_MULTIPLE`** | Concurrent `MPI_*` calls across threads | Permitted (no concurrency violation) |
 

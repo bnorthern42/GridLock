@@ -63,7 +63,7 @@ Right-click any rank card to act directly on that process:
 
 1. Choose **`Focus Rank N (<BADGE>)`** to switch the active debugger focus to that rank.
 2. If you have native plugins installed that target the rank list, open the **`Plugin Actions`** submenu to run custom per-rank diagnostics directly against the clicked rank.
-3. Once a rank is focused, toolbar controls (**Continue**, **Step Over**, **Step Into**, **Pause**), **Memory** (`Diff Ranks`), **Array & Field Plotter** (`Ctrl+Alt+G`), and **Pointer Graph** operate directly on that rank.
+3. Once a rank is focused, inspection panels (**Variables**, **Call Stack**, **Registers**, **Memory** with `Diff Ranks`, **Array & Field Plotter** via `Ctrl+Alt+G`, and **Pointer Graph**) display data for that rank. Focusing a rank card does **not** automatically change execution scope: check the **Execution Scope** dropdown on the toolbar before clicking **Continue**, **Step Over**, **Step Into**, or **Pause**, and choose **`Rank k`** to step only the focused rank.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/server_rack_view_filtered_context-dark.png">

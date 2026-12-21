@@ -18,6 +18,7 @@ The example uses three Caliper annotation styles:
 ```cpp
 #include <caliper/cali.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <iostream>
@@ -143,7 +144,10 @@ g++ -O3 -std=c++17 matmul_cali.cpp -lcaliper -o matmul_cali
 
 ### From the Command Line
 
+Use `./build/matmul_cali` if you built with CMake (Option A), or `./matmul_cali` if you compiled directly with `g++` (Option B):
+
 ```bash
+# Direct g++ output shown below (substitute ./build/matmul_cali for CMake):
 # Print a human-readable runtime report to stdout
 CALI_CONFIG=runtime-report ./matmul_cali
 
@@ -156,7 +160,7 @@ CALI_CONFIG="runtime-report,spot(output=matmul.cali)" ./matmul_cali
 
 ### From GridLock Execution Center
 
-1. Open **Execution Center** and set the target executable to `./matmul_cali`.
+1. Open **Execution Center** and set the target executable to `./build/matmul_cali` (CMake) or `./matmul_cali` (direct `g++`).
 2. In the left sidebar under **PROFILING -> Caliper Profiler**, select **`runtime-report`** (or **`runtime-profile`**).
 3. Enter `matmul.cali` in the optional `.cali` output path field (GridLock appends `spot(output=matmul.cali)` automatically).
 4. Launch the target.

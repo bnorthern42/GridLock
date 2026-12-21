@@ -1,10 +1,11 @@
 # Quickstart and Workflows
 
-This guide covers the five main workflows in GridLock (`v0.18.0`): local MPI debugging (with side-by-side Source + Assembly in `DEBUG` perspective, live `Code Diagnostics` Quick Fixes, `snippets.toml` live templates, and synchronized multi-pane Git Blame), attaching to live `/proc` jobs, cross-architecture remote debugging (`gdbserver` / `qemu-user`), importing `#SBATCH` scripts, and live Lua/C99 plugin prototyping in the Plugin Playground.
+This guide covers the core workflows in GridLock: launching local MPI programs (with side-by-side Source + Assembly in `DEBUG` perspective, `Code Diagnostics` Quick Fixes, `Snippets`, and Git Blame), attaching to live `/proc` jobs, connecting to remote `gdbserver` / `qemu-user` targets, importing `#SBATCH` scripts, and prototyping in the Plugin Playground.
 1. Launching a local multi-rank MPI program or standalone ELF64 binary.
 2. Attaching to a running Linux process or live `mpirun` / SLURM MPI job (`Ctrl+Alt+P`).
 3. Connecting to `qemu-user -g` cross-architecture stubs and `gdbserver` instances (`target remote` / `extended-remote`).
 4. Importing `#SBATCH` cluster scripts and configuring MPI hostfiles and SSH settings.
+5. Prototyping Lua/C99 extensions in the opt-in Plugin Playground (`-Dplugin_playground=true`).
 
 ---
 
@@ -13,7 +14,7 @@ This guide covers the five main workflows in GridLock (`v0.18.0`): local MPI deb
 ### Quick Launch From the Main Toolbar
 
 1. **Choose a Target (Target dropdown on the main toolbar)**:
-   * Select any of the 15 bundled C, C++, Fortran, and x86-64 Assembly showcase programs (`inspection_demo` through `x86_64_asm_demo`), pick a discovered workspace target after **File -> Open Workspace...**, or choose **Open ELF / Binary...** to load any C/C++/Fortran/Assembly source file (`.c`, `.cpp`, `.f90`, `.s`, `.S`, `.asm`) or ELF64 executable.
+   * Select any of the 17 bundled C, C++, Fortran, x86-64 Assembly, and ARM64 Assembly showcase targets (`inspection_demo` through `armv8_asm_demo`), pick a discovered workspace target after **File -> Open Workspace...**, or choose **Open ELF / Binary...** to load any C/C++/Fortran/Assembly source file (`.c`, `.cpp`, `.f90`, `.s`, `.S`, `.asm`) or ELF64 executable (`Help -> Interactive Tutorials...` offers 8 guided lessons).
 2. **Configure Per-Target Launch Options (`Config` Popover)**:
    * Click **`Config`** next to the target dropdown to set CLI `--args` (saved per target and per workspace so arguments never leak across unrelated binaries), custom working directory, and **`Stop at main()`**.
 3. **Set the Rank Count (`np:`)**:

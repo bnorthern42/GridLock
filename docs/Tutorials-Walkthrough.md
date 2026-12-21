@@ -27,7 +27,7 @@ If you have never used a multi-process debugger before, start here. Unlike a sin
 
 ### Step 1: Select or Build a Target Binary
 Look at the top-left of the main toolbar (outlined in cyan above):
-1. Click the **`TARGET:`** dropdown. All 15 bundled C, C++, Fortran, and x86-64 Assembly tutorials (`inspection_demo (MPI)` through `x86_64_asm_demo (x86-64 Assembly)`) are pre-listed. Selecting any target opens its source file in the center editor.
+1. Click the **`TARGET:`** dropdown. All 17 bundled C, C++, Fortran, x86-64 Assembly, and ARM64 Assembly showcase targets (`inspection_demo (MPI)` through `armv8_asm_demo (ARM64 AArch64 Assembly)`) are pre-listed (`Help -> Interactive Tutorials...` provides 8 guided lessons). Selecting any target opens its source file in the center editor.
    * To open your own file or binary instead, choose **`Open ELF / Binary...`** at the bottom of **`TARGET:`**, or use **`File -> Open Source File`**.
 2. Click **`⚙ Build`** on the toolbar (or press **`Ctrl+B`**, or choose **`Tools -> Build Target`**) to compile the target with debug symbols (`mpicxx`, `mpicc`, or `mpifort -g -O0`, automatically adding `-fopenmp` for OpenMP sources such as `stencil_omp.f90`, or `gcc -g -no-pie` for `.s`/`.S`/`.asm` assembly files with automatic `-nostartfiles` when `_start` is defined without `main`). Clicking **`▶ Run Target`** also compiles any unbuilt tutorial file automatically.
 
@@ -41,7 +41,7 @@ Look at the top-left of the main toolbar (outlined in cyan above):
 
 ### Step 3: Set a Breakpoint (or a Rank-Filtered Condition)
 1. Look at the numbered gray gutter along the left edge of the source code editor (`SourceCodeView`).
-2. **Left-click** next to any executable line number (for example, line **`23`** in `inspection_demo.cpp`). A red circle appears: every MPI rank will pause when it reaches this line. Left-click the red circle again to remove it.
+2. **Left-click** next to any executable line number (for example, line **`25`**, the `printf(...)` after the loop in `inspection_demo.cpp`). A red circle appears: every MPI rank will pause when it reaches this line. Left-click the red circle again to remove it.
 3. **Right-click** a line number in the gutter (for example, line **`19`**) to open the **Conditional Breakpoint Popover**:
    * Type `rank == 2` into **`Condition:`** (or pick a preset from **`Presets ▾`**) and click **`Done`**.
    * Now only Rank 2 stops at line 19, while Ranks 0, 1, and 3 run past it without pausing.
@@ -96,7 +96,7 @@ int main(int argc, char** argv) {
 
 ### Click-by-Click Walkthrough
 1. In **`TARGET:`** on the top toolbar, select **`inspection_demo (MPI)`**, and set **`RANKS (-np):`** to **`4`**.
-2. **Left-click** the editor gutter at **line `23`** (`printf(...)`) so every rank pauses right after the `for` loop finishes filling `data`.
+2. **Left-click** the editor gutter at **line `25`** (the first `printf(...)` after the loop) so every rank pauses right after the `for` loop finishes filling `data`.
 3. Click **`▶ Run Target`**. Wait a moment for **`RANK 0`** through **`RANK 3`** in **`SERVER RACK`** to turn amber (**`BRK`**).
 4. In the top-right dock, click the **`VARIABLES`** tab:
    * Click the disclosure arrow next to **`data`** to expand `[0]`, `[1]`, and `[2]`.
@@ -115,10 +115,10 @@ int main(int argc, char** argv) {
 ## Tutorial 2: Circular Send/Recv Deadlock (`tutorial/deadlock_ring.cpp`)
 
 ### Why This Program Hangs
-In `tutorial/deadlock_ring.cpp`, every rank tries to pass a 64 KB `std::vector<int>` (`16384 * 4` bytes) to its right neighbor (`next_rank`) using a synchronous-mode blocking `MPI_Send` **before** calling `MPI_Recv` from its left neighbor (`prev_rank`). Small MPI messages often fit inside an internal library buffer ("eager" protocol) and return immediately, hiding the bug. Once the payload exceeds that threshold (typically 4 KB to 32 KB), `MPI_Send` switches to the "rendezvous" protocol and blocks until the receiver posts `MPI_Recv`. Because every rank is stuck on line 34 waiting for the next rank in the ring, nobody ever reaches line 36.
+In `tutorial/deadlock_ring.cpp`, every rank tries to pass a 64 KB `std::vector<int>` (`16384 * 4` bytes) to its right neighbor (`next_rank`) using standard blocking `MPI_Send` **before** calling `MPI_Recv` from its left neighbor (`prev_rank`). Small MPI messages (or larger ones when an MPI implementation uses large internal eager buffers) can fit inside a library buffer and return immediately, hiding the bug. Once the payload exceeds the eager-to-rendezvous threshold, `MPI_Send` blocks until the receiver posts `MPI_Recv`. If the ring completes on your MPI stack without stalling, run the 2-rank synchronous-send variant `tutorial/deadlock_demo.c` (`MPI_Ssend` on lines `25` and `28`) for a deterministic hang.
 
 > [!TIP]
-> Because small buffers (`< 4 KB`) can pass under OpenMPI/MPICH's eager protocol and fail only when problem sizes scale up, `deadlock_ring.cpp` uses 64 KB (`16384` `int`s) to reproduce the production rendezvous hang deterministically on 2+ ranks.
+> Because `MPI_Send` buffering is implementation-dependent, `deadlock_ring.cpp` uses 64 KB (`16384` `int`s) to exceed typical eager thresholds; if your MPI runtime still buffers it and exits cleanly, switch to `deadlock_demo (C MPI)` (`MPI_Ssend`).
 
 ### Source Code (`tutorial/deadlock_ring.cpp`, lines 23-40)
 ```cpp
@@ -208,7 +208,7 @@ MPI collective routines (`MPI_Bcast`, `MPI_Barrier`, `MPI_Reduce`, `MPI_Allreduc
    * Click **`NETWORK LOG`** in the `MPI Diagnostics` header bar and set the filter dropdown to **`Collectives`** to review the mismatched collective entries across even and odd ranks.
 5. Visualize the branch split on the Control Flow Graph:
    * Click **`BINARY`** on the top toolbar (`Alt+3`). Even rank badges (`[R0]`, `[R2]`) sit on the basic block calling `MPI_Bcast`, while odd rank badges (`[R1]`, `[R3]`) sit on the sibling block calling `MPI_Barrier`.
-6. **How to Fix the Bug**: Move `MPI_Bcast(&cfg.broadcast_seed, 1, MPI_INT, 0, MPI_COMM_WORLD);` above `if (rank % 2 == 0)` so all ranks execute the broadcast unconditionally before doing rank-specific work on `local_work`.
+6. **How to Fix the Bug**: Move `MPI_Bcast(&cfg.broadcast_seed, 1, MPI_INT, 0, MPI_COMM_WORLD);` above `if (rank % 2 == 0)` so all ranks execute the broadcast unconditionally, **and** remove the odd-rank-only `MPI_Barrier(MPI_COMM_WORLD);` on line `60` (or move it after the `if`/`else` block so every rank participates). Re-run to verify all ranks print their completion line and exit cleanly.
 
 ---
 
@@ -268,8 +268,8 @@ Not all MPI bugs hang; silent numerical corruption is often harder to catch. `tu
 </picture>
 
 5. Pinpoint the exact origin and spread of the `NaN`:
-   * In **`WATCH`**, look at `Rank 2`: `send_right` is **`nan`**, while `left_ghost` on `Rank 2` is still a valid number (`110.0`).
-   * Look one row down at `Rank 3` (Rank 2's right neighbor): `Rank 3`'s `left_ghost` has just turned **`nan`** because line 53 received `send_right` from Rank 2!
+   * In **`WATCH`**, look at `Rank 2`: `send_right` is **`nan`**, while `left_ghost` on `Rank 2` is still a valid finite value (**`113.4375`** after the first three diffusion steps).
+   * Look one row down at `Rank 3` (Rank 2's right neighbor): `Rank 3`'s `left_ghost` has just turned **`nan`** because line 53 received `send_right` from Rank 2.
    * Click **`⏭ Continue`** (`F5`) once (if you used `Ignore: 3` rather than `step == 3`) to advance to `step == 4` and watch `nan` propagate inward across `domain`.
 
 > [!TIP]
@@ -326,8 +326,8 @@ double recurseWithStackFrame(int rank, int current_depth, int target_depth,
    * Click **`RANK 0`** in **`SERVER RACK`** and open **`CALL STACK`**: `recurseWithStackFrame` is only 3 frames deep (`depth 0..2`).
    * Click **`RANK 7`** in **`SERVER RACK`**: **`CALL STACK`** jumps to 17 `recurseWithStackFrame` frames (`depth 0..16`), and the bottom status bar ribbon shows a larger `STACK` and `HEAP` footprint.
 4. Inspect the visual Memory Map Profiler (`MemoryProfilerWidget`):
-   * In the bottom dock (`Alt+4` -> **`Memory View`**), click **`LIBRARY MEMORY MAP`** in the top header bar (or click **`⤢ POP OUT`** to open it in a large standalone window).
-   * Ensure **`Track Heap Callers (LD_PRELOAD)`** is checked so dynamic allocations `>= 4 KB` are attributed to their C++ call site.
+   * In the bottom dock (`Alt+4` -> **`Memory View`**), click **`LIBRARY MEMORY MAP`** in the top header bar (or click **`Pop Out`** to open it in a standalone window).
+   * Enable **`Track Heap Callers (LD_PRELOAD)`** **before** clicking **`Run`** (or relaunch after enabling it) so the interposition library is loaded at process start to attribute allocations `>= 4 KB` to their C++ call sites.
    * Use the **`Rank`** selector dropdown at the top-left of the profiler to switch between **`Rank 0`**, **`Rank 3`**, and **`Rank 7`**, watching the **`Heap / Call Site`** treemap tile and the **`Live / RSS (MB)`** / **`Private Dirty (MB)`** columns in the bottom breakdown table grow with `(rank + 1)^2`.
 
 ---
@@ -520,8 +520,8 @@ void performCoordinatorSyscallAndSignalProbe(int rank) {
    * Select **C++ `throw`**, type `SolverConvergenceException` into the regex filter box, and click **`Add C++ Catchpoint`** (`-catch-throw -r SolverConvergenceException`). Rank 1's benign `MeshBoundaryException` is skipped while Rank 2 pauses at line `80`.
    * Select **C++ `rethrow`** and click **`Add C++ Catchpoint`** (`-catch-rethrow`) so Rank 2 also pauses at line `85` (`throw;`) before unwinding out of `solveSubdomain()`.
    * Toggle the **`openat`** or **`mmap`** preset chip under **Linux Syscalls** and click **`Add Syscall Catchpoint`** (`catch syscall openat`) to intercept Rank 0 inside `performCoordinatorSyscallAndSignalProbe()`.
-5. Click **`▶ Run Target`** (`Alt+R`) and step through the triggered catchpoints:
-   * Inspect **`CALL STACK`** on Rank 2 at line `80` and line `85`, then click **`Remove`** next to each catchpoint rule in `SignalCatchpointDialog` and press **`F5`** (`⏭ Continue`) so all 4 ranks pass `MPI_Barrier` and print `SIGUSR1 heartbeats=1` in **`Program Output`**.
+5. Click **`▶ Run Target`** (`Alt+R`) and step through the triggered catchpoints (requires the **GDB** backend; LLDB-DAP signal disposition and catchpoint methods are currently unimplemented):
+   * Inspect **`CALL STACK`** on Rank 2 at line `80` and line `85`, then click **`Remove`** next to each catchpoint rule in `SignalCatchpointDialog` and press **`F5`** (`⏭ Continue`) so all 4 ranks pass `MPI_Barrier` and print `SIGUSR1 heartbeats=1` on **Rank 0** (with `heartbeats=0` on peer ranks 1-3, since only Rank 0 raises `SIGUSR1`) in **`Program Output`**.
 
 ---
 
@@ -582,22 +582,22 @@ weighted_accumulate:
      * **`Stack`**: Watch the top 8 stack words (`[rsp + 0x00]`..`[rsp + 0x38]`) update live as `weighted_accumulate` writes partial sums and loop index `i` into `[rsp + 0x00]` and `[rsp + 0x08]`.
 4. **Step by Instruction (`stepi`/`nexti`) & Explore 2D `CFG` + Decompiler:**
    * Press **`F11`** (`Step Into` -> `stepi`) and **`F10`** (`Step Over` -> `nexti`) to step instruction-by-instruction into `weighted_accumulate`. Both the active `.s` editor line and **`DisassemblyView`** stay synchronized.
-   * Stop at line `117` (`mov r8, 1`) and observe `[rsp + 0x08]` and `r8` starting at `1` instead of `0`, causing `mov r10, qword ptr [rdi + r8 * 8]` to load `20` instead of `10`.
+   * Stop at line `117` (`mov r8, 1`) and step across both writes (`mov r8, 1` and `mov qword ptr [rsp + 0x08], r8` on line `118`) before inspecting `[rsp + 0x08]` and `r8`: both hold `1` instead of `0`, causing `mov r10, qword ptr [rdi + r8 * 8]` to load `20` instead of `10`.
    * Press **`Space`** inside **`DisassemblyView`** (or click **`SPLIT (CFG+DECOMP)`**) to inspect the loop basic blocks of `weighted_accumulate` and the match/mismatch diamond in `main` side-by-side with the **Pseudo-C Decompiler**.
    * Change `mov r8, 1` to `xor r8, r8`, press **`Ctrl+B`** + **`▶ Run Target`**, and verify `accumulator` reaches `205` (`0xcd`) with `status=OK`.
 
 ---
 
-## Complete 15-Tutorial Catalog (`tutorial/`)
+## Complete Bundled Target Catalog (`tutorial/`)
 
-All 15 bundled tutorial sources under `tutorial/` (10 guided walkthrough tutorials across this guide and the [Fortran + OpenMP Tutorial](Tutorial-Fortran-OpenMP), plus 5 focused single-feature labs) are pre-registered in the toolbar **`TARGET:`** dropdown. Clicking **`⚙ Build`** (`Ctrl+B`) or **`▶ Run Target`** compiles any selected tutorial automatically with `-g -O0` (adding `-fopenmp` for OpenMP targets, or `-g -no-pie` for assembly targets).
+All 17 bundled tutorial sources under `tutorial/` (including 10 guided walkthrough tutorials across this guide and the [Fortran + OpenMP Tutorial](Tutorial-Fortran-OpenMP), plus `fortran_stencil_demo` and `armv8_asm_demo`) are pre-registered in the toolbar **`TARGET:`** dropdown (`Help -> Interactive Tutorials...` presents 8 guided lessons). Clicking **`⚙ Build`** (`Ctrl+B`) or **`▶ Run Target`** compiles any selected tutorial automatically with `-g -O0` (adding `-fopenmp` for OpenMP targets, or `-g -no-pie` for assembly targets).
 
 | Toolbar Target | Source File | Manual Compile Command | Recommended `-np` & Focus |
 | :--- | :--- | :--- | :--- |
 | `inspection_demo (MPI)` | `tutorial/inspection_demo.cpp` | `mpicxx -g -O0 tutorial/inspection_demo.cpp -o tutorial/inspection_demo` | `-np 4` (Tutorial 1): Rank-conditional breakpoints, locals, and `SERVER RACK` focus switching. |
-| `deadlock_demo (C MPI)` | `tutorial/deadlock_demo.c` | `mpicc -g -O0 tutorial/deadlock_demo.c -o tutorial/deadlock_demo` | `-np 2`: Classic 2-rank synchronous `MPI_Ssend` deadlock on lines `25` and `28`. |
-| `deadlock_ring (MPI)` | `tutorial/deadlock_ring.cpp` | `mpicxx -g -O0 tutorial/deadlock_ring.cpp -o tutorial/deadlock_ring` | `-np 4` (Tutorial 2): 4-rank ring `MPI_Ssend` cycle detected by **Deadlock Analyzer**. |
-| `collective_mismatch (MPI)` | `tutorial/collective_mismatch.cpp` | `mpicxx -g -O0 tutorial/collective_mismatch.cpp -o tutorial/collective_mismatch` | `-np 4` (Tutorial 3): `MPI_Bcast` vs. `MPI_Reduce` collective divergence across ranks. |
+| `deadlock_demo (C MPI)` | `tutorial/deadlock_demo.c` | `mpicc -g -O0 tutorial/deadlock_demo.c -o tutorial/deadlock_demo` | `-np 2`: Deterministic 2-rank synchronous `MPI_Ssend` deadlock on lines `25` and `28`. |
+| `deadlock_ring (MPI)` | `tutorial/deadlock_ring.cpp` | `mpicxx -g -O0 tutorial/deadlock_ring.cpp -o tutorial/deadlock_ring` | `-np 4` (Tutorial 2): 4-rank ring standard `MPI_Send` cycle (depends on eager buffer threshold; fall back to `deadlock_demo.c` if it completes). |
+| `collective_mismatch (MPI)` | `tutorial/collective_mismatch.cpp` | `mpicxx -g -O0 tutorial/collective_mismatch.cpp -o tutorial/collective_mismatch` | `-np 4` (Tutorial 3): `MPI_Bcast` vs. `MPI_Barrier` collective divergence across even/odd ranks. |
 | `ghost_cell_drift (MPI)` | `tutorial/ghost_cell_drift.cpp` | `mpicxx -g -O0 tutorial/ghost_cell_drift.cpp -o tutorial/ghost_cell_drift` | `-np 4` (Tutorial 4): Halo-exchange numerical drift isolated via **Differential Watch Grid** and **Array Plotter**. |
 | `heap_imbalance (MPI)` | `tutorial/heap_imbalance.cpp` | `mpicxx -g -O0 tutorial/heap_imbalance.cpp -o tutorial/heap_imbalance` | `-np 4` (Tutorial 5): Per-rank RSS skew diagnosed in **Memory Profiler** (`/proc/<pid>/smaps`). |
 | `tag_mismatch_stall (MPI)` | `tutorial/tag_mismatch_stall.cpp` | `mpicxx -g -O0 tutorial/tag_mismatch_stall.cpp -o tutorial/tag_mismatch_stall` | `-np 4` (Tutorial 6): Point-to-point `MPI_Send`/`MPI_Recv` tag mismatch stall. |

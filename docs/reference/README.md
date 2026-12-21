@@ -11,7 +11,7 @@ GridLock's standalone engineering reference manuals for parallel runtimes, multi
 
 | Manual | Scope & GridLock Integration |
 | :--- | :--- |
-| **[GDB & LLDB-DAP Reference](GDB.md)** | Core GDB CLI and `GDB/MI3` commands for compilation (`-g3 -O0`, `-Og`), execution control, conditional/rank-scoped breakpoints, hardware watchpoints, stack/thread inspection, `x/FMT` memory dumps, and multi-rank **GDB Console** broadcasting. |
+| **[GDB Reference](GDB.md)** | Core GDB CLI and `GDB/MI3` commands for compilation (`-g3 -O0`, `-Og`), execution control, conditional/rank-scoped breakpoints, hardware watchpoints, stack/thread inspection, `x/FMT` memory dumps, and multi-rank **GDB Console** broadcasting (GDB-focused; does not cover `LLDB-DAP` specifics). |
 
 ---
 

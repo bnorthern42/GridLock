@@ -174,6 +174,8 @@ srun --mpi=pmix --cpus-per-task="${SLURM_CPUS_PER_TASK}" --cpu-bind=verbose,core
 
 ### Template 4: Job Array (Parameter Sweep with Concurrency Cap)
 
+Create the log output directory **before** calling `sbatch` (`mkdir -p logs`), because Slurm opens `--output` before the job script executes:
+
 ```bash
 #!/bin/bash
 #SBATCH --job-name=param_sweep
@@ -187,7 +189,6 @@ srun --mpi=pmix --cpus-per-task="${SLURM_CPUS_PER_TASK}" --cpu-bind=verbose,core
 #SBATCH --time=00:20:00
 
 set -euo pipefail
-mkdir -p logs
 
 # Run 16 tasks (IDs 0..15) with at most 4 running concurrently (%4)
 INPUT_FILE=$(printf "cases/case_%02d.cfg" "${SLURM_ARRAY_TASK_ID}")

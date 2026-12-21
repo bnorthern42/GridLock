@@ -40,7 +40,7 @@ Compiler alignment rules can silently bloat C and C++ data structures with hidde
 </picture>
 
 1. Open the **Memory View** tab under **Debug** in the bottom tool rail and select **HEX DUMP**.
-2. In the **Addr:** box, type a C-style typed pointer cast around a target hex address or expression, for example:
+2. In the **Addr:** box, type a C-style typed pointer cast around a **hexadecimal literal address** (`0x...`; symbolic expressions are not accepted directly inside the cast, so resolve symbols to an address first), for example:
    ```text
    (Particle*)0x00404000
    ```

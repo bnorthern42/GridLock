@@ -276,17 +276,18 @@ double max_active_residual(const std::vector<double>& residuals) {
     return (it != std::ranges::end(positive)) ? *it : 0.0;
 }
 
-// 2. C++23 std::mdspan (non-owning 2D/3D view over contiguous buffer; supports layout_right [C] & layout_left [Fortran]!):
-void jacobi_step_2d(double* raw_u, const double* raw_rhs, std::size_t ny, std::size_t nx) {
+// 2. C++23 std::mdspan (non-owning 2D/3D view over contiguous buffers; use separate output buffer for Jacobi!):
+void jacobi_step_2d(const double* raw_u, double* raw_u_next, const double* raw_rhs, std::size_t ny, std::size_t nx) {
     using Grid2D      = std::mdspan<double, std::dextents<std::size_t, 2>, std::layout_right>;
     using ConstGrid2D = std::mdspan<const double, std::dextents<std::size_t, 2>, std::layout_right>;
 
-    Grid2D u(raw_u, ny, nx);
+    ConstGrid2D u(raw_u, ny, nx);
+    Grid2D u_next(raw_u_next, ny, nx);
     ConstGrid2D rhs(raw_rhs, ny, nx);
 
     for (std::size_t i = 1; i + 1 < u.extent(0); ++i) {
         for (std::size_t j = 1; j + 1 < u.extent(1); ++j) {
-            u[i, j] = 0.25 * (u[i - 1, j] + u[i + 1, j] + u[i, j - 1] + u[i, j + 1] - rhs[i, j]);
+            u_next[i, j] = 0.25 * (u[i - 1, j] + u[i + 1, j] + u[i, j - 1] + u[i, j + 1] - rhs[i, j]);
         }
     }
 }

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/bnorthern42/GridLock/blob/master/docs/remote.schema.json",
   "title": "GridLock Remote Target Configuration (remote.toml)",
-  "description": "Configuration preset for attaching GridLock to single or multi-rank gdbserver and QEMU gdbstub targets.",
+  "description": "Editor-validation aid for remote.toml presets. Runtime checks in RemoteTargetConfig::loadRemoteTomlPreset() additionally require a colon in each endpoint and treat an empty gdb_binary as 'gdb'.",
   "type": "object",
   "required": ["target"],
   "additionalProperties": false,

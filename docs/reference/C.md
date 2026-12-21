@@ -71,6 +71,7 @@ Bitwise `&`, `^`, and `|` bind **more loosely than `==` and `!=`**-one of C's mo
 
 ```c
 #include <endian.h>   // Linux/glibc: htobe32, be32toh, htole64, le64toh
+#include <stdbool.h>  // Required for `bool` in C11/C17 (keyword in C23)
 #include <stdint.h>
 
 // Safe unsigned bit manipulation (always use unsigned types so >> performs logical zero-fill):
@@ -431,7 +432,7 @@ mpirun -np 4 valgrind --log-file=vg.rank.%q{OMPI_COMM_WORLD_RANK}.log ./mpi_kern
 | :--- | :--- | :--- |
 | **Inspect dynamic heap array slice** | `print *buf@32` or `print *(double (*)[16])ptr` | Expands 32 elements from a decayed `double *buf` pointer (works in **Watch** & **GDB Console**!). |
 | **Pretty-print C struct & union fields** | `set print pretty on` then `print *pkt` | Formats nested struct fields one per line with indentation. |
-| **Show exact struct offsets & padding** | `ptype /o struct MpiPacket` | Prints `/* offset | size */` table for every field, bitfield, and alignment hole. |
+| **Show exact struct offsets & padding** | `ptype /o struct MpiPacket` | Prints `/* offset, size */` table for every field, bitfield, and alignment hole. |
 | **Examine raw memory words (`x/FMT`)** | `x/16gx pkt` / `x/8fg &A[i][0]` | Dumps 16 giant (`8-byte`) hex words or 8 `double`s at target virtual address. |
 | **Print bitfields / masks in binary** | `print /t status_reg` | Renders integer in base-2 binary (`10110010`) alongside GridLock's **Programmer's Calculator** (`Ctrl+Alt+C`). |
 | **Resolve function pointer target** | `info symbol vtbl->send_bytes` | Maps a raw function pointer address back to its exact C function name and `.so` module. |

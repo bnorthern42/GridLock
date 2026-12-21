@@ -58,11 +58,11 @@ Inside **`Memory View`**, click **`LIBRARY MEMORY MAP`** in the top bar to switc
    * **`MPI /dev/shm`**: Shared-memory transport segments (`/dev/shm/*`, POSIX shm, XPMEM/Vader buffers).
    * **`Stack`**: Thread `[stack]` mappings.
 2. **`LD_PRELOAD` Heap Caller Attribution (`Track Heap Callers (LD_PRELOAD)`)**:
-   * Checked by default. When `gcc` or `cc` is available, GridLock compiles a small interposition library (`/tmp/gridlock_memtrack_v2_<uid>.so`) and injects it via `LD_PRELOAD` into GDB-spawned ranks.
-   * Allocations `>= 4 KB` via `malloc`, `calloc`, `realloc`, and `free` unwind past `libstdc++` `operator new` frames using `_Unwind_Backtrace`, `dladdr`, and `addr2line`, writing live call-site totals to `/tmp/gridlock_mem_<pid>.tsv` and deducting attributed heap bytes from the raw `[heap]` bucket so totals are never double-counted.
+   * Checked by default. When `gcc` or `cc` is available, GridLock compiles a small interposition library (`gridlock_memtrack_v2.so`) inside a private owner-only (`0700`) runtime/cache directory (`$XDG_RUNTIME_DIR/gridlock_memtrack/` or the `QStandardPaths::CacheLocation` fallback) and injects it via `LD_PRELOAD` into GDB-spawned ranks.
+   * Allocations `>= 4 KB` via `malloc`, `calloc`, `realloc`, and `free` unwind past `libstdc++` `operator new` frames using `_Unwind_Backtrace`, `dladdr`, and `addr2line`, writing live call-site totals to `gridlock_mem_<pid>.tsv` inside that same private directory and deducting attributed heap bytes from the raw `[heap]` bucket so totals are never double-counted.
 
 > [!WARNING]
-> **`LD_PRELOAD` Attribution Scope**: Heap call-site attribution applies only to locally launched GDB ranks (`< 4 KB` small allocations stay grouped in `[heap]`) and requires `gcc` or `cc` on `PATH` to compile `/tmp/gridlock_memtrack_v2_<uid>.so`. Attach and remote targets still show full `/proc/<pid>/smaps` VMA attribution.
+> **`LD_PRELOAD` Attribution Scope**: Heap call-site attribution applies only to locally launched GDB ranks (`< 4 KB` small allocations stay grouped in `[heap]`), reads local `/proc/<pid>/smaps`, and requires `gcc` or `cc` on `PATH` to compile `gridlock_memtrack_v2.so` in the private runtime/cache directory. Attach and remote targets still show full `/proc/<pid>/smaps` VMA attribution when `/proc/<pid>/smaps` is accessible.
 
 ### Visual Controls and Colorblind-Safe Palettes
 
@@ -119,13 +119,13 @@ Reproduce the multi-rank 1D line graph shown above directly from the bundled [`t
 1. Select **`ghost_cell_drift (MPI)`** in the main toolbar target selector, set **`np: 4`**, and place a breakpoint on **line `69`** (`stencil_center = domain[domain.size() / 2];`) inside the timestep loop.
 2. Click **`▶ Run`** (`Alt+R`) and press **`Continue`** (`F5`) twice to pause on **`step == 2`** (after three periodic `MPI_Sendrecv` halo exchanges, just before Rank 2 injects a `NaN` boundary anomaly on step 3).
 3. Open **`Tools -> Array & Field Plotter...`** (`Ctrl+Alt+G`).
-4. Enter **`domain.data()[0:8]`** in **`Expr:`** (using `expr[offset:count:stride]` slice syntax), confirm **`Type: double`**, select **`1D Line Plot`**, check **`Overlay Ranks`**, set **`Ranks: 0..3`**, and click **`Plot / Refresh`**.
+4. Enter **`domain.data()[0:8]`** in **`Expr:`** (using `expr[start:end:stride]` colon slice syntax with an **exclusive** `end`, so `[2:10:2]` selects indices `2, 4, 6, 8`), confirm **`Type: double`**, select **`1D Line Plot`**, check **`Overlay Ranks`**, set **`Ranks: 0..3`**, and click **`Plot / Refresh`**.
 5. GridLock renders all four ranks' 8-cell Jacobi diffusion curves simultaneously (`Rank 0` highlighted with a translucent previous-stop ghost curve and changed-element markers), and stepping one more iteration (`step == 3`) immediately flags the propagated `NaN` ghost anomaly in the footer statistics bar.
 
 ### Data Types, Slicing, Layouts & Anomaly Flagging
 
 * **Data Types, Slicing & Multi-Rank Overlays**:
-  * Supports `double`, `float`, `int32_t`, `int64_t`, `uint8_t`, **`Complex64`**, and **`Complex128`** (`Magnitude`, `Phase`, `Real`, `Imaginary`) with C/C++ `start:end:stride` / `start..end` and Fortran 1-based `(start:end)` / `(r1:r2, c1:c2)` slice notation.
+  * Supports `double`, `float`, `int32_t`, `int64_t`, `uint8_t`, **`Complex64`**, and **`Complex128`** (`Magnitude`, `Phase`, `Real`, `Imaginary`) with C/C++ `start:end:stride` (exclusive `end`; e.g., `[2:10:2]` selects `2, 4, 6, 8`) or `start..end` (inclusive `end`) and Fortran 1-based `(start:end)` / `(r1:r2, c1:c2)` slice notation.
   * **Automatic Fortran (`gfortran` / `ifx`) Frame Detection**: When a stopped stack frame resolves to Fortran via GDB/MI `-gdb-show language` (or `.f`, `.for`, `.f90`, `.f95`, `.f03`, `.f08`, `.F90` source extensions), `ArrayPlotDialog` displays a `Fortran (1-based, column-major)` badge, shifts offset spinboxes and tensor headers to 1-based bounds, parses GDB Fortran array type/bounds strings (`real(kind=8) (10,20)`, `integer(kind=4) (0:9,1:5)`), evaluates Fortran base addresses without C `[0]` subscripting (`&(arr)`), and renders both 2D heatmaps and virtualized tensor tables in column-major order.
   * Switch between **`1D Line Plot`**, **`1D Bar / Stem`**, **Multi-Rank 1D Overlay** (comparing halo/ghost cells across up to 256 ranks), **Scalar Time-Series History**, **`2D Heatmap`** (`Viridis`, `Plasma`, `Diverging Cool-Warm`, `Grayscale`), and zero-copy virtualized **2D/3D Tensor Tables** (`[Nx, Ny, Nz]` C row-major vs. Fortran column-major).
 * **Log10 Scaling, Drag-Box Zoom & Anomaly Flagging**:

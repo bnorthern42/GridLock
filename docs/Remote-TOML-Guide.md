@@ -14,7 +14,7 @@ For global `config.toml` and workspace `.gridlock/*.toml` files, see the [TOML C
 
 ## 1. Complete `remote.toml` Schema & Validation Rules
 
-`RemoteTargetConfig::loadRemoteTomlPreset()` enforces the exact schema defined in [`docs/remote.schema.json`](https://github.com/bnorthern42/GridLock/blob/master/docs/remote.schema.json):
+`docs/remote.schema.json` provides an editor-validation aid for `remote.toml`. Actual runtime validation is enforced by `RemoteTargetConfig::loadRemoteTomlPreset()`, which differs in a few places: for example, the JSON schema accepts a 2-character string such as `"xx"` for `endpoints` and rejects an empty `gdb_binary = ""`, whereas the parser requires a `:` (`host:port`) in every endpoint segment and defaults an empty `gdb_binary` to `"gdb"`.
 
 ### Top-Level Keys
 
@@ -132,10 +132,11 @@ ssh dev@compute01.lab.internal "which gdbserver"
 ```
 
 #### Step 2: Compile With `-g -O0` and Keep a Local Symbol Copy
-Build on the remote host (or cross-compile locally) with debug symbols enabled, and copy the unstripped ELF locally so GDB resolves DWARF types and line tables without streaming megabytes of debug sections over TCP:
+These remote labs assume you already have your own external solver source and target compiler toolchain (for example, `main.cpp`, `wave_solver`, `solver.c`, or `firmware.elf`). Build on the remote host (or cross-compile locally) with debug symbols enabled, creating build output directories first, and copy the unstripped ELF locally so GDB resolves DWARF types and line tables without streaming megabytes of debug sections over TCP:
 
 ```bash
 # On compute01.lab.internal (remote path: /scratch/dev/solver)
+mkdir -p /scratch/dev/solver/build
 g++ -g -O0 /scratch/dev/solver/main.cpp -o /scratch/dev/solver/build/solver
 
 # On your local workstation (local path: /home/dev/solver)
@@ -219,8 +220,9 @@ module load gcc/13 openmpi/5 gdb
 # source /opt/spack/share/spack/setup-env.sh
 # spack env activate my_solver_env
 
+# Precondition: build /lustre/proj/wave_solver/build/wave_solver with -g -O0 first.
 export BASE_PORT=2345
-srun bash -c '
+srun --export=ALL,BASE_PORT bash -c '
   RANK=${SLURM_PROCID:-0}
   PORT=$((BASE_PORT + RANK))
   echo "Rank ${RANK} listening on $(hostname):${PORT}"
@@ -361,8 +363,9 @@ When finished, cleanly close the master SSH socket with `ssh -O exit hpc-login`.
 **Goal:** Debug cross-architecture user-space binaries (`qemu-aarch64 -g 1234`), bare-metal QEMU/Spike RISC-V kernels (`localhost:1234`), or JTAG/SWD microcontrollers exposed by OpenOCD (`localhost:3333`).
 
 #### Option A: Cross-Architecture `qemu-user` (`AArch64` or `RISC-V 64`)
-1. Cross-compile with debug symbols (`-g -O0`):
+1. Cross-compile your external `solver.c` with debug symbols (`-g -O0`), creating the output directory first:
    ```bash
+   mkdir -p build-arm64
    aarch64-linux-gnu-gcc -g -O0 -static solver.c -o build-arm64/solver
    ```
 2. Start the QEMU gdbstub paused at entry:

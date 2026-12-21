@@ -14,8 +14,8 @@ The editor gutter stays dedicated exclusively to debugging and code structure (b
   <img alt="Dedicated Build bottom rail category showing Code Diagnostics dock with severity filter pills, clickable Quick Fix row buttons, Fix All toolbar button, and status-bar counter pill" src="screenshots/code_diagnostics_bottom_dock-dark.png">
 </picture>
 
-* **Severity Filter Pills & Instant Search:** Filter across **`All`**, **`Errors`**, **`Warnings`**, and **`Info/Hints`**, or type in the search bar to filter by message text, diagnostic code, or filename.
-* **Real Clickable `Quick Fix` Row Buttons & `Fix All`:** Diagnostic rows with available LSP quick fixes expose an inline **`Quick Fix`** button in the rightmost column, while the toolbar **`Fix All`** button applies all non-overlapping preferred quick fixes in bottom-to-top order inside a single atomic Piece Table undo transaction (`Ctrl+Z`) and immediately flushes `textDocument/didChange` so squiggles and counters refresh live.
+* **Severity Filter Pills & Instant Search:** Filter across **`All`**, **`Errors`**, **`Warnings`**, and **`Info/Hints`**, or type in the search bar to filter by diagnostic message text or file path (diagnostic codes are not matched by the text filter).
+* **Real Clickable `Quick Fix` Row Buttons & `Fix All`:** Diagnostic rows with available LSP quick fixes expose an inline **`Quick Fix`** button in the rightmost column. The toolbar **`Fix All`** button applies preferred quick fixes matching the current severity and text filters in bottom-to-top order, flushes `textDocument/didChange` per modified file, and reports applied and skipped counts. Open buffers each get their own undo group (not a single workspace-wide undo transaction), closed files are updated on disk without an editor undo group, and diagnostics with unavailable or failed edits are skipped, so review the reported counts and changed files afterward.
 
 ---
 

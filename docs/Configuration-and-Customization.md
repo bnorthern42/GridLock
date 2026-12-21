@@ -9,7 +9,7 @@ GridLock is designed to adapt to your workstation: switch between 19 dark and li
 **What you will do:** Pick a dark or light palette and tune UI and monospace code typography.
 
 1. Open **Edit -> Preferences** (`Ctrl+,`) and stay on **`Appearance`**.
-2. Choose any of the 19 built-in themes (`13` dark, `6` light) from **`Color Theme`**. The 5 luminance-checked swatch chips (`Canvas`, `Header`, `Border`, `Accent`, `Text`) and live workstation chrome update immediately.
+2. Choose any of the 19 built-in themes (`13` dark, `6` light) from **`Color Theme`**. Selecting a theme stages the choice and previews the 5 luminance-checked swatch chips (`Canvas`, `Header`, `Border`, `Accent`, `Text`) and dark/light checkbox locally; the full workstation chrome updates when you click **`Apply`** or **`OK`**.
 3. Adjust **`UI Font Family` / `UI Font Size`** (`7..32 pt`, default `Inter` `11 pt`) and **`Code Font Family` / `Code Font Size`** (`7..48 pt`, default `11 pt`).
 4. Optionally pick a **`Memory Map Color Scheme`** (`Distinct`, `Viridis`, `Plasma`, `Ocean`, or colorblind-safe `HighContrast`), **`File Tree Style`** (`Compact`, `Comfortable`, `Large`), and **`Search Everywhere Popup Size`** (`Small`, `Medium`, `Large`, `X-Large`).
 5. Click **`Apply`** or **`OK`**.

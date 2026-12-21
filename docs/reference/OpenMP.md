@@ -342,13 +342,13 @@ Keeping a single outer `#pragma omp parallel` open across solver iterations avoi
 
 ```cpp
 // Requires MPI_Init_thread(..., MPI_THREAD_FUNNELED, &provided)
-#pragma omp parallel default(none) shared(u, u_next, left_ghost, right_ghost, nx, ny, steps, comm, west, east)
+#pragma omp parallel default(none) shared(u, u_next, left_ghost, right_ghost, nx, ny, steps, comm, west, east, col_type)
 {
     for (int step = 0; step < steps; ++step) {
         // 1. Ensure all threads finished writing boundary columns in previous step
         #pragma omp barrier
 
-        // 2. Only primary thread (tid == 0) calls MPI under MPI_THREAD_FUNNELED
+        // 2. Only the thread that called MPI_Init_thread calls MPI under MPI_THREAD_FUNNELED
         #pragma omp masked
         {
             MPI_Sendrecv(&u[1],      1, col_type, west, 10,
@@ -357,10 +357,15 @@ Keeping a single outer `#pragma omp parallel` open across solver iterations avoi
                          left_ghost,  ny, MPI_DOUBLE, west, 11, comm, MPI_STATUS_IGNORE);
         }
 
-        // 3. Wait until primary thread finishes updating ghost buffers before workers read them!
+        // 3. Wait until primary thread finishes updating ghost buffers, then copy halos into u's boundary columns
         #pragma omp barrier
+        #pragma omp for schedule(static)
+        for (int j = 1; j < ny - 1; ++j) {
+            u[j * nx + 0]      = left_ghost[j];
+            u[j * nx + nx - 1] = right_ghost[j];
+        }
 
-        // 4. All threads compute next stencil state
+        // 4. All threads compute next stencil state (reads received halos stored in u boundaries)
         #pragma omp for schedule(static)
         for (int j = 1; j < ny - 1; ++j) {
             for (int i = 1; i < nx - 1; ++i) {

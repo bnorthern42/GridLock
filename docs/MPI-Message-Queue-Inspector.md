@@ -1,6 +1,6 @@
 # MPI Message Queue (`MPIR` / `mqs_`) & Derived `MPI_Datatype` Inspector
 
-GridLock's **MPI Message Queue Inspector** (`MpirMessageQueueAdapter` + `MpiDatatypeRegistry` + `MpiMessageQueueWidget`) diagnoses point-to-point stalls, tag mismatches, off-by-one partner ranks, derived `MPI_Datatype` signature mismatches, and unexpected message backlogs using the standard **`MPIR` / `mqs_`** debugger queue interface (`libompi_dbg_msgq.so` for OpenMPI and `libtvmpich.so` for MPICH/MVAPICH/Intel MPI), alongside GridLock's optional `libgridlock_pmpi.so` shared-memory sidecar.
+GridLock's **MPI Message Queue Inspector** (`MpiQueueAnalyzer` + `MpiDatatypeRegistry` + `MpiMessageQueueWidget`) diagnoses point-to-point stalls, tag mismatches, off-by-one partner ranks, derived `MPI_Datatype` signature mismatches, and unexpected message backlogs. In active debug sessions, `MpiQueueAnalyzer` reads queue state from GridLock's optional `libgridlock_pmpi.so` shared-memory sidecar when enabled, or falls back to GDB probes when the sidecar is inactive. The repository also contains an `MPIR` / `mqs_` adapter (`MpirMessageQueueAdapter`) targeting `libompi_dbg_msgq.so` and `libtvmpich.so`, though vendor DLL integration is unverified in production.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/mpi_message_queue_inspector-dark.png">
@@ -21,13 +21,10 @@ When the optional `libgridlock_pmpi.so` sidecar is active, GridLock tracks custo
 
 ---
 
-## Standard `MPIR` / `mqs_` Architecture
+## Active Data Sources & `MPIR` / `mqs_` Adapter Status
 
-GridLock implements the standard `mpi_interface.h` (`mqs_*`) host ABI in `src/core/hpc/mpir/`:
-
-1. **Dynamic Library Loading (`dlopen`):** At runtime, `MpirMessageQueueAdapter::loadDebugLibrary()` searches for OpenMPI (`libompi_dbg_msgq.so`) or MPICH (`libtvmpich.so`) via `dlopen(..., RTLD_LAZY | RTLD_LOCAL)` and resolves the `mqs_*` entrypoints (`mqs_version_compatibility`, `mqs_setup_basic_callbacks`, `mqs_setup_image`, `mqs_image_has_queues`, `mqs_setup_process`, `mqs_update_communicator_list`, `mqs_setup_communicator_iterator`, `mqs_setup_operation_iterator`, `mqs_next_operation`).
-2. **GDB/MI Memory Bridge:** Vendor DLL callbacks (`mqs_fetch_data`, `mqs_target_to_host`, `mqs_find_symbol`) bridge directly to GridLock's paused-rank GDB/MI memory reader (`-data-read-memory-bytes`) and symbol lookup (`MPIR_dll_name`, `MPIR_proctable`, `MPIR_debug_state`).
-3. **Graceful Fallback & Testing (`IMpiQueueProvider`):** When a host lacks an installed MPI queue debug DLL, GridLock falls back cleanly without crashing and supports deterministic `IMpiQueueProvider` injection for automated tests and offline inspection.
+1. **Active Path (`MpiQueueAnalyzer`):** On rank stops, GridLock reads posted receives, pending sends, and unexpected messages from the `libgridlock_pmpi.so` shared-memory session when a sidecar prefix is active (`ingestSharedMemorySession`). When no shared-memory prefix is active, it falls back to GDB probes (`probeRankViaGdb`). If neither source yields queue records (for example, the sidecar is disabled, no paused rank is attached, or the MPI runtime blocks the probe), queue tabs remain empty rather than fabricating entries.
+2. **Vendor `MPIR` / `mqs_` Adapter (`src/core/hpc/mpir/`, Unverified in Production):** `MpirMessageQueueAdapter` implements `mpi_interface.h` (`mqs_*`) dynamic loading via `dlopen(..., RTLD_LAZY | RTLD_LOCAL)` for OpenMPI (`libompi_dbg_msgq.so`) and MPICH (`libtvmpich.so`), bridging `mqs_fetch_data`, `mqs_target_to_host`, and `mqs_find_symbol` callbacks to GDB/MI memory reads and symbol lookups. It is not wired as the active `MpiQueueAnalyzer` collection path and vendor DLL integration has not been verified in production; `IMpiQueueProvider` supports mock injection for automated tests.
 
 ---
 

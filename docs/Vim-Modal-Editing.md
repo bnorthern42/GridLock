@@ -2,7 +2,7 @@
 
 GridLock includes a native, UTF-8 byte-addressed **Vim Modal Editing Engine** (`VimInputHandler`, `VimMotionEngine`, `VimOperatorExecutor`, `VimTextObjectResolver`, `VimRegisterBank`, and `VimExCommandBar`) built directly on `PieceTable`, `SelectionSet`, `EditHistory`, and `TreeSitterService`-without interfering with multi-rank debugger shortcuts (`F5`, `F10`, `F11`, `Shift+F11`, `F12`).
 
-See also: [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference) · [Snippets Guide](snippets) · [Configuration and Customization](Configuration-and-Customization) · [Lua / LuaJIT `gl.*` API](Lua-API)
+See also: [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference) · [Snippets Guide](Snippets) · [Configuration and Customization](Configuration-and-Customization) · [Lua / LuaJIT `gl.*` API](Lua-API)
 
 ---
 
@@ -10,7 +10,7 @@ See also: [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Refere
 
 Vim modal editing is opt-in (`false` by default) and can be toggled globally, per workspace, from the Ex command line, or from Lua:
 
-1. **Preferences Dialog:** Open **`Edit -> Preferences -> Editing`** and toggle **`Enable Vim modal editing`**.
+1. **Preferences Dialog:** Open **`Edit -> Preferences -> Editing`** and select **`Vim (Modal)`** from **`Keymap / Editing Mode:`**.
 2. **Global Config (`~/.config/gridlock/config.toml`) or Workspace Override (`.gridlock.toml`):**
    ```toml
    [editor]
@@ -128,7 +128,7 @@ Press `:` in `Normal` or `Visual` mode to open `VimExCommandBar` at the bottom o
 
 ## 8. Multi-Stroke `What-Key` Chords (`<leader>` & `Ctrl+K`)
 
-When you press a multi-stroke chord prefix in `Normal` or `Visual` mode (default `<leader>` = `Space`, or global `Ctrl+K`) and pause for `what_key_delay_ms` (default `300 ms`, configurable in **`Edit -> Preferences -> Editing`**), GridLock displays the non-activating **`WhatKeyPopup`** overlay at the bottom-right of the editor showing every available sub-group and leaf binding:
+When you press a multi-stroke chord prefix in `Normal` or `Visual` mode (default `<leader>` = `Space`, or global `Ctrl+K`) and pause for `what_key_delay_ms` (default `350 ms`, effective range `50`–`3000 ms`, configurable in **`Edit -> Preferences -> Keybindings`**), GridLock displays the non-activating **`WhatKeyPopup`** overlay at the bottom-right of the editor showing every available sub-group and leaf binding:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/what_key_chord_popup-dark.png">

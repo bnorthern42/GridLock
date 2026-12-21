@@ -125,7 +125,7 @@ gridlock.settings({
 | | `editor.data_doc_highlighting` | `boolean` | TOML, YAML, Markdown, and CSV highlighting |
 | | `editor.inline_variable_values` | `boolean` | Inline ghost variable values while paused |
 | | `editor.leader_key` | `string` | Non-empty leader notation (default `"Space"`) |
-| | `editor.what_key_delay_ms` | `integer` | Clamped to `20..3000` ms |
+| | `editor.what_key_delay_ms` | `integer` | Default `350` ms, clamped to `50..3000` ms |
 | | `editor.completion_preview_drawer` | `boolean` | Show side-by-side LSP completion preview drawer |
 | | `editor.lsp_completion_min_chars` | `integer` | Clamped to `1..10` (default `3`) |
 | | `editor.show_edge_column` | `boolean` | Show vertical edge column line |

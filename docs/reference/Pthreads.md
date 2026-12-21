@@ -355,8 +355,12 @@ static void *jacobi_phase_worker(void *raw) {
 
 * **Never kill a thread asynchronously (`PTHREAD_CANCEL_ASYNCHRONOUS`) while it may hold mutexes or `malloc` heap locks!** Keep default **`PTHREAD_CANCEL_DEFERRED`** (cancellation occurs only at defined POSIX cancellation points such as `pthread_cond_wait`, `read`, `write`, `nanosleep`, or `pthread_testcancel()`), and push lock-release handlers whenever cancelling across a `pthread_cond_wait`:
   ```c
+  static void unlock_mutex_cleanup(void *arg) {
+      pthread_mutex_unlock((pthread_mutex_t *)arg);
+  }
+
   pthread_mutex_lock(&mtx);
-  pthread_cleanup_push((void (*)(void *))pthread_mutex_unlock, &mtx);
+  pthread_cleanup_push(unlock_mutex_cleanup, &mtx);
   while (!ready) {
       pthread_cond_wait(&cond, &mtx); // Cancellation point: reacquires mtx, then runs cleanup!
   }

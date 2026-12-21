@@ -141,11 +141,11 @@ In the **Variables / Watch** dock, **Evaluator** tab, or by hovering over an arr
 
 When a hybrid MPI + OpenMP job hangs (for example, one MPI rank stalls inside an `!$omp barrier` because a thread remained locked or took a divergent branch, while peer ranks block inside `MPI_Reduce` / `MPI_Barrier`):
 
-1. Click **`Pause`** (`F6` / `Alt+P`) to halt all ranks simultaneously.
+1. Click **`Pause`** (`F6`) to halt all ranks simultaneously.
 2. Open the **MPI Diagnostics** panel at the bottom of the workstation and inspect the **Deadlock Analyzer** table:
    * Ranks waiting in `MPI_Reduce`, `MPI_Allreduce`, or `MPI_Barrier` appear with their active `MPI PRIMITIVE`, `PEER / TARGET`, `COMMUNICATOR`, and source location.
    * Any rank still stuck inside an OpenMP runtime barrier (`GOMP_barrier` / `__kmp_barrier` / `stencil_omp._omp_fn.0`) stands out immediately against peer ranks already blocked in `MPI_Reduce`, revealing a **collective divergence** or asymmetric OpenMP stall.
-3. Double-click the divergent rank row in **MPI Diagnostics** to jump directly to its active frame in **Call Stack**, then click **`OPENMP INSPECTOR`** in the **MPI Diagnostics** header bar:
+3. Double-click the divergent rank row in **MPI Diagnostics** to jump directly to its active frame in **Call Stack**, then click the **`Threading`** icon on the bottom-left activity rail to open **OpenMP Inspector**:
    * Inspect the logical **`Parallel Region -> Team -> OMP Thread #k (OS TID)`** hierarchy and spot amber/crimson **`BARRIER`**, **`IMP BARRIER`**, **`REDUCTION`**, or **`TASKWAIT`** wait badges across threads in the active team.
    * Review active and suspended **`omp task`** entries in the right-hand task pane and click any frame in a task's **Originating Creation Backtrace** to jump directly to the spawn site.
    * Click **Focus Team Thread** to switch debugger context to a straggling worker, or click **Sync Team Threads** to release `scheduler-locking` and align the team.

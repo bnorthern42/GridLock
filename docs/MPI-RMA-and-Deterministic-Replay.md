@@ -65,10 +65,10 @@ Non-deterministic races in `MPI_ANY_SOURCE`, `MPI_ANY_TAG`, `MPI_Test`, `MPI_Wai
      .gridlock/mpi_replay_rank_1.bin
      ...
      ```
-   - Traces are flushed atomically on `MPI_Finalize` (and on process exit via the PMPI destructor).
+   - Traces are written via `fopen(path, "wb")` (overwriting any existing file of the same name for that rank). On `MPI_Finalize` (and on process exit via the PMPI destructor), the writer seeks back to offset `0` and rewrites the header in place with the recorded `event_count`. This update is not atomic: back up prior `.bin` traces before re-recording, and note that interrupted or crashed runs may leave incomplete traces (for example, `event_count = 0` or truncated records).
 3. **Replay Deterministically (`Enforce` / `Deterministic Replay`):**
    - Switch the selector to **`Replay: Enforce`** (or **`Deterministic Replay`** in Launch Configurations) and re-run under GDB/LLDB.
-   - PMPI validates each per-rank binary header (`magic`, `version`, `rank`, exact file size) and enforces the recorded `(source_rank, tag)` on wildcard receives, the exact `MPI_Test` ready/not-ready sequence, and the exact `MPI_Waitany` / `MPI_Waitsome` completion indices via `PMPI_Wait`.
+   - PMPI validates each per-rank binary header (`magic`, `version`, `rank`, `world_size >= 1`, `event_count <= GRIDLOCK_MPI_REPLAY_MAX_EVENTS`) and confirms it can read `event_count` records (it does not check for trailing bytes past `event_count`), then enforces the recorded `(source_rank, tag)` on wildcard receives, the exact `MPI_Test` ready/not-ready sequence, and the exact `MPI_Waitany` / `MPI_Waitsome` completion indices via `PMPI_Wait`.
    - Corrupt, missing, or truncated trace files gracefully fall back to `Off` without hanging MPI calls.
 
 ---
