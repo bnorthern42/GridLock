@@ -378,12 +378,10 @@ cp -af "${ROOT_DIR}/data/gridlock.desktop" "${APPDIR}/gridlock.desktop"
 cp -af "${ROOT_DIR}/data/gridlock.desktop" "${APPDIR}/usr/share/applications/gridlock.desktop"
 if [ -f "${ROOT_DIR}/data/gridlock.metainfo.xml" ]; then
     METAINFO_DST="${APPDIR}/usr/share/metainfo/com.hpcdebug.GridLock.metainfo.xml"
-    APPDATA_DST="${APPDIR}/usr/share/metainfo/gridlock.appdata.xml"
     cp -af "${ROOT_DIR}/data/gridlock.metainfo.xml" "${METAINFO_DST}"
     if [ -n "${VERSION:-}" ]; then
         sed -i -E "0,/<release version=\"[^\"]+\"/s|<release version=\"[^\"]+\"|<release version=\"${VERSION}\"|" "${METAINFO_DST}"
     fi
-    cp -af "${METAINFO_DST}" "${APPDATA_DST}"
 fi
 
 ICON_SRC="${ROOT_DIR}/resources/icon.png"
@@ -483,8 +481,7 @@ for req_meta in \
     "${APPDIR}/gridlock.png" \
     "${APPDIR}/.DirIcon" \
     "${APPDIR}/usr/share/icons/hicolor/256x256/apps/gridlock.png" \
-    "${APPDIR}/usr/share/metainfo/com.hpcdebug.GridLock.metainfo.xml" \
-    "${APPDIR}/usr/share/metainfo/gridlock.appdata.xml"; do
+    "${APPDIR}/usr/share/metainfo/com.hpcdebug.GridLock.metainfo.xml"; do
     if [ ! -e "${req_meta}" ]; then
         echo "ERROR: Verification failed: required AppDir metadata missing: ${req_meta}" >&2
         exit 1
@@ -494,7 +491,7 @@ if command -v desktop-file-validate >/dev/null 2>&1; then
     desktop-file-validate "${APPDIR}/gridlock.desktop"
 fi
 if command -v appstreamcli >/dev/null 2>&1; then
-    appstreamcli validate --no-net "${APPDIR}/usr/share/metainfo/com.hpcdebug.GridLock.metainfo.xml"
+    appstreamcli validate-tree --no-net "${APPDIR}"
 fi
 echo "Metadata verification gate passed for ${APPIMAGE_ARCH}."
 

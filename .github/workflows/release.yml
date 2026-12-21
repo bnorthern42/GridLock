@@ -179,9 +179,25 @@ jobs:
       - name: Run headless core/ABI unit test suite
         if: ${{ !inputs.skip_tests }}
         run: |
-          CORE_TESTS=$(meson test -C builddir --list | grep -Ev 'ui_tests' | awk '{print $NF}')
-          QT_QPA_PLATFORM=offscreen OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
-            meson test -C builddir --num-processes=4 --print-errorlogs ${CORE_TESTS}
+          TEST_CFG_HOME="$(mktemp -d)"
+          XDG_CONFIG_HOME="${TEST_CFG_HOME}" QT_QPA_PLATFORM=offscreen \
+            OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
+            meson test -C builddir --num-processes=4 --print-errorlogs \
+              test_editor_core coordinator_tests config_tests layout_profiles_tests \
+              docset_tests test_dap_suite test_hpc_core_suite mi_parser_tests \
+              plugin_abi_tests plugin_abi_v2_tests struct_layouts_tests \
+              tier1_leaf_modules_tests calculator_engine_tests init_lua_loader_tests \
+              os_threads_and_deadlock_tests \
+              test_git_notes_service test_git_power_ops_service test_git_setup_config_service \
+              test_git_workflow_service test_git_patch_email_service test_git_admin_service \
+              test_git_plumbing_service test_git_commit_graph \
+              test_refactor_validator test_refactor_registry test_refactor_languages \
+              test_lsp_refactor_adapter test_extract_refactor_engine test_constructor_generator \
+              test_special_members_generator test_comparison_operator_generator \
+              test_header_source_mover test_refactor_dialogs test_refactor_e2e \
+              test_refactor_editor_integration test_file_color_highlight \
+              test_lua_git_patch_email test_lua_file_color_highlight test_git_detachable_panes
+          rm -rf "${TEST_CFG_HOME}"
 
       - name: Build and verify Debian .deb package
         run: |
@@ -216,9 +232,10 @@ jobs:
               xvfb-run -a env QT_QPA_PLATFORM=xcb ./"$app" --appimage-extract-and-run --help >/dev/null
               TMP_EXT="$(mktemp -d)"
               (cd "${TMP_EXT}" && "${GITHUB_WORKSPACE}/${app}" --appimage-extract >/dev/null)
-              for m in gridlock.desktop gridlock.png .DirIcon usr/share/metainfo/com.hpcdebug.GridLock.metainfo.xml usr/share/metainfo/gridlock.appdata.xml; do
+              for m in gridlock.desktop usr/share/applications/gridlock.desktop gridlock.png .DirIcon usr/share/icons/hicolor/256x256/apps/gridlock.png usr/share/metainfo/com.hpcdebug.GridLock.metainfo.xml; do
                 test -e "${TMP_EXT}/squashfs-root/${m}" || { echo "ERROR: missing ${m} inside ${app}" >&2; exit 1; }
               done
+              appstreamcli validate-tree --no-net "${TMP_EXT}/squashfs-root"
               rm -rf "${TMP_EXT}"
               sha256sum "$app" > "${app}.sha256"
             fi

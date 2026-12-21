@@ -72,7 +72,13 @@
                 pkgs.qt6.qttools
                 pkgs.lxqt.qtermwidget
                 pkgs.sqlite
+                pkgs.luajit
+                pkgs.elfutils
+                pkgs.hwloc
+                pkgs.capstone
+                pkgs.tree-sitter
                 pkgs.openmpi
+                pkgs.gfortran
                 pkgs.gdb
                 pkgs.binutils
               ];
