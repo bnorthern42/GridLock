@@ -35,7 +35,10 @@
 #include <QLabel>
 #include <QMenu>
 #include <QResizeEvent>
+#include <QShowEvent>
 #include <QSignalBlocker>
+#include <QSpacerItem>
+#include <QTimer>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
 
@@ -54,13 +57,16 @@ CallStackDockWidget::CallStackDockWidget(QWidget* parent) : QWidget(parent) {
  * @brief Builds the two-row compact control strip and 4-column `#callStackTable` view.
  */
 void CallStackDockWidget::setupUi() {
+  setMinimumWidth(0);
   auto* rootLayout = new QVBoxLayout(this);
   rootLayout->setContentsMargins(0, 0, 0, 0);
   rootLayout->setSpacing(0);
 
-  // Two-row compact control bar so Thread selector and mode toggles fit cleanly at 280px dock width.
+  // Two-row compact control bar so Thread selector and mode toggles fit cleanly at narrow dock widths.
   m_headerBar = new QWidget(this);
   m_headerBar->setObjectName(QStringLiteral("callStackHeaderBar"));
+  m_headerBar->setMinimumWidth(0);
+  m_headerBar->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 
   auto* headerLayout = new QVBoxLayout(m_headerBar);
   headerLayout->setContentsMargins(4, 3, 4, 3);
@@ -79,14 +85,16 @@ void CallStackDockWidget::setupUi() {
   m_threadCombo->setToolTip(tr("Active thread selector"));
   m_threadCombo->setAccessibleName(tr("Thread"));
   m_threadCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-  m_threadCombo->setMinimumContentsLength(8);
-  m_threadCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  m_threadCombo->setMinimumContentsLength(4);
+  m_threadCombo->setMinimumWidth(0);
+  m_threadCombo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
   m_threadCombo->addItem(QStringLiteral("Thread #1 [idle]"), 1);
 
   m_groupSymbolCheck = new QCheckBox(tr("Symbol"), m_headerBar);
   m_groupSymbolCheck->setObjectName(QStringLiteral("callStackGroupSymbolCheck"));
+  m_groupSymbolCheck->setAccessibleName(tr("Group merged stack frames by symbol only"));
   m_groupSymbolCheck->setToolTip(tr("Group merged stack frames by function symbol only (ignore line differences)"));
-  m_groupSymbolCheck->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+  m_groupSymbolCheck->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
   m_groupSymbolCheck->setVisible(false);
 
   threadRow->addWidget(m_threadLabel, 0);
@@ -94,49 +102,66 @@ void CallStackDockWidget::setupUi() {
   threadRow->addWidget(m_groupSymbolCheck, 0);
   headerLayout->addLayout(threadRow);
 
-  auto* modeRow = new QHBoxLayout();
-  modeRow->setContentsMargins(0, 0, 0, 0);
-  modeRow->setSpacing(4);
+  m_modeRowLayout = new QHBoxLayout();
+  m_modeRowLayout->setContentsMargins(0, 0, 0, 0);
+  m_modeRowLayout->setSpacing(4);
 
   auto* modeGrp = new QButtonGroup(m_headerBar);
   modeGrp->setExclusive(true);
   m_singleModeBtn = new QToolButton(m_headerBar);
   m_singleModeBtn->setObjectName(QStringLiteral("callStackModeSingleBtn"));
   m_singleModeBtn->setText(tr("Single"));
+  m_singleModeBtn->setAccessibleName(tr("Single-rank call stack mode"));
   m_singleModeBtn->setToolTip(tr("Show call stack for the focused MPI rank"));
   m_singleModeBtn->setCheckable(true);
   m_singleModeBtn->setChecked(true);
-  m_singleModeBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+  m_singleModeBtn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
   modeGrp->addButton(m_singleModeBtn);
 
   m_mergedModeBtn = new QToolButton(m_headerBar);
   m_mergedModeBtn->setObjectName(QStringLiteral("callStackModeMergedBtn"));
   m_mergedModeBtn->setText(tr("Merged"));
+  m_mergedModeBtn->setAccessibleName(tr("Merged parallel call stack mode"));
   m_mergedModeBtn->setToolTip(tr("STAT-style prefix-trie call graph merged across all active MPI ranks"));
   m_mergedModeBtn->setCheckable(true);
-  m_mergedModeBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+  m_mergedModeBtn->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
   modeGrp->addButton(m_mergedModeBtn);
 
   m_collapseOmpCheck = new QCheckBox(tr("Hide OMP"), m_headerBar);
   m_collapseOmpCheck->setObjectName(QStringLiteral("callStackCollapseOmpCheck"));
+  m_collapseOmpCheck->setAccessibleName(tr("Hide internal OpenMP runtime frames"));
   m_collapseOmpCheck->setToolTip(
       tr("Fold internal OpenMP runtime frames (__kmpc_fork_call, GOMP_parallel, gomp_thread_start, GOMP_*, __kmp_*, ompc_*)"));
-  m_collapseOmpCheck->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+  m_collapseOmpCheck->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
 
   m_commFilterCombo = new QComboBox(m_headerBar);
   m_commFilterCombo->setObjectName(QStringLiteral("callStackCommFilterCombo"));
+  m_commFilterCombo->setAccessibleName(tr("MPI communicator filter"));
   m_commFilterCombo->setToolTip(tr("Filter Merged Parallel Stack ranks by MPI communicator"));
-  m_commFilterCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-  m_commFilterCombo->setMinimumContentsLength(8);
+  m_commFilterCombo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+  m_commFilterCombo->setMinimumContentsLength(4);
+  m_commFilterCombo->setMinimumWidth(0);
   m_commFilterCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
   m_commFilterCombo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));
   m_commFilterCombo->setVisible(false);
 
-  modeRow->addWidget(m_singleModeBtn, 0);
-  modeRow->addWidget(m_mergedModeBtn, 0);
-  modeRow->addWidget(m_collapseOmpCheck, 0);
-  modeRow->addWidget(m_commFilterCombo, 1);
-  headerLayout->addLayout(modeRow);
+  m_modeRowStretch = new QSpacerItem(0, 0, QSizePolicy::Expanding, QSizePolicy::Minimum);
+  m_modeRowLayout->addWidget(m_singleModeBtn, 0);
+  m_modeRowLayout->addWidget(m_mergedModeBtn, 0);
+  m_modeRowLayout->addWidget(m_collapseOmpCheck, 0);
+  m_modeRowLayout->addWidget(m_commFilterCombo, 1);
+  m_modeRowLayout->addSpacerItem(m_modeRowStretch);
+  headerLayout->addLayout(m_modeRowLayout);
+
+  m_modeWrapRow = new QWidget(m_headerBar);
+  m_modeWrapRow->setObjectName(QStringLiteral("callStackModeWrapRow"));
+  m_modeWrapLayout = new QHBoxLayout(m_modeWrapRow);
+  m_modeWrapLayout->setContentsMargins(0, 0, 0, 0);
+  m_modeWrapLayout->setSpacing(4);
+  m_modeWrapLayout->addStretch(1);
+  m_modeWrapRow->setVisible(false);
+  headerLayout->addWidget(m_modeWrapRow);
+
   rootLayout->addWidget(m_headerBar);
 
   m_modeStack = new QStackedWidget(this);
@@ -147,6 +172,7 @@ void CallStackDockWidget::setupUi() {
       []() { return tr("No call stack frames.\nPause execution or hit a breakpoint to inspect frames."); },
       0, 4, m_modeStack);
   m_table->setObjectName(QStringLiteral("callStackTable"));
+  m_table->setAccessibleName(tr("Call stack frames"));
   m_table->setHorizontalHeaderLabels({QStringLiteral("#"),
                                       QStringLiteral("Function"),
                                       QStringLiteral("Location"),
@@ -156,17 +182,18 @@ void CallStackDockWidget::setupUi() {
   m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
   m_table->setSelectionMode(QAbstractItemView::SingleSelection);
   m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-  m_table->setTextElideMode(Qt::ElideMiddle);
+  m_table->setTextElideMode(Qt::ElideRight);
+  m_table->setWordWrap(false);
   m_table->verticalHeader()->setVisible(false);
 
   QHeaderView* hdr = m_table->horizontalHeader();
   hdr->setVisible(true);
-  hdr->setMinimumSectionSize(22);
+  hdr->setMinimumSectionSize(20);
   hdr->setStretchLastSection(false);
-  hdr->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+  hdr->setSectionResizeMode(0, QHeaderView::Interactive);
   hdr->setSectionResizeMode(1, QHeaderView::Interactive);
   hdr->setSectionResizeMode(2, QHeaderView::Interactive);
-  hdr->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+  hdr->setSectionResizeMode(3, QHeaderView::Interactive);
   if (m_table->viewport()) m_table->viewport()->installEventFilter(this);
 
   // Configure STAT-style Merged Parallel Stack QTreeWidget with empty-state guidance.
@@ -174,6 +201,7 @@ void CallStackDockWidget::setupUi() {
       []() { return tr("No merged call stack frames.\nPause multiple ranks to inspect the parallel stack tree."); },
       m_modeStack);
   m_mergedTree->setObjectName(QStringLiteral("mergedCallStackTree"));
+  m_mergedTree->setAccessibleName(tr("Merged parallel call stack tree"));
   m_mergedTree->setColumnCount(3);
   m_mergedTree->setHeaderLabels({QStringLiteral("Function"), QStringLiteral("Ranks [M/N]"), QStringLiteral("Location")});
   m_mergedTree->setFrameShape(QFrame::NoFrame);
@@ -529,12 +557,24 @@ void CallStackDockWidget::reloadStyle() {
       .arg(ctrlH));
 
   refreshActiveRowHighlight();
+  updateHeaderLayout();
   rebalanceTableColumns();
   rebuildMergedTree();
 }
 
+void CallStackDockWidget::showEvent(QShowEvent* event) {
+  QWidget::showEvent(event);
+  updateHeaderLayout();
+  rebalanceTableColumns();
+  QTimer::singleShot(0, this, [this]() {
+    updateHeaderLayout();
+    rebalanceTableColumns();
+  });
+}
+
 void CallStackDockWidget::resizeEvent(QResizeEvent* event) {
   QWidget::resizeEvent(event);
+  updateHeaderLayout();
   rebalanceTableColumns();
 }
 
@@ -545,6 +585,59 @@ bool CallStackDockWidget::eventFilter(QObject* watched, QEvent* event) {
   return QWidget::eventFilter(watched, event);
 }
 
+void CallStackDockWidget::updateHeaderLayout() {
+  if (!m_headerBar || !m_modeRowLayout || !m_modeWrapRow || !m_modeWrapLayout ||
+      !m_singleModeBtn || !m_mergedModeBtn || !m_collapseOmpCheck || !m_commFilterCombo) {
+    return;
+  }
+
+  const int availW = (m_headerBar->width() > 0 ? m_headerBar->width() : width()) - 8;
+  const int singleW = m_singleModeBtn->sizeHint().width();
+  const int mergedW = m_mergedModeBtn->sizeHint().width();
+  const int ompW = m_collapseOmpCheck->sizeHint().width();
+  const int commMinW = m_mergedMode ? 84 : 0;
+  const int neededSingleRowW = singleW + mergedW + ompW + commMinW + (m_mergedMode ? 12 : 8);
+  const bool shouldWrap = (availW > 0 && availW < neededSingleRowW);
+
+  if (m_modeRowStretch) {
+    m_modeRowStretch->changeSize(0, 0,
+                                 (!m_mergedMode || shouldWrap) ? QSizePolicy::Expanding : QSizePolicy::Fixed,
+                                 QSizePolicy::Minimum);
+  }
+
+  if (shouldWrap != m_modeControlsWrapped) {
+    m_modeControlsWrapped = shouldWrap;
+    if (shouldWrap) {
+      m_modeRowLayout->removeWidget(m_collapseOmpCheck);
+      m_modeRowLayout->removeWidget(m_commFilterCombo);
+      m_collapseOmpCheck->setParent(m_modeWrapRow);
+      m_commFilterCombo->setParent(m_modeWrapRow);
+      m_modeWrapLayout->insertWidget(0, m_collapseOmpCheck, 0);
+      m_modeWrapLayout->insertWidget(1, m_commFilterCombo, 1);
+      m_collapseOmpCheck->setVisible(true);
+      m_commFilterCombo->setVisible(m_mergedMode);
+      m_modeWrapRow->setVisible(true);
+    } else {
+      m_modeWrapLayout->removeWidget(m_collapseOmpCheck);
+      m_modeWrapLayout->removeWidget(m_commFilterCombo);
+      m_collapseOmpCheck->setParent(m_headerBar);
+      m_commFilterCombo->setParent(m_headerBar);
+      m_modeRowLayout->insertWidget(2, m_collapseOmpCheck, 0);
+      m_modeRowLayout->insertWidget(3, m_commFilterCombo, 1);
+      m_collapseOmpCheck->setVisible(true);
+      m_commFilterCombo->setVisible(m_mergedMode);
+      m_modeWrapRow->setVisible(false);
+    }
+    m_modeRowLayout->invalidate();
+    m_modeWrapLayout->invalidate();
+    if (auto* hl = m_headerBar->layout()) hl->activate();
+  } else {
+    m_commFilterCombo->setVisible(m_mergedMode);
+    m_modeWrapRow->setVisible(m_modeControlsWrapped);
+    if (auto* hl = m_headerBar->layout()) hl->invalidate();
+  }
+}
+
 void CallStackDockWidget::rebalanceTableColumns() {
   if (!m_table || m_rebalancingColumns) return;
   QHeaderView* hdr = m_table->horizontalHeader();
@@ -553,29 +646,40 @@ void CallStackDockWidget::rebalanceTableColumns() {
 
   hdr->ensurePolished();
   const QFontMetrics hdrFm = hdr->fontMetrics();
-  if (QTableWidgetItem* addrHdr = m_table->horizontalHeaderItem(3)) {
-    addrHdr->setSizeHint(QSize(hdrFm.horizontalAdvance(addrHdr->text()) + 14,
-                               (std::max)(22, hdrFm.height() + 6)));
-  }
-  m_table->resizeColumnToContents(0);
-  m_table->resizeColumnToContents(3);
+  const QFontMetrics cellFm = m_table->fontMetrics();
 
   const int vw = (m_table->viewport() && m_table->viewport()->width() > 0)
                      ? m_table->viewport()->width()
-                     : (std::max)(width(), 260);
-  const int col0W = hdr->sectionSize(0);
-  const int col3W = hdr->sectionSize(3);
-  const int minFuncW = hdrFm.horizontalAdvance(tr("Function")) + 8;
-  const int minLocW = hdrFm.horizontalAdvance(tr("Location")) + 8;
-  const int rem = vw - col0W - col3W;
-  if (rem >= minFuncW + minLocW) {
-    const int adjFuncW = std::clamp((rem * 52) / 100, minFuncW, rem - minLocW);
-    m_table->setColumnWidth(1, adjFuncW);
-    m_table->setColumnWidth(2, rem - adjFuncW);
-  } else {
-    m_table->setColumnWidth(1, minFuncW);
-    m_table->setColumnWidth(2, minLocW);
+                     : (std::max)(width(), 240);
+
+  // Size `#` and `Address` compactly so they never expand to push `Location`/`Address` off-screen.
+  const int idealCol0 = (std::max)(hdrFm.horizontalAdvance(QStringLiteral("#")) + 12,
+                                   cellFm.horizontalAdvance(QStringLiteral("▶ #99")) + 10);
+  const int col0W = std::clamp(idealCol0, 28, (std::max)(28, (vw * 17) / 100));
+
+  const int idealCol3 = (std::max)(hdrFm.horizontalAdvance(tr("Address")) + 12,
+                                   cellFm.horizontalAdvance(QStringLiteral("0x00401183")) + 12);
+  const int maxCol3 = (std::max)(56, (vw * 29) / 100);
+  const int col3W = std::clamp(idealCol3, 52, maxCol3);
+
+  const int rem = (std::max)(0, vw - col0W - col3W);
+  const int minFuncW = (std::min)(rem / 2, (std::max)(36, hdrFm.horizontalAdvance(tr("Function")) + 8));
+  const int minLocW = (std::min)(rem - minFuncW, (std::max)(34, hdrFm.horizontalAdvance(tr("Location")) + 8));
+
+  int col1W = minFuncW;
+  int col2W = minLocW;
+  if (rem >= minFuncW + minLocW && rem > 0) {
+    col1W = std::clamp((rem * 54) / 100, minFuncW, rem - minLocW);
+    col2W = rem - col1W;
+  } else if (rem > 0) {
+    col1W = (rem * 54) / 100;
+    col2W = rem - col1W;
   }
+
+  m_table->setColumnWidth(0, col0W);
+  m_table->setColumnWidth(1, col1W);
+  m_table->setColumnWidth(2, col2W);
+  m_table->setColumnWidth(3, col3W);
   m_rebalancingColumns = false;
 }
 
@@ -592,6 +696,7 @@ void CallStackDockWidget::setMergedMode(bool merged) {
   if (m_groupSymbolCheck) m_groupSymbolCheck->setVisible(merged);
   if (m_commFilterCombo) m_commFilterCombo->setVisible(merged);
   if (m_modeStack) m_modeStack->setCurrentIndex(merged ? 1 : 0);
+  updateHeaderLayout();
   if (merged) rebuildMergedTree();
 }
 

@@ -44,6 +44,8 @@
 #include "core/hpc/system/LocalSlurmBackend.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
+#include "ui/docks/CallStackDockWidget.hpp"
+#include "core/managers/ThemeManager.hpp"
 #include "ui/dialogs/project/AboutDialog.hpp"
 #include "ui/views/editor/GitGutterPopovers.hpp"
 #include "ui/dialogs/tutorial/TutorialDialog.hpp"
@@ -771,6 +773,99 @@ class TestUiHelpersAndDialogs : public QObject {
     QVERIFY(hunkPopover.x() + hunkPopover.width() <= avail.right() + 1);
     QVERIFY(hunkPopover.y() + hunkPopover.height() <= avail.bottom() + 1);
     hunkPopover.hide();
+  }
+
+  void testCallStackModeBarAndColumnLayoutAtStandardAndNarrowWidths() {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString origTheme =
+        tm.activeThemeId().isEmpty() ? QStringLiteral("gridlock_slate") : tm.activeThemeId();
+    auto restoreTheme = qScopeGuard([&tm, origTheme]() { tm.applyTheme(origTheme, false); });
+
+    gridlock::ui::CallStackDockWidget csDock;
+    auto mkFrame = [](int lvl, const QString& fn, const QString& file, int line, quint64 addr) {
+      StackFrameEntry f;
+      f.level = lvl;
+      f.function = fn;
+      f.file = file;
+      f.line = line;
+      f.address = addr;
+      return f;
+    };
+    const QVector<StackFrameEntry> frames = {
+        mkFrame(0, QStringLiteral("MPI_Send"), QStringLiteral("/usr/lib/libmpi.so.40"), 0, 0x00007ffff7b21410ULL),
+        mkFrame(1, QStringLiteral("std::vector<double>::_M_realloc_insert"), QStringLiteral("/src/deadlock_ring.cpp"), 34, 0x0000000000401183ULL),
+        mkFrame(2, QStringLiteral("__libc_start_main"), QStringLiteral("/lib64/libc.so.6"), 0, 0x00007ffff7829d90ULL),
+    };
+    ThreadEntry th;
+    th.threadId = 1;
+    th.name = QStringLiteral("very_long_openmp_worker_thread_name_001");
+    th.state = QStringLiteral("stopped");
+    th.isCurrent = true;
+    csDock.setThreads({th});
+    csDock.setStackFrames(frames, 1);
+
+    auto* threadCombo = csDock.findChild<QComboBox*>(QStringLiteral("threadSelectorCombo"));
+    auto* singleBtn = csDock.findChild<QToolButton*>(QStringLiteral("callStackModeSingleBtn"));
+    auto* mergedBtn = csDock.findChild<QToolButton*>(QStringLiteral("callStackModeMergedBtn"));
+    auto* hideOmpCheck = csDock.findChild<QCheckBox*>(QStringLiteral("callStackCollapseOmpCheck"));
+    auto* table = csDock.findChild<QTableWidget*>(QStringLiteral("callStackTable"));
+    QVERIFY(threadCombo && singleBtn && mergedBtn && hideOmpCheck && table);
+
+    for (const QString& themeId : {QStringLiteral("gridlock_slate"), QStringLiteral("one_light")}) {
+      tm.applyTheme(themeId, false);
+      csDock.reloadStyle();
+      for (const int dockW : {320, 235, 195}) {
+        csDock.resize(dockW, 360);
+        csDock.show();
+        QApplication::processEvents();
+        QTest::qWait(20);
+
+        const QRect dockRect = csDock.rect();
+        auto mapRect = [&](QWidget* w) {
+          return QRect(w->mapTo(&csDock, QPoint(0, 0)), w->size());
+        };
+
+        // 1. Thread combo right edge stays unclipped inside dock bounds.
+        const QRect comboR = mapRect(threadCombo);
+        QVERIFY(threadCombo->isVisible());
+        QVERIFY(comboR.width() >= 40);
+        QVERIFY2(comboR.right() <= dockRect.right(),
+                 qPrintable(QStringLiteral("Thread combo clipped at w=%1: right=%2 > %3")
+                                .arg(dockW).arg(comboR.right()).arg(dockRect.right())));
+
+        // 2. Single, Merged, and Hide OMP are all visible, non-overlapping, and inside bounds.
+        QVERIFY(singleBtn->isVisible());
+        QVERIFY(mergedBtn->isVisible());
+        QVERIFY(hideOmpCheck->isVisible());
+        const QRect singleR = mapRect(singleBtn);
+        const QRect mergedR = mapRect(mergedBtn);
+        const QRect ompR = mapRect(hideOmpCheck);
+        QVERIFY(singleR.width() > 20 && mergedR.width() > 20 && ompR.width() > 20);
+        QVERIFY2(singleR.right() <= dockRect.right() && mergedR.right() <= dockRect.right() &&
+                     ompR.right() <= dockRect.right(),
+                 qPrintable(QStringLiteral("Mode control clipped at w=%1").arg(dockW)));
+        QVERIFY(!singleR.intersects(mergedR));
+        QVERIFY(!singleR.intersects(ompR));
+        QVERIFY(!mergedR.intersects(ompR));
+
+        // 3. All 4 columns (#, Function, Location, Address) stay visible inside viewport width.
+        QHeaderView* hdr = table->horizontalHeader();
+        QVERIFY(hdr != nullptr);
+        const int vw = table->viewport()->width();
+        int totalColW = 0;
+        for (int c = 0; c < 4; ++c) {
+          QVERIFY(!hdr->isSectionHidden(c));
+          const int cw = hdr->sectionSize(c);
+          QVERIFY2(cw >= 20, qPrintable(QStringLiteral("Column %1 collapsed to %2 at w=%3")
+                                            .arg(c).arg(cw).arg(dockW)));
+          totalColW += cw;
+        }
+        QVERIFY2(totalColW <= vw + 2,
+                 qPrintable(QStringLiteral("Columns overflow viewport at w=%1: total=%2 vw=%3")
+                                .arg(dockW).arg(totalColW).arg(vw)));
+      }
+    }
+    csDock.hide();
   }
 };
 

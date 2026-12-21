@@ -26,7 +26,10 @@
 #include <QVector>
 #include <QWidget>
 
+class QHBoxLayout;
 class QMenu;
+class QShowEvent;
+class QSpacerItem;
 
 namespace gridlock::core::plugins {
 class PluginHostBridge;
@@ -144,6 +147,7 @@ class CallStackDockWidget : public QWidget {
   QComboBox* communicatorFilterCombo() const { return m_commFilterCombo; }
 
  protected:
+  void showEvent(QShowEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
   bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -201,9 +205,14 @@ class CallStackDockWidget : public QWidget {
   void refreshActiveRowHighlight();
 
   /**
-   * @brief Rebalances `Function` and `Location` column widths to fill `m_table->viewport()->width()` without clipping `Address`.
+   * @brief Rebalances `#`, `Function`, `Location`, and `Address` widths to fit inside the viewport.
    */
   void rebalanceTableColumns();
+
+  /**
+   * @brief Keeps Single, Merged, and Hide OMP left-aligned and wraps cleanly when the dock is narrow.
+   */
+  void updateHeaderLayout();
 
   void rebuildParallelTrieFromRawStacks();
 
@@ -224,6 +233,11 @@ class CallStackDockWidget : public QWidget {
   QCheckBox* m_groupSymbolCheck = nullptr;///< Toggle to group merged stack frames by symbol only.
   QCheckBox* m_collapseOmpCheck = nullptr;///< Toggle to collapse internal OpenMP runtime frames (`#callStackCollapseOmpCheck`).
   QComboBox* m_commFilterCombo = nullptr; ///< MPI communicator filter dropdown visible in Merged mode (`#callStackCommFilterCombo`).
+  QHBoxLayout* m_modeRowLayout = nullptr; ///< Primary mode bar row (`Single`, `Merged`, `Hide OMP`).
+  QSpacerItem* m_modeRowStretch = nullptr;///< Trailing left-align stretch active when comm filter is hidden.
+  QWidget* m_modeWrapRow = nullptr;       ///< Secondary wrap row shown only when dock width is very narrow.
+  QHBoxLayout* m_modeWrapLayout = nullptr;///< Layout for wrapped mode controls.
+  bool m_modeControlsWrapped = false;     ///< Tracks whether `Hide OMP` is currently wrapped to row 2.
   QStackedWidget* m_modeStack = nullptr;  ///< Switches between `#callStackTable` and `#mergedCallStackTree`.
   QTableWidget* m_table = nullptr;        ///< 4-column call-stack table (`#callStackTable`).
   QTreeWidget* m_mergedTree = nullptr;    ///< STAT-style merged parallel stack tree (`#mergedCallStackTree`).
