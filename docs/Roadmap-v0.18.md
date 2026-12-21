@@ -1,6 +1,8 @@
-# GridLock v0.18.0 Roadmap
+# GridLock v0.18.0 & v0.18.5 Roadmap
 
-GridLock **`v0.18.0`** builds on the `v0.17.5` baseline with a multi-language refactoring and code manipulation framework, unified detachable panes with Lua layout scripting, a full asynchronous Git workbench and top-level `VCS` menu, OS-thread deadlock/contention visibility, UI/UX and LSP completion polish, and a Bazel-powered CI and developer verification loop while keeping **CMake** first-class for users and **Meson** supported.
+GridLock **`v0.18.0`** is **released** on `master` with a multi-language refactoring and code manipulation framework, top-level `Refactor` and `Window` menus, `Git` and `Refactor` Preferences pages, unified detachable panes with Lua layout scripting, a full asynchronous Git workbench and top-level `VCS` menu, OS-thread deadlock/contention visibility, UI/UX and LSP completion polish, and a Bazel-powered CI and developer verification loop while keeping **CMake** first-class for users and **Meson** supported.
+
+**`v0.18.5`** is strictly a **maintenance and E2E test harness update**. **No major new IDE features are planned for `v0.18.5`.** Major feature work is deferred to `v0.19.0+`.
 
 > For the shipped `v0.17` milestone, see [Roadmap (v0.17)](Roadmap), [CHANGELOG.md](../CHANGELOG.md), and [hpcdebug.com](https://hpcdebug.com).
 
@@ -15,7 +17,7 @@ GridLock **`v0.18.0`** builds on the `v0.17.5` baseline with a multi-language re
 
 ---
 
-## Completed on `master` for `v0.18.0` (Done)
+## Released in `v0.18.0` (Done / Released)
 
 ### Refactoring & Code Manipulation Framework
 - [x] **Core Types, Validator & Atomic Undo Transactions** - Implemented UTF-8 byte-offset coordinate types, revision-guarded snapshots, `std::expected` error modeling (`RefactorTypes`), preflight validation (`RefactorValidator`), and atomic single-step undo application across open `BufferEngine` documents and disk files (`WorkspaceEditTransaction`).
@@ -41,19 +43,26 @@ GridLock **`v0.18.0`** builds on the `v0.17.5` baseline with a multi-language re
 - [x] **LSP Completion Popup & Doxygen Preview Drawer** - Fixed Wayland/X11 cursor anchoring and premature dismissal on `LspCompletionPopup` and `LspCompletionPreviewDrawer`, formatted Doxygen tags using theme-only palette colors, and added an **Always** / **Hover only** display preference.
 - [x] **Light/Dark Theme Parity, WCAG Contrast, HiDPI & Accessibility Polish** - Completed paint-path and GUI-thread hotfixes, WCAG `>= 4.5:1` contrast normalization, polarity-keyed `FileIconProvider` caching, scoped `#objectName` QSS, Preferences validation/rollback on Cancel, `QFontMetrics`-based HiDPI sizing, keyboard focus rings, `setAccessibleName` labels, soft word wrap in `EditorViewport`/`TextLayoutCache`, slimmed editor tabs, faint edge-column guide line, inline Project Explorer file/folder creation, gutter right-click fix, exit prompt opt-out, and optional (default-off) project tree & editor tab color highlighting (with Lua API).
 - [x] **Offline Reference Manuals & `ref:gdb` Resolution** - Embedded all `docs/reference/*.md` manuals (including `ref:slurm` and `ref:gdb`) into `resources/gridlock.qrc`, added `ref:*` link routing in `HtmlDocBrowser`, cleaned up Markdown rendering for `QTextBrowser`, and fixed companion `.md` navigation across working directories.
-- [x] **Bazel Primary CI & Developer Test Runner** - Transitioned GitHub Actions CI and agent verification to **Bazel** (all 48 headless test targets green) while keeping **CMake** first-class for users and **Meson** supported for builds and release packaging.
+- [x] **Top-Level `Refactor` & `Window` Menus and Preferences Pages** - Added top-level `&Refactor` (dynamic via `EditorRefactorController`) and `&Window` (dynamic via `PaneLayoutController` / `DetachablePaneHost`) menus, resolved top-level mnemonic collisions (`VC&S`), and added `Git` (including `.git/info/exclude` management) and `Refactor` pages to `PreferencesDialog`.
+- [x] **File Tree Responsiveness & Right-Click Pane Move Menu** - Enabled `uniformRowHeights`, disabled expand animations, cached model/icon theme state to eliminate `ProjectExplorerDock` expand/resize lag, and replaced physical `Move` buttons on `DetachablePaneHost` headers with a themed right-click/keyboard context menu.
+- [x] **Bazel Primary CI & Developer Test Runner** - Transitioned GitHub Actions CI and agent verification to **Bazel** while keeping **CMake** first-class for users and **Meson** supported for builds and release packaging.
+- [x] **Split Lua Documentation, ARM AppImage Metadata & Release Cut** - Split Lua documentation into focused capitalized guides, fixed `x86_64`/`aarch64` AppImage AppStream metadata parity (`com.hpcdebug.GridLock.metainfo.xml`), updated `flake.nix` and `SECURITY.md`, verified the Phase 0 E2E feasibility probe under `tests/e2e/`, and published `v0.18.0`.
 
 ---
 
-## In Progress (Pre-`v0.18.0` Release Cut)
+## Planned for `v0.18.5` (Test Harness Update, No Major Features)
 
-- [ ] **Pre-Release C++ & Qt UI Audit Sweep** - Run final `qt-cpp-review` and `qt-ui-design` checks across newly landed `v0.18.0` subsystems and resolve any remaining defects.
-- [ ] **End-to-End Refactor & Cross-Dock Regression Hardening** - Expand headless `QT_QPA_PLATFORM=offscreen` coverage for full end-to-end refactor workflows, dock teardown order, and rapid light/dark theme switching.
-- [ ] **`v0.18.0` Packaging & Release Cut** - Verify `x86_64` and `aarch64` `.deb` and AppImage artifacts across target Linux distributions, finalize `CHANGELOG.md`, and cut `v0.18.0`.
+**No major new IDE features are planned for `v0.18.5`.** Scope is strictly limited to the multi-target pre-tag E2E test harness under `tests/e2e/` plus routine bug fixes and polish.
+
+- [ ] **Phase 1: Local Desktop Xvfb Runner** - Implement `tests/e2e/run_pre_tag.sh`, strict YAML schema validation, candidate SHA-256 build manifest generation, three deterministic smoke scenarios with whole-file byte comparisons, and negative-control self-tests.
+- [ ] **Phase 2: Packaging & Multi-Target Adapters** - Add SSH, native ARM board, Docker (native vs emulated mode tracking), and QEMU clean-install packaging adapters.
+- [ ] **Phase 3: Debugger & HPC End-to-End Workflows** - Add GDB/MI and LLDB-DAP debugger backend, Slurm, MPI multi-rank, and OpenMP end-to-end workflows with bounded cleanup verification.
+- [ ] **Phase 4: Expanded UI Surface Catalog & Gate Report** - Expand the UI surface catalog and generate a frozen release-gate Markdown report.
+- [ ] **Routine Maintenance** - Address targeted bug fixes and polish as needed while deferring major feature work to `v0.19.0+`.
 
 ---
 
-## Planned (Post-`v0.18.0` / Future)
+## Planned (`v0.19.0+` / Future)
 
 ### Additional Language Refactor Providers & Container DWARF Support
 - [ ] **Additional Language Refactor Providers** - Add opt-in providers for Rust, Zig, Odin, Python, and other languages on top of the existing `ILanguageRefactorProvider` registry with zero core edits.
