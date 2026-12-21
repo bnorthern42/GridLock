@@ -449,7 +449,7 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
     const QStringList activeSwatches = themeSwatchColors(m_activeThemeId);
     const ThemePalette activePal = paletteForTheme(m_activeThemeId);
     const QString qssCacheFile = cachedQssFilePath(m_activeThemeId);
-    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:%5:%6:v0.17.5 */\n")
+    const QString fontTag = QStringLiteral("/* gridlock-font:%1:%2:%3:%4:%5:%6:v0.18.0 */\n")
                                 .arg(uiFontFamily)
                                 .arg(uiFontSize)
                                 .arg(activeCodeFont.family().trimmed())

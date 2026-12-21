@@ -6,30 +6,30 @@ GridLock is a native Linux IDE and parallel debugger built in **pure C++23 and Q
 
 ## 1. Prebuilt Releases (AppImage & Debian `.deb`)
 
-Download standalone **`v0.17.5`** Linux packages from [GitHub Releases](https://github.com/bnorthern42/GridLock/releases):
+Download standalone **`v0.18.0`** Linux packages from [GitHub Releases](https://github.com/bnorthern42/GridLock/releases):
 
 | Artifact | Architecture | Contents |
 | :--- | :--- | :--- |
-| `GridLock-0.17.5-x86_64.AppImage` / `GridLock-0.17.5-aarch64.AppImage` | `x86_64`, `aarch64` | **Lite Edition:** `gridlock`, Qt 6 Wayland/XCB/offscreen plugins, `libqtadvancedcss`, `qtermwidget6` assets, SQLite3 docset driver, desktop/AppStream metadata. |
-| `GridLock-0.17.5-Tutorials-x86_64.AppImage` / `GridLock-0.17.5-Tutorials-aarch64.AppImage` | `x86_64`, `aarch64` | **Tutorials Edition:** Lite Edition plus pre-compiled native debug binaries under `usr/share/gridlock/tutorial/` (`x86_64_asm_demo` on `x86_64`, `armv8_asm_demo` on `aarch64`). |
-| `gridlock_0.17.5_amd64.deb` / `gridlock_0.17.5_arm64.deb` | `amd64`, `arm64` | **Debian / Ubuntu `.deb`:** Installs `gridlock`, `libgridlock_pmpi.so`, `libgridlock_lua.so`, desktop/AppStream metadata, icons, and tutorial sources. |
+| `GridLock-0.18.0-x86_64.AppImage` / `GridLock-0.18.0-aarch64.AppImage` | `x86_64`, `aarch64` | **Lite Edition:** `gridlock`, Qt 6 Wayland/XCB/offscreen plugins, `libqtadvancedcss`, `qtermwidget6` assets, SQLite3 docset driver, desktop/AppStream metadata. |
+| `GridLock-0.18.0-Tutorials-x86_64.AppImage` / `GridLock-0.18.0-Tutorials-aarch64.AppImage` | `x86_64`, `aarch64` | **Tutorials Edition:** Lite Edition plus pre-compiled native debug binaries under `usr/share/gridlock/tutorial/` (`x86_64_asm_demo` on `x86_64`, `armv8_asm_demo` on `aarch64`). |
+| `gridlock_0.18.0_amd64.deb` / `gridlock_0.18.0_arm64.deb` | `amd64`, `arm64` | **Debian / Ubuntu `.deb`:** Installs `gridlock`, `libgridlock_pmpi.so`, `libgridlock_lua.so`, desktop/AppStream metadata, icons, and tutorial sources. |
 
 ### Run an AppImage
 
 ```bash
-chmod +x GridLock-0.17.5-Tutorials-x86_64.AppImage
-./GridLock-0.17.5-Tutorials-x86_64.AppImage
+chmod +x GridLock-0.18.0-Tutorials-x86_64.AppImage
+./GridLock-0.18.0-Tutorials-x86_64.AppImage
 
 # Without libfuse2 (containers or minimal hosts):
-./GridLock-0.17.5-x86_64.AppImage --appimage-extract-and-run
+./GridLock-0.18.0-x86_64.AppImage --appimage-extract-and-run
 ```
 
 ### Install a Debian / Ubuntu `.deb`
 
 ```bash
-sudo apt install ./gridlock_0.17.5_amd64.deb
+sudo apt install ./gridlock_0.18.0_amd64.deb
 # ARM64 hosts:
-sudo apt install ./gridlock_0.17.5_arm64.deb
+sudo apt install ./gridlock_0.18.0_arm64.deb
 ```
 
 > [!NOTE]
@@ -310,7 +310,7 @@ gcc -g -no-pie tutorial/x86_64_asm_demo.s -o tutorial/x86_64_asm_demo
 
 | Option | Description |
 | :--- | :--- |
-| `-v`, `--version` | Prints `gridlock 0.17.5` to `stdout` and exits `0` before initializing Qt GUI plugins. |
+| `-v`, `--version` | Prints `gridlock 0.18.0` to `stdout` and exits `0` before initializing Qt GUI plugins. |
 | `--config-dir <path>` | Isolates `config.toml`, `plugins/`, and `init.lua` to `<path>` without touching `~/.config/gridlock`. |
 | `-h`, `--help`, `--help-all` | Prints GridLock CLI options (or GridLock + Qt 6 options) and exits `0`. |
 | `[target] [-- <args...>]` | Loads `[target]` (ELF binary, source file, or workspace directory) with target-scoped `<args...>`. |

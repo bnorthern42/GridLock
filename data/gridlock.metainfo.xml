@@ -24,6 +24,7 @@
   <url type="bugtracker">https://github.com/bnorthern42/GridLock/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.18.0" date="2026-12-20"/>
     <release version="0.17.5" date="2026-12-17"/>
     <release version="0.17.1" date="2026-12-17"/>
   </releases>

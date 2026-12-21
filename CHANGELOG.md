@@ -51,15 +51,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Right-clicking the editor gutter now opens the context menu without toggling breakpoints on that line.
 - Fixed **Compare Ranks in Memory** async debugger fallbacks, off-thread exact-byte native reads, and per-rank expression resolution.
 - Fixed light-mode theming in **Find in Files** and **Watch** docks, routed disassembly highlighting and remaining hardcoded view/overlay colors through `ThemeManager`, cached file icons by theme polarity, and enforced `>= 4.5:1` contrast.
-- Fixed live theme switching so open dialogs, popups, toasts, and `LspCompletionPopup` badges update immediately, and fixed the QSS disk cache tag (`v0.17.5`).
+- Fixed live theme switching so open dialogs, popups, toasts, and `LspCompletionPopup` badges update immediately, and updated the QSS disk cache tag (`v0.18.0`).
 - Scoped container and dialog stylesheets to stop style leaks into child dialogs/tabs, replaced unsupported CSS properties, and restored visible `:focus` and `:disabled` states across light and dark themes.
 - Fixed `MemView` paint-pass style reloads, cached editor gutter and `WhatKeyPopup` icons by theme generation, stopped rebuilding `LspCompletionPopup` chrome on hover/selection, and made Caliper fallback queries, fallback terminal shell startup, and checkpoint `/proc/<pid>` scans asynchronous.
 - Fixed **Preferences** layout-profile preview in **Docks & Panels**, validated HPC port ranges before committing other pages, and rolled back staged layout-profile and snippet edits on **Cancel**.
 - Fixed 64-bit address wraparound edge cases near `UINT64_MAX` in **Memory View**, rejected invalid inline edits in **Registers View**, clamped mid-surrogate UTF-16 LSP workspace edits to UTF-8 boundaries, and stopped the LSP completion preview toggle from stealing `Tab` focus.
 - Added `Escape` dismissal for plugin popups and toasts, unified item-view `activated` handling, and made Quick Fix buttons keyboard-focusable.
+- Fixed HiDPI sizing in `LspCompletionPopup` and `CompletionDocFormatter`, restored visible `:focus` rings across refactor, Git, and reference manual dialogs, and added accessible names on `HtmlDocBrowser` and `ReferenceManualWidget`.
+- Fixed `WorkspaceEditTransaction` duplicate-target rejection and multi-file disk rollback, eliminated a `DetachablePaneHost` floating-window teardown leak, and pruned duplicate connections and destroyed hosts in `PaneLayoutController`.
+- Aligned `scripts/install.sh`, `scripts/uninstall_local.sh`, `scripts/update.sh`, and `scripts/build_deb.sh` with current sidecar library outputs and lite-build flags, fixed CMake `GRIDLOCK_ENABLE_SVG=OFF` configuration with installed `QtAdvancedStylesheets`, and gated disabled Lua, SQL, and SVG controls cleanly across menus, Command Palette, Preferences, and export toolbars.
 
 ### Testing & Reliability
-- Added headless unit, dialog smoke, and end-to-end tests for refactoring engines/dialogs/transactions, detachable panes, `init.lua`, Lua batch mode, CLI flags, OS-thread deadlock detection, soft word wrap, Git services/UI, file color highlighting, and Lua `gl.git.*` / `gl.colors.*` bindings.
+- Added headless unit, dialog smoke, and end-to-end tests for refactoring engines/dialogs/transactions, detachable panes, `init.lua`, Lua batch mode, CLI flags, OS-thread deadlock detection, soft word wrap, Git services/UI, file color highlighting, disabled-feature gating, and Lua `gl.git.*` / `gl.colors.*` bindings.
+- Added a Phase 0 external desktop E2E feasibility probe under `tests/e2e/` (`phase0_probe.py`, fixtures, and independent byte-comparison controls) verified on a private `Xvfb` + `openbox` display, and refreshed `v0.18.0` UI and live `orehawk` (`aarch64`) SSH documentation screenshots.
 - Hardened core math/ABI/memory, editor/LSP/Emacs, debugger/MPI/Slurm/PMPI, UI/Preferences rollback, and plugin security test coverage while removing redundant duplicate tests.
 
 ## [0.17.5] - 2026-12-17

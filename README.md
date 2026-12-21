@@ -2,7 +2,7 @@
 
 *A native IDE for C/C++, Fortran, x86/ARM Assembly, and scientific computing - built from the ground up with parallel and distributed programming as a first-class citizen.*
 
-[![release v0.17.5](https://img.shields.io/badge/release-v0.17.5-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
+[![release v0.18.0](https://img.shields.io/badge/release-v0.18.0-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
 [![docs](https://img.shields.io/badge/docs-GitHub%20Pages-0ea5e9?style=flat-square)](https://bnorthern42.github.io/GridLock/)
 ![C++ 23](https://img.shields.io/badge/C%2B%2B-23-blue?style=flat-square&logo=c%2B%2B)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?style=flat-square&logo=qt)
@@ -271,7 +271,7 @@ All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](ht
 * [Keyboard Shortcuts and Quick Reference](docs/Keyboard-Shortcuts-and-Reference.md)
 * [Screenshot Gallery](docs/Gallery.md)
 * [Plugin API Documentation Hub (C99, C++23 & Lua)](docs/Plugin-API-Hub.md)
-* [Lua / LuaJIT `gl.*` API Reference](docs/Lua-API.md)
+* [Lua / LuaJIT `gl.*` API Hub](docs/Lua-API.md) ([Editor & Hooks](docs/Lua-Editor-And-Hooks.md) · [Debugger & MPI](docs/Lua-Debugger-Api.md) · [UI, Panels & Colors](docs/Lua-Ui-And-Panels.md) · [Layout API](docs/Lua-Layout-Api.md) · [Git & MCP](docs/Lua-Git-And-Mcp-Api.md))
 * [Using Plugins in GridLock](docs/Plugins.md)
 * [Developer Architecture and Testing](docs/Developer-Architecture-and-Testing.md)
 * [C++23 Concepts and Qt 6 Developer Reference](docs/Cpp23-and-Qt6-Developer-Reference.md)

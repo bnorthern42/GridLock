@@ -3,7 +3,7 @@ load(":qt_moc.bzl", "qt_moc_cpp", "qt_moc_cpp_group", "qt_moc_group")
 
 package(default_visibility = ["//visibility:public"])
 
-GRIDLOCK_VERSION = "0.17.5"
+GRIDLOCK_VERSION = "0.18.0"
 
 HOST_COPTS = [
     "-DGRIDLOCK_BUILDING_HOST",
