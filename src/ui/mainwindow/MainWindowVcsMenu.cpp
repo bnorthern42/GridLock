@@ -154,7 +154,7 @@ void runAsyncVcsGit(MainWindow* mw,
 
 void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
   if (!menuBar) return;
-  QMenu* vcsMenu = menuBar->addMenu(tr("&VCS"));
+  QMenu* vcsMenu = menuBar->addMenu(tr("VC&S"));
   vcsMenu->setObjectName(QStringLiteral("vcsMenu"));
   vcsMenu->setToolTipsVisible(true);
 

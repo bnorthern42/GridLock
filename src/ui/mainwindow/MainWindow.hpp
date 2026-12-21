@@ -649,6 +649,8 @@ private:
     void setupMenu();
     void setupDebugMenu(QMenuBar* menuBar);
     void setupVcsMenu(QMenuBar* menuBar);
+    void setupRefactorMenu(QMenuBar* menuBar);
+    void setupWindowMenu(QMenuBar* menuBar);
     void rebuildRecentSessionsMenu();
     void rebuildSessionSnapshotsMenu();
     void recordRecentWorkspace(const QString& path);

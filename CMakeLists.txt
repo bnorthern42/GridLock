@@ -755,6 +755,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/mainwindow/MainWindowDocksPanelsMenu.cpp
   src/ui/mainwindow/MainWindowDebugger.cpp
   src/ui/mainwindow/MainWindowVcsMenu.cpp
+  src/ui/mainwindow/MainWindowWindowMenus.cpp
   src/ui/utils/DockPanelIcons.cpp
   src/ui/widgets/DocksAndPanelsGridWidget.cpp
   src/ui/mainwindow/MainWindowExecution.cpp
@@ -923,6 +924,8 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/preferences/PluginSettingsPage.cpp
   src/ui/dialogs/preferences/SnippetSettingsPage.cpp
   src/ui/dialogs/preferences/SnippetSettingsImportTab.cpp
+  src/ui/dialogs/preferences/PreferencesGitPage.cpp
+  src/ui/dialogs/preferences/PreferencesRefactorPage.cpp
   src/core/managers/ThemeManager.cpp
   src/core/managers/ThemePalettes.cpp
   src/core/managers/ThemeImporter.cpp
@@ -1043,6 +1046,8 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/preferences/DocksPanelsSettingsPage.hpp
   src/ui/dialogs/preferences/PluginSettingsPage.hpp
   src/ui/dialogs/preferences/SnippetSettingsPage.hpp
+  src/ui/dialogs/preferences/PreferencesGitPage.hpp
+  src/ui/dialogs/preferences/PreferencesRefactorPage.hpp
   src/ui/widgets/explorer/SpackManager.hpp
   src/core/managers/ThemeManager.hpp
   src/core/plugins/ui_surfaces/PluginCanvasWidget.hpp

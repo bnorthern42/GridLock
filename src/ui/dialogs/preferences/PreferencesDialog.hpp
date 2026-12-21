@@ -12,6 +12,8 @@
 #include "HpcSettingsPages.hpp"
 #include "KeybindingsSettingsPage.hpp"
 #include "PluginSettingsPage.hpp"
+#include "PreferencesGitPage.hpp"
+#include "PreferencesRefactorPage.hpp"
 #include "SnippetSettingsPage.hpp"
 #include "TerminalDocsetsPages.hpp"
 #include "ToolbarSettingsPage.hpp"
@@ -51,6 +53,12 @@ public:
     /// Returns the Docks & Panels layout page.
     DocksPanelsSettingsPage* docksPanelsPage() { ensurePageCreated(11); return m_docksPanelsPage; }
     const DocksPanelsSettingsPage* docksPanelsPage() const noexcept { return m_docksPanelsPage; }
+    /// Returns the Refactor & Code Generation settings page.
+    PreferencesRefactorPage* refactorPage() { ensurePageCreated(13); return m_refactorPage; }
+    const PreferencesRefactorPage* refactorPage() const noexcept { return m_refactorPage; }
+    /// Returns the Git & Local Excludes settings page.
+    PreferencesGitPage* gitPage() { ensurePageCreated(14); return m_gitPage; }
+    const PreferencesGitPage* gitPage() const noexcept { return m_gitPage; }
     /// Selects the sidebar category and stacked page matching @p pageIndex.
     void selectCategoryPage(int pageIndex);
     /// Returns the hierarchical category navigation tree.
@@ -121,6 +129,8 @@ private:
     ToolbarSettingsPage* m_toolbarPage = nullptr;
     DocksPanelsSettingsPage* m_docksPanelsPage = nullptr;
     SnippetSettingsPage* m_snippetPage = nullptr;
+    PreferencesRefactorPage* m_refactorPage = nullptr;
+    PreferencesGitPage* m_gitPage = nullptr;
     QComboBox* m_searchPopupSizeCombo = nullptr;
     QCheckBox* m_menuBarWindowControlsCheck = nullptr;
 };

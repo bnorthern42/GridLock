@@ -648,14 +648,14 @@ void MainWindow::setupMenu() {
     connect(fmtSelAct, &QAction::triggered, this, [this]() {
         if (auto* sv = sourceCodeView()) sv->formatSelection();
     });
-    EditorRefactorController::attachEditMenuRefactorSubmenu(
-        editMenu, [this]() { return sourceCodeView(); }, this);
     registerEditMenuBinaryPatchActions(editMenu);
     editMenu->addSeparator();
     QAction* prefAction = editMenu->addAction(tr("Pre&ferences..."));
     prefAction->setObjectName(QStringLiteral("actionPreferences"));
     prefAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Comma));
     connect(prefAction, &QAction::triggered, this, &MainWindow::openPreferences);
+
+    setupRefactorMenu(menuBar);
 
     m_viewMenu = menuBar->addMenu(tr("&View"));
     m_viewMenu->setObjectName(QStringLiteral("menuView"));
@@ -757,6 +757,8 @@ void MainWindow::setupMenu() {
         initializePluginSubsystem();
         rebuildToolsPluginsMenu();
     });
+
+    setupWindowMenu(menuBar);
 
     // Construct Help menu with Interactive Tutorials and About dialog.
     QMenu* helpMenu = menuBar->addMenu(tr("&Help"));

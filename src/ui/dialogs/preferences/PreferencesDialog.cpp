@@ -45,7 +45,7 @@
 namespace gridlock::ui {
 
 PreferencesDialog::PreferencesDialog(QWidget* parent, bool lazyPages, int initialPage)
-    : QDialog(parent), m_lazyPages(lazyPages), m_initialPage(std::clamp(initialPage, 0, 12)) {
+    : QDialog(parent), m_lazyPages(lazyPages), m_initialPage(std::clamp(initialPage, 0, 14)) {
     setObjectName(QStringLiteral("PreferencesDialog"));
     setWindowTitle(tr("Preferences - GridLock"));
     int minW = 1080, minH = 640, targetW = 1200, targetH = 720;
@@ -115,8 +115,11 @@ PreferencesDialog::PreferencesDialog(QWidget* parent, bool lazyPages, int initia
     if (m_initialPage != 0) {
         selectCategoryPage(m_initialPage);
     }
-    connect(&gridlock::core::managers::ThemeManager::instance(), &gridlock::core::managers::ThemeManager::themeChanged,
+    auto& tm = gridlock::core::managers::ThemeManager::instance();
+    connect(&tm, &gridlock::core::managers::ThemeManager::themeChanged,
             this, [this](const QString&) { applyDialogThemeChrome(); syncCategoryTreeChrome(); });
+    connect(&tm, &gridlock::core::managers::ThemeManager::themeModeChanged,
+            this, [this](bool) { applyDialogThemeChrome(); syncCategoryTreeChrome(); });
 }
 
 void PreferencesDialog::normalizePageControls(QWidget* root) {
@@ -153,6 +156,7 @@ void PreferencesDialog::normalizePageControls(QWidget* root) {
 void PreferencesDialog::setupSidebar() {
     m_categoryTree = new QTreeWidget(this);
     m_categoryTree->setObjectName(QStringLiteral("preferencesCategoryTree"));
+    m_categoryTree->setAccessibleName(tr("Preferences categories"));
     m_categoryTree->setHeaderHidden(true); m_categoryTree->setRootIsDecorated(true);
     m_categoryTree->setIndentation(14);
     m_categoryTree->setIconSize(QSize(16, 16)); m_categoryTree->setFrameShape(QFrame::NoFrame);
@@ -181,6 +185,7 @@ void PreferencesDialog::setupSidebar() {
     struct TopEntry { QString label; int pageIdx; QString iconGlyph; };
     for (const auto& e : {TopEntry{tr("Docks & Panels"), 11, QStringLiteral("\uf009")},
                           TopEntry{tr("Editing"), 1, QStringLiteral("\uf044")}, TopEntry{tr("Snippets"), 12, QStringLiteral("\uf121")},
+                          TopEntry{tr("Refactor"), 13, QStringLiteral("\uf0d0")}, TopEntry{tr("Git"), 14, QStringLiteral("\uf126")},
                           TopEntry{tr("Behavior"), 2, QStringLiteral("\uf085")},
                           TopEntry{tr("Keybindings"), 3, QStringLiteral("\uf11c")}, TopEntry{tr("Debugger"), 4, QStringLiteral("\uf188")},
                           TopEntry{tr("HPC / Cluster"), 5, QStringLiteral("\uf233")}, TopEntry{tr("HPC Integration"), 6, QStringLiteral("\uf1c0")},
@@ -208,7 +213,7 @@ void PreferencesDialog::setupPages() {
     m_stack = new QStackedWidget(this);
     m_stack->setAttribute(Qt::WA_StyledBackground, true); m_stack->setAutoFillBackground(true);
 
-    constexpr int kPageCount = 13;
+    constexpr int kPageCount = 15;
     for (int i = 0; i < kPageCount; ++i) {
         auto* scroll = new QScrollArea(m_stack);
         scroll->setObjectName(QStringLiteral("preferencesPageScrollArea"));
@@ -245,6 +250,64 @@ void PreferencesDialog::ensurePageCreated(int pageIdx) {
     gridlock::core::plugins::PluginManager* hostPlugMgr = hostMainWin ? hostMainWin->pluginManager() : nullptr;
     QWidget* page = nullptr;
 
+    auto wireEditingRefactorSync = [this]() {
+        if (!m_editingPage || !m_refactorPage) return;
+        auto* edCombo = m_editingPage->findChild<QComboBox*>(QStringLiteral("lspCompletionPreviewModeCombo"));
+        auto* refCombo = m_refactorPage->findChild<QComboBox*>(QStringLiteral("refactorCompletionPreviewModeCombo"));
+        if (!edCombo || !refCombo) return;
+        if (refCombo->property("gl_ed_sync_wired").toBool()) return;
+        refCombo->setProperty("gl_ed_sync_wired", true);
+        connect(edCombo, &QComboBox::currentIndexChanged, refCombo, [refCombo](int idx) {
+            if (refCombo->currentIndex() != idx) {
+                const QSignalBlocker b(refCombo);
+                refCombo->setCurrentIndex(idx);
+            }
+        });
+        connect(refCombo, &QComboBox::currentIndexChanged, edCombo, [edCombo](int idx) {
+            if (edCombo->currentIndex() != idx) {
+                const QSignalBlocker b(edCombo);
+                edCombo->setCurrentIndex(idx);
+            }
+        });
+    };
+    auto wireBehaviorGitSync = [this]() {
+        if (!m_behaviorPage || !m_gitPage) return;
+        auto* behBadge = m_behaviorPage->findChild<QCheckBox*>(QStringLiteral("vcsShowStatusBadgeCheck"));
+        auto* gitBadge = m_gitPage->findChild<QCheckBox*>(QStringLiteral("gitShowStatusBadgeCheck"));
+        if (behBadge && gitBadge && !gitBadge->property("gl_beh_sync_wired").toBool()) {
+            gitBadge->setProperty("gl_beh_sync_wired", true);
+            connect(behBadge, &QCheckBox::toggled, gitBadge, [gitBadge](bool on) {
+                if (gitBadge->isChecked() != on) {
+                    const QSignalBlocker b(gitBadge);
+                    gitBadge->setChecked(on);
+                }
+            });
+            connect(gitBadge, &QCheckBox::toggled, behBadge, [behBadge](bool on) {
+                if (behBadge->isChecked() != on) {
+                    const QSignalBlocker b(behBadge);
+                    behBadge->setChecked(on);
+                }
+            });
+        }
+        auto* behPath = m_behaviorPage->findChild<QLineEdit*>(QStringLiteral("vcsExecutablePathEdit"));
+        auto* gitPath = m_gitPage->findChild<QLineEdit*>(QStringLiteral("gitVcsExecutableEdit"));
+        if (behPath && gitPath && !gitPath->property("gl_beh_sync_wired").toBool()) {
+            gitPath->setProperty("gl_beh_sync_wired", true);
+            connect(behPath, &QLineEdit::textChanged, gitPath, [gitPath](const QString& t) {
+                if (gitPath->text() != t) {
+                    const QSignalBlocker b(gitPath);
+                    gitPath->setText(t);
+                }
+            });
+            connect(gitPath, &QLineEdit::textChanged, behPath, [behPath](const QString& t) {
+                if (behPath->text() != t) {
+                    const QSignalBlocker b(behPath);
+                    behPath->setText(t);
+                }
+            });
+        }
+    };
+
     switch (pageIdx) {
         case 0: {
             m_appearancePage = new AppearanceSettingsPage(scroll);
@@ -270,8 +333,8 @@ void PreferencesDialog::ensurePageCreated(int pageIdx) {
             page = m_appearancePage;
             break;
         }
-        case 1: m_editingPage = new EditingSettingsPage(scroll); page = m_editingPage; break;
-        case 2: m_behaviorPage = new BehaviorSettingsPage(scroll); page = m_behaviorPage; break;
+        case 1: m_editingPage = new EditingSettingsPage(scroll); wireEditingRefactorSync(); page = m_editingPage; break;
+        case 2: m_behaviorPage = new BehaviorSettingsPage(scroll); wireBehaviorGitSync(); page = m_behaviorPage; break;
         case 3: m_keybindingsPage = new KeybindingsSettingsPage(scroll); page = m_keybindingsPage; break;
         case 4: m_debuggerPage = new DebuggerSettingsPage(scroll); page = m_debuggerPage; break;
         case 5: {
@@ -295,6 +358,19 @@ void PreferencesDialog::ensurePageCreated(int pageIdx) {
         case 10: m_pluginPage = new PluginSettingsPage(hostPlugMgr, scroll); page = m_pluginPage; break;
         case 11: m_docksPanelsPage = new DocksPanelsSettingsPage(hostMainWin, scroll); page = m_docksPanelsPage; break;
         case 12: m_snippetPage = new SnippetSettingsPage(scroll); page = m_snippetPage; break;
+        case 13: {
+            m_refactorPage = new PreferencesRefactorPage(scroll);
+            wireEditingRefactorSync();
+            page = m_refactorPage;
+            break;
+        }
+        case 14: {
+            const QString wsDir = hostMainWin ? hostMainWin->activeWorkspaceDirectory() : QString();
+            m_gitPage = new PreferencesGitPage(wsDir, scroll);
+            wireBehaviorGitSync();
+            page = m_gitPage;
+            break;
+        }
         default: return;
     }
 
@@ -478,6 +554,8 @@ void PreferencesDialog::apply() {
     if (m_toolbarPage) m_toolbarPage->applySettings();
     if (m_docksPanelsPage) m_docksPanelsPage->applySettings();
     if (m_snippetPage) m_snippetPage->applySettings();
+    if (m_refactorPage) m_refactorPage->applySettings();
+    if (m_gitPage) m_gitPage->applySettings();
     if (m_pluginPage) (void)m_pluginPage->applyChanges();
 
     s.sync();
@@ -574,6 +652,8 @@ void PreferencesDialog::syncCategoryTreeChrome() {
     if (m_toolbarPage) m_toolbarPage->syncThemeChrome(pal);
     if (m_docksPanelsPage) m_docksPanelsPage->reloadTheme();
     if (m_editingPage) m_editingPage->refreshEdgeColumnLineSwatch();
+    if (m_refactorPage) m_refactorPage->reloadStyle();
+    if (m_gitPage) m_gitPage->reloadStyle();
     if (!m_categoryTree) return;
 
     const QFont uiF = gridlock::core::ThemeManager::uiFont();
@@ -635,6 +715,14 @@ void PreferencesDialog::updateCategoryItemIcon(QTreeWidgetItem* item, bool selec
     const int pageIdx = item->data(0, Qt::UserRole).toInt();
     if (pageIdx == 12) {
         item->setIcon(0, gridlock::core::ThemeManager::faIcon(fa::fa_code, fg));
+        return;
+    }
+    if (pageIdx == 13) {
+        item->setIcon(0, gridlock::core::ThemeManager::faIcon(fa::fa_wand_magic_sparkles, fg));
+        return;
+    }
+    if (pageIdx == 14) {
+        item->setIcon(0, gridlock::core::ThemeManager::faIcon(fa::fa_code_branch, fg));
         return;
     }
     QStringView role = u"pref_plugins";

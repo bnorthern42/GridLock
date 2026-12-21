@@ -438,7 +438,7 @@ class TestGitDockUi final : public QObject {
       }
     }
     QVERIFY2(vcsMenu != nullptr, "MainWindow::menuBar() must contain top-level vcsMenu");
-    QCOMPARE(vcsMenu->title(), QStringLiteral("&VCS"));
+    QCOMPARE(vcsMenu->title(), QStringLiteral("VC&S"));
 
     int separatorCount = 0;
     int actionCount = 0;

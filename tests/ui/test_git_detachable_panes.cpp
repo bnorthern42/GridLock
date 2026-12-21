@@ -9,11 +9,16 @@
 #include "core/managers/ThemeManager.hpp"
 #include "core/plugins/PluginHostBridge.hpp"
 #include "core/plugins/loader/PluginManager.hpp"
+#include "ui/EditorTabManager.hpp"
+#include "ui/dialogs/preferences/PreferencesDialog.hpp"
+#include "ui/dialogs/preferences/PreferencesGitPage.hpp"
+#include "ui/dialogs/preferences/PreferencesRefactorPage.hpp"
 #include "ui/docks/git/GitCommitGraphView.hpp"
 #include "ui/docks/git/GitCommitInspectorWidget.hpp"
 #include "ui/docks/git/GitDockWidget.hpp"
 #include "ui/docks/git/GitHistoryBisectTab.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
+#include "ui/views/editor/SourceCodeView.hpp"
 #include "ui/views/memory/MemView.hpp"
 #include "ui/widgets/DetachablePaneHost.hpp"
 #include "ui/widgets/IDetachablePane.hpp"
@@ -29,12 +34,16 @@
 #include <QLayout>
 #include <QMainWindow>
 #include <QMenu>
+#include <QMenuBar>
 #include <QPointer>
+#include <QPushButton>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QSet>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QtTest/QtTest>
 
 #ifndef GRIDLOCK_LUA_PLUGIN_SO
@@ -418,6 +427,238 @@ class TestGitDetachablePanes final : public QObject {
       QVERIFY(ownedContent.isNull());
       QVERIFY(!ctrl.hasRegisteredPane(QStringLiteral("test.temp_pane")));
     }
+  }
+
+  void testTopLevelRefactorAndWindowMenus() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    ScopedEnvGuard cfgEnv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    const QString cppPath = wsDir.filePath(QStringLiteral("sample.cpp"));
+    const QString txtPath = wsDir.filePath(QStringLiteral("notes.txt"));
+    QVERIFY(writeTextFile(cppPath, "struct Point {\n  int x;\n  int y;\n};\n"));
+    QVERIFY(writeTextFile(txtPath, "plain text notes\n"));
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 820);
+    mw.show();
+    QApplication::processEvents();
+
+    // 1. Top-level menu bar contains &Refactor and &Window with zero duplicate mnemonics.
+    QMenuBar* mb = mw.menuBar();
+    QVERIFY(mb != nullptr);
+    QSet<QChar> mnemonics;
+    QMenu* refactorMenu = nullptr;
+    QMenu* windowMenu = nullptr;
+    for (QAction* topAct : mb->actions()) {
+      QMenu* m = topAct ? topAct->menu() : nullptr;
+      if (!m) continue;
+      if (m->objectName() == QLatin1String("menuRefactor")) refactorMenu = m;
+      if (m->objectName() == QLatin1String("menuWindow")) windowMenu = m;
+      const QString title = m->title();
+      const int amp = title.indexOf(QLatin1Char('&'));
+      QVERIFY2(amp >= 0 && amp + 1 < title.size(), qPrintable(title));
+      const QChar key = title.at(amp + 1).toLower();
+      QVERIFY2(!mnemonics.contains(key),
+               qPrintable(QStringLiteral("Duplicate top-level mnemonic '%1' on menu '%2'")
+                              .arg(key, title)));
+      mnemonics.insert(key);
+    }
+    QVERIFY(refactorMenu != nullptr);
+    QVERIFY(windowMenu != nullptr);
+    QCOMPARE(refactorMenu->title(), QStringLiteral("&Refactor"));
+    QCOMPARE(windowMenu->title(), QStringLiteral("&Window"));
+
+    // 2. Refactor menu dynamically reflects C++ vs read-only vs unsupported language.
+    auto* tabMgr = mw.editorTabManager();
+    QVERIFY(tabMgr != nullptr);
+    tabMgr->openFile(cppPath);
+    QApplication::processEvents();
+    auto* sv = mw.sourceCodeView();
+    QVERIFY(sv != nullptr);
+    sv->goToLine(2);
+    QApplication::processEvents();
+
+    emit refactorMenu->aboutToShow();
+    auto findByObj = [](QMenu* menu, const QString& obj) -> QAction* {
+      for (QAction* a : menu->actions()) {
+        if (a && a->objectName() == obj) return a;
+      }
+      return nullptr;
+    };
+    QAction* ctorAct = findByObj(refactorMenu, QStringLiteral("refactorAction_generate_constructor"));
+    QAction* codeAct = findByObj(refactorMenu, QStringLiteral("refactorAction_lsp_code_actions"));
+    QVERIFY(ctorAct && codeAct);
+    QVERIFY(ctorAct->isEnabled());
+    if (!codeAct->isEnabled()) QVERIFY(!codeAct->toolTip().isEmpty());
+
+    sv->setReadOnly(true);
+    emit refactorMenu->aboutToShow();
+    ctorAct = findByObj(refactorMenu, QStringLiteral("refactorAction_generate_constructor"));
+    QVERIFY(ctorAct && !ctorAct->isEnabled() && !ctorAct->toolTip().isEmpty());
+    sv->setReadOnly(false);
+
+    tabMgr->openFile(txtPath);
+    QApplication::processEvents();
+    emit refactorMenu->aboutToShow();
+    ctorAct = findByObj(refactorMenu, QStringLiteral("refactorAction_generate_constructor"));
+    QVERIFY(ctorAct && !ctorAct->isEnabled() && !ctorAct->toolTip().isEmpty());
+
+    // 3. Window menu triggers Pop Out / Float and Redock All Floating Panes cleanly.
+    mw.openMemoryView();
+    QApplication::processEvents();
+    auto* mv = mw.findChild<gridlock::ui::MemView*>();
+    QVERIFY(mv != nullptr);
+    mv->setFocus();
+    QApplication::processEvents();
+
+    emit windowMenu->aboutToShow();
+    QAction* popOutAct = findByObj(windowMenu, QStringLiteral("actionWindowPopOutCurrentPane"));
+    QAction* redockAllAct = findByObj(windowMenu, QStringLiteral("actionWindowRedockAllFloating"));
+    QVERIFY(popOutAct && redockAllAct);
+    QVERIFY(popOutAct->isEnabled());
+    QVERIFY(!redockAllAct->isEnabled() && !redockAllAct->toolTip().isEmpty());
+
+    popOutAct->trigger();
+    QApplication::processEvents();
+    QVERIFY(mv->isPoppedOut());
+
+    emit windowMenu->aboutToShow();
+    redockAllAct = findByObj(windowMenu, QStringLiteral("actionWindowRedockAllFloating"));
+    QVERIFY(redockAllAct && redockAllAct->isEnabled());
+    redockAllAct->trigger();
+    QApplication::processEvents();
+    QVERIFY(!mv->isPoppedOut());
+  }
+
+  void testPreferencesGitAndRefactorPagesAndInfoExclude() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir repoDir;
+    QTemporaryDir nonRepoDir;
+    QVERIFY(cfgDir.isValid() && repoDir.isValid() && nonRepoDir.isValid());
+    ScopedEnvGuard cfgEnv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    // 1. Temp repo with .git/ (no info/ yet) and tracked .gitignore.
+    QVERIFY(QDir(repoDir.path()).mkpath(QStringLiteral(".git")));
+    const QString gitignorePath = repoDir.filePath(QStringLiteral(".gitignore"));
+    const QByteArray origGitignore = "*.orig\nbuild/\n";
+    QVERIFY(writeTextFile(gitignorePath, origGitignore));
+
+    // Seed .git/info/exclude with comments and an unrelated pattern before page edits.
+    const QString excludePath = repoDir.filePath(QStringLiteral(".git/info/exclude"));
+    QVERIFY(writeTextFile(excludePath, "# Existing local comment\n*.keep\n"));
+
+    gridlock::ui::PreferencesGitPage gitPage(repoDir.path());
+    QCOMPARE(gitPage.resolvedExcludeFilePath(), QFileInfo(excludePath).canonicalFilePath());
+    gitPage.addExcludePattern(QStringLiteral("*.local"));
+    gitPage.addExcludePattern(QStringLiteral("build-debug/"));
+    gitPage.addExcludePattern(QStringLiteral("*.local"));  // Duplicate must be ignored.
+    gitPage.addExcludePattern(QStringLiteral("*.keep"));   // Already unmanaged in file.
+    QVERIFY(gitPage.applyExcludesToCurrentRepo());
+
+    QFile rf(excludePath);
+    QVERIFY(rf.open(QIODevice::ReadOnly));
+    const QByteArray written = rf.readAll();
+    rf.close();
+    const QString writtenStr = QString::fromUtf8(written);
+    QVERIFY(!written.contains('\r'));
+    QVERIFY(writtenStr.contains(QStringLiteral("# Existing local comment")));
+    QCOMPARE(writtenStr.count(QStringLiteral("*.keep")), 1);
+    QCOMPARE(writtenStr.count(QStringLiteral("*.local")), 1);
+    QCOMPARE(writtenStr.count(QStringLiteral("build-debug/")), 1);
+
+    // Tracked .gitignore must remain byte-for-byte untouched.
+    QFile gif(gitignorePath);
+    QVERIFY(gif.open(QIODevice::ReadOnly));
+    QCOMPARE(gif.readAll(), origGitignore);
+    gif.close();
+
+    // Removing a pattern updates only the managed block and keeps unrelated comments/lines.
+    auto* listW = gitPage.findChild<QListWidget*>(QStringLiteral("gitExcludePatternList"));
+    QVERIFY(listW != nullptr);
+    listW->clearSelection();
+    for (int i = 0; i < listW->count(); ++i) {
+      if (listW->item(i)->text() == QLatin1String("*.local")) {
+        listW->item(i)->setSelected(true);
+      }
+    }
+    gitPage.removeSelectedPatterns();
+    QVERIFY(gitPage.applyExcludesToCurrentRepo());
+    QVERIFY(rf.open(QIODevice::ReadOnly));
+    const QString afterRemove = QString::fromUtf8(rf.readAll());
+    rf.close();
+    QVERIFY(afterRemove.contains(QStringLiteral("# Existing local comment")));
+    QVERIFY(afterRemove.contains(QStringLiteral("*.keep")));
+    QVERIFY(!afterRemove.contains(QStringLiteral("*.local")));
+    QVERIFY(afterRemove.contains(QStringLiteral("build-debug/")));
+
+    // 2. Non-repo directory disables Apply to Current Repo with explanatory tooltip.
+    gridlock::ui::PreferencesGitPage noRepoPage(nonRepoDir.path());
+    QVERIFY(noRepoPage.resolvedExcludeFilePath().isEmpty());
+    auto* applyRepoBtn = noRepoPage.findChild<QPushButton*>(QStringLiteral("gitExcludeApplyRepoBtn"));
+    QVERIFY(applyRepoBtn && !applyRepoBtn->isEnabled() && !applyRepoBtn->toolTip().isEmpty());
+    QVERIFY(!noRepoPage.applyExcludesToCurrentRepo());
+
+    // 3. PreferencesDialog shows Git and Refactor pages, renders cleanly in Dark/Light themes,
+    //    and persists settings across dialog restarts.
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString origTheme =
+        tm.activeThemeId().isEmpty() ? QStringLiteral("gridlock_slate") : tm.activeThemeId();
+    auto restoreTheme = qScopeGuard([&tm, origTheme]() { tm.setTheme(origTheme); });
+    static const QRegularExpression kPlaceholderRe(QStringLiteral("%[0-9]"));
+
+    gridlock::ui::PreferencesDialog prefs(nullptr, false, 0);
+    QTreeWidget* catTree = prefs.categoryTree();
+    QVERIFY(catTree != nullptr);
+    QVERIFY(!catTree->accessibleName().isEmpty());
+    bool foundRefactor = false;
+    bool foundGit = false;
+    for (int i = 0; i < catTree->topLevelItemCount(); ++i) {
+      QTreeWidgetItem* it = catTree->topLevelItem(i);
+      if (!it) continue;
+      if (it->data(0, Qt::UserRole).toInt() == 13 && it->text(0) == QLatin1String("Refactor")) {
+        foundRefactor = true;
+        QVERIFY(!it->icon(0).isNull());
+      }
+      if (it->data(0, Qt::UserRole).toInt() == 14 && it->text(0) == QLatin1String("Git")) {
+        foundGit = true;
+        QVERIFY(!it->icon(0).isNull());
+      }
+    }
+    QVERIFY(foundRefactor && foundGit);
+
+    for (const QString& themeId : {QStringLiteral("gridlock_slate"), QStringLiteral("one_light")}) {
+      tm.setTheme(themeId);
+      QApplication::processEvents();
+      prefs.selectCategoryPage(13);
+      prefs.selectCategoryPage(14);
+      QVERIFY(!prefs.styleSheet().contains(kPlaceholderRe));
+      QVERIFY(!catTree->styleSheet().contains(kPlaceholderRe));
+      auto* exList = prefs.gitPage()->findChild<QListWidget*>(QStringLiteral("gitExcludePatternList"));
+      QVERIFY(exList && !exList->styleSheet().contains(kPlaceholderRe));
+    }
+
+    auto* refPage = prefs.refactorPage();
+    auto* gitTab = prefs.gitPage();
+    QVERIFY(refPage && gitTab);
+    refPage->findChild<QCheckBox*>(QStringLiteral("refactorAlwaysPreviewCheck"))->setChecked(true);
+    refPage->findChild<QCheckBox*>(QStringLiteral("refactorExplicitCtorCheck"))->setChecked(false);
+    auto* modeCombo = refPage->findChild<QComboBox*>(QStringLiteral("refactorSpecialMembersModeCombo"));
+    modeCombo->setCurrentIndex(modeCombo->findData(QStringLiteral("stub")));
+    refPage->findChild<QCheckBox*>(QStringLiteral("refactorPreferSpaceshipCheck"))->setChecked(false);
+    auto* placeCombo = refPage->findChild<QComboBox*>(QStringLiteral("refactorExtractPlacementCombo"));
+    placeCombo->setCurrentIndex(placeCombo->findData(QStringLiteral("inline_method")));
+    gitTab->addExcludePattern(QStringLiteral("*.scratch"));
+    prefs.apply();
+
+    gridlock::ui::PreferencesDialog reloaded(nullptr, false, 13);
+    QVERIFY(reloaded.refactorPage()->alwaysShowPreview());
+    QVERIFY(!reloaded.refactorPage()->explicitSingleArgConstructor());
+    QCOMPARE(reloaded.refactorPage()->defaultSpecialMembersMode(), QStringLiteral("stub"));
+    QVERIFY(!reloaded.refactorPage()->preferCpp20Spaceship());
+    QCOMPARE(reloaded.refactorPage()->extractDefaultPlacement(), QStringLiteral("inline_method"));
+    QVERIFY(reloaded.gitPage()->localExcludePatterns().contains(QStringLiteral("*.scratch")));
   }
 };
 

@@ -10,6 +10,7 @@
 #include "../../dialogs/ExtractDialog.hpp"
 #include "../../dialogs/FieldMethodPickerDialog.hpp"
 #include "../../dialogs/RefactorPreviewDialog.hpp"
+#include "../../dialogs/preferences/PreferencesRefactorPage.hpp"
 #include "../../editor/EditorViewport.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
@@ -452,25 +453,25 @@ void EditorRefactorController::populateRefactorMenu(
   };
 
   // 1. Local C/C++ Refactor & Generate engines.
-  addGatedAction(QObject::tr("Extract Function / Method..."),
+  addGatedAction(QObject::tr("&Extract Function / Method..."),
                  QStringLiteral("refactorAction_extract_function"),
                  checkExtractAvailability(ctx), [guardedView, guardedParent]() {
                    if (guardedView) (void)runExtractFunction(guardedView, guardedParent);
                  });
 
-  addGatedAction(QObject::tr("Generate Constructor..."),
+  addGatedAction(QObject::tr("Generate &Constructor..."),
                  QStringLiteral("refactorAction_generate_constructor"),
                  checkConstructorAvailability(ctx), [guardedView, guardedParent]() {
                    if (guardedView) (void)runGenerateConstructor(guardedView, guardedParent);
                  });
 
-  addGatedAction(QObject::tr("Generate Special Members (Rule of 5)..."),
+  addGatedAction(QObject::tr("Generate &Special Members (Rule of 5)..."),
                  QStringLiteral("refactorAction_generate_special_members"),
                  checkSpecialMembersAvailability(ctx), [guardedView, guardedParent]() {
                    if (guardedView) (void)runGenerateSpecialMembers(guardedView, guardedParent);
                  });
 
-  addGatedAction(QObject::tr("Generate Comparison Operators..."),
+  addGatedAction(QObject::tr("Generate C&omparison Operators..."),
                  QStringLiteral("refactorAction_generate_comparison"),
                  checkComparisonAvailability(ctx), [guardedView, guardedParent]() {
                    if (guardedView) (void)runGenerateComparisonOperators(guardedView, guardedParent);
@@ -479,6 +480,9 @@ void EditorRefactorController::populateRefactorMenu(
   QString moveLabel;
   const Availability moveAvail =
       checkHeaderSourceMoveAvailability(ctx, view->currentFile(), &moveLabel);
+  if (!moveLabel.contains(QLatin1Char('&'))) {
+    moveLabel.prepend(QLatin1Char('&'));
+  }
   addGatedAction(moveLabel, QStringLiteral("refactorAction_move_header_source"), moveAvail,
                  [guardedView, guardedParent]() {
                    if (guardedView) (void)runMoveHeaderSource(guardedView, guardedParent);
@@ -526,7 +530,7 @@ void EditorRefactorController::populateRefactorMenu(
 
   const Availability renameAvail = adapter->checkAvailability(LspRefactorOperation::Rename, ctx);
   QAction* renameAct = addGatedAction(
-      QObject::tr("Rename Symbol..."), QStringLiteral("refactorAction_lsp_rename"), renameAvail,
+      QObject::tr("&Rename Symbol..."), QStringLiteral("refactorAction_lsp_rename"), renameAvail,
       [guardedView, guardedParent]() {
         if (guardedView) triggerRenameWithPreview(guardedView, guardedParent);
       });
@@ -534,9 +538,16 @@ void EditorRefactorController::populateRefactorMenu(
 
   const Availability fmtAvail =
       adapter->checkAvailability(LspRefactorOperation::RangeFormatting, ctx);
-  addGatedAction(QObject::tr("Format Selection"),
+  addGatedAction(QObject::tr("&Format Selection"),
                  QStringLiteral("refactorAction_lsp_format_selection"), fmtAvail, [guardedView]() {
                    if (guardedView) guardedView->formatSelection();
+                 });
+
+  const Availability codeActAvail =
+      adapter->checkAvailability(LspRefactorOperation::CodeAction, ctx);
+  addGatedAction(QObject::tr("LSP Code &Actions..."),
+                 QStringLiteral("refactorAction_lsp_code_actions"), codeActAvail, [guardedView]() {
+                   if (guardedView) (void)guardedView->triggerCodeActionsAtCursor();
                  });
 }
 
@@ -618,8 +629,17 @@ bool EditorRefactorController::runExtractFunction(SourceCodeView* view,
     reportStatus(view, analysis.error().message, outStatusMessage);
     return false;
   }
+  const RefactorPreferences prefs = RefactorPreferences::load();
+  ExtractPlacement defaultPlacement = ExtractPlacement::Auto;
+  if (prefs.extractDefaultPlacement == QLatin1String("free_function")) {
+    defaultPlacement = ExtractPlacement::FreeFunction;
+  } else if (prefs.extractDefaultPlacement == QLatin1String("inline_method")) {
+    defaultPlacement = ExtractPlacement::InlineMethod;
+  } else if (prefs.extractDefaultPlacement == QLatin1String("out_of_line_method")) {
+    defaultPlacement = ExtractPlacement::OutOfLineMethod;
+  }
   QWidget* host = dialogParent ? dialogParent : static_cast<QWidget*>(view);
-  ExtractDialog dlg(*analysis, QStringLiteral("extracted"), ExtractPlacement::Auto, host);
+  ExtractDialog dlg(*analysis, QStringLiteral("extracted"), defaultPlacement, host);
   if (dlg.exec() != QDialog::Accepted) {
     reportStatus(view, QObject::tr("Extract cancelled."), outStatusMessage);
     return false;
@@ -647,8 +667,15 @@ bool EditorRefactorController::runGenerateConstructor(SourceCodeView* view,
     reportStatus(view, cls.error().message, outStatusMessage);
     return false;
   }
+  const RefactorPreferences prefs = RefactorPreferences::load();
+  FieldMethodPickerConfig pickerCfg = FieldMethodPickerDialog::forConstructor(*cls);
+  for (auto& opt : pickerCfg.options) {
+    if (opt.id == QLatin1String("explicit")) {
+      opt.checked = prefs.explicitSingleArgConstructor && (cls->fields.size() == 1);
+    }
+  }
   QWidget* host = dialogParent ? dialogParent : static_cast<QWidget*>(view);
-  FieldMethodPickerDialog dlg(FieldMethodPickerDialog::forConstructor(*cls), host);
+  FieldMethodPickerDialog dlg(pickerCfg, host);
   if (dlg.exec() != QDialog::Accepted) {
     reportStatus(view, QObject::tr("Constructor generation cancelled."), outStatusMessage);
     return false;
@@ -690,9 +717,18 @@ bool EditorRefactorController::runGenerateSpecialMembers(SourceCodeView* view,
                  outStatusMessage);
     return false;
   }
+  const RefactorPreferences prefs = RefactorPreferences::load();
+  FieldMethodPickerConfig pickerCfg =
+      FieldMethodPickerDialog::forSpecialMembers(cls->className, *existing);
+  if (prefs.defaultSpecialMembersMode == QLatin1String("delete")) {
+    pickerCfg.defaultModeIndex = 1;
+  } else if (prefs.defaultSpecialMembersMode == QLatin1String("stub")) {
+    pickerCfg.defaultModeIndex = 2;
+  } else {
+    pickerCfg.defaultModeIndex = 0;
+  }
   QWidget* host = dialogParent ? dialogParent : static_cast<QWidget*>(view);
-  FieldMethodPickerDialog dlg(
-      FieldMethodPickerDialog::forSpecialMembers(cls->className, *existing), host);
+  FieldMethodPickerDialog dlg(pickerCfg, host);
   if (dlg.exec() != QDialog::Accepted) {
     reportStatus(view, QObject::tr("Special members generation cancelled."), outStatusMessage);
     return false;
@@ -740,7 +776,9 @@ bool EditorRefactorController::runGenerateComparisonOperators(SourceCodeView* vi
                  outStatusMessage);
     return false;
   }
-  const bool cpp20 = ComparisonOperatorGenerator::isCpp20OrLater(ctx.language.standard);
+  const RefactorPreferences prefs = RefactorPreferences::load();
+  const bool cpp20 =
+      prefs.preferCpp20Spaceship && ComparisonOperatorGenerator::isCpp20OrLater(ctx.language.standard);
   QWidget* host = dialogParent ? dialogParent : static_cast<QWidget*>(view);
   FieldMethodPickerDialog dlg(
       FieldMethodPickerDialog::forComparisonOperators(*cls, *existing, cpp20), host);
@@ -835,9 +873,11 @@ bool EditorRefactorController::applyPlanWithOptionalPreview(const RefactorPlan& 
                                                             QString* outStatusMessage,
                                                             bool allowPreviewDialog) {
   if (!view) return false;
+  const bool alwaysPreview = RefactorPreferences::load().alwaysShowPreview;
   const bool needsPreview =
       allowPreviewDialog &&
-      (plan.requiresPreview || plan.documents.size() > 1 || !plan.diagnostics.empty());
+      (alwaysPreview || plan.requiresPreview || plan.documents.size() > 1 ||
+       !plan.diagnostics.empty());
   if (needsPreview) {
     QWidget* host = dialogParent ? dialogParent : static_cast<QWidget*>(view);
     RefactorPreviewDialog preview(plan, buildSnapshotLookup(view), host);
