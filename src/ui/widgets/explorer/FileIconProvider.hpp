@@ -14,6 +14,7 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QIcon>
+#include <QMetaObject>
 #include <QString>
 
 #include <atomic>
@@ -28,10 +29,13 @@ namespace gridlock::ui {
 class FileIconProvider : public QAbstractFileIconProvider {
 public:
     FileIconProvider();
-    ~FileIconProvider() override = default;
+    ~FileIconProvider() override;
 
     /** @brief Returns a cached high-DPI vector icon for @p info. */
     QIcon icon(const QFileInfo &info) const override;
+
+    /** @brief Returns a cached high-DPI vector icon using only file/folder name (zero disk stat). */
+    QIcon iconForName(const QString &fileName, bool isDir) const;
 
     /** @brief Returns a cached high-DPI vector icon for standard abstract @p type. */
     QIcon icon(IconType type) const override;
@@ -39,8 +43,14 @@ public:
     /** @brief Returns a stable semantic icon key (e.g. "cpp", "hpp", "sh", "build", "dir_src"). */
     static QString iconKeyForFile(const QFileInfo &info);
 
+    /** @brief Returns a stable semantic icon key from name and directory flag without disk stat. */
+    static QString iconKeyForName(QStringView fileName, bool isDir);
+
     /** @brief Returns true when @p info is a build/object/dependency artifact (.o, .d, .lo, .a). */
     static bool isBuildArtifactFile(const QFileInfo &info);
+
+    /** @brief Fast zero-stat build-artifact extension check directly on a filename. */
+    static bool isBuildArtifactFileName(QStringView fileName) noexcept;
 
     /** @brief Refreshes the cached colorize-icons setting from QSettings. */
     void refreshColorizeSetting();
@@ -53,6 +63,9 @@ private:
     mutable std::mutex m_cacheMutex;
     mutable QHash<QString, QIcon> m_cache;
     std::atomic<bool> m_colorize{true};
+    std::atomic<bool> m_isDark{true};
+    QMetaObject::Connection m_themeModeConn;
+    QMetaObject::Connection m_themeIdConn;
 };
 
 }  // namespace gridlock::ui

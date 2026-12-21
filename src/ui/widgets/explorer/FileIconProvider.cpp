@@ -147,6 +147,16 @@ FileIconProvider::FileIconProvider() : QAbstractFileIconProvider() {
         QCoreApplication::instance() != nullptr &&
         QThread::currentThread() == QCoreApplication::instance()->thread();
     if (onGuiThread) {
+        auto &tm = gridlock::core::managers::ThemeManager::instance();
+        m_themeModeConn = QObject::connect(
+            &tm, &gridlock::core::managers::ThemeManager::themeModeChanged,
+            [this](bool isDark) { m_isDark.store(isDark, std::memory_order_relaxed); });
+        m_themeIdConn = QObject::connect(
+            &tm, &gridlock::core::managers::ThemeManager::themeChanged,
+            [this](const QString &) {
+                m_isDark.store(gridlock::core::managers::ThemeManager::instance().isDarkMode(),
+                               std::memory_order_relaxed);
+            });
         static const QString kKeys[] = {
             QStringLiteral("dir_src"),   QStringLiteral("dir_tests"),  QStringLiteral("dir_scripts"),
             QStringLiteral("dir_docs"),  QStringLiteral("dir_build"),  QStringLiteral("dir"),
@@ -163,18 +173,32 @@ FileIconProvider::FileIconProvider() : QAbstractFileIconProvider() {
     }
 }
 
-bool FileIconProvider::isBuildArtifactFile(const QFileInfo &info) {
-    if (info.isDir()) return false;
-    const QString ext = info.suffix().toLower();
-    return ext == QLatin1String("o") || ext == QLatin1String("d") ||
-           ext == QLatin1String("lo") || ext == QLatin1String("a") ||
-           ext == QLatin1String("obj") || ext == QLatin1String("dep") ||
-           ext == QLatin1String("pyc");
+FileIconProvider::~FileIconProvider() {
+    QObject::disconnect(m_themeModeConn);
+    QObject::disconnect(m_themeIdConn);
 }
 
-QString FileIconProvider::iconKeyForFile(const QFileInfo &info) {
-    const QString name = info.fileName().toLower();
-    if (info.isDir()) {
+bool FileIconProvider::isBuildArtifactFileName(QStringView fileName) noexcept {
+    const qsizetype dot = fileName.lastIndexOf(QLatin1Char('.'));
+    if (dot <= 0 || dot + 1 >= fileName.size()) return false;
+    const QStringView ext = fileName.mid(dot + 1);
+    return ext.compare(u"o", Qt::CaseInsensitive) == 0 ||
+           ext.compare(u"d", Qt::CaseInsensitive) == 0 ||
+           ext.compare(u"lo", Qt::CaseInsensitive) == 0 ||
+           ext.compare(u"a", Qt::CaseInsensitive) == 0 ||
+           ext.compare(u"obj", Qt::CaseInsensitive) == 0 ||
+           ext.compare(u"dep", Qt::CaseInsensitive) == 0 ||
+           ext.compare(u"pyc", Qt::CaseInsensitive) == 0;
+}
+
+bool FileIconProvider::isBuildArtifactFile(const QFileInfo &info) {
+    if (info.isDir()) return false;
+    return isBuildArtifactFileName(info.fileName());
+}
+
+QString FileIconProvider::iconKeyForName(QStringView fileName, bool isDir) {
+    const QString name = fileName.toString().toLower();
+    if (isDir) {
         if (name == QLatin1String("src") || name == QLatin1String("source") || name == QLatin1String("include"))
             return QStringLiteral("dir_src");
         if (name == QLatin1String("tests") || name == QLatin1String("test"))
@@ -188,7 +212,8 @@ QString FileIconProvider::iconKeyForFile(const QFileInfo &info) {
         return QStringLiteral("dir");
     }
 
-    const QString ext = info.suffix().toLower();
+    const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
+    const QString ext = (dot > 0 && dot + 1 < name.size()) ? name.mid(dot + 1) : QString();
     if (name == QLatin1String("meson.build") || name == QLatin1String("meson_options.txt") ||
         name == QLatin1String("cmakelists.txt") || name == QLatin1String("makefile") ||
         name == QLatin1String("gnumakefile") || name == QLatin1String("build.ninja") ||
@@ -215,17 +240,26 @@ QString FileIconProvider::iconKeyForFile(const QFileInfo &info) {
         return QStringLiteral("config");
     if (ext == QLatin1String("md") || ext == QLatin1String("rst")) return QStringLiteral("md");
     if (ext == QLatin1String("txt")) return QStringLiteral("doc");
-    if (isBuildArtifactFile(info) || ext == QLatin1String("so") || ext == QLatin1String("elf") ||
-        (ext.isEmpty() && info.isExecutable()))
+    if (isBuildArtifactFileName(name) || ext == QLatin1String("so") || ext == QLatin1String("elf"))
         return QStringLiteral("artifact");
     return QStringLiteral("file");
 }
 
+QString FileIconProvider::iconKeyForFile(const QFileInfo &info) {
+    const QString key = iconKeyForName(info.fileName(), info.isDir());
+    if (key == QLatin1String("file") && !info.isDir() && info.suffix().isEmpty() && info.isExecutable()) {
+        return QStringLiteral("artifact");
+    }
+    return key;
+}
+
 QIcon FileIconProvider::renderIconForKey(const QString &key, bool colorize) const {
-    const bool isDark = gridlock::core::ThemeManager::activePalette().isDark;
-    const QString cachePrefix = (colorize ? QStringLiteral("c:") : QStringLiteral("m:"))
-                                + (isDark ? QStringLiteral("d:") : QStringLiteral("l:"));
-    const QString cacheKey = cachePrefix + key;
+    const bool isDark = m_isDark.load(std::memory_order_relaxed);
+    QString cacheKey;
+    cacheKey.reserve(4 + key.size());
+    cacheKey.append(colorize ? QLatin1String("c:") : QLatin1String("m:"));
+    cacheKey.append(isDark ? QLatin1String("d:") : QLatin1String("l:"));
+    cacheKey.append(key);
     {
         std::lock_guard<std::mutex> lock(m_cacheMutex);
         if (auto it = m_cache.constFind(cacheKey); it != m_cache.constEnd()) return it.value();
@@ -262,7 +296,7 @@ QIcon FileIconProvider::renderIconForKey(const QString &key, bool colorize) cons
     if (QCoreApplication::instance() != nullptr &&
         QThread::currentThread() != QCoreApplication::instance()->thread()) {
         std::lock_guard<std::mutex> lock(m_cacheMutex);
-        const QString fallbackKey = cachePrefix + QStringLiteral("file");
+        const QString fallbackKey = cacheKey.left(4) + QLatin1String("file");
         if (auto it = m_cache.constFind(fallbackKey); it != m_cache.constEnd()) return it.value();
         return QIcon();
     }
@@ -311,10 +345,16 @@ QIcon FileIconProvider::renderIconForKey(const QString &key, bool colorize) cons
 
 void FileIconProvider::refreshColorizeSetting() {
     m_colorize.store(isColorizeEnabled(), std::memory_order_relaxed);
+    m_isDark.store(gridlock::core::managers::ThemeManager::instance().isDarkMode(),
+                   std::memory_order_relaxed);
 }
 
 QIcon FileIconProvider::icon(const QFileInfo &info) const {
     return renderIconForKey(iconKeyForFile(info), m_colorize.load(std::memory_order_relaxed));
+}
+
+QIcon FileIconProvider::iconForName(const QString &fileName, bool isDir) const {
+    return renderIconForKey(iconKeyForName(fileName, isDir), m_colorize.load(std::memory_order_relaxed));
 }
 
 QIcon FileIconProvider::icon(IconType type) const {

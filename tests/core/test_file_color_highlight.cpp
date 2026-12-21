@@ -6,7 +6,10 @@
 
 #include <QAction>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QEvent>
 #include <QFile>
+#include <QHeaderView>
 #include <QMenu>
 #include <QPixmap>
 #include <QSignalSpy>
@@ -244,6 +247,77 @@ private slots:
         QVERIFY(spy.count() >= 1);
         const QPixmap plainRender = tabs.grab();
         QVERIFY(!plainRender.isNull());
+    }
+
+    void testFileTreeUniformRowHeightsAndResizePerformance() {
+        QTemporaryDir ws;
+        QVERIFY(ws.isValid());
+        constexpr int kDirCount = 20;
+        constexpr int kFilesPerDir = 20;
+        QStringList dirPaths;
+        for (int d = 0; d < kDirCount; ++d) {
+            const QString subPath = ws.filePath(QStringLiteral("module_%1").arg(d, 2, 10, QLatin1Char('0')));
+            QVERIFY(QDir().mkpath(subPath));
+            dirPaths.append(subPath);
+            for (int f = 0; f < kFilesPerDir; ++f) {
+                const QString ext = (f % 5 == 0) ? QStringLiteral(".o") : QStringLiteral(".cpp");
+                QFile out(subPath + QStringLiteral("/unit_%1").arg(f, 2, 10, QLatin1Char('0')) + ext);
+                QVERIFY(out.open(QIODevice::WriteOnly));
+                out.write("int x = 0;\n");
+            }
+        }
+
+        ProjectExplorerWidget explorer;
+        explorer.resize(260, 560);
+        explorer.show();
+        explorer.setRootPath(ws.path());
+        QApplication::processEvents();
+
+        QTreeView* tree = explorer.fileTreeView();
+        QVERIFY(tree != nullptr);
+        QVERIFY(tree->uniformRowHeights());
+        QVERIFY(!tree->isAnimated());
+        QVERIFY(tree->header() != nullptr);
+        QVERIFY(tree->header()->sectionResizeMode(0) != QHeaderView::ResizeToContents);
+
+        struct StyleChangeCounter final : public QObject {
+            int count = 0;
+            bool eventFilter(QObject* watched, QEvent* event) override {
+                if (event && event->type() == QEvent::StyleChange) ++count;
+                return QObject::eventFilter(watched, event);
+            }
+        };
+        StyleChangeCounter styleCounter;
+        tree->installEventFilter(&styleCounter);
+
+        QElapsedTimer timer;
+        timer.start();
+        for (const QString& subPath : dirPaths) {
+            const QModelIndex idx = explorer.modelIndexForFilePath(subPath);
+            if (idx.isValid()) tree->expand(idx);
+        }
+        QApplication::processEvents();
+        const qint64 expandMs = timer.elapsed();
+
+        timer.restart();
+        for (int step = 0; step < 30; ++step) {
+            explorer.resize(220 + (step % 10) * 18, 480 + (step % 6) * 24);
+            QApplication::processEvents();
+        }
+        const qint64 resizeMs = timer.elapsed();
+
+        const int styleChangesBeforeNoopReload = styleCounter.count;
+        explorer.reloadStyle();
+        QApplication::processEvents();
+
+        qInfo("ProjectExplorerWidget perf: expand(400 files/20 dirs)=%lldms, 30x resize=%lldms, styleChanges=%d",
+              expandMs, resizeMs, styleCounter.count);
+        QCOMPARE(styleCounter.count, 0);
+        QCOMPARE(styleCounter.count, styleChangesBeforeNoopReload);
+        QVERIFY2(expandMs < 2000, "Expanding 400-entry tree exceeded 2s budget");
+        QVERIFY2(resizeMs < 2000, "30x dock resize exceeded 2s budget");
+
+        tree->removeEventFilter(&styleCounter);
     }
 
 private:

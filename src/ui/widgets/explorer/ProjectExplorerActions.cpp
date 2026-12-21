@@ -306,18 +306,22 @@ void ProjectExplorerWidget::applyExplorerFilter(const QString& filterText) {
 
   const QString query = filterText.trimmed();
   if (query.isEmpty()) {
-    m_fileSystemModel->setNameFilters(QStringList());
-    if (m_treeView->model() != m_fileSystemModel) {
+    const bool returningFromFilter = (m_treeView->model() != m_fileSystemModel);
+    if (!m_fileSystemModel->nameFilters().isEmpty()) {
+      m_fileSystemModel->setNameFilters(QStringList());
+    }
+    if (returningFromFilter) {
       m_treeView->setModel(m_fileSystemModel);
+      m_treeView->header()->setSectionResizeMode(0, QHeaderView::Stretch);
       m_treeView->hideColumn(1);
       m_treeView->hideColumn(2);
       m_treeView->hideColumn(3);
+      if (m_rootPathIndexed) {
+        const QModelIndex rootIdx = m_fileSystemModel->index(m_rootPath);
+        if (rootIdx.isValid()) m_treeView->setRootIndex(rootIdx);
+      }
+      m_treeView->collapseAll();
     }
-    if (m_rootPathIndexed) {
-      const QModelIndex rootIdx = m_fileSystemModel->index(m_rootPath);
-      if (rootIdx.isValid()) m_treeView->setRootIndex(rootIdx);
-    }
-    m_treeView->collapseAll();
     return;
   }
 
@@ -383,7 +387,7 @@ void ProjectExplorerWidget::applyExplorerFilter(const QString& filterText) {
         folderNode = new QStandardItem(parts[i]);
         folderNode->setEditable(false);
         folderNode->setData(absFolder, Qt::UserRole);
-        if (m_iconProvider) folderNode->setIcon(m_iconProvider->icon(QFileInfo(absFolder)));
+        if (m_iconProvider) folderNode->setIcon(m_iconProvider->iconForName(parts[i], true));
         if (const QColor accent = hl.effectiveColorForPath(absFolder); accent.isValid()) {
           folderNode->setBackground(QBrush(gridlock::core::FileColorHighlightService::subtleTintBackground(
               baseBg, accent, pal.isDark)));
@@ -394,13 +398,12 @@ void ProjectExplorerWidget::applyExplorerFilter(const QString& filterText) {
       parentItem = folderNode;
     }
 
-    const QFileInfo fi(m.absPath);
     auto* fileItem = new QStandardItem(parts.last());
     fileItem->setEditable(false);
     fileItem->setData(m.absPath, Qt::UserRole);
     fileItem->setToolTip(m.relPath);
-    if (m_iconProvider) fileItem->setIcon(m_iconProvider->icon(fi));
-    if (FileIconProvider::isBuildArtifactFile(fi)) fileItem->setForeground(mutedBrush);
+    if (m_iconProvider) fileItem->setIcon(m_iconProvider->iconForName(parts.last(), false));
+    if (FileIconProvider::isBuildArtifactFileName(parts.last())) fileItem->setForeground(mutedBrush);
     if (const QColor accent = hl.effectiveColorForPath(m.absPath); accent.isValid()) {
       fileItem->setBackground(QBrush(gridlock::core::FileColorHighlightService::subtleTintBackground(
           baseBg, accent, pal.isDark)));
@@ -439,6 +442,15 @@ void ProjectExplorerWidget::reloadStyle() {
   const QString treePtStr = QString::number(treePt, 'g', 4);
 
   if (m_iconProvider) m_iconProvider->refreshColorizeSetting();
+  syncFileSystemModelThemeCache();
+  const QString styleKey = QStringLiteral("%1|%2|%3|%4|%5|%6|%7")
+                               .arg(tm.activeThemeId(), style, uiStack, uiPtStr, codeStack, codePtStr)
+                               .arg(m_iconProvider && m_iconProvider->isColorizeEnabledCached() ? 1 : 0);
+  if (styleKey == m_lastStyleKey) {
+    applyInlineCreateStyle();
+    return;
+  }
+  m_lastStyleKey = styleKey;
   this->setStyleSheet(QStringLiteral(
       "#ProjectExplorerWidget::close-button, #ProjectExplorerWidget::float-button { icon-size: 14px; width: 20px; height: 20px; }"
       "#ProjectExplorerWidget::close-button:hover, #ProjectExplorerWidget::float-button:hover { background: %1; border-radius: 3px; }")

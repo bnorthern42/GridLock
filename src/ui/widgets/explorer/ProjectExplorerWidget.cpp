@@ -80,6 +80,47 @@ private:
   QString m_emptyHint;
 };
 
+class ExplorerFileSystemModel final : public QFileSystemModel {
+public:
+  using QFileSystemModel::QFileSystemModel;
+
+  void updateThemeCache(const QColor& canvasBg, const QColor& textColor, bool isDark) {
+    m_canvasBg = canvasBg;
+    QColor muted = textColor;
+    muted.setAlpha(128);
+    m_mutedBrush = QBrush(muted);
+    m_isDark = isDark;
+  }
+
+  QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override {
+    if (!index.isValid()) return QFileSystemModel::data(index, role);
+    if (role == Qt::BackgroundRole) {
+      const auto& hl = gridlock::core::FileColorHighlightService::instance();
+      if (hl.isEnabled()) {
+        const QColor accent = hl.effectiveColorForPath(filePath(index));
+        if (accent.isValid()) {
+          return QBrush(gridlock::core::FileColorHighlightService::subtleTintBackground(
+              m_canvasBg, accent, m_isDark));
+        }
+      }
+      return {};
+    }
+    if (role == Qt::ForegroundRole) {
+      const QString name = fileName(index);
+      if (FileIconProvider::isBuildArtifactFileName(name) && !isDir(index)) {
+        return m_mutedBrush;
+      }
+      return {};
+    }
+    return QFileSystemModel::data(index, role);
+  }
+
+private:
+  QColor m_canvasBg{30, 30, 46};
+  QBrush m_mutedBrush{QColor(180, 180, 190, 128)};
+  bool m_isDark = true;
+};
+
 }  // namespace
 
 /** @brief Constructs a new ProjectExplorerWidget dock panel. */
@@ -167,42 +208,23 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   filesLayout->addWidget(topBar);
 
   m_treeView = new QTreeView(filesPage);
+  m_treeView->setObjectName(QStringLiteral("projectFileTreeView"));
+  m_treeView->setAccessibleName(tr("Project file tree"));
   m_treeView->setFrameShape(QFrame::NoFrame);
   m_treeView->setAlternatingRowColors(true);
+  m_treeView->setUniformRowHeights(true);
+  m_treeView->setAnimated(false);
   m_treeView->setHeaderHidden(false);
   m_treeView->header()->setVisible(true);
   m_treeView->header()->setMinimumSectionSize(48);
   m_treeView->header()->setStretchLastSection(true);
   m_treeView->setContextMenuPolicy(Qt::CustomContextMenu);
 
-  class ExplorerFileSystemModel final : public QFileSystemModel {
-  public:
-    using QFileSystemModel::QFileSystemModel;
-    QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override {
-      if (role == Qt::BackgroundRole && index.isValid()) {
-        const auto& hl = gridlock::core::FileColorHighlightService::instance();
-        if (hl.isEnabled()) {
-          const QColor accent = hl.effectiveColorForPath(filePath(index));
-          if (accent.isValid()) {
-            const auto pal = gridlock::core::ThemeManager::activePalette();
-            return QBrush(gridlock::core::FileColorHighlightService::subtleTintBackground(
-                QColor(pal.canvasHex), accent, pal.isDark));
-          }
-        }
-      }
-      if (role == Qt::ForegroundRole && index.isValid() && FileIconProvider::isBuildArtifactFile(fileInfo(index))) {
-        auto& tm = gridlock::core::managers::ThemeManager::instance();
-        QColor muted(tm.paletteForTheme(tm.activeThemeId()).textHex);
-        muted.setAlpha(128);
-        return QBrush(muted);
-      }
-      return QFileSystemModel::data(index, role);
-    }
-  };
-
   m_rootPath = QDir::currentPath();
   m_showHiddenFiles = gridlock::core::ConfigManager::instance().showHiddenFiles();
-  m_fileSystemModel = new ExplorerFileSystemModel(this);
+  auto* fsModel = new ExplorerFileSystemModel(this);
+  m_fileSystemModel = fsModel;
+  syncFileSystemModelThemeCache();
   QDir::Filters fsFilters = QDir::NoDotAndDotDot | QDir::AllDirs | QDir::Files;
   if (m_showHiddenFiles) fsFilters |= QDir::Hidden;
   m_fileSystemModel->setFilter(fsFilters);
@@ -214,6 +236,7 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   m_fileSystemModel->setIconProvider(m_iconProvider);
   m_treeView->setIconSize(QSize(16, 16));
   m_treeView->setModel(m_fileSystemModel);
+  m_treeView->header()->setSectionResizeMode(0, QHeaderView::Stretch);
 
   m_treeView->hideColumn(1);
   m_treeView->hideColumn(2);
@@ -344,6 +367,13 @@ ProjectExplorerWidget::~ProjectExplorerWidget() {
   }
   delete m_iconProvider;
   m_iconProvider = nullptr;
+}
+
+void ProjectExplorerWidget::syncFileSystemModelThemeCache() {
+  if (auto* fsModel = dynamic_cast<ExplorerFileSystemModel*>(m_fileSystemModel)) {
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    fsModel->updateThemeCache(QColor(pal.canvasHex), QColor(pal.textHex), pal.isDark);
+  }
 }
 
 void ProjectExplorerWidget::seedDefaultSymbols() {

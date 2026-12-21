@@ -334,6 +334,7 @@ private:
     void commitInlineCreate();
     void repositionInlineCreateRow();
     void applyInlineCreateStyle();
+    void syncFileSystemModelThemeCache();
 
     QString m_rootPath;
     bool m_rootPathIndexed = false;
@@ -341,6 +342,7 @@ private:
     QFileSystemModel* m_fileSystemModel = nullptr;
     QStandardItemModel* m_filteredFileModel = nullptr;
     FileIconProvider* m_iconProvider = nullptr;
+    QString m_lastStyleKey;
     QPointer<QWidget> m_inlineCreateRow;
     QPointer<QLabel> m_inlineCreateIcon;
     QPointer<QLineEdit> m_inlineCreateEdit;
