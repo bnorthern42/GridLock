@@ -7,11 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-20
+
 ### Added
 - Added a multi-language refactoring and code manipulation framework with versioned UTF-8 edit validation, atomic single-step undo transactions (`WorkspaceEditTransaction`), built-in C/C++/Fortran/Assembly providers, and an async `LspRefactorAdapter`.
 - Added local C/C++ refactoring and code generation engines for Extract Function / Method, Constructor Generation, Rule of 5 Special Members (`Default`/`Delete`/`Stub`), Comparison Operators (`==`/`!=` and C++20 defaulted `<=>`), and synchronized `.hpp` <-> `.cpp` definition moves.
-- Added themed refactor dialogs (`RefactorPreviewDialog`, `FieldMethodPickerDialog`, `ExtractDialog`), a dynamic **Refactor / Generate** context and Edit submenu, and searchable **Command Palette** actions.
-- Added unified detachable tool and dock panes (`DetachablePaneHost` / `PaneLayoutController`) with resizable floating windows, a left-side **Pop Out / Redock** toggle, a themed **Move** dropdown, and Lua `gl.layout.*` scripting.
+- Added themed refactor dialogs (`RefactorPreviewDialog`, `FieldMethodPickerDialog`, `ExtractDialog`), a dynamic **Refactor / Generate** context and Edit submenu, top-level **Refactor** and **Window** menus (with checkable **Zen Mode** and active-pane actions), **Help -> Documentation (hpcdebug.com)**, and searchable **Command Palette** actions.
+- Added **Git** (with `.git/info/exclude` local ignore-pattern management) and **Refactor** pages in **Preferences**.
+- Added built-in **x86-64** and **ARM64 (AArch64)** GNU Assembly project templates and global **TOML/Lua** custom project templates loaded from `<config-dir>/templates/` in the New Project wizard.
+- Added unified detachable tool and dock panes (`DetachablePaneHost` / `PaneLayoutController`) with resizable floating windows, a single left-side **Pop Out / Redock** toggle, a right-click **Move To** context menu, and Lua `gl.layout.*` scripting.
 - Added built-in Git merge conflict resolution (`Accept Ours` / `Accept Theirs` / `Accept Both`), unified themed diff coloring across Git views, and open-in-editor actions from Git file lists.
 - Added formatted Doxygen tag rendering in `LspCompletionPreviewDrawer` using active theme colors and an **Always** / **Hover only** completion documentation preference in **Preferences -> Editing**.
 - Added headless Lua batch scripting (`--batch-script <script.lua>`) with project builds (`batch.build`), target launch/control, `batch.on_break` breakpoint inspection callbacks, structured file/report outputs, and a runaway-loop watchdog.
@@ -41,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scaled dock, toolbar, dialog, and timing-plot controls from font metrics rather than rigid pixel caps, split crowded toolbars in **Caliper Profiler**, **Code Diagnostics**, and **Variables** into two compact rows, and clamped dialogs/popovers to screen bounds.
 - Added accessible names to icon-only and glyph-only buttons, keyboard navigation with visible focus rings to Caliper Flamegraph, MPI Cartesian Grid, and OpenMP Task canvases, and standardized `QDialogButtonBox` and empty-state layouts.
 - Defaulted destructive `/dev/shm` cleanup confirmation prompts to **Cancel** to prevent accidental confirmation.
-- Improved `README.md` (including structured Core Pillars tables) and `docs/Installation-and-Building.md`, and regenerated Dark and Light documentation screenshots at `2x` HiDPI.
+- Improved `README.md` (including structured Core Pillars tables), split Lua plugin reference documentation into focused guides, updated `docs/Installation-and-Building.md`, `ROADMAP.md` (`v0.18.5` E2E test harness focus), and `SECURITY.md` (`0.18.x` supported), and regenerated Dark and Light documentation screenshots including live `orehawk` (`aarch64`) SSH captures.
 
 ### Fixed
 - Anchored `LspCompletionPopup` and `LspCompletionPreviewDrawer` directly to the editor cursor on Wayland/X11 and prevented premature dismissal during typing.
@@ -59,7 +63,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `Escape` dismissal for plugin popups and toasts, unified item-view `activated` handling, and made Quick Fix buttons keyboard-focusable.
 - Fixed HiDPI sizing in `LspCompletionPopup` and `CompletionDocFormatter`, restored visible `:focus` rings across refactor, Git, and reference manual dialogs, and added accessible names on `HtmlDocBrowser` and `ReferenceManualWidget`.
 - Fixed `WorkspaceEditTransaction` duplicate-target rejection and multi-file disk rollback, eliminated a `DetachablePaneHost` floating-window teardown leak, and pruned duplicate connections and destroyed hosts in `PaneLayoutController`.
-- Aligned `scripts/install.sh`, `scripts/uninstall_local.sh`, `scripts/update.sh`, and `scripts/build_deb.sh` with current sidecar library outputs and lite-build flags, fixed CMake `GRIDLOCK_ENABLE_SVG=OFF` configuration with installed `QtAdvancedStylesheets`, and gated disabled Lua, SQL, and SVG controls cleanly across menus, Command Palette, Preferences, and export toolbars.
+- Aligned `scripts/install.sh`, `scripts/uninstall_local.sh`, `scripts/update.sh`, and `scripts/build_deb.sh` with current sidecar library outputs and lite-build flags, fixed CMake `GRIDLOCK_ENABLE_SVG=OFF` configuration with installed `QtAdvancedStylesheets`, and hid disabled optional-library UI controls (Lua actions, SQL Docsets Preferences entry, SVG export buttons, and `qtermwidget6`-only terminal color-scheme presets) in minimal and lite builds.
+- Eliminated UI lag when expanding, collapsing, or resizing **Project Explorer** trees.
+- Unified active Git repository detection across **Preferences -> Git** (`.git/info/exclude`), **Init Repository**, and **Clone Repository** (warning on existing-repo or non-empty destinations).
+- Fixed **Call Stack** mode-bar clipping (`Single`, `Merged`, `Hide OMP`), column visibility (`#`, `Function`, `Location`, `Address`), and `Thread:` dropdown width at narrow dock sizes, and fixed **Window** menu active-pane tracking.
+- Embedded desktop and AppStream metadata in ARM64 AppImages to match x86_64 parity and synced Nix (`flake.nix`) packaging for `v0.18.0`.
 
 ### Testing & Reliability
 - Added headless unit, dialog smoke, and end-to-end tests for refactoring engines/dialogs/transactions, detachable panes, `init.lua`, Lua batch mode, CLI flags, OS-thread deadlock detection, soft word wrap, Git services/UI, file color highlighting, disabled-feature gating, and Lua `gl.git.*` / `gl.colors.*` bindings.
@@ -965,7 +973,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Vulkan CI Crash:** Completely purged lingering `QVulkanInstance` boilerplate from `src/main.cpp` that was causing `SIGABRT` compilation failures in environments lacking Vulkan headers.
 - **Test Suite Linker Errors:** Fixed a Meson dependency issue where `gridlock_lsp_tests` failed to link against the newly implemented `ConfigManager.cpp`.
 
-[Unreleased]: https://github.com/bnorthern42/GridLock/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/bnorthern42/GridLock/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/bnorthern42/GridLock/compare/v0.17.5...v0.18.0
+[0.17.5]: https://github.com/bnorthern42/GridLock/compare/v0.17.1...v0.17.5
 [0.14.0]: https://github.com/bnorthern42/GridLock/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/bnorthern42/GridLock/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/bnorthern42/GridLock/compare/v0.11.0...v0.12.0
