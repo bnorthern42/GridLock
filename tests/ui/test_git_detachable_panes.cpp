@@ -505,7 +505,9 @@ class TestGitDetachablePanes final : public QObject {
     ctorAct = findByObj(refactorMenu, QStringLiteral("refactorAction_generate_constructor"));
     QVERIFY(ctorAct && !ctorAct->isEnabled() && !ctorAct->toolTip().isEmpty());
 
-    // 3. Window menu triggers Pop Out / Float and Redock All Floating Panes cleanly.
+    // 3. Window menu tracks last-focused/active detachable pane even when focus shifts to menu bar
+    //    or central editor, and triggers Move / Pop Out / Redock All cleanly.
+    mw.setWorkspacePerspective(QStringLiteral("Debug"));
     mw.openMemoryView();
     QApplication::processEvents();
     auto* mv = mw.findChild<gridlock::ui::MemView*>();
@@ -513,11 +515,18 @@ class TestGitDetachablePanes final : public QObject {
     mv->setFocus();
     QApplication::processEvents();
 
+    // Shift focus away from MemView onto the menu bar (simulating clicking "Window").
+    if (QMenuBar* mb = mw.menuBar()) mb->setFocus();
+    QApplication::processEvents();
+
     emit windowMenu->aboutToShow();
     QAction* popOutAct = findByObj(windowMenu, QStringLiteral("actionWindowPopOutCurrentPane"));
     QAction* redockAllAct = findByObj(windowMenu, QStringLiteral("actionWindowRedockAllFloating"));
-    QVERIFY(popOutAct && redockAllAct);
+    QMenu* moveSub = windowMenu->findChild<QMenu*>(QStringLiteral("menuWindowMoveCurrentPane"));
+    QVERIFY(popOutAct && redockAllAct && moveSub);
     QVERIFY(popOutAct->isEnabled());
+    QAction* moveLeftAct = findByObj(moveSub, QStringLiteral("actionWindowMovePaneLeft"));
+    QVERIFY(moveLeftAct && moveLeftAct->isEnabled());
     QVERIFY(!redockAllAct->isEnabled() && !redockAllAct->toolTip().isEmpty());
 
     popOutAct->trigger();
@@ -530,6 +539,34 @@ class TestGitDetachablePanes final : public QObject {
     redockAllAct->trigger();
     QApplication::processEvents();
     QVERIFY(!mv->isPoppedOut());
+
+    // 4. Window -> Zen Mode toggles on/off cleanly and restores prior dock visibility.
+    auto* projDock = mw.findChild<QDockWidget*>(QStringLiteral("ProjectExplorerDock"));
+    QVERIFY(projDock != nullptr);
+    const bool projVisibleBeforeZen = projDock->isVisible();
+    emit windowMenu->aboutToShow();
+    QAction* zenAct = findByObj(windowMenu, QStringLiteral("actionWindowZenMode"));
+    QVERIFY(zenAct && zenAct->isCheckable() && !zenAct->isChecked());
+    zenAct->trigger();
+    QApplication::processEvents();
+    QVERIFY(!projDock->isVisible());
+
+    emit windowMenu->aboutToShow();
+    zenAct = findByObj(windowMenu, QStringLiteral("actionWindowZenMode"));
+    QVERIFY(zenAct && zenAct->isChecked());
+    zenAct->trigger();
+    QApplication::processEvents();
+    QCOMPARE(projDock->isVisible(), projVisibleBeforeZen);
+
+    // 5. Help -> Documentation (hpcdebug.com) has tooltips enabled and carries expected URL.
+    auto* helpMenu = mw.findChild<QMenu*>(QStringLiteral("menuHelp"));
+    QVERIFY(helpMenu != nullptr);
+    QVERIFY(helpMenu->toolTipsVisible());
+    QAction* docsAct = findByObj(helpMenu, QStringLiteral("actionHelpOnlineDocs"));
+    QVERIFY(docsAct != nullptr);
+    QVERIFY(docsAct->text().contains(QStringLiteral("hpcdebug.com")));
+    QVERIFY(docsAct->toolTip().contains(QStringLiteral("https://hpcdebug.com")));
+    QCOMPARE(docsAct->property("helpDocsUrl").toString(), QStringLiteral("https://hpcdebug.com"));
   }
 
   void testPreferencesGitAndRefactorPagesAndInfoExclude() {

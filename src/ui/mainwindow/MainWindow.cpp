@@ -72,6 +72,8 @@
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include <algorithm>
 #include <utility>
+#include <QDesktopServices>
+#include <QUrl>
 
 namespace gridlock {
 class PlainJaneTooltip : public QLabel {
@@ -762,9 +764,20 @@ void MainWindow::setupMenu() {
 
     setupWindowMenu(menuBar);
 
-    // Construct Help menu with Interactive Tutorials and About dialog.
+    // Construct Help menu with Documentation, Interactive Tutorials, and About dialog.
     QMenu* helpMenu = menuBar->addMenu(tr("&Help"));
     helpMenu->setObjectName(QStringLiteral("menuHelp"));
+    helpMenu->setToolTipsVisible(true);
+    QAction* onlineDocsAction = helpMenu->addAction(tr("&Documentation (hpcdebug.com)"));
+    onlineDocsAction->setObjectName(QStringLiteral("actionHelpOnlineDocs"));
+    const QString docsTip =
+        tr("Open the GridLock documentation at https://hpcdebug.com in your default web browser");
+    onlineDocsAction->setToolTip(docsTip);
+    onlineDocsAction->setStatusTip(docsTip);
+    onlineDocsAction->setProperty("helpDocsUrl", QStringLiteral("https://hpcdebug.com"));
+    connect(onlineDocsAction, &QAction::triggered, this, []() {
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://hpcdebug.com")));
+    });
     QAction* tutorialsAction = helpMenu->addAction(tr("&Interactive Tutorials..."), this, [this]() { (void)execTutorialDialog(); });
     tutorialsAction->setObjectName(QStringLiteral("actionInteractiveTutorials"));
     helpMenu->addSeparator();

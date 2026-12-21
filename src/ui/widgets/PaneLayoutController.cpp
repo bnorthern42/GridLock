@@ -5,6 +5,7 @@
 
 #include "PaneLayoutController.hpp"
 
+#include <QApplication>
 #include <QCoreApplication>
 #include <QDockWidget>
 #include <QMainWindow>
@@ -37,6 +38,14 @@ PaneLayoutController::PaneLayoutController(QMainWindow* mainWindow, QObject* par
   setObjectName(QStringLiteral("PaneLayoutController"));
   if (QCoreApplication* app = QCoreApplication::instance()) {
     app->setProperty(kAppPropertyKey, QVariant::fromValue<QObject*>(this));
+  }
+  if (auto* qapp = qobject_cast<QApplication*>(QCoreApplication::instance())) {
+    connect(qapp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) {
+      if (!now) return;
+      if (DetachablePaneHost* hit = hostForWidget(now)) {
+        m_lastFocusedHost = hit;
+      }
+    });
   }
 }
 
@@ -86,6 +95,9 @@ void PaneLayoutController::registerPane(DetachablePaneHost* host) {
           });
   disconnect(host, &QObject::destroyed, this, nullptr);
   connect(host, &QObject::destroyed, this, [this, id, host]() {
+    if (m_lastFocusedHost.data() == host) {
+      m_lastFocusedHost.clear();
+    }
     if (m_hosts.value(id).data() == host || m_hosts.value(id).isNull()) {
       m_hosts.remove(id);
       m_orderedIds.removeAll(id);
@@ -96,8 +108,40 @@ void PaneLayoutController::registerPane(DetachablePaneHost* host) {
 void PaneLayoutController::unregisterPane(const QString& paneId) {
   const QString clean = paneId.trimmed();
   if (clean.isEmpty()) return;
+  if (m_lastFocusedHost && m_hosts.value(clean).data() == m_lastFocusedHost.data()) {
+    m_lastFocusedHost.clear();
+  }
   m_hosts.remove(clean);
   m_orderedIds.removeAll(clean);
+}
+
+DetachablePaneHost* PaneLayoutController::hostForWidget(const QWidget* widget) const {
+  if (!widget) return nullptr;
+  for (const QString& id : m_orderedIds) {
+    DetachablePaneHost* host = m_hosts.value(id).data();
+    if (!host) continue;
+    if (const QWidget* content = host->contentWidget();
+        content && (widget == content || content->isAncestorOf(widget))) {
+      return host;
+    }
+    if (const QWidget* floatWin = host->floatingHostWidget();
+        floatWin && (widget == floatWin || floatWin->isAncestorOf(widget))) {
+      return host;
+    }
+    if (const QDockWidget* extDock = host->externalDockWidget();
+        extDock && (widget == extDock || extDock->isAncestorOf(widget))) {
+      return host;
+    }
+  }
+  return nullptr;
+}
+
+DetachablePaneHost* PaneLayoutController::lastFocusedPaneHost() const noexcept {
+  return m_lastFocusedHost.data();
+}
+
+void PaneLayoutController::setLastFocusedPaneHost(DetachablePaneHost* host) {
+  m_lastFocusedHost = host;
 }
 
 bool PaneLayoutController::hasRegisteredPane(const QString& paneId) const {

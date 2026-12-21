@@ -53,6 +53,15 @@ class PaneLayoutController final : public QObject {
   /** @brief Returns the registered host for @p paneId, or nullptr if unknown. */
   [[nodiscard]] DetachablePaneHost* paneHost(const QString& paneId);
 
+  /** @brief Returns the registered host owning @p widget (content, floating window, or dock), if any. */
+  [[nodiscard]] DetachablePaneHost* hostForWidget(const QWidget* widget) const;
+
+  /** @brief Returns the most recently focused registered DetachablePaneHost, or nullptr. */
+  [[nodiscard]] DetachablePaneHost* lastFocusedPaneHost() const noexcept;
+
+  /** @brief Records @p host as the most recently focused detachable pane. */
+  void setLastFocusedPaneHost(DetachablePaneHost* host);
+
   /** @brief Restores persisted locations for all currently registered panes. */
   void restorePersistedLocations();
 
@@ -78,6 +87,7 @@ class PaneLayoutController final : public QObject {
   bool m_initializedCallbacks = false;
   QStringList m_orderedIds;
   QHash<QString, QPointer<DetachablePaneHost>> m_hosts;
+  QPointer<DetachablePaneHost> m_lastFocusedHost;
 };
 
 using GitPaneLayoutController = PaneLayoutController;

@@ -27,8 +27,29 @@ namespace gridlock::ui {
 
 namespace {
 
-/** @brief Resolves the detachable pane host containing current keyboard focus or active floating window. */
-DetachablePaneHost* resolveFocusedPaneHost(MainWindow* mw) {
+bool isHostCurrentlyVisible(const DetachablePaneHost* host, const QTabWidget* bottomTabs) {
+  if (!host) return false;
+  if (host->isFloating()) {
+    return host->floatingHostWidget() && host->floatingHostWidget()->isVisible();
+  }
+  if (host->isManagedDock()) {
+    const QDockWidget* d = host->externalDockWidget();
+    return d && !d->isHidden();
+  }
+  if (const QDockWidget* ext = host->externalDockWidget();
+      ext && host->location() != host->homeArea()) {
+    return !ext->isHidden();
+  }
+  if (bottomTabs && !bottomTabs->isHidden()) {
+    return host->matchesTabWidgetPage(bottomTabs->currentWidget());
+  }
+  return host->contentWidget() && host->contentWidget()->isVisible();
+}
+
+/** @brief Resolves the active detachable pane host (focus -> floating -> last focused -> active tab -> visible dock). */
+DetachablePaneHost* resolveFocusedPaneHost(MainWindow* mw,
+                                           PaneLayoutController* controller,
+                                           QTabWidget* bottomTabs) {
   if (!mw) return nullptr;
   QWidget* focusW = QApplication::focusWidget();
   QWidget* activeWin = QApplication::activeWindow();
@@ -52,6 +73,12 @@ DetachablePaneHost* resolveFocusedPaneHost(MainWindow* mw) {
   };
 
   if (focusW) {
+    if (controller) {
+      if (DetachablePaneHost* hit = controller->hostForWidget(focusW)) {
+        controller->setLastFocusedPaneHost(hit);
+        return hit;
+      }
+    }
     for (DetachablePaneHost* host : hosts) {
       if (matchesWidget(host, focusW)) return host;
     }
@@ -60,6 +87,31 @@ DetachablePaneHost* resolveFocusedPaneHost(MainWindow* mw) {
     for (DetachablePaneHost* host : hosts) {
       if (host && host->floatingHostWidget() == activeWin) return host;
     }
+  }
+  // Clicking the Window menu steals focus onto QMenuBar; reuse the last focused pane if still open.
+  if (controller) {
+    if (DetachablePaneHost* lastHost = controller->lastFocusedPaneHost();
+        lastHost && isHostCurrentlyVisible(lastHost, bottomTabs)) {
+      return lastHost;
+    }
+  }
+  // Fall back to the currently active visible bottom tab's pane host.
+  if (bottomTabs && !bottomTabs->isHidden()) {
+    if (QWidget* curPage = bottomTabs->currentWidget()) {
+      for (DetachablePaneHost* host : hosts) {
+        if (host && !host->isManagedDock() && !host->isFloating() &&
+            host->matchesTabWidgetPage(curPage)) {
+          return host;
+        }
+      }
+    }
+  }
+  // Final fallback: first visible floating or docked detachable pane.
+  for (DetachablePaneHost* host : hosts) {
+    if (host && host->isFloating() && isHostCurrentlyVisible(host, bottomTabs)) return host;
+  }
+  for (DetachablePaneHost* host : hosts) {
+    if (host && isHostCurrentlyVisible(host, bottomTabs)) return host;
   }
   return nullptr;
 }
@@ -106,9 +158,10 @@ void MainWindow::setupWindowMenu(QMenuBar* menuBar) {
     windowMenu->clear();
     windowMenu->setToolTipsVisible(true);
 
-    DetachablePaneHost* focusedHost = resolveFocusedPaneHost(this);
+    DetachablePaneHost* focusedHost =
+        resolveFocusedPaneHost(this, m_gitPaneLayoutController, m_bottomTabs);
     const QPointer<DetachablePaneHost> hostGuard(focusedHost);
-    const QString noFocusTip = tr("Focus a detachable pane or tool window first.");
+    const QString noFocusTip = tr("No detachable pane or tool window is currently open.");
 
     // --- Section 1: Active Pane Placement ---
     QMenu* moveSub = windowMenu->addMenu(tr("Move Current Pane &To"));
@@ -206,6 +259,17 @@ void MainWindow::setupWindowMenu(QMenuBar* menuBar) {
     addPerspectiveAct(tr("B&inary Perspective"), QStringLiteral("actionWindowPerspectiveBinary"),
                       WorkspacePerspective::Binary,
                       tr("Switch to the disassembly, CFG, and decompiler layout."));
+
+    windowMenu->addSeparator();
+    QAction* zenAct = windowMenu->addAction(tr("&Zen Mode"));
+    zenAct->setObjectName(QStringLiteral("actionWindowZenMode"));
+    zenAct->setCheckable(true);
+    zenAct->setChecked(m_zenModeActive);
+    const QString zenTip =
+        tr("Toggle distraction-free Zen Mode to maximize the editor workspace (Ctrl+Alt+Z).");
+    zenAct->setToolTip(zenTip);
+    zenAct->setStatusTip(zenTip);
+    connect(zenAct, &QAction::triggered, this, &MainWindow::toggleZenMode);
 
     // --- Section 3: Layout & Tool Windows ---
     windowMenu->addSeparator();
