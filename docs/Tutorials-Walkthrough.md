@@ -64,7 +64,7 @@ Look at the top-left of the main toolbar (outlined in cyan above):
 
 ## Tutorial 1: Multi-Rank Inspection (`tutorial/inspection_demo.cpp`)
 
-### What This Program Does
+### Lab 1 Overview: Divergent Array Writes
 `tutorial/inspection_demo.cpp` initializes an array of 3 nested C++ structs (`DeeplyNested data[3]`) on every MPI rank. Each struct holds an integer `id`, a 5-element `double values[5]` array scaled by `(rank + 1)`, and an inner `coords` struct whose `x, y, z` floats intentionally differ between `Rank 0` and worker ranks (`Rank 1..N-1`).
 
 ### Source Code (`tutorial/inspection_demo.cpp`, lines 4-26)
@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
 }
 ```
 
-### Click-by-Click Walkthrough
+### Lab 1 Steps: Inspect Divergent Ranks
 1. In **`TARGET:`** on the top toolbar, select **`inspection_demo (MPI)`**, and set **`RANKS (-np):`** to **`4`**.
 2. **Left-click** the editor gutter at **line `25`** (the first `printf(...)` after the loop) so every rank pauses right after the `for` loop finishes filling `data`.
 3. Click **`▶ Run Target`**. Wait a moment for **`RANK 0`** through **`RANK 3`** in **`SERVER RACK`** to turn amber (**`BRK`**).
@@ -114,7 +114,7 @@ int main(int argc, char** argv) {
 
 ## Tutorial 2: Circular Send/Recv Deadlock (`tutorial/deadlock_ring.cpp`)
 
-### Why This Program Hangs
+### Lab 2 Cause: Circular Send Wait
 In `tutorial/deadlock_ring.cpp`, every rank tries to pass a 64 KB `std::vector<int>` (`16384 * 4` bytes) to its right neighbor (`next_rank`) using standard blocking `MPI_Send` **before** calling `MPI_Recv` from its left neighbor (`prev_rank`). Small MPI messages (or larger ones when an MPI implementation uses large internal eager buffers) can fit inside a library buffer and return immediately, hiding the bug. Once the payload exceeds the eager-to-rendezvous threshold, `MPI_Send` blocks until the receiver posts `MPI_Recv`. If the ring completes on your MPI stack without stalling, run the 2-rank synchronous-send variant `tutorial/deadlock_demo.c` (`MPI_Ssend` on lines `25` and `28`) for a deterministic hang.
 
 > [!TIP]
@@ -142,7 +142,7 @@ In `tutorial/deadlock_ring.cpp`, every rank tries to pass a 64 KB `std::vector<i
            rank, size, recv_buf[0], prev_rank);
 ```
 
-### Click-by-Click Walkthrough
+### Lab 2 Steps: Diagnose the Ring Deadlock
 1. Select **`deadlock_ring (MPI)`** in **`TARGET:`**, set **`RANKS (-np):`** to **`4`**, and clear any previous breakpoints.
 2. Click **`▶ Run Target`**. Notice the program never prints `"Received payload=..."` and never exits: all 4 ranks stay stuck.
 3. Click **`⏸ Pause Rank`** on the top toolbar to interrupt the hung processes and inspect where they are blocked.
@@ -173,7 +173,7 @@ In `tutorial/deadlock_ring.cpp`, every rank tries to pass a 64 KB `std::vector<i
 
 ## Tutorial 3: Collective Mismatch (`tutorial/collective_mismatch.cpp`)
 
-### Why This Program Hangs
+### Lab 3 Cause: Mismatched Collective Branch
 MPI collective routines (`MPI_Bcast`, `MPI_Barrier`, `MPI_Reduce`, `MPI_Allreduce`) require **every rank** in `MPI_COMM_WORLD` to call the same collective routine in the same order. In `tutorial/collective_mismatch.cpp`, an `if (rank % 2 == 0)` branch sends even ranks (`0, 2`) into `MPI_Bcast` on line 50 while odd ranks (`1, 3`) enter `MPI_Barrier` on line 60. Neither collective can complete while half of the communicator is inside a different collective operation.
 
 ### Source Code (`tutorial/collective_mismatch.cpp`, lines 46-61)
@@ -196,7 +196,7 @@ MPI collective routines (`MPI_Bcast`, `MPI_Barrier`, `MPI_Reduce`, `MPI_Allreduc
     }
 ```
 
-### Click-by-Click Walkthrough
+### Lab 3 Steps: Align Collectives Across Ranks
 1. Select **`collective_mismatch (MPI)`** in **`TARGET:`** and set **`RANKS (-np):`** to **`4`**.
 2. Click **`▶ Run Target`**, wait one second for the mismatch stall to occur, and click **`⏸ Pause Rank`**.
 3. Inspect the divergent call stacks across ranks:
@@ -214,7 +214,7 @@ MPI collective routines (`MPI_Bcast`, `MPI_Barrier`, `MPI_Reduce`, `MPI_Allreduc
 
 ## Tutorial 4: Ghost-Cell / Halo Drift (`tutorial/ghost_cell_drift.cpp`)
 
-### What Breaks in This Program
+### Lab 4 Cause: Propagating Halo Drift
 Not all MPI bugs hang; silent numerical corruption is often harder to catch. `tutorial/ghost_cell_drift.cpp` runs 5 timesteps of a 1D 3-point Jacobi heat-diffusion stencil across a periodic ring of ranks. Each rank exchanges its leftmost and rightmost values (`send_left`, `send_right`) with its neighbors via `MPI_Sendrecv`. On `step == 3`, `faulty_rank` (`Rank 2` when running 4+ ranks) overwrites `send_right` with an IEEE-754 quiet `NaN`, poisoning `Rank 3`'s `left_ghost` and spreading `nan` into neighboring stencil cells on the next timestep.
 
 ### Source Code (`tutorial/ghost_cell_drift.cpp`, lines 43-72)
@@ -251,7 +251,7 @@ Not all MPI bugs hang; silent numerical corruption is often harder to catch. `tu
     }
 ```
 
-### Click-by-Click Walkthrough
+### Lab 4 Steps: Trace Ghost-Cell NaN
 1. Select **`ghost_cell_drift (MPI)`** in **`TARGET:`** and set **`RANKS (-np):`** to **`4`** (press `Alt+1` or `Alt+2` first if you are still in the `BINARY` view).
 2. Skip the healthy iterations (`step = 0, 1, 2`) automatically using a conditional breakpoint:
    * **Right-click** the gutter next to **line `69`** (`stencil_center = domain[domain.size() / 2];`).
@@ -280,7 +280,7 @@ Not all MPI bugs hang; silent numerical corruption is often harder to catch. `tu
 
 ## Tutorial 5: Per-Rank Heap Memory Imbalance (`tutorial/heap_imbalance.cpp`)
 
-### What Breaks in This Program
+### Lab 5 Cause: Uneven Heap Allocations
 On HPC clusters, an Out-Of-Memory (`OOM`) kill on a single node often brings down an entire multi-node job because one rank allocated far more heap or stack memory than its peers. `tutorial/heap_imbalance.cpp` scales `heap_buffer` quadratically with `(rank + 1)^2` and recurses `2 + rank * 2` stack frames deep before hitting `MPI_Barrier`.
 
 ### Source Code (`tutorial/heap_imbalance.cpp`, lines 27-44 and 54-65)
@@ -319,7 +319,7 @@ double recurseWithStackFrame(int rank, int current_depth, int target_depth,
     MPI_Barrier(MPI_COMM_WORLD);
 ```
 
-### Click-by-Click Walkthrough
+### Lab 5 Steps: Profile Rank Heap Usage
 1. Select **`heap_imbalance (MPI)`** in **`TARGET:`** and set **`RANKS (-np):`** to **`8`** (so Rank 0 allocates `32 KB` while Rank 7 allocates `2,048 KB`, a 64x spread).
 2. **Left-click** the gutter at **line `41`** (`const double leaf_checksum = ...`) and click **`▶ Run Target`**.
 3. Compare stack depths and status-bar telemetry:
@@ -365,7 +365,7 @@ Point-to-point `MPI_Recv` matches incoming messages on three envelope fields: **
     }
 ```
 
-### Click-by-Click Walkthrough
+### Lab 6 Steps: Inspect Tag Mismatch Queues
 1. Select **`tag_mismatch_stall (MPI)`** in **`TARGET:`** and set **`RANKS (-np):`** to **`4`**.
 2. **Left-click** the gutter at **line `53`** (`MPI_Send`) and **line `61`** (`MPI_Recv`), then click **`▶ Run Target`**.
 3. Inspect both sides of the mismatched envelope:
@@ -380,7 +380,7 @@ Point-to-point `MPI_Recv` matches incoming messages on three envelope fields: **
 
 ## Tutorial 7: SIMD Vector & Struct Alignment Watch (`tutorial/simd_struct_watch.cpp`)
 
-### What This Program Demonstrates
+### Lab 7 Overview: Packed Structs and SIMD Lanes
 `tutorial/simd_struct_watch.cpp` defines a 16-byte-aligned binary packet (`struct alignas(16) SimdMatrixPacket`, 112 bytes total) with a 4-byte magic signature (`{0xCA, 0xFE, rank, world_size}`), a `uint32_t packet_id`, `uint64_t flags`, a `float matrix[4][4]`, and `double lane_Norms[4]`, then sums the matrix diagonal into `global_trace` via `MPI_Allreduce`. Use this lab to practice low-level register, struct-graph, and raw byte inspection.
 
 ### Source Code (`tutorial/simd_struct_watch.cpp`, lines 21-27 and 37-63)
@@ -422,7 +422,7 @@ struct alignas(16) SimdMatrixPacket {
     MPI_Allreduce(&local_trace, &global_trace, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 ```
 
-### Click-by-Click Walkthrough
+### Lab 7 Steps: Inspect SIMD and Alignment
 1. Select **`simd_struct_watch (MPI)`** in **`TARGET:`**, set **`RANKS (-np):`** to **`4`**, and **left-click** the gutter at **line `62`** (`MPI_Allreduce(...)`) and **line `64`** (`std::printf(...)`).
 2. Click **`▶ Run Target`** to pause at line `62` right after `packet` and `local_trace` are computed.
 
@@ -454,7 +454,7 @@ struct alignas(16) SimdMatrixPacket {
 
 ## Tutorial 8: C++ Exceptions, Syscalls, and Signal Catchpoints (`tutorial/catchpoint_exceptions.cpp`)
 
-### What This Program Demonstrates
+### Lab 8 Overview: Exceptions, Syscalls, and Signals
 `tutorial/catchpoint_exceptions.cpp` is a 4-rank MPI target designed to practice **`Debug -> Signals & Catchpoints...`** (`Ctrl+Alt+S`):
 * **Rank 0** calls `open("/dev/null", O_RDONLY)` (`openat` syscall), allocates a 4096-byte anonymous `mmap` scratch page, and sends itself `SIGUSR1` (`std::raise(SIGUSR1)`).
 * **Rank 1** throws and recovers locally from a benign `MeshBoundaryException` inside `validateHaloExchange()`.
@@ -503,7 +503,7 @@ void performCoordinatorSyscallAndSignalProbe(int rank) {
 }
 ```
 
-### Click-by-Click Walkthrough
+### Lab 8 Steps: Arm Catchpoints in GDB
 1. Open **`tutorial/catchpoint_exceptions.cpp`** (`File -> Open Source File` or `Ctrl+P` -> `catchpoint_exceptions.cpp`), set **`RANKS (-np):`** to **`4`**, and press **`Ctrl+B`** (`Tools -> Build Target`) if not yet compiled.
 2. Press **`Ctrl+Alt+S`** (or choose **`Debug -> Signals & Catchpoints...`**) to open `SignalCatchpointDialog`.
 
@@ -527,7 +527,7 @@ void performCoordinatorSyscallAndSignalProbe(int rank) {
 
 ## Tutorial 9: x86-64 Assembly, Registers & Stack Inspection (`tutorial/x86_64_asm_demo.s`)
 
-### What This Program Does
+### Lab 9 Overview: Standalone x86-64 Assembly
 `tutorial/x86_64_asm_demo.s` is a self-contained **x86-64 System V ABI** assembly program built with `-g -no-pie` so both DWARF source line numbers and ELF `.symtab` symbols are present. It defines global `.rodata`/`.data`/`.bss` symbols (`msg_banner`, `sample_vec = {10, 20, 30, 40}`, `sample_count = 4`, `scale_factor = 2`, `bias_offset = 5`, `expected_sum = 205`, and `accumulator`), sets up a 32-byte local stack frame (`[rsp + 0x00]`..`[rsp + 0x18]`), and passes arguments in `rdi`, `rsi`, `rdx`, and `rcx` to `weighted_accumulate`.
 
 Because `weighted_accumulate` initializes its loop index `r8` to `1` instead of `0` (line `117`: `mov r8, 1`), it skips `sample_vec[0] = 10` and stores `185` (`0xb9`) into `accumulator` instead of the expected `(10 + 20 + 30 + 40) * 2 + 5 = 205` (`0xcd`).
@@ -569,7 +569,7 @@ weighted_accumulate:
     jmp .Lloop_check
 ```
 
-### Click-by-Click Walkthrough
+### Lab 9 Steps: Step Registers and Stack
 1. **Launch or Single-File Build `.s` / `.S` Assembly Targets:**
    * Open **`Help -> Interactive Tutorials...`**, select **`x86-64 Assembly, Registers & Stack Inspection`**, and click **`Launch Tutorial`** (which injects breakpoints on lines `117`, `157`, and `164`, builds `x86_64_asm_demo.s` with `gcc -g -no-pie`, and starts a 1-rank session).
    * Alternatively, choose **`x86_64_asm_demo (x86-64 Assembly)`** from **`TARGET:`**, set **`RANKS (-np):`** to **`1`**, press **`Ctrl+B`** (`Build Target`), and click **`▶ Run Target`**. Any GNU `as` / GCC / Clang assembly errors or warnings appear as clickable rows in the **`Build`** tab.

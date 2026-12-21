@@ -1,5 +1,8 @@
 # GridLock Qt6 UX & UI Audit (`v0.15.0-stability-run`)
 
+> [!NOTE]
+> **Archived snapshot (`v0.15.0-stability-run`):** Retained as dated historical UI remediation evidence. For current layout, controls, and developer workflows, see [View Modes and Layout](View-Modes-and-Layout), [User Manual: UI and Debugging](User-Manual-UI-and-Debugging), and [Developer Architecture and Testing](Developer-Architecture-and-Testing).
+
 **Target Branch:** `v0.15.0-stability-run` (audit baseline commit: `1d6aed0`)
 **Scope:** `src/ui/` and `src/core/managers/Theme*.{hpp,cpp}` across MainWindow, Toolbars, StatusBar, Theme System, Editor, Gutter, Disassembly, Memory, MPI Rack, Explorer, Docks, Execution Control, MPI/OpenMP/Console Widgets, and all Dialogs.
 **Total Findings:** `116` UX/UI items (`54` P1 High Friction, `46` P2 Visual & Ergonomic Polish, `16` P3 Minor Consistency).

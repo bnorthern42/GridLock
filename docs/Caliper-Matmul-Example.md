@@ -176,12 +176,12 @@ CALI_CONFIG="runtime-report,spot(output=matmul.cali)" ./matmul_cali
 - Use the filter box in **Caliper Report** to focus on `compute_naive` or `compute_ikj`, or right-click any row to copy the region path or filter by region.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-report-serial-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-report-serial-light.png">
-  <img alt="Caliper Report dock comparing matmul_naive and matmul_ikj timings" src="screenshots/caliper-report-serial-dark.png">
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/caliper-report-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="screenshots/caliper-report-light.png">
+  <img alt="Caliper Report dock comparing matmul_naive and matmul_ikj timings" src="screenshots/caliper-report-dark.png">
 </picture>
 
-*Caliper Report comparing `matmul_naive` against `matmul_ikj` from a real `matmul.cali` capture.*
+*Caliper Report comparing `matmul_naive` against `matmul_ikj` from a real `matmul.cali` capture (reuses the same `matmul.cali` capture as [LLNL Caliper Integration](Caliper-Integration)).*
 
 Switch to the **Timeline & Flamegraph** tab to visualize the call-path hierarchy, inspect `event-trace` swimlanes, or click **Add Compare...** to compare `-O2` against `-O0` builds side by side:
 

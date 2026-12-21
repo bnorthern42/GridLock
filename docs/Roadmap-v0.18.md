@@ -1,5 +1,8 @@
 # GridLock v0.18.0 & v0.18.5 Roadmap
 
+> [!NOTE]
+> **Archived snapshot (release plan):** Retained as a dated milestone record for `v0.18.0` and `v0.18.5`. For current usage and contributor workflows, start at [Quickstart and Workflows](Quickstart-and-Workflows), [Installing and Building](Installation-and-Building), [Developer Architecture and Testing](Developer-Architecture-and-Testing), and [CHANGELOG.md](../CHANGELOG.md).
+
 GridLock **`v0.18.0`** is **released** on `master` with a multi-language refactoring and code manipulation framework, top-level `Refactor` and `Window` menus, `Git` and `Refactor` Preferences pages, unified detachable panes with Lua layout scripting, a full asynchronous Git workbench and top-level `VCS` menu, OS-thread deadlock/contention visibility, UI/UX and LSP completion polish, and a Bazel-powered CI and developer verification loop while keeping **CMake** first-class for users and **Meson** supported.
 
 **`v0.18.5`** is strictly a **maintenance and E2E test harness update**. **No major new IDE features are planned for `v0.18.5`.** Major feature work is deferred to `v0.19.0+`.

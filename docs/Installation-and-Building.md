@@ -73,19 +73,21 @@ To choose a profile, compiler, optional features, install directory, and paralle
 On memory-constrained systems such as a 6 GB ARM64 board, start with two parallel jobs. For manual builds, use `--jobs=2` with Bazel or `-j 2` with `cmake --build` or `meson compile`.
 
 <details>
-<summary><strong>Interactive installer walkthrough</strong></summary>
+<summary><strong>Interactive installer walkthrough (selected prompts)</strong></summary>
+
+These screenshots capture selected prompts from the interactive wizard; prompt counters (such as `2/4`) reflect the sub-step shown rather than the total number of captures below.
 
 **1. Select Install Profile / Preset (`Workstation Full`, `HPC Cluster`, `Headless / Minimal`)**
 
 ![GridLock installer step 1 profile selection](screenshots/installer-step1-profile.png)
 
-**2. Select Build System (`bazel` canonical, `cmake` supported, `meson` supported)**
+**2. Select Build System (`2/4` sub-prompt: `bazel` canonical, `cmake` supported, `meson` supported)**
 
-![GridLock installer step 2 build system selection with Bazel canonical](screenshots/installer-step2-build-system.png)
+![GridLock installer 2/4 build system selection prompt with Bazel canonical](screenshots/installer-step2-build-system.png)
 
-**3. Optional Feature Toggles (`Plugin Playground`, `qtermwidget`, `SQL`, `SVG`)**
+**3. Optional Feature Toggle Prompt (`Plugin Playground`; followed by separate prompts for `qtermwidget`, `SQL`, and `SVG`)**
 
-![GridLock installer step 3 optional feature toggles](screenshots/installer-step3-features.png)
+![GridLock installer Plugin Playground optional feature toggle prompt](screenshots/installer-step3-features.png)
 
 **4. Select C++23 Compiler Toolchain (`auto`, `g++`, `clang++`, `mpicxx`)**
 
@@ -170,7 +172,9 @@ git pull --ff-only
 
 ## Prebuilt packages
 
-To skip compilation, download **one** package from [GitHub Releases](https://github.com/bnorthern42/GridLock/releases). The examples use v0.18.0. Run `uname -m` to check your architecture.
+To skip compilation, download **one** package from [GitHub Releases](https://github.com/bnorthern42/GridLock/releases):
+
+*(The filenames below use `v0.18.0` as an example. Run `uname -m` to check your architecture.)*
 
 | Package | x86_64 | ARM64 (aarch64) |
 | --- | --- | --- |
@@ -298,7 +302,7 @@ QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors
 <details>
 <summary><strong>Bazel targets and CI configuration</strong></summary>
 
-Root `MODULE.bazel`, `BUILD.bazel`, `qt_moc.bzl`, and `.bazelrc` define GridLock's canonical Bzlmod build graph (`gridlock`, `libgridlock_pmpi.so`, `libgridlock_pthread.so`, `libgridlock_lua.so`, static `qtadvancedcss`, and 50 headless test targets). `.bazelrc` configures standard Fedora/Arch and Debian/Ubuntu Qt 6, LuaJIT, and OpenMPI search paths plus `QT_QPA_PLATFORM=offscreen` automatically.
+Root `MODULE.bazel`, `BUILD.bazel`, `qt_moc.bzl`, and `.bazelrc` define GridLock's canonical Bzlmod build graph (`gridlock`, `libgridlock_pmpi.so`, `libgridlock_pthread.so`, `libgridlock_lua.so`, static `qtadvancedcss`, and the headless test targets). `.bazelrc` configures standard Fedora/Arch and Debian/Ubuntu Qt 6, LuaJIT, and OpenMPI search paths plus `QT_QPA_PLATFORM=offscreen` automatically.
 
 ```bash
 # Fail-fast bounded-memory CI profile:

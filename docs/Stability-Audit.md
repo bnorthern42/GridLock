@@ -1,5 +1,8 @@
 # GridLock Stability & Code Quality Audit (`v0.10.0` - `v0.15.0-stability-run`)
 
+> [!NOTE]
+> **Archived snapshot (`v0.15.0-stability-run`):** Retained as dated historical remediation evidence. Rules and build metrics inside this log reflect that historical branch rather than current policy; see [Developer Architecture and Testing](Developer-Architecture-and-Testing) and [Quickstart and Workflows](Quickstart-and-Workflows) for current guidance.
+
 **Target Branch:** `v0.15.0-stability-run` (latest remediation commit: `0ebc342`)  
 **Scope:** `374` production C/C++ files changed since `v0.10.0` (`366` in-scope C++ files / `124,633` LOC across `src/` and `plugins/`, excluding `external/`, `tests/`, and `8` frozen C99 ABI headers under `include/gridlock/plugin_*.h`).  
 **Baseline Archives:** Prior `v0.10.0` baseline (`62 Completed | 1 Deferred`) is archived in [Stability-Audit-v0.10.0](audits/Stability-Audit-v0.10.0).

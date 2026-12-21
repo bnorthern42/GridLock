@@ -55,7 +55,7 @@ Every entity across an entire program must satisfy the **ODR**: non-inline funct
 
 Every C++17+ expression has a **type** (never a reference type) and belongs to one of three primary **value categories** partitioned by **identity** (has a stable memory address / glvalue) and **movability** (resources can be pilfered / rvalue):
 
-```
+```text
             expression
             /        \
        glvalue      rvalue

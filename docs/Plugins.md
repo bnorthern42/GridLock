@@ -55,23 +55,23 @@ GridLock uses a decentralized distribution model so teams and scientific computi
 To clone, build, verify, and install a plugin from source inside GridLock:
 
 1. Open **Edit -> Preferences** (or press `Ctrl+,`) and select **Plugins** in the left category tree.
-2. Switch to the **Install from Git** tab (`#pluginInstallTab`).
-3. Choose the source forge in **Git Host** (`#pluginGitHostCombo`):
+2. Switch to the **Install from Git** tab.
+3. Choose the source forge in **Git Host**:
    * **GitHub (`github.com`)**
    * **GitLab (`gitlab.com`)**
    * **Codeberg (`codeberg.org`)**
    * **Custom Git URL (`https://` / `git@`)**
-4. Enter the repository in **Git Host & Repository** (`#pluginGitRepoEdit`):
+4. Enter the repository in **Git Host & Repository**:
    * For **GitHub**, **GitLab**, or **Codeberg**, enter compact shorthand such as `bnorthern42/gridlock-stl-inspector` (or paste an explicit `github:`, `gitlab:`, `codeberg:`, `https://`, or `git@` URL, which GridLock honors regardless of the selected dropdown item).
    * For **Custom Git URL**, enter a complete HTTPS or SSH repository address such as `https://gitea.example.org/lab/mesh-inspector.git` or `git@gitea.example.org:lab/mesh-inspector.git`.
-5. *(Optional)* Enter a branch name, release tag, or commit hash in **Optional branch/tag...** (`#pluginGithubRefEdit`, for example `main` or `v1.2.0`). Leave it blank to build the repository's default branch.
-6. Select the target **Install Scope** (`#pluginInstallScopeCombo`):
+5. *(Optional)* Enter a branch name, release tag, or commit hash in **Optional branch/tag...** (for example `main` or `v1.2.0`). Leave it blank to build the repository's default branch.
+6. Select the target **Install Scope**:
    * **Global (`~/.config/gridlock/plugins`)**: Makes the plugin available across all projects for your user account.
-   * **This Workspace (`<workspace>/.gridlock/plugins`)**: Installs the plugin only for the currently open project folder and automatically records `SHA-256` trust approval for the built binary.
-7. Click **Install** (`#pluginCloneAndBuildBtn`, which toggles to **Cancel** while a build is active).
-   * GridLock clones the repository into an isolated temporary staging folder, detects the build system (`meson.build`, `CMakeLists.txt`, `Makefile`, or standalone C99/C++23 sources), compiles the plugin, and runs an isolated post-build conformance check (`PluginVerifier`) before installing the binary atomically.
-   * Live compiler output streams with semantic color highlighting: `#38bdf8` for `==>` pipeline stage headers, `#f59e0b` for compiler warnings, and `#ef4444` for compiler, linker, or conformance errors.
-8. When installation finishes, click **Hot-Reload Now** (`#pluginHotReloadBtn`) on the `#d97706` notification banner to activate the plugin immediately without closing your open workspace or active paused MPI debug session, or click **Restart GridLock Now** for a full application restart.
+   * **This Workspace (`<workspace>/.gridlock/plugins`)**: Installs the plugin only for the currently open project folder and records `SHA-256` trust approval for the built binary.
+7. Click **Install** (the button toggles to **Cancel** while a build is active).
+   * GridLock clones the repository into a temporary staging folder, detects the build system (`meson.build`, `CMakeLists.txt`, `Makefile`, or standalone C99/C++23 sources), compiles the plugin, and runs the conformance check (`PluginVerifier`, which executes the plugin initializer) before installing the binary.
+   * Live compiler output highlights stage headers, warnings, and errors semantically.
+8. When installation finishes, click **Hot-Reload Now** on the notification banner to activate the plugin without closing your workspace or active paused MPI debug session, or click **Restart GridLock Now** for a full restart.
 
 ---
 

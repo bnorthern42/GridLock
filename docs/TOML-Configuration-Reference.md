@@ -98,7 +98,7 @@ Created automatically on first launch (`ConfigManagerToml.cpp`). Reads up to `4 
 | `rainbow_brackets` | `boolean` | `true` | Enables nested Rainbow Brackets depth coloring in the source editor. |
 | `data_doc_highlighting` | `boolean` | `true` | Enables syntax highlighting for TOML, YAML, Markdown, and CSV/TSV files. |
 
-### `[appearance]`
+### Global `[appearance]`
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -118,7 +118,7 @@ Legacy/custom base color tokens seeded on first launch (`ConfigManagerToml.cpp`)
 | `[theme.assembly] register` | `string` | `"#ff7f50"` | Assembly register fallback highlight hex. |
 | `[theme.assembly] address` | `string` | `"#555555"` | Assembly address gutter fallback hex. |
 
-### `[ui]`
+### Global `[ui]`
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -143,7 +143,7 @@ Legacy/custom base color tokens seeded on first launch (`ConfigManagerToml.cpp`)
 | `font_family` | `string` | `"FiraCode Nerd Font"` | Monospace font family used by the embedded Terminal (`qtermwidget6` or fallback console). |
 | `font_size` | `integer` | `12` | Terminal font point size (`>= 1`). |
 
-### `[workspace]`
+### Global `[workspace]`
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -359,7 +359,7 @@ ASAN_OPTIONS = "detect_leaks=0"
 
 Persists active debugging state, breakpoints, watches, DWARF source-path remapping, and workspace-scoped visual/debugger overrides (`ConfigManagerWorkspace.cpp`, `ConfigManagerToml.cpp`, `SessionManager.cpp`).
 
-### `[workspace]`
+### Workspace `[workspace]`
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -398,7 +398,7 @@ Extended per-target breakpoint metadata array (falls back to `""` target key whe
 
 Maps each `"<target_executable>"` (or `"default"`) to a UTF-8 JSON string containing the serialized `EventPointRegistry` schema (`schema_version = 1`), preserving breakpoints, watchpoints, catchpoints, tracepoints, MPI events, paired timepoints (`TM-*`), and action pipelines across restarts. For human-editable TOML event-point presets, see Section 6.
 
-### `[appearance]`
+### Workspace `[appearance]`
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -413,7 +413,7 @@ Maps each `"<target_executable>"` (or `"default"`) to a UTF-8 JSON string contai
 | `default_disassembly_mode` | `string` | `"cfg"` | Default `DisassemblyView` mode: `"cfg"`, `"linear"`, or `"split"`. |
 | `[debugger.source_map]` | `table<string, string>` | `{}` | Ordered `"<build_prefix>" = "<local_prefix>"` DWARF path-substitution rules applied when opening files in the editor and broadcast to every GDB rank via `-gdb-set substitute-path`. |
 
-### `[ui]`
+### Workspace `[ui]`
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |

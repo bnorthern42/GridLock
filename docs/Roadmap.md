@@ -1,5 +1,8 @@
 # GridLock v0.17 Roadmap
 
+> [!NOTE]
+> **Archived snapshot (`v0.17`):** Retained as a dated historical record. For current product usage, start at [Quickstart and Workflows](Quickstart-and-Workflows), [Installing and Building](Installation-and-Building), and [CHANGELOG.md](../CHANGELOG.md). For contributor workflows, see [Developer Architecture and Testing](Developer-Architecture-and-Testing).
+
 GridLock **`v0.17`** focuses on internal memory-layout hardening, C99 Plugin ABI `v2.0` / PMPI SHM `v5` alignment optimization, unified vector iconography, and non-AI code-editing ergonomics for C, C++, and Fortran workflows.
 
 > For the released `v0.18.0` milestone and the `v0.18.5` E2E test harness plan (no major new features), see [v0.18.0 & v0.18.5 Roadmap](Roadmap-v0.18). For released features through **`v0.16.0`**, see [CHANGELOG.md](../CHANGELOG.md) and [hpcdebug.com](https://hpcdebug.com).

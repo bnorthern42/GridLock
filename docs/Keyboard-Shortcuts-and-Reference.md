@@ -85,30 +85,28 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Alt+Up` / `Alt+Down` | **Expand / Shrink Selection** along enclosing Tree-sitter AST nodes | `EditorController` / `Edit` menu |
 | `Ctrl+D` / `Alt+Click` | **Add Next Occurrence** / Add arbitrary secondary cursor (`SelectionSet`) | `EditorController` / `Edit` menu |
 | `Shift+Alt+Drag` / `Ctrl+Shift+Alt+Up/Down` | **Column / Rectangular Box Selection** across aligned UTF-8 columns (`O(P+K)` batch edits) | `EditorController` |
-| `i`/`I`/`a`/`A`/`o`/`O`, `v`/`V`/`Ctrl+V`, `Esc`/`Ctrl+[` *(when `editor.vim_mode = true`)* | **Vim Modal Editing (`VimInputHandler`)** - `Normal`, `Insert`, `Visual`, `VisualLine`, and `VisualBlock` modes with block cursor, bottom-right status pill (`-- NORMAL --`, pending keys), counted UTF-8 motions (`[count]h/j/k/l`, `w/W/b/B/e/E`, `0/^/$`, `gg/[count]G`, `{/}`, `%`, `f/F/t/T/;/,`), `*`/`#`, and `/` / `?` / `n` / `N` search (`F5`/`F10`/`F11`/`Shift+F11` pass through) | `Preferences -> Editing` / `.gridlock.toml` |
-| `["reg][count1][op][count2][motion / textobj]` *(when `editor.vim_mode = true`)* | **Vim Composable Operators, Registers & AST Text Objects** - Atomic `EditHistory` transactions (`d`, `c`, `y`, `>`, `<`, `gU`, `gu`, `g~`, doubled linewise `dd`/`cc`/`yy`/`>>`/`<<`, plus `x`, `X`, `s`, `S`, `D`, `C`, `Y`, `J`, `r<ch>`, `~`, `u`, `Ctrl+R`), characterwise/linewise `p`/`P` across `""`, `"0`, `"a`–`"z`/`"A`–`"Z`, `"+`/`"*` clipboard, balanced `iw/aw`, `iW/aW`, `i"/a"`, `i'/a'`, `` i`/`a` ``, `i(/a(`, `i[/a[`, `i{/a{`, `i</a<`, and `TreeSitterService` AST text objects `if/af` (function), `ic/ac` (class/struct), and `il/al` (loop) | [Vim Modal Editing](Vim-Modal-Editing) |
-| `.`, `q<reg>...q`, `@<reg>` / `@@`, `Ctrl+V` `I`/`A`/`c`/`d`, `:` *(when `editor.vim_mode = true`)* | **Vim Dot-Repeat, Macros, Folds, Visual Block & `:ex` Bar** - `[count].` repeat, `q`/`@`/`@@` macros, `za`/`zo`/`zc`/`zM`/`zR` code folding, `]c`/`[c` Git hunk jumps, `Ctrl+V` rectangular multi-cursor `I`/`A`/`c`/`d`/`y`, and inline `:` Ex bar (`:w`, `:q`, `:q!`, `:wq`, `:vsp`, `:sp`, `:only`, `:A`, `:AV`, `:AS`, `:Format`, `:<line>`, `:[%]s/pat/rep/g`, `:noh`, `:set vim`/`novim`) | `VimInputHandler` / `VimExCommandBar` |
-| `<leader> ...`, `Ctrl+K ...` | **Multi-Stroke `What-Key` Chord Dispatcher (`WhatKeyPopup`)** - `<leader> d` (`+Debug`), `<leader> m` (`+MPI`), `<leader> c` (`+Code`), `<leader> s` (`+Snippets`), `<leader> w` (`+Window`), `Ctrl+K Ctrl+F` (Format Selection), plus custom Lua/C99 plugin chords | `KeyChordDispatcher` / [Snippets Guide](Snippets) |
-| `Ctrl+Space` / `Ctrl+Q` *(in completion)* / `F12` | Trigger `clangd` / `fortls` / snippet completion popup (`LspCompletionPopup`), toggle side-by-side preview drawer, or Go to Definition | `SourceCodeView` |
-| `Tab` / `Shift+Tab` *(in active snippet)* | Advance / step backward across `$1..$N` and `$0` snippet tab-stops (`Esc` exits `SnippetSession`) | `SnippetEngine` / [Snippets Guide](Snippets) |
-| `Alt+Enter` / Vim `ga` | Open **LSP Code Actions & Quick Fixes** (`LspCodeActionPopup`) at cursor (`clangd` & `fortls`) | `SourceCodeView` / `CodeDiagnosticsPanel` |
-| `Ctrl+Shift+I` / `Ctrl+K Ctrl+F` | **Format Document** / **Format Selection** asynchronously via `clang-format` (C/C++) or `fprettify` (Fortran) in 1 undo step | `CodeFormatterService` |
-| `Alt+B` / `Alt+G` / `]c` / `[c` | **Show / Hide Git Blame** left-edge gutter column (synced across splits) / **Show Hunk Diff & Revert Popover** / Jump Next or Previous Git Hunk | `GitGutterWorker` / `Git` Context Menu |
-| `Ctrl+MouseWheel` | Zoom editor font size (`6pt .. 72pt`) | `SourceCodeView` |
-| Rebindable (`Keybindings`) | Toggle `CodeMinimap` visibility in `SourceCodeView` | `Preferences -> Editing / Keybindings` |
-| `Ctrl+LeftClick` or `DoubleClick` | Pin identifier to `WATCH` (`DifferentialGrid`) dock | `SourceCodeView` |
-| `F2` | Rename selected file or folder (or refactor-rename symbol in editor) | `Project / Files` / `SourceCodeView` |
-| `F9` / Left-Click Gutter | Toggle standard All-Ranks breakpoint (`●`) at cursor or clicked line | `SourceCodeView` |
-| Right-Click Gutter | Open line-anchored `ConditionalBreakpointDialog` popover | `SourceCodeView` |
-| `Shift+Right-Click` Gutter | Open quick gutter menu (`Disable`/`Enable`, `Temporary tbreak`, `Run to Cursor`, `Jump`) | `SourceCodeView` |
-| Uncheck **`Enabled`** (popover) | Non-destructively disable breakpoint (`-break-disable`) as hollow gutter ring | Preserves condition, ignore count, rank filter, and commands |
-| **`Remove Breakpoint (F9)`** | Permanently delete breakpoint | `ConditionalBreakpointDialog` |
-| **`Temporary (one-shot tbreak)`** | Insert one-shot breakpoint (`-break-insert -t`), dashed ring + `T` badge | Auto-clears on hit (`=breakpoint-deleted`) |
-| **`Logpoint:`** (popover / `Add Logpoint...`) | Install zero-recompile non-stopping tracepoint/logpoint (hollow diamond badge) | Evaluates `{expr}` across ranks & auto-continues (`-exec-continue`) |
-| `Debug -> Add Function Breakpoint...` | Install symbolic or `<PENDING>` shared-library function breakpoint (`-break-insert -f <symbol>`) | Also via `Breakpoints` dock **`Add Function Breakpoint`** |
-| `Debug -> Break on Function Regex (rbreak)...` | Match functions by regex via `rbreak <pattern>` | Also via Search Everywhere `> rbreak` |
-| **`GDB Commands on Hit`** (popover) | Attach multi-line `commands ... end` script via `-break-commands <id>` | Cleared when left empty |
-| **`Execution Control Center...`** (popover) | Open and raise `ExecutionControlDock` (`Ctrl+Shift+B`) pre-focused on the selected breakpoint | Commits staged quick popover edits first |
+| `i`/`I`/`a`/`A`/`o`/`O`, `v`/`V`/`Ctrl+V`, `:` *(Vim mode)* | Vim modal editing, operators, macros, folds, and Ex commands (`F5`/`F10`/`F11`/`Shift+F11` pass through) | [Vim Modal Editing](Vim-Modal-Editing) |
+| `<leader> ...`, `Ctrl+K ...` | Open **What-Key** chord popup (`+Debug`, `+MPI`, `+Code`, `+Snippets`, `+Window`, plus custom chords) | [Snippets](Snippets) |
+| `Ctrl+Space` / `Ctrl+Q` / `F12` | Open completion popup, toggle preview drawer, or jump to definition | `clangd` / `fortls` / snippets |
+| `Tab` / `Shift+Tab` *(in active snippet)* | Move forward / backward through snippet tab-stops (`Esc` exits) | [Snippets](Snippets) |
+| `Alt+Enter` / Vim `ga` | Open **Code Actions & Quick Fixes** at cursor | `clangd` / `fortls` |
+| `Ctrl+Shift+I` / `Ctrl+K Ctrl+F` | Format document / selection in one undo step | `clang-format` / `fprettify` |
+| `Alt+B` / `Alt+G` / `]c` / `[c` | Toggle **Git Blame** gutter / open hunk diff & revert popover / jump next or previous hunk | Right-click **Git** menu |
+| `Ctrl+MouseWheel` | Zoom editor font size (`6pt .. 72pt`) | Editor |
+| Rebindable | Toggle code minimap visibility | **Edit -> Preferences -> Keybindings** |
+| `Ctrl+LeftClick` or `DoubleClick` | Pin identifier to **Watch** grid | Editor |
+| `F2` | Rename file/folder or refactor-rename symbol | File Explorer / Editor |
+| `F9` / Left-Click Gutter | Toggle breakpoint at cursor or clicked line | Editor |
+| Right-Click Gutter | Open **Conditional Breakpoint** popover | Editor |
+| `Shift+Right-Click` Gutter | Open quick gutter menu (Disable/Enable, Temporary, Run to Cursor, Jump) | Editor |
+| Uncheck **Enabled** (popover) | Disable breakpoint without losing its condition, rank filter, or ignore count | Gutter shows hollow ring |
+| **Remove Breakpoint (F9)** | Delete breakpoint | **Conditional Breakpoint** popover |
+| **Temporary (one-shot tbreak)** | Break once, then auto-remove on hit | Dashed ring with `T` badge |
+| **Logpoint** (popover / **Add Logpoint...**) | Log `{expr}` across hitting ranks and auto-continue without stopping | Hollow diamond badge |
+| **Debug -> Add Function Breakpoint...** | Break on a symbol or pending shared-library function | Also in **Breakpoints** dock |
+| **Debug -> Break on Function Regex (rbreak)...** | Break on functions matching a regex pattern | Also via Search Everywhere `> rbreak` |
+| **GDB Commands on Hit** (popover) | Run multi-line GDB commands when hit (clear box to remove) | **Conditional Breakpoint** popover |
+| **Execution Control Center...** (popover) | Open **Execution Control Center** (`Ctrl+Shift+B`) focused on this breakpoint | Commits staged popover edits |
 
 ---
 

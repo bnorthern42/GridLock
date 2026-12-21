@@ -220,7 +220,7 @@ extern "C" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_i
 
 ---
 
-## 5. Build Recipes (Meson, CMake & Make with `plugin.map`)
+## 5. Build Recipes (Meson & CMake with `plugin.map`)
 
 Include `plugin.map` (see [C99 ABI v2.0 Reference](Plugin-C99-ABI#symbol-hiding-linker-version-script-pluginmap)) so C++ inline/template statics never emit `STB_GNU_UNIQUE` symbols that prevent live hot-reloading.
 

@@ -51,7 +51,10 @@ end
 
 ---
 
-## 3. Runnable Debugger Examples
+## 3. Debugger Example Templates
+
+> [!NOTE]
+> These snippets are **templates**, not bundled tutorial fixtures. Replace `solver.cpp:84` and `residual_norm` with a real file, line number, and variable from your target (for example, a stop in `tutorial/ghost_cell_drift.cpp`). Example 2 reads the x86-64 register `"rsp"`; substitute `"sp"` on AArch64 or `"esp"` on 32-bit x86.
 
 ### Example 1: Zero-Recompile MPI Tracepoint Streaming (`add_breakpoint` + `eval`)
 
