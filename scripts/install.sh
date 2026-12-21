@@ -193,7 +193,7 @@ apply_preset_defaults() {
             PRESET="hpc"
             MODE="full"
             BACKEND="spack"
-            FEAT_TERMINAL="auto"
+            FEAT_TERMINAL="disabled"
             FEAT_SQL="auto"
             FEAT_SVG="auto"
             FEAT_CAPSTONE="auto"
@@ -405,14 +405,14 @@ resolve_build_system() {
 
     case "${BUILD_SYSTEM}" in
         auto)
-            if [[ "${has_meson}" -eq 1 ]]; then
-                BUILD_SYSTEM="meson"
+            if [[ "${has_bazel}" -eq 1 ]]; then
+                BUILD_SYSTEM="bazel"
             elif [[ "${has_cmake}" -eq 1 ]]; then
                 BUILD_SYSTEM="cmake"
-            elif [[ "${has_bazel}" -eq 1 ]]; then
-                BUILD_SYSTEM="bazel"
+            elif [[ "${has_meson}" -eq 1 ]]; then
+                BUILD_SYSTEM="meson"
             else
-                echo "ERROR: Neither meson.build, CMakeLists.txt, nor BUILD.bazel found in ${ROOT_DIR}." >&2
+                echo "ERROR: Neither BUILD.bazel, CMakeLists.txt, nor meson.build found in ${ROOT_DIR}." >&2
                 exit 1
             fi
             ;;
@@ -1003,19 +1003,22 @@ run_interactive_wizard() {
     command -v meson >/dev/null 2>&1 && meson_avail="available"
     command -v cmake >/dev/null 2>&1 && cmake_avail="available"
     (command -v bazelisk >/dev/null 2>&1 || command -v bazel >/dev/null 2>&1) && bazel_avail="available"
-    local bs_options=("meson (canonical - meson.build, tool: ${meson_avail})")
-    if [[ -f "${ROOT_DIR}/CMakeLists.txt" ]]; then
-        bs_options+=("cmake (optional - CMakeLists.txt, tool: ${cmake_avail})")
-    fi
+    local bs_options=()
     if [[ -f "${ROOT_DIR}/BUILD.bazel" ]]; then
-        bs_options+=("bazel (optional - BUILD.bazel, tool: ${bazel_avail})")
+        bs_options+=("bazel (canonical - BUILD.bazel, tool: ${bazel_avail})")
+    fi
+    if [[ -f "${ROOT_DIR}/CMakeLists.txt" ]]; then
+        bs_options+=("cmake (supported - CMakeLists.txt, tool: ${cmake_avail})")
+    fi
+    if [[ -f "${ROOT_DIR}/meson.build" ]]; then
+        bs_options+=("meson (supported - meson.build, tool: ${meson_avail})")
     fi
     local bs_choice
     bs_choice="$(tui_choose "${tui}" "2/4 Select Build System:" "${bs_options[0]}" "${bs_options[@]}")" || exit 1
     case "${bs_choice}" in
         cmake*) BUILD_SYSTEM="cmake" ;;
-        bazel*) BUILD_SYSTEM="bazel" ;;
-        *)      BUILD_SYSTEM="meson" ;;
+        meson*) BUILD_SYSTEM="meson" ;;
+        *)      BUILD_SYSTEM="bazel" ;;
     esac
 
     # Step 3: Feature Toggles
