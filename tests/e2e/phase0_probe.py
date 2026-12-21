@@ -168,34 +168,52 @@ def send_verified_key(env: dict[str, str], target_pid: int, key_spec: str) -> No
     )
 
 
-def probe_atspi_tree(app_name_substr: str = "gridlock") -> dict[str, object]:
-    summary: dict[str, object] = {
-        "observable_apps": [],
-        "matched_app": False,
-        "child_roles": [],
-        "editor_text_observable": False,
-    }
-    try:
-        import gi
-        gi.require_version("Atspi", "2.0")
-        from gi.repository import Atspi
-
-        desktop = Atspi.get_desktop(0)
-        for i in range(desktop.get_child_count()):
-            app = desktop.get_child_at_index(i)
-            if not app:
-                continue
-            name = app.get_name() or ""
-            summary["observable_apps"].append(name)
-            if app_name_substr.lower() in name.lower():
-                summary["matched_app"] = True
-                for j in range(min(app.get_child_count(), 20)):
-                    child = app.get_child_at_index(j)
-                    if child:
-                        summary["child_roles"].append(f"{child.get_role_name()}:{child.get_name()}")
-    except Exception as exc:
-        summary["error"] = str(exc)
-    return summary
+def probe_atspi_tree(env: dict[str, str], app_name_substr: str = "gridlock") -> str:
+    script = (
+        "import json, gi\n"
+        "gi.require_version('Atspi', '2.0')\n"
+        "from gi.repository import Atspi\n"
+        "out = {'observable_apps': [], 'matched_app': False, 'windows': [], 'menus': [], 'editor_text_observable': False}\n"
+        "desktop = Atspi.get_desktop(0)\n"
+        "for i in range(desktop.get_child_count()):\n"
+        "    app = desktop.get_child_at_index(i)\n"
+        "    if not app:\n"
+        "        continue\n"
+        "    name = app.get_name() or ''\n"
+        "    out['observable_apps'].append(name)\n"
+        "    if %r in name.lower():\n"
+        "        out['matched_app'] = True\n"
+        "        def walk(node, depth=0):\n"
+        "            if depth > 4 or not node:\n"
+        "                return\n"
+        "            role = node.get_role_name() or ''\n"
+        "            nname = node.get_name() or ''\n"
+        "            if role in ('frame', 'dialog'):\n"
+        "                out['windows'].append(f'{role}:{nname}')\n"
+        "            elif role == 'menu' and len(out['menus']) < 12:\n"
+        "                out['menus'].append(nname)\n"
+        "            if role in ('text', 'document frame', 'editbar'):\n"
+        "                try:\n"
+        "                    t = node.get_text_iface()\n"
+        "                    if t and t.get_character_count() > 0:\n"
+        "                        txt = t.get_text(0, min(64, t.get_character_count()))\n"
+        "                        if 'GRIDLOCK_E2E_PHASE0_SENTINEL' in txt:\n"
+        "                            out['editor_text_observable'] = True\n"
+        "                except Exception:\n"
+        "                    pass\n"
+        "            for k in range(min(node.get_child_count(), 32)):\n"
+        "                walk(node.get_child_at_index(k), depth + 1)\n"
+        "        walk(app, 0)\n"
+        "print(json.dumps(out))\n"
+    ) % app_name_substr.lower()
+    res = subprocess.run(
+        [sys.executable, "-c", script],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT_PROBE_S,
+    )
+    return res.stdout.strip() or res.stderr.strip()
 
 
 def run_phase0_smoke(
@@ -214,6 +232,8 @@ def run_phase0_smoke(
     case_start = time.monotonic()
     xvfb_proc: subprocess.Popen[bytes] | None = None
     wm_proc: subprocess.Popen[bytes] | None = None
+    dbus_proc: subprocess.Popen[bytes] | None = None
+    atspi_proc: subprocess.Popen[bytes] | None = None
     app_proc: subprocess.Popen[bytes] | None = None
 
     with tempfile.TemporaryDirectory(prefix="gridlock_e2e_phase0_") as sandbox_str:
@@ -223,7 +243,13 @@ def run_phase0_smoke(
         shutil.copy2(fixture, work_file)
 
         env = os.environ.copy()
-        for var in ("WAYLAND_DISPLAY", "GRIDLOCK_TEST_CONFIG_DIR", "GRIDLOCK_CONFIG_DIR"):
+        for var in (
+            "WAYLAND_DISPLAY",
+            "GRIDLOCK_TEST_CONFIG_DIR",
+            "GRIDLOCK_CONFIG_DIR",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "AT_SPI_BUS_ADDRESS",
+        ):
             env.pop(var, None)
         env["HOME"] = str(sandbox / "home")
         env["XDG_CONFIG_HOME"] = str(sandbox / "config")
@@ -259,16 +285,38 @@ def run_phase0_smoke(
             )
             time.sleep(0.5)
 
+            # Start an isolated private D-Bus session bus + AT-SPI bus launcher so neither
+            # GridLock nor AT-SPI inspection touches the host desktop session.
+            dbus_bin = shutil.which("dbus-daemon")
+            if dbus_bin:
+                dbus_proc = subprocess.Popen(
+                    [dbus_bin, "--session", "--nofork", "--print-address=1"],
+                    env=env,
+                    start_new_session=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                )
+                assert dbus_proc.stdout is not None
+                bus_addr = dbus_proc.stdout.readline().decode("utf-8", errors="replace").strip()
+                if bus_addr:
+                    env["DBUS_SESSION_BUS_ADDRESS"] = bus_addr
+                atspi_launcher = Path("/usr/libexec/at-spi-bus-launcher")
+                if atspi_launcher.is_file():
+                    atspi_proc = subprocess.Popen(
+                        [str(atspi_launcher), "--launch-immediately"],
+                        env=env,
+                        start_new_session=True,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    time.sleep(0.4)
+
             # Launch unchanged candidate binary with isolated config and positional fixture file.
+            app_cmd = [str(candidate), "--config-dir", env["XDG_CONFIG_HOME"], str(work_file)]
+            if "DBUS_SESSION_BUS_ADDRESS" not in env:
+                app_cmd = [prereqs["dbus-run-session"], "--", *app_cmd]
             app_proc = subprocess.Popen(
-                [
-                    prereqs["dbus-run-session"],
-                    "--",
-                    str(candidate),
-                    "--config-dir",
-                    env["XDG_CONFIG_HOME"],
-                    str(work_file),
-                ],
+                app_cmd,
                 env=env,
                 start_new_session=True,
                 stdout=subprocess.DEVNULL,
@@ -310,23 +358,28 @@ def run_phase0_smoke(
                 timeout=TIMEOUT_STEP_S,
                 check=True,
             )
-            time.sleep(0.4)
+            time.sleep(0.5)
 
-            # Record AT-SPI tree visibility.
-            atspi_info = probe_atspi_tree("gridlock")
+            # Record isolated AT-SPI tree visibility.
+            atspi_info = probe_atspi_tree(env, "gridlock")
             print(f"AT-SPI probe: {atspi_info}")
 
-            # Move cursor to line 2 (Down from line 1), toggle comment (Ctrl+/), save (Ctrl+S).
-            send_verified_key(env, gridlock_pid, "Down")
+            # Jump deterministically to line 2 via Edit -> Go to Line... (Ctrl+L, 2, Return),
+            # then toggle comment (Ctrl+/) and save via File -> Save Source File (Ctrl+S).
+            send_verified_key(env, gridlock_pid, "ctrl+l")
+            time.sleep(0.3)
+            send_verified_key(env, gridlock_pid, "2")
             time.sleep(0.15)
+            send_verified_key(env, gridlock_pid, "Return")
+            time.sleep(0.3)
             send_verified_key(env, gridlock_pid, "ctrl+slash")
-            time.sleep(0.25)
+            time.sleep(0.3)
             send_verified_key(env, gridlock_pid, "ctrl+s")
-            time.sleep(0.4)
+            time.sleep(0.45)
 
             # Close cleanly via Ctrl+Q + Return (confirms #exitConfirmDialog Yes default button).
             send_verified_key(env, gridlock_pid, "ctrl+q")
-            time.sleep(0.35)
+            time.sleep(0.4)
             subprocess.run(["xdotool", "key", "--clearmodifiers", "Return"], env=env, timeout=TIMEOUT_STEP_S)
 
             exit_code = app_proc.wait(timeout=TIMEOUT_CLEANUP_S)
@@ -342,6 +395,8 @@ def run_phase0_smoke(
             return 0 if ok else 1
         finally:
             terminate_pgroup(app_proc, "gridlock")
+            terminate_pgroup(atspi_proc, "at-spi-bus-launcher")
+            terminate_pgroup(dbus_proc, "dbus-daemon")
             terminate_pgroup(wm_proc, "window_manager")
             terminate_pgroup(xvfb_proc, "Xvfb")
 

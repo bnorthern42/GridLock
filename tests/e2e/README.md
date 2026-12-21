@@ -27,6 +27,12 @@ This directory contains the Phase 0 feasibility probe, independently authored fi
 - `EditorViewport` (`src/ui/editor/EditorViewport.cpp`) is a custom-painted `QWidget` (`QPainter` over `PieceTable` / `TextLayoutCache`) without a `QAccessibleTextInterface` implementation.
 - External AT-SPI clients (`pyatspi`, `gi.repository.Atspi`) **cannot** inspect document buffer text directly from `EditorViewport`; independent on-disk whole-file byte comparison after UI Save is required.
 - `SourceCodeView` / `EditorViewport` do not currently assign custom `setAccessibleName(...)` labels (only popover buttons such as `GitGutterPopovers` and `LspSignaturePopup` do).
+- In a bare isolated `Xvfb` + `dbus-daemon` + `at-spi-bus-launcher` session without full desktop session `org.a11y.Bus` activation, `Atspi.get_desktop(0)` reported `observable_apps: []` (`matched_app: false`, `editor_text_observable: false`), reinforcing that window/PID verification via `xdotool` plus independent on-disk byte verification is the required Phase 0 oracle.
+
+## 4. Verified Live Phase 0 Results
+- **Positive smoke run (`comment_commented.cpp`):** `PASS` (exit `0`, `82` bytes, `sha256=a15d3096bcbd786fa8ff15a7b7c827395746dad3872df53da7bd83e6abcc8756`) using `Edit -> Go to Line...` (`Ctrl+L`, `2`, `Return`), `Edit -> Toggle Comment` (`Ctrl+/`), `File -> Save Source File` (`Ctrl+S`), and `File -> Exit` (`Ctrl+Q`, `Return`).
+- **Negative control run (`comment_negative_wrong.cpp`):** `FAIL` as expected (exit `1`, rejected deliberate byte mismatch `42` vs `43`).
+- **Teardown:** Zero leaked `Xvfb`, `openbox`, `dbus-daemon`, `at-spi-bus-launcher`, or `gridlock` processes.
 
 ## 4. Host Prerequisites & Commands
 Required for the private X11 (`xcb`) desktop smoke run:
