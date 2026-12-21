@@ -413,7 +413,7 @@ if (rc != MPI_SUCCESS) {
 | **Single-Rank Stepping Across Collectives** | Stepping only `Rank 0` over `MPI_Allreduce` hangs because `Ranks 1..P-1` remain paused in GDB. | Switch the toolbar **Execution Scope** combo (`All Ranks` vs. `Rank N` / `Stopped`), or let GridLock's collective-resume guard warn before single-rank stepping into an active collective. |
 
 > [!TIP]
-> **Attaching to Live MPI & Slurm Jobs:** Press **`Ctrl+Alt+P`** (`Debug -> Attach to Process...`) to discover running local `mpirun` / `srun` rank trees via `/proc` (remember `sudo sysctl -w kernel.yama.ptrace_scope=0` on Ubuntu/Fedora workstations), or configure multi-node `gdbserver` / SSH targets in [`remote.toml`](../Remote-TOML-Guide.md).
+> **Attaching to Live MPI & Slurm Jobs:** Press **`Ctrl+Alt+P`** (`Debug -> Attach to Process...`) to discover running local `mpirun` / `srun` rank trees via `/proc` (prefer launching under the debugger; if attach returns `EPERM`, ask your administrator which Yama `ptrace` policy is permitted), or configure multi-node `gdbserver` / SSH targets in [`remote.toml`](../Remote-TOML-Guide.md).
 
 ### EventPoints, Rank-Scoped Breakpoints & Lua `gl.mpi` Automation
 
