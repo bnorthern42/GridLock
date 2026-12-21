@@ -14,7 +14,7 @@
 
 [Download](#getting-started) · [Docs Site](https://bnorthern42.github.io/GridLock/) · [Documentation](#documentation) · [Quickstart](docs/Quickstart-and-Workflows.md) · [Roadmap](#roadmap)
 
-> **Beta Status (`0.17.x`):** GridLock is in active beta on the road to `v1.0`. Core editing, parallel debugging, MPI diagnostics, and binary analysis workflows are usable today, while rough edges may still appear across diverse cluster, MPI, and Slurm environments. Feedback, bug reports, and sanitized GDB/MI traces are welcome via [Issues](https://github.com/bnorthern42/GridLock/issues) and [CONTRIBUTING.md](CONTRIBUTING.md).
+> **Beta Status (`0.18.x`):** GridLock is in active beta on the road to `v1.0`. Core editing, parallel debugging, MPI diagnostics, and binary analysis workflows are usable today, while rough edges may still appear across diverse cluster, MPI, and Slurm environments. Feedback, bug reports, and sanitized GDB/MI traces are welcome via [Issues](https://github.com/bnorthern42/GridLock/issues) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
