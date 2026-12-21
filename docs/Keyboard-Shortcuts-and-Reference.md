@@ -147,14 +147,4 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 
 ## 7. CLI Launch & Attach Automation Flags
 
-| Flag | Validation / Format | Effect |
-| :--- | :--- | :--- |
-| `--ranks <N>` / `-np <N>` | Integer `1..4096` (interactive) / `1..256` (headless) | Parsed up to `4096` interactively, then clamped to `256` (`kMaxMpiRanks`) by the toolbar, analyzers, and PMPI SHM buffer. `--batch` and `--mcp-stdio` reject values outside `1..256` at parse time. |
-| `--attach <pid>` | Positive integer `> 0` | Validated and shown in a startup status-bar message only (does not attach automatically; use **File -> Attach to Process...**). |
-| `--remote <host:port>` | Non-empty host + port `1..65535` (supports `[::1]:port`) | Validated and shown in a startup status-bar message only (does not connect automatically; use **File -> Attach to Process...**). |
-| `--core <file>` | Readable regular file | Validated and shown in a startup status-bar message only (does not load the core dump automatically). |
-| `--session <name>` | `[A-Za-z0-9][A-Za-z0-9._-]*` (no `/` or `..`) | Restores `.gridlock/sessions/<name>.toml` on startup. |
-| `--config-dir <path>` | Writable directory path | Isolates `config.toml`, `plugins/`, and `init.lua` to `<path>` without touching `~/.config/gridlock`. |
-| `--export-mi-trace <file>` | Writable file path | Exports a sanitized GDB/MI3 session transcript to `<file>`. |
-| `--verify-plugin <path>` | Compiled `.so` plugin path | Loads and runs headless `PluginVerifier` symbol, ABI `v2.x` (`major == 2` + `struct_size`), and lifecycle checks with a mock 2-rank session (`0` on `[PASS]`). Verify trusted binaries only. |
-| `--args <arg1 ...>` / `-- <arg1 ...>` | Trailing inferior arguments | Forwards all trailing tokens verbatim to the target executable without colliding with GridLock flags. |
+For the complete authoritative CLI flag table (including `--ranks`, `--attach`, `--remote`, `--core`, `--session`, `--config-dir`, `--verify-plugin`, `--batch`, `--batch-script`, `--mcp-stdio`, and `--perf-hud`), see [CLI and Automation Reference](CLI-and-Automation).

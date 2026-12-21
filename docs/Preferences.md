@@ -2,7 +2,7 @@
 
 GridLock organizes all global workstation, editor, debugger, MPI/HPC, terminal, docset, and plugin settings inside the **Preferences** dialog (`Edit -> Preferences` or `Ctrl+,`). Every change previews live where supported, saves cleanly to `~/.config/gridlock/config.toml` and `~/.config/gridlock/debugger.conf`, and can be canceled without side effects.
 
-For theme swatches and TOML key mappings, see [Configuration and Customization](Configuration-and-Customization) and [TOML Configuration Reference](TOML-Configuration-Reference).
+This page covers **visible UI controls** inside **Edit -> Preferences**. For task-based customization guides, see [Configuration and Customization](Configuration-and-Customization). For persisted TOML keys and defaults, see [TOML Configuration Reference](TOML-Configuration-Reference). For scripted Lua startup, see [Global `init.lua` Configuration](Init-Lua).
 
 ---
 

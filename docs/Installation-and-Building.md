@@ -499,22 +499,7 @@ gcc -g -no-pie tutorial/x86_64_asm_demo.s -o tutorial/x86_64_asm_demo
 <details>
 <summary><strong>Command-line options and environment variables</strong></summary>
 
-### CLI Flags (`src/main.cpp`, `src/core/utils/CliParser.cpp`)
-
-| Option | Description |
-| :--- | :--- |
-| `-v`, `--version` | Prints `gridlock 0.18.0` to `stdout` and exits `0` before initializing Qt GUI plugins. |
-| `--config-dir <path>` | Isolates `config.toml`, `plugins/`, and `init.lua` to `<path>` without touching `~/.config/gridlock`. |
-| `-h`, `--help`, `--help-all` | Prints GridLock CLI options (or GridLock + Qt 6 options) and exits `0`. |
-| `[target] [-- <args...>]` | Loads `[target]` (ELF binary, source file, or workspace directory) with target-scoped `<args...>`. |
-| `--ranks <N>` / `-np <N>` | Parses `1..4096` interactively (clamped to `256` by toolbar/analyzers/PMPI SHM); headless `--batch`/`--mcp-stdio` reject values outside `1..256` at parse time. |
-| `--attach <pid>` / `--remote <host:port>` / `--core <file>` | Validated and shown as a startup status-bar message only (no automatic attach/connect/core load; use **File -> Attach to Process...**). |
-| `--session <name>` | Restores `.gridlock/sessions/<name>.toml` on startup. |
-| `--export-mi-trace <file>` | Captures a sanitized GDB/MI3 session transcript to `<file>`. |
-| `--verify-plugin <path>` | Runs headless `PluginVerifier::verifyBinary(<path>)` (`0` pass, `1` fail). |
-| `--batch` / `--mcp-stdio` | Runs headless CI batch mode or stdio JSON-RPC MCP server mode. |
-| `--headless` / `--snapshot <file>` | Runs under `QT_QPA_PLATFORM=offscreen` or captures a headless PNG screenshot. |
-| `--verbose` / `--log-level <level>` | Adjusts terminal logging verbosity (`off`, `warn`, `info`, `trace`). |
+See the [CLI and Automation Reference](CLI-and-Automation) for the single authoritative table of GridLock CLI flags (`--config-dir`, `--ranks`, `--batch`, `--batch-script`, `--verify-plugin`, `--no-init-lua`, `--perf-hud`, and more).
 
 ### Environment Variables
 

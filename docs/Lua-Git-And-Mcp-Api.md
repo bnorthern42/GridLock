@@ -1,6 +1,6 @@
 # Lua Git Patch/Email & MCP API (`gl.git.*`, `gl.mcp.*`)
 
-Back to [Lua API Hub](Lua-API).
+Back to [Lua API Hub](Lua-API) · [Plugin API Hub](Plugin-API-Hub).
 
 ---
 

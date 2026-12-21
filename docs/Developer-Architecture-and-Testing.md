@@ -64,21 +64,7 @@ GridLock/
 
 ### Command-Line Flag Reference (`src/core/utils/CliParser.cpp`)
 
-| Flag / Argument | Mode | Description |
-| :--- | :---: | :--- |
-| `[target] [-- <args...>]` *(or `--args <args...>`)* | Interactive / Headless | Opens an ELF binary, source file, or workspace directory and records `<args...>` as inferior program arguments. |
-| `--ranks <N>` / `-np <N>` | Interactive / Headless | Parses `1..4096` interactively (clamped to `256` by the toolbar, analyzers, and PMPI SHM buffer); headless `--batch`/`--mcp-stdio` reject values outside `1..256` at parse time. |
-| `--attach <pid>` | Interactive | Validates `<pid>` (`> 0`) and displays a startup status-bar message (does not attach automatically; use **File -> Attach to Process...**). |
-| `--remote <host:port>` | Interactive | Validates `<host:port>` (`1..65535`) and displays a startup status-bar message (does not connect automatically; use **File -> Attach to Process...**). |
-| `--core <file>` | Interactive | Validates readable `<file>` and displays a startup status-bar message (does not load the core dump automatically). |
-| `--session <name>` | Interactive | Loads the named session snapshot `.gridlock/sessions/<name>.toml` on launch. |
-| `--config-dir <path>` | Interactive / Headless | Overrides the configuration root (`--config-dir` > `GRIDLOCK_CONFIG_DIR` > `GRIDLOCK_TEST_CONFIG_DIR` > `~/.config/gridlock`), isolating `config.toml`, `plugins/`, and `init.lua`. |
-| `--export-mi-trace <file>` | Interactive / Headless | Captures and writes a sanitized GDB/MI3 session transcript to `<file>` for reproducible bug reports. |
-| `--headless` | Offscreen (`offscreen` QPA) | Runs GridLock without requiring an X11 or Wayland display server. |
-| `--snapshot <file.png>` | Offscreen (`offscreen` QPA) | Renders the workspace window headlessly and exports a PNG screenshot to `<file.png>`. |
-| `--verify-plugin <path>` | Headless (`QCoreApplication`) | Runs `PluginVerifier::verifyBinary(<path>)` with a mock 2-rank session (symbol hygiene, ABI `v2.x` major `2` + `struct_size`, command/visualizer validation, dry-run lifecycle, and leak check), exiting `0` on `[PASS]` or `1` on `[FAIL]`. **Loads native code in-process; verify trusted binaries only.** |
-| `--test-mode` | Automated Runner | Executes `GridLockAutomationRunner` against the supplied positional target. |
-| `--verbose` | Any | Enables verbose diagnostic logging on stderr and console streams. |
+See the [CLI and Automation Reference](CLI-and-Automation) for the complete authoritative flag table (including `--config-dir`, `--ranks`, `--verify-plugin` native-code trust warning, `--test-mode`, `--batch`, `--batch-script`, `--mcp-stdio`, and `--perf-hud`).
 
 ---
 

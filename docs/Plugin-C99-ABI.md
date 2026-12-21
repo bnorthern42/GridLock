@@ -217,3 +217,14 @@ GridLock exposes `const gridlock_mcp_api_t *mcp;` on `gridlock_host_api_t` (defi
 - **Read-Only vs. Read-Write Gating:** Tools with `read_only == 0` require MCP Read-Write mode (`--mcp-allow-write` or **Preferences -> Debugger -> Allow Mutating MCP Tools**).
 - **LP64 Zero-Implicit-Padding Layout (`v0.17+`):** Every C99 ABI `v2.x` vtable, descriptor, and record struct uses fixed-width integer types (`int32_t` / `uint32_t` / `GridLockStatus`), explicit `reserved_flags` / `_pad` fields at alignment boundaries, and compile-time LP64 `sizeof` / `offsetof` `static_assert` locks (e.g., `gridlock_draw_cmd_t` fits in a single 64-byte cache line; `gridlock_mcp_tool_spec_t` is 128 bytes). Always zero-initialize structs (`{0}`) and set `struct_size = sizeof(*s)` rather than relying on positional aggregate field order.
 - **Upgrading GridLock (One-Click Local Recompile & Reload):** Whenever you upgrade GridLock, open **Preferences -> Plugins** and click **Reload / Recompile** to rebuild local C99 plugin sources (`.c` -> `.so`) against the current `include/gridlock/` headers and hot-reload all C99 and Lua plugins.
+
+---
+
+## 3. Migrating from ABI v1.0 to v2.x
+
+| Legacy ABI v1.0 Concept | Modular ABI v2.x Replacement |
+| :--- | :--- |
+| Flat host vtable | Modular `gridlock_host_api_t` with sub-tables (`host->core`, `host->buf`, `host->keymap`, `host->autocmd`, `host->dbg`, `host->ui`, `host->marks_regs`, `host->diag`, `host->mcp`) |
+| Legacy v1 entry symbol | `gridlock_plugin_init` (`GRIDLOCK_PLUGIN_INIT_SYMBOL`) with `GRIDLOCK_PLUGIN_API_VERSION` (`MAJOR == 2`) |
+| Monolithic header-only wrapper | Direct pure-C99 headers under `include/gridlock/plugin_*.h` + lightweight C++23 RAII / `std::expected` helpers (see [C++23 Guide](Plugin-CPP23-API)) |
+| Report-only UI callbacks | Full declarative UI panels (`table`, `tree`, `text`, `custom_buffer`, `canvas`), floating `"popup"` `Qt::Tool` dialogs, 2D draw lists, scalar heatmaps, and click/key callbacks |

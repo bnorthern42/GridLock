@@ -1,5 +1,7 @@
 # Quickstart and Workflows
 
+Need to install GridLock first? Go straight to [Installing and Building](Installation-and-Building). Want a guided first breakpoint on a bundled program? Start with [First 5 Minutes (Tutorials Walkthrough)](Tutorials-Walkthrough#first-5-minutes-how-to-load-break-and-step-a-program-in-gridlock).
+
 This guide covers the core workflows in GridLock: launching local MPI programs (with side-by-side Source + Assembly in `DEBUG` perspective, `Code Diagnostics` Quick Fixes, `Snippets`, and Git Blame), attaching to live `/proc` jobs, connecting to remote `gdbserver` / `qemu-user` targets, importing `#SBATCH` scripts, and prototyping in the Plugin Playground.
 1. Launching a local multi-rank MPI program or standalone ELF64 binary.
 2. Attaching to a running Linux process or live `mpirun` / SLURM MPI job (`Ctrl+Alt+P`).
@@ -66,7 +68,7 @@ gridlock --session halo_drift_r3 --ranks 16 ./build/solver -- --steps 200 --cfl 
 > [!NOTE]
 > **CLI Flags vs. Active Session Limits:** Interactive `--ranks` / `-np` accepts `1..4096` during argument parsing, but the toolbar spin box, analyzers, and PMPI shared-memory buffer clamp the effective single-host limit to **`256`**. Headless `--batch` and `--mcp-stdio` modes reject values outside `1..256` immediately at parse time. In the current release, `--attach <pid>`, `--remote <host:port>`, and `--core <file>` are validated and display a status-bar message at startup rather than automatically attaching or loading a core dump; use **File -> Attach to Process...** (`Ctrl+Alt+P`) to attach to a running local PID or remote `gdbserver` endpoint.
 
-See [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference) for the complete flag table.
+See [CLI and Automation Reference](CLI-and-Automation) for the complete authoritative flag table.
 
 ---
 

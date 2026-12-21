@@ -4,6 +4,33 @@ GridLock supports non-interactive headless verification for CI/CD pipelines (`gr
 
 ---
 
+## 0. General Launch & Automation CLI Flags (Canonical Reference)
+
+This guide is the single authoritative reference for GridLock's CLI flags across interactive, headless, and automation modes (`src/main.cpp`, `src/core/utils/CliParser.cpp`).
+
+| Flag / Argument | Validation / Format | Behavior |
+| :--- | :--- | :--- |
+| `-v`, `--version` | none | Prints `gridlock <version>` to `stdout` and exits `0` before initializing Qt GUI plugins. |
+| `-h`, `--help`, `--help-all` | none | Prints GridLock CLI options (or GridLock + Qt 6 options) and exits `0`. |
+| `--config-dir <path>` | Writable directory | Overrides config root (`--config-dir` > `GRIDLOCK_CONFIG_DIR` > `GRIDLOCK_TEST_CONFIG_DIR` > `$XDG_CONFIG_HOME/gridlock`), isolating `config.toml`, `plugins/`, and `init.lua`. |
+| `[target] [-- <args...>]` *(or `--args <args...>`)* | Path + trailing tokens | Loads `[target]` (ELF binary, source file, or workspace directory) and forwards `<args...>` verbatim as target program arguments. |
+| `--ranks <N>` / `-np <N>` | `1..4096` (GUI) / `1..256` (headless) | Interactive parsing accepts `1..4096`, then clamps to `256` (`kMaxMpiRanks`) in toolbar, analyzers, and PMPI SHM; `--batch` and `--mcp-stdio` reject values outside `1..256` at parse time. |
+| `--attach <pid>` | Positive integer `> 0` | Validated and shown as a startup status-bar message only (does not attach automatically; use **File -> Attach to Process...**). |
+| `--remote <host:port>` | Host + port `1..65535` (supports `[::1]:port`) | Validated and shown as a startup status-bar message only (does not connect automatically; use **File -> Attach to Process...**). |
+| `--core <file>` | Readable regular file | Validated and shown as a startup status-bar message only (does not load the core dump automatically). |
+| `--session <name>` | `[A-Za-z0-9][A-Za-z0-9._-]*` (no `/` or `..`) | Restores `.gridlock/sessions/<name>.toml` on startup. |
+| `--export-mi-trace <file>` | Writable file path | Captures a sanitized GDB/MI3 session transcript to `<file>`. |
+| `--verify-plugin <path>` | Compiled `.so` plugin path | Loads `<path>` in-process and runs headless `PluginVerifier` checks (`major == 2`, `struct_size`, mock 2-rank lifecycle, leak check), exiting `0` on `[PASS]` or `1` on `[FAIL]`. **Verify trusted binaries only.** |
+| `--no-init-lua` | none | Skips loading `<config-dir>/init.lua` in the core `InitLuaLoader` (does not disable the optional `libgridlock_lua.so` plugin host). |
+| `--headless` | none | Runs under `QT_QPA_PLATFORM=offscreen` without requiring X11 or Wayland. |
+| `--snapshot <file.png>` | Writable PNG path | Renders the window offscreen and saves a PNG screenshot to `<file.png>`. |
+| `--test-mode` | none | Runs `GridLockAutomationRunner` against the supplied positional target. |
+| `--verbose` / `--log-level <level>` | `off`, `warn`, `info`, `trace` | Adjusts terminal logging verbosity. |
+
+For headless CI (`--batch`, `--batch-script`), MCP (`--mcp-stdio`), and developer telemetry (`--perf-hud`, `--capture-perf-hud`, `--perf-log`), see the sections below.
+
+---
+
 ## 1. Headless CI/CD Batch Mode (`gridlock --batch`)
 
 `gridlock --batch` runs before `QMainWindow` or theme initialization, executes composable `EventPointPipeline` rules alongside deadlock, collective, OpenMP, floating-point, and memory leak/sanitizer checks, emits structured **SARIF v2.1.0**, **JUnit XML**, or **JSON** reports, and exits with a non-zero status code whenever a failure occurs.

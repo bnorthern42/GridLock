@@ -1,6 +1,6 @@
 # Lua UI, Declarative Panels, 2D Canvas & Colors API (`gl.ui`, `gl.colors`)
 
-Back to [Lua API Hub](Lua-API).
+Back to [Lua API Hub](Lua-API) · [Plugin API Hub](Plugin-API-Hub).
 
 ---
 

@@ -1,6 +1,6 @@
 # Lua Detachable Pane Layout API (`gl.layout.*` / `gl.ui.panes.*`)
 
-Back to [Lua API Hub](Lua-API).
+Back to [Lua API Hub](Lua-API) · [Plugin API Hub](Plugin-API-Hub).
 
 GridLock's unified `DetachablePaneHost` and `PaneLayoutController` expose pane listing, dock-area movement, floating pop-out, and redocking to Lua scripts under `gl.layout` (also aliased as `gl.ui.panes`).
 

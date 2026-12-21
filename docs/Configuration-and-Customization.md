@@ -1,5 +1,7 @@
 # Configuration and Customization
 
+This guide covers **task-based customization**. For visible UI controls, see [Preferences](Preferences). For persisted TOML keys and defaults, see [TOML Configuration Reference](TOML-Configuration-Reference). For scripted Lua startup, see [Global `init.lua` Configuration](Init-Lua).
+
 GridLock is designed to adapt to your workstation: switch between 19 dark and light themes with live swatch previews, tailor the main toolbar to keep your most-used actions one click away, rebind any keyboard shortcut, and store per-workspace MPI arguments in `.gridlock/settings.toml` so project settings never bleed across repositories.
 
 ---

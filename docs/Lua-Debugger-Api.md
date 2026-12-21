@@ -1,6 +1,6 @@
 # Lua Debugger & MPI API (`gl.dbg` / `gl.mpi`)
 
-Back to [Lua API Hub](Lua-API).
+Back to [Lua API Hub](Lua-API) · [Plugin API Hub](Plugin-API-Hub).
 
 ---
 

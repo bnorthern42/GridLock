@@ -2,7 +2,7 @@
 
 GridLock stores its human-editable configuration in UTF-8 TOML files parsed with `toml++` and written atomically via `QSaveFile` (temporary file + rename) so crashes or quota exhaustion never leave truncated files on disk. Whenever a malformed workspace TOML file is encountered before an update, GridLock preserves a sibling `.bak` copy rather than silently overwriting it.
 
-This guide documents **every TOML file, section, key, type, and default value** implemented in GridLock's C++ configuration layer (`ConfigManager`, `LaunchConfigManager`, `SessionManager`, `EventPointRegistry`, `PluginManifest`, and `RemoteTargetConfig`). For remote debugging presets and step-by-step cluster/QEMU tutorials, see the companion [Remote Target (`remote.toml`) Guide](Remote-TOML-Guide).
+This guide documents **persisted TOML keys, types, and default values** implemented in GridLock's C++ configuration layer (`ConfigManager`, `LaunchConfigManager`, `SessionManager`, `EventPointRegistry`, `PluginManifest`, and `RemoteTargetConfig`). For visible UI controls, see [Preferences](Preferences); for task-based guides, see [Configuration and Customization](Configuration-and-Customization); for Lua startup scripts, see [Global `init.lua` Configuration](Init-Lua); for remote target presets, see the [Remote Target (`remote.toml`) Guide](Remote-TOML-Guide).
 
 ---
 

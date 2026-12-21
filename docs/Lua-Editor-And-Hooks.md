@@ -1,6 +1,6 @@
 # Lua Editor, Keymaps, Autocmds, Marks & Diagnostics API
 
-Back to [Lua API Hub](Lua-API).
+Back to [Lua API Hub](Lua-API) · [Plugin API Hub](Plugin-API-Hub).
 
 ---
 

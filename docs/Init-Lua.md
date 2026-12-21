@@ -2,7 +2,7 @@
 
 GridLock supports an optional global **`init.lua`** configuration file modeled after Doom Emacs and Neovim setups. You can configure workstation settings, activate or import color themes, register extra snippet packs, enable or load plugins, bind custom keymap chords, and organize your setup across modular Lua files in one portable directory.
 
-If you want to package and share a full configuration repository with teammates or across machines, see the [Custom Distributions Guide](Custom-Distributions).
+If you want to package and share a full configuration repository with teammates or across machines, see the [Custom Distributions Guide](Custom-Distributions). For visible UI controls, see [Preferences](Preferences); for task guides, see [Configuration and Customization](Configuration-and-Customization); for persisted TOML keys, see [TOML Configuration Reference](TOML-Configuration-Reference).
 
 ## Overview and File Location
 
