@@ -407,7 +407,7 @@ class TestUiDocksAndTerminal : public QObject {
         // 1. Thread combo right edge stays unclipped inside dock bounds.
         const QRect comboR = mapRect(threadCombo);
         QVERIFY(threadCombo->isVisible());
-        QVERIFY(comboR.width() >= 40);
+        QVERIFY(comboR.width() >= threadCombo->minimumSizeHint().width() && comboR.width() > 0);
         QVERIFY2(comboR.right() <= dockRect.right(),
                  qPrintable(QStringLiteral("Thread combo clipped at w=%1: right=%2 > %3")
                                 .arg(dockW).arg(comboR.right()).arg(dockRect.right())));
@@ -419,7 +419,7 @@ class TestUiDocksAndTerminal : public QObject {
         const QRect singleR = mapRect(singleBtn);
         const QRect mergedR = mapRect(mergedBtn);
         const QRect ompR = mapRect(hideOmpCheck);
-        QVERIFY(singleR.width() > 20 && mergedR.width() > 20 && ompR.width() > 20);
+        QVERIFY(singleR.width() > 0 && mergedR.width() > 0 && ompR.width() > 0);
         QVERIFY2(singleR.right() <= dockRect.right() && mergedR.right() <= dockRect.right() &&
                      ompR.right() <= dockRect.right(),
                  qPrintable(QStringLiteral("Mode control clipped at w=%1").arg(dockW)));

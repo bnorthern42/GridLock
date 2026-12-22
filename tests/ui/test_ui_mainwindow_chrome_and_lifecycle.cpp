@@ -295,8 +295,13 @@ class TestUiMainWindowChromeAndLifecycle : public QObject {
     auto* seekBar = mw.findChild<QLineEdit*>(QStringLiteral("cutterSeekBar"));
     QVERIFY(mainTb && targetSel && launchCfgSel && rankSpin && scopeCombo && seekBar);
     QCOMPARE(mainTb->maximumHeight(), QWIDGETSIZE_MAX);
-    QVERIFY(seekBar->minimumWidth() >= 60 && seekBar->maximumWidth() >= 150);
-    QVERIFY(launchCfgSel->width() >= 96);
+    const QFontMetrics seekFm(seekBar->font());
+    QVERIFY(seekBar->minimumWidth() >= seekFm.horizontalAdvance(QStringLiteral("0x401120")) &&
+            seekBar->maximumWidth() >= seekFm.horizontalAdvance(QStringLiteral("0x00007fff80401120")));
+    const QFontMetrics lcFm(launchCfgSel->font());
+    QVERIFY(launchCfgSel->width() >=
+            lcFm.horizontalAdvance(launchCfgSel->currentText()) +
+                launchCfgSel->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, launchCfgSel));
 
     QDockWidget* sampleDock = nullptr;
     QToolButton* sampleFloatBtn = nullptr;

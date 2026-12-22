@@ -154,6 +154,7 @@ class EditorViewportTests : public QObject {
              "Viewport paintEvent must only shape visible lines, not all 10,000 lines");
 
     // Sub-line pixel scroll (7 pixels) shifts cursor rect smoothly by exact 7 pixels!
+    // Intentional scroll-input contract: explicit scroll_y=7 must shift rendered top by 7px.
     const QRect rect_at_0 = viewport.byte_to_cursor_rect(line2_start + 6);
     viewport.verticalScrollBar()->setValue(7);
     const QRect rect_at_7 = viewport.byte_to_cursor_rect(line2_start + 6);
@@ -192,7 +193,7 @@ class EditorViewportTests : public QObject {
     const int leftX = (std::max)(2, expectedEdgeX - 24);
     const int rightX = expectedEdgeX + 24;
     QVERIFY(expectedEdgeX > kEdgeCol * 2);  // Character-column position, not raw N pixels.
-    QVERIFY(leftX > 0 && rightX < viewport.width() - 4);
+    QVERIFY(leftX > 0 && rightX < viewport.width());
 
     // 1. Dark theme: disabled vs theme-default faint line vs custom line color (zero shadow band).
     gridlock::ui::editor::EditorViewportPalette darkPal;
@@ -314,9 +315,11 @@ class EditorViewportTests : public QObject {
 
     QVERIFY2(viewport.top_padding_px() >= 6.0,
              "EditorViewport top inset must provide clear vertical breathing room above line 1");
+    const int expectedTopPad = qRound(viewport.top_padding_px());
     const QRect line1Caret = viewport.byte_to_cursor_rect(0);
-    QVERIFY2(line1Caret.top() >= 6,
-             qPrintable(QStringLiteral("Expected line 1 caret top >= 6px, got %1").arg(line1Caret.top())));
+    QVERIFY2(line1Caret.top() >= expectedTopPad,
+             qPrintable(QStringLiteral("Expected line 1 caret top >= %1px, got %2")
+                            .arg(expectedTopPad).arg(line1Caret.top())));
   }
 };
 

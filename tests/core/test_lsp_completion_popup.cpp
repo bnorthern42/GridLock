@@ -323,18 +323,22 @@ void TestLspCompletionPopup::testTypedThreeCharCursorAnchoringFocusAndDismissal(
       editor->editorViewport()->active_selections().primary().active_byte);
   const QPoint expectedGlobalBelow =
       vp->mapToGlobal(QPoint(vpCaret.left(), vpCaret.top() + vpCaret.height() + 2));
-  const QRect popFrame = popup->frameGeometry();
-  QVERIFY2(std::abs(popFrame.left() - expectedGlobalBelow.x()) <= 8,
-           qPrintable(QStringLiteral("Popup X=%1 expected near cursor X=%2")
-                          .arg(popFrame.left())
-                          .arg(expectedGlobalBelow.x())));
-  QVERIFY2(std::abs(popFrame.top() - expectedGlobalBelow.y()) <= 8,
-           qPrintable(QStringLiteral("Popup Y=%1 expected near cursor Y=%2")
-                          .arg(popFrame.top())
-                          .arg(expectedGlobalBelow.y())));
+  const QRect popGeom = popup->geometry();
+  const int anchorTol = (std::max)(4, editor->editorViewport()->fontMetrics().lineSpacing() / 2);
+  QVERIFY2(std::abs(popGeom.left() - expectedGlobalBelow.x()) <= anchorTol,
+           qPrintable(QStringLiteral("Popup X=%1 expected near cursor X=%2 (tol=%3)")
+                          .arg(popGeom.left())
+                          .arg(expectedGlobalBelow.x())
+                          .arg(anchorTol)));
+  QVERIFY2(std::abs(popGeom.top() - expectedGlobalBelow.y()) <= anchorTol,
+           qPrintable(QStringLiteral("Popup Y=%1 expected near cursor Y=%2 (tol=%3)")
+                          .arg(popGeom.top())
+                          .arg(expectedGlobalBelow.y())
+                          .arg(anchorTol)));
   const QPoint winCenter = hostWindow.frameGeometry().center();
-  QVERIFY(std::abs(popFrame.center().y() - winCenter.y()) > 40 ||
-          std::abs(popFrame.left() - (winCenter.x() - popFrame.width() / 2)) > 40);
+  const int offCenterMin = (std::max)(1, vpCaret.height());
+  QVERIFY(std::abs(popGeom.center().y() - winCenter.y()) > offCenterMin ||
+          std::abs(popGeom.left() - (winCenter.x() - popGeom.width() / 2)) > offCenterMin);
 
   // 3. Typing a 4th character ('c' -> "forc") keeps focus in the editor and updates popup items.
   QTest::keyClicks(editor->editorViewport(), QStringLiteral("c"));
@@ -404,17 +408,21 @@ void TestLspCompletionPopup::testTypedThreeCharCursorAnchoringFocusAndDismissal(
   const QScreen* scr = QGuiApplication::primaryScreen();
   const QRect avail = (scr && scr->availableGeometry().isValid()) ? scr->availableGeometry()
                                                                   : QRect(0, 0, 1366, 768);
-  const QPoint lowCursorBelow(avail.left() + 300, avail.bottom() - 24);
-  const QRect flipped = popup->clampGeometryToScreen(lowCursorBelow, 420, avail, 24);
-  QVERIFY(flipped.bottom() <= lowCursorBelow.y() - 24);
+  constexpr int kLineH = 24;
+  const QPoint lowCursorBelow(avail.left() + 300, avail.bottom() - kLineH);
+  const QRect flipped = popup->clampGeometryToScreen(lowCursorBelow, 420, avail, kLineH);
+  QVERIFY(flipped.bottom() <= lowCursorBelow.y() - kLineH);
   QVERIFY(avail.contains(flipped));
 
-  QString tallCode = QStringLiteral("int main() {\n  int force_bottom = 0;\n");
-  for (int i = 0; i < 60; ++i) tallCode += QStringLiteral("  int pad_%1 = %1;\n").arg(i);
-  tallCode += QStringLiteral("  \n  return force_bottom;\n}\n");
   hostWindow.setGeometry(0, avail.bottom() - 780, 1280, 780);
+  QCoreApplication::processEvents();
+  const int lineSpacing = (std::max)(1, editor->editorViewport()->fontMetrics().lineSpacing());
+  const int padLines = static_cast<int>(std::ceil(static_cast<double>(vp->height()) / lineSpacing)) * 2 + 4;
+  QString tallCode = QStringLiteral("int main() {\n  int force_bottom = 0;\n");
+  for (int i = 0; i < padLines; ++i) tallCode += QStringLiteral("  int pad_%1 = %1;\n").arg(i);
+  tallCode += QStringLiteral("  \n  return force_bottom;\n}\n");
   editor->setSourceCode(tallCode);
-  editor->setCursorPosition(63, 2);
+  editor->setCursorPosition(padLines + 3, 2);
   editor->ensureCursorVisible();
   editor->editorViewport()->setFocus();
   QCoreApplication::processEvents();

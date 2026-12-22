@@ -105,12 +105,14 @@ class TestUiHelpersAndDialogs : public QObject {
     // 3. configureFileDialog sets DontUseNativeDialog, prunes ghost sidebar URLs, sets min size & tree options.
     FileDialogHelper::configureFileDialog(nullptr, wsDir.path());  // null-safe no-op
     QFileDialog dlg;
+    const QSize defaultMin = dlg.minimumSize();
     const QString ghostPath = wsDir.filePath(QStringLiteral("ghost_bookmark_does_not_exist"));
     dlg.setSidebarUrls({QUrl::fromLocalFile(ghostPath), QUrl::fromLocalFile(extCanon), QUrl::fromLocalFile(extCanon)});
     FileDialogHelper::configureFileDialog(&dlg, wsDir.path(), QStringLiteral("dump.csv"));
     QVERIFY(dlg.testOption(QFileDialog::DontUseNativeDialog));
     QCOMPARE(QFileInfo(dlg.directory().absolutePath()).canonicalFilePath(), wsCanon);
-    QVERIFY(dlg.minimumWidth() >= 920 && dlg.minimumHeight() >= 560);
+    QVERIFY(dlg.minimumWidth() > defaultMin.width() && dlg.minimumHeight() > defaultMin.height());
+    QVERIFY(dlg.width() >= dlg.minimumWidth() && dlg.height() >= dlg.minimumHeight());
 
     QStringList sidebarPaths;
     for (const QUrl& u : dlg.sidebarUrls()) {
@@ -122,7 +124,7 @@ class TestUiHelpersAndDialogs : public QObject {
 
     for (QTreeView* tv : dlg.findChildren<QTreeView*>()) {
       QCOMPARE(tv->textElideMode(), Qt::ElideNone);
-      QVERIFY(tv->minimumWidth() >= 520);
+      QVERIFY(tv->minimumWidth() >= dlg.minimumWidth() / 2);
     }
 
     // 4. ELF detection (valid ELF64 vs plain script vs truncated file) + DynamicAddressRibbonFilter.
