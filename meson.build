@@ -472,6 +472,7 @@ hpc_src_files = [
   'src/cli/BatchRunner.cpp',
   'src/cli/BatchRunnerExecution.cpp',
   'src/cli/BatchLuaSession.cpp',
+  'src/cli/BatchLuaInspection.cpp',
   'src/cli/BatchLuaContextBindings.cpp',
   'src/cli/BatchLuaRunner.cpp',
   'src/core/mcp/McpPluginBridge.cpp',

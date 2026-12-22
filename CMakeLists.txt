@@ -610,6 +610,7 @@ add_library(gridlock_hpc STATIC
   src/cli/BatchRunner.cpp
   src/cli/BatchRunnerExecution.cpp
   src/cli/BatchLuaSession.cpp
+  src/cli/BatchLuaInspection.cpp
   src/cli/BatchLuaContextBindings.cpp
   src/cli/BatchLuaRunner.cpp
   src/core/mcp/McpPluginBridge.cpp
