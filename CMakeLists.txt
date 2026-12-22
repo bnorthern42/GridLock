@@ -754,6 +754,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/mainwindow/MainWindowPerspectiveLayout.cpp
   src/ui/mainwindow/MainWindowDocCapture.cpp
   src/ui/mainwindow/MainWindowDocks.cpp
+  src/ui/mainwindow/MainWindowStatusAndConsole.cpp
   src/ui/mainwindow/MainWindowDockHeaders.cpp
   src/ui/mainwindow/MainWindowDocksPanelsMenu.cpp
   src/ui/mainwindow/MainWindowDebugger.cpp
