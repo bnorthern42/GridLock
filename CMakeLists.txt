@@ -775,6 +775,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/mainwindow/MainWindowInspection.cpp
   src/ui/mainwindow/MainWindowBuild.cpp
   src/ui/mainwindow/MainWindowPlugins.cpp
+  src/ui/mainwindow/MainWindowPluginLifecycle.cpp
   src/ui/mainwindow/MainWindowPluginMenuBuilder.cpp
   src/ui/mainwindow/MainWindowPluginSurfaces.cpp
   src/ui/views/mpi/ServerRackView.cpp
