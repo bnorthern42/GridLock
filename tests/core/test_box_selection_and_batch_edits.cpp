@@ -66,8 +66,17 @@ class TestBoxSelectionAndBatchEdits : public QObject {
     const qint64 insertMs = timer.elapsed();
     qInfo() << "2,100 simultaneous cursors insert_text:" << insertMs << "ms";
 
-    QVERIFY2(insertMs < 20,
-             qPrintable(QStringLiteral("Expected < 20 ms for 2,100 cursors, got %1 ms").arg(insertMs)));
+#if defined(__OPTIMIZE__)
+    constexpr qint64 kInsertBudgetMs = 20;
+#else
+    // Unoptimized fastbuild/Debug builds on 2-vCPU CI runners can take >20 ms;
+    // keep a generous ceiling to catch O(N^2) regressions without flaking.
+    constexpr qint64 kInsertBudgetMs = 250;
+#endif
+    QVERIFY2(insertMs < kInsertBudgetMs,
+             qPrintable(QStringLiteral("Expected < %1 ms for 2,100 cursors, got %2 ms")
+                            .arg(kInsertBudgetMs)
+                            .arg(insertMs)));
     // Must be grouped into ONE single EditHistory transaction!
     QCOMPARE(engine.history().undo_depth(), undoDepthBefore + 1);
     QCOMPARE(engine.line_text(0), std::string("const val_0 = 0;"));

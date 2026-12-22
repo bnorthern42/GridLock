@@ -25,6 +25,7 @@ Follow [agent.md](agent.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for all archi
 
 1. **MPI Root-Safeguard Rule:** Never add `::geteuid() == 0` or `OMPI_ALLOW_RUN_AS_ROOT*` / `PRTE_ALLOW_RUN_AS_ROOT*` auto-injection in `src/`; keep those environment variables strictly in CI workflows or explicit user environment.
 2. **CI Trigger Rule:** `.github/workflows/ci.yml` runs on `pull_request` (with docs/markdown `paths-ignore`) and `workflow_dispatch` rather than every `master` push, while `.github/workflows/release.yml` runs on Bazel via `workflow_dispatch` or `v*` tag push.
+3. **Wall-Clock Timing Budgets:** Keep strict wall-clock latency budgets gated on optimized builds (`__OPTIMIZE__`) or dedicated `-c opt` benchmarks rather than unoptimized `fastbuild`/Debug unit tests.
 
 ## Release Version Checklist
 
