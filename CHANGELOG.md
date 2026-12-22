@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Split the root `BUILD.bazel` into domain-focused Starlark macro files under `bazel/` (`common.bzl`, `libs_core.bzl`, `libs_ui.bzl`, `apps_and_plugins.bzl`, `tests_core.bzl`, `tests_ui.bzl`) while preserving all root `//:target` labels identically.
+- Split large translation units across `MainWindow`, editor/LSP, debugger/GDB/OpenMP, Git, Lua bindings, preferences, and test suites into focused files well below the `< 950`-line ceiling, and trimmed `MainWindow.hpp` includes via forward declarations.
+- Synced developer, installation, contributor, and security documentation (`docs/`, `README.md`, `CONTRIBUTING.md`, `ACCESSIBILITY.md`, `SECURITY.md`, and subdirectory `README.md` guides) with `bazel/*.bzl`, three-build-system verification, consolidated CLI/plugin references, updated tutorial checkpoints, and unclipped dark/light Caliper menu screenshots.
+- Updated `.gitignore` to ignore `bazel-*` convenience symlinks and Python bytecode caches (`__pycache__/`, `*.py[cod]`), and untracked cached `.pyc` files from `tests/scripts/`.
+
+### Fixed
+- Fixed **Find in Files** returning zero matches when lazily materialized by resolving the active workspace root on creation.
+- Hardened `CompilerDiagnosticParser` to strip ANSI CSI/SGR escape codes, flush unterminated trailing output lines via `flush()`, match broader GNU/Clang/LLD linker diagnostics, and deduplicate entries in `O(1)` time.
+- Fixed section-qualified `man` lookups in `ManPageViewerWidget` by placing `--` before the section argument.
+- Fixed stale `qt.svg` asset path warnings after isolated config-directory switches by adding `ThemeManager::ensureIconSearchPath()` to re-sync `acss/qt_material` SVGs and refresh the QSS/pixmap cache when `"icon:"` search paths change.
+- Fixed `.gridlock/workspace.toml` not-writable warnings during workspace switches by clearing stale session state in `MainWindow::resetForTestReuse()` and skipping implicit outgoing session writes to non-writable files.
+
+### Testing & Reliability
+- Expanded Bazel headless test coverage from 54 to **112** `cc_test` targets alongside **121** CMake and **121** Meson test targets (including opt-in `plugin_playground_tests`), with the remaining 9 CMake/Meson-only suites covered in CI.
+- Hardened `.github/workflows/ci.yml`, `.github/workflows/release.yml`, and `.bazelrc` with `qt6-svg-plugins`, `fonts-dejavu-core`, `SYS_PTRACE`, explicit job timeouts, forwarded `OMPI_ALLOW_RUN_AS_ROOT*` env vars, and sequential CTest/Meson coverage of the 9 CMake/Meson-only targets.
+- Fixed locale-dependent `strTable` sorting under `LC_ALL=C.UTF-8` in `ui_tests_part3`, isolated `ConfigManager` workspace state in `init_lua_loader_tests`, raised the `ui_tests_part4` timeout to `240s` in CMake and Meson, and added an offscreen-only 3-string Qt stub message allow-list in `TestMainWindowUI`.
+
 ## [0.18.0] - 2026-12-20
 
 ### Added
