@@ -1290,6 +1290,18 @@ gridlock_mcp_tests = executable('gridlock_mcp_tests',
   ['tests/mcp/test_mcp_server.cpp'],
   qt6.compile_moc(sources : 'tests/mcp/test_mcp_server.cpp', dependencies : qt6_dep),
   include_directories : inc,
+  dependencies : [gridlock_hpc_dep, gridlock_plugins_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('mcp_server_tests', gridlock_mcp_tests,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+gridlock_mcp_plugins_and_e2e_tests = executable('gridlock_mcp_plugins_and_e2e_tests',
+  ['tests/mcp/test_mcp_plugins_and_e2e.cpp'],
+  qt6.compile_moc(sources : 'tests/mcp/test_mcp_plugins_and_e2e.cpp', dependencies : qt6_dep),
+  include_directories : inc,
   cpp_args : [
     '-DGRIDLOCK_BIN_PATH="' + gridlock_exe.full_path() + '"',
     '-DGRIDLOCK_SOURCE_DIR="' + meson.current_source_dir() + '"',
@@ -1299,7 +1311,7 @@ gridlock_mcp_tests = executable('gridlock_mcp_tests',
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false,
 )
-test('mcp_server_tests', gridlock_mcp_tests,
+test('mcp_plugins_and_e2e_tests', gridlock_mcp_plugins_and_e2e_tests,
   depends : [gridlock_exe] + (have_lua ? [gridlock_lua_plugin] : []),
   env : ['QT_QPA_PLATFORM=offscreen'],
 )

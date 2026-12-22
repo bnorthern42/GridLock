@@ -1429,20 +1429,24 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   set_tests_properties(slurm_and_remote_target_tests PROPERTIES RUN_SERIAL TRUE)
 
   add_executable(gridlock_mcp_tests tests/mcp/test_mcp_server.cpp)
-  target_compile_definitions(gridlock_mcp_tests PRIVATE
+  target_link_libraries(gridlock_mcp_tests PRIVATE gridlock_hpc gridlock_plugins Qt6::Test)
+  gridlock_register_offscreen_test(mcp_server_tests gridlock_mcp_tests)
+
+  add_executable(gridlock_mcp_plugins_and_e2e_tests tests/mcp/test_mcp_plugins_and_e2e.cpp)
+  target_compile_definitions(gridlock_mcp_plugins_and_e2e_tests PRIVATE
     GRIDLOCK_BIN_PATH="$<TARGET_FILE:gridlock>"
     GRIDLOCK_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
     GRIDLOCK_PLAYGROUND_INCLUDE_DIR="${CMAKE_SOURCE_DIR}/include"
   )
-  target_link_libraries(gridlock_mcp_tests PRIVATE gridlock_hpc gridlock_plugins Qt6::Test)
-  add_dependencies(gridlock_mcp_tests gridlock)
+  target_link_libraries(gridlock_mcp_plugins_and_e2e_tests PRIVATE gridlock_hpc gridlock_plugins Qt6::Test)
+  add_dependencies(gridlock_mcp_plugins_and_e2e_tests gridlock)
   if(HAVE_LUA)
-    target_compile_definitions(gridlock_mcp_tests PRIVATE
+    target_compile_definitions(gridlock_mcp_plugins_and_e2e_tests PRIVATE
       GRIDLOCK_LUA_PLUGIN_SO="$<TARGET_FILE:gridlock_lua>"
     )
-    add_dependencies(gridlock_mcp_tests gridlock_lua)
+    add_dependencies(gridlock_mcp_plugins_and_e2e_tests gridlock_lua)
   endif()
-  gridlock_register_offscreen_test(mcp_server_tests gridlock_mcp_tests)
+  gridlock_register_offscreen_test(mcp_plugins_and_e2e_tests gridlock_mcp_plugins_and_e2e_tests)
 
   add_executable(gridlock_project_scaffolder_tests tests/core/test_project_scaffolder.cpp)
   target_link_libraries(gridlock_project_scaffolder_tests PRIVATE gridlock_core Qt6::Test)
