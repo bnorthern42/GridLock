@@ -4,7 +4,7 @@ Workspace navigation, vector file icons, inline editor search, and Spack control
 
 ## Contents
 
-- `ProjectExplorerWidget.hpp`, `ProjectExplorerWidget.cpp`, `ProjectExplorerActions.cpp`: Tri-mode explorer dock (`FILES | SYMBOLS | STRINGS`), directory tree, Git status badges, and ELF symbol/string extraction.
+- `ProjectExplorerWidget.hpp`, `ProjectExplorerWidget.cpp`, `ProjectExplorerActions.cpp`, `ProjectExplorerFiltering.cpp`: Tri-mode explorer dock (`FILES | SYMBOLS | STRINGS`), directory tree, Git status badges, and ELF symbol/string extraction (`ProjectExplorerWidget.cpp`), theme styling, workspace root/CRUD operations, and context menus (`ProjectExplorerActions.cpp`), plus mode switching, background file indexing, and fuzzy filtering (`ProjectExplorerFiltering.cpp`).
 - `FileIconProvider.hpp`, `FileIconProvider.cpp`: High-DPI `@2x` theme-aware `QPainter` vector file and folder icon provider.
 - `InlineFindBar.hpp`, `InlineFindBar.cpp`: Compact `Ctrl+F` inline search bar attached to `QPlainTextEdit` viewports with `Esc` focus return.
 - `SpackManager.hpp`, `SpackManager.cpp`: `QWidget` controller binding `HpcBackend` into Spack/Slurm console views.

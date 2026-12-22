@@ -865,6 +865,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/EditorTabManagerPlugins.cpp
   src/ui/widgets/explorer/ProjectExplorerWidget.cpp
   src/ui/widgets/explorer/ProjectExplorerActions.cpp
+  src/ui/widgets/explorer/ProjectExplorerFiltering.cpp
   src/ui/utils/FileColorHighlightUi.cpp
   src/ui/widgets/explorer/FileIconProvider.cpp
   src/ui/widgets/ExpressionEvaluatorWidget.cpp
