@@ -1,0 +1,1180 @@
+"""Editor, LSP, Git, Lua-backed, widget, and MainWindow UI test targets."""
+
+load("@rules_cc//cc:defs.bzl", "cc_test")
+load(
+    "//bazel:common.bzl",
+    "HOST_COPTS",
+    "QT6_TEST_LINKOPTS",
+    "QT_WIDGET_TEST_COPTS",
+    "qt_moc_cpp",
+    "qt_moc_group",
+)
+
+def define_ui_tests():
+    """Registers editor, LSP, Git, Lua-backed, widget, and MainWindow UI test targets."""
+    qt_moc_group(
+        name = "lsp_tests_moc",
+        headers = ["tests/hpc/test_lsp.hpp"],
+    )
+
+    cc_test(
+        name = "lsp_tests",
+        srcs = [
+            "tests/hpc/test_lsp.cpp",
+            "tests/hpc/test_lsp.hpp",
+            ":lsp_tests_moc",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui"],
+    )
+
+    qt_moc_cpp(
+        name = "caliper_report_tests_moc",
+        src = "tests/ui/test_caliper_report_widget.cpp",
+    )
+
+    cc_test(
+        name = "caliper_report_tests",
+        srcs = ["tests/ui/test_caliper_report_widget.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":caliper_report_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "html_doc_browser_tests_moc",
+        src = "tests/ui/test_html_doc_browser.cpp",
+    )
+
+    cc_test(
+        name = "html_doc_browser_tests",
+        srcs = [
+            "tests/ui/test_html_doc_browser.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":html_doc_browser_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_git_notes_service_moc",
+        src = "tests/core/test_git_notes_service.cpp",
+    )
+
+    cc_test(
+        name = "test_git_notes_service",
+        srcs = ["tests/core/test_git_notes_service.cpp"],
+        copts = HOST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_git_notes_service_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_git_power_ops_service_moc",
+        src = "tests/core/test_git_power_ops_service.cpp",
+    )
+
+    cc_test(
+        name = "test_git_power_ops_service",
+        srcs = ["tests/core/test_git_power_ops_service.cpp"],
+        copts = HOST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_git_power_ops_service_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_git_setup_config_service_moc",
+        src = "tests/core/test_git_setup_config_service.cpp",
+    )
+
+    cc_test(
+        name = "test_git_setup_config_service",
+        srcs = ["tests/core/test_git_setup_config_service.cpp"],
+        copts = HOST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_git_setup_config_service_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_git_workflow_service_moc",
+        src = "tests/core/test_git_workflow_service.cpp",
+    )
+
+    cc_test(
+        name = "test_git_workflow_service",
+        srcs = ["tests/core/test_git_workflow_service.cpp"],
+        copts = HOST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_git_workflow_service_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_git_patch_email_service_moc",
+        src = "tests/core/test_git_patch_email_service.cpp",
+    )
+
+    cc_test(
+        name = "test_git_patch_email_service",
+        srcs = ["tests/core/test_git_patch_email_service.cpp"],
+        copts = HOST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_git_patch_email_service_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_git_admin_service_moc",
+        src = "tests/core/test_git_admin_service.cpp",
+    )
+
+    cc_test(
+        name = "test_git_admin_service",
+        srcs = ["tests/core/test_git_admin_service.cpp"],
+        copts = HOST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_git_admin_service_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_git_plumbing_service_moc",
+        src = "tests/core/test_git_plumbing_service.cpp",
+    )
+
+    cc_test(
+        name = "test_git_plumbing_service",
+        srcs = ["tests/core/test_git_plumbing_service.cpp"],
+        copts = HOST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_git_plumbing_service_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_git_commit_graph_moc",
+        src = "tests/core/test_git_commit_graph.cpp",
+    )
+
+    cc_test(
+        name = "test_git_commit_graph",
+        srcs = ["tests/core/test_git_commit_graph.cpp"],
+        copts = HOST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_git_commit_graph_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_lsp_refactor_adapter_moc",
+        src = "tests/core/test_lsp_refactor_adapter.cpp",
+    )
+
+    cc_test(
+        name = "test_lsp_refactor_adapter",
+        srcs = ["tests/core/test_lsp_refactor_adapter.cpp"],
+        copts = HOST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_lsp_refactor_adapter_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_file_color_highlight_moc",
+        src = "tests/core/test_file_color_highlight.cpp",
+    )
+
+    cc_test(
+        name = "test_file_color_highlight",
+        srcs = [
+            "tests/core/test_file_color_highlight.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_file_color_highlight_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_lua_git_patch_email_moc",
+        src = "tests/core/test_lua_git_patch_email.cpp",
+    )
+
+    cc_test(
+        name = "test_lua_git_patch_email",
+        srcs = ["tests/core/test_lua_git_patch_email.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        data = [":libgridlock_lua.so"],
+        linkopts = QT6_TEST_LINKOPTS,
+        local_defines = ['GRIDLOCK_LUA_PLUGIN_SO=\\"libgridlock_lua.so\\"'],
+        deps = [":gridlock_plugins", ":test_lua_git_patch_email_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_lua_file_color_highlight_moc",
+        src = "tests/core/test_lua_file_color_highlight.cpp",
+    )
+
+    cc_test(
+        name = "test_lua_file_color_highlight",
+        srcs = ["tests/core/test_lua_file_color_highlight.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        data = [":libgridlock_lua.so"],
+        linkopts = QT6_TEST_LINKOPTS,
+        local_defines = ['GRIDLOCK_LUA_PLUGIN_SO=\\"libgridlock_lua.so\\"'],
+        deps = [":gridlock_plugins", ":test_lua_file_color_highlight_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_git_dock_ui_moc",
+        src = "tests/ui/test_git_dock_ui.cpp",
+    )
+
+    cc_test(
+        name = "test_git_dock_ui",
+        srcs = [
+            "tests/ui/test_git_dock_ui.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_git_dock_ui_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_git_diff_and_conflicts_moc",
+        src = "tests/ui/test_git_diff_and_conflicts.cpp",
+    )
+
+    cc_test(
+        name = "test_git_diff_and_conflicts",
+        srcs = [
+            "tests/ui/test_git_diff_and_conflicts.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_git_diff_and_conflicts_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_git_detachable_panes_moc",
+        src = "tests/ui/test_git_detachable_panes.cpp",
+    )
+
+    cc_test(
+        name = "test_git_detachable_panes",
+        srcs = [
+            "tests/ui/test_git_detachable_panes.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        data = [":libgridlock_lua.so"],
+        linkopts = QT6_TEST_LINKOPTS,
+        local_defines = ['GRIDLOCK_LUA_PLUGIN_SO=\\"libgridlock_lua.so\\"'],
+        deps = [":gridlock_ui", ":test_git_detachable_panes_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "ui_helpers_and_dialogs_tests_moc",
+        src = "tests/ui/test_ui_helpers_and_dialogs.cpp",
+    )
+
+    cc_test(
+        name = "ui_helpers_and_dialogs_tests",
+        srcs = [
+            "tests/ui/test_ui_helpers_and_dialogs.cpp",
+            "tests/ui/ScopedEnvGuard.hpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":ui_helpers_and_dialogs_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "ui_docks_and_terminal_tests_moc",
+        src = "tests/ui/test_ui_docks_and_terminal.cpp",
+    )
+
+    cc_test(
+        name = "ui_docks_and_terminal_tests",
+        srcs = [
+            "tests/ui/test_ui_docks_and_terminal.cpp",
+            "tests/ui/ScopedEnvGuard.hpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":ui_docks_and_terminal_tests_moc"],
+    )
+
+    qt_moc_group(
+        name = "automation_runner_moc",
+        headers = ["src/automation/GridLockAutomationRunner.hpp"],
+    )
+
+    qt_moc_cpp(
+        name = "automation_harness_tests_moc",
+        src = "tests/ui/test_automation_harness.cpp",
+    )
+
+    cc_test(
+        name = "automation_harness_tests",
+        srcs = [
+            "tests/ui/test_automation_harness.cpp",
+            "src/automation/TestGenerator.cpp",
+            "src/automation/TestGenerator.hpp",
+            "src/automation/GridLockAutomationRunner.cpp",
+            "src/automation/GridLockAutomationRunner.hpp",
+            ":automation_runner_moc",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":automation_harness_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "pointer_graph_and_decompiler_tests_moc",
+        src = "tests/ui/test_pointer_graph_and_decompiler.cpp",
+    )
+
+    cc_test(
+        name = "pointer_graph_and_decompiler_tests",
+        srcs = [
+            "tests/ui/test_pointer_graph_and_decompiler.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":pointer_graph_and_decompiler_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "mem_reg_watch_hardening_tests_moc",
+        src = "tests/ui/test_mem_reg_watch_hardening.cpp",
+    )
+
+    cc_test(
+        name = "mem_reg_watch_hardening_tests",
+        srcs = [
+            "tests/ui/test_mem_reg_watch_hardening.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":mem_reg_watch_hardening_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_theme_importer_and_prefs_rollback_moc",
+        src = "tests/ui/test_theme_importer_and_prefs_rollback.cpp",
+    )
+
+    cc_test(
+        name = "test_theme_importer_and_prefs_rollback",
+        srcs = [
+            "tests/ui/test_theme_importer_and_prefs_rollback.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_theme_importer_and_prefs_rollback_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_appearance_and_terminal_theme_moc",
+        src = "tests/ui/test_appearance_and_terminal_theme.cpp",
+    )
+
+    cc_test(
+        name = "test_appearance_and_terminal_theme",
+        srcs = [
+            "tests/ui/test_appearance_and_terminal_theme.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_appearance_and_terminal_theme_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_light_themes_and_importer_moc",
+        src = "tests/ui/test_light_themes_and_importer.cpp",
+    )
+
+    cc_test(
+        name = "test_light_themes_and_importer",
+        srcs = [
+            "tests/ui/test_light_themes_and_importer.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_light_themes_and_importer_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_lsp_inlay_hints_moc",
+        src = "tests/core/test_lsp_inlay_hints.cpp",
+    )
+
+    cc_test(
+        name = "test_lsp_inlay_hints",
+        srcs = [
+            "tests/core/test_lsp_inlay_hints.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_lsp_inlay_hints_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_lsp_completion_popup_moc",
+        src = "tests/core/test_lsp_completion_popup.cpp",
+    )
+
+    cc_test(
+        name = "test_lsp_completion_popup",
+        srcs = [
+            "tests/core/test_lsp_completion_popup.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_lsp_completion_popup_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_refactor_editor_integration_moc",
+        src = "tests/ui/test_refactor_editor_integration.cpp",
+    )
+
+    cc_test(
+        name = "test_refactor_editor_integration",
+        srcs = [
+            "tests/ui/test_refactor_editor_integration.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_refactor_editor_integration_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_refactor_dialogs_moc",
+        src = "tests/ui/test_refactor_dialogs.cpp",
+    )
+
+    cc_test(
+        name = "test_refactor_dialogs",
+        srcs = [
+            "tests/ui/test_refactor_dialogs.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_refactor_dialogs_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_refactor_e2e_moc",
+        src = "tests/ui/test_refactor_e2e.cpp",
+    )
+
+    cc_test(
+        name = "test_refactor_e2e",
+        srcs = [
+            "tests/ui/test_refactor_e2e.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_refactor_e2e_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "code_folding_tests_moc",
+        src = "tests/core/test_code_folding.cpp",
+    )
+
+    cc_test(
+        name = "code_folding_tests",
+        srcs = ["tests/core/test_code_folding.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":code_folding_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "editor_vim_correctness_tests_moc",
+        src = "tests/ui/test_editor_vim_correctness.cpp",
+    )
+
+    cc_test(
+        name = "editor_vim_correctness_tests",
+        srcs = ["tests/ui/test_editor_vim_correctness.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":gridlock_plugins", ":editor_vim_correctness_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "lsp_signature_help_tests_moc",
+        src = "tests/core/test_lsp_signature_help.cpp",
+    )
+
+    cc_test(
+        name = "lsp_signature_help_tests",
+        srcs = ["tests/core/test_lsp_signature_help.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":lsp_signature_help_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_code_formatter_moc",
+        src = "tests/core/test_code_formatter.cpp",
+    )
+
+    cc_test(
+        name = "test_code_formatter",
+        srcs = ["tests/core/test_code_formatter.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_editor_services", ":test_code_formatter_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_emacs_mode_moc",
+        src = "tests/ui/test_emacs_mode.cpp",
+    )
+
+    cc_test(
+        name = "test_emacs_mode",
+        srcs = [
+            "tests/ui/test_emacs_mode.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":gridlock_plugins", ":gridlock_hpc", ":test_emacs_mode_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_header_source_switcher_moc",
+        src = "tests/core/test_header_source_switcher.cpp",
+    )
+
+    cc_test(
+        name = "test_header_source_switcher",
+        srcs = [
+            "tests/core/test_header_source_switcher.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_header_source_switcher_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_plugin_buf_engine_bridge_moc",
+        src = "tests/ui/test_plugin_buf_engine_bridge.cpp",
+    )
+
+    cc_test(
+        name = "test_plugin_buf_engine_bridge",
+        srcs = [
+            "tests/ui/test_plugin_buf_engine_bridge.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_plugin_buf_engine_bridge_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_snippets_moc",
+        src = "tests/core/test_snippets.cpp",
+    )
+
+    cc_test(
+        name = "test_snippets",
+        srcs = [
+            "tests/core/test_snippets.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":gridlock_core", ":gridlock_editor_core", ":test_snippets_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_what_key_and_previews_moc",
+        src = "tests/core/test_what_key_and_previews.cpp",
+    )
+
+    cc_test(
+        name = "test_what_key_and_previews",
+        srcs = [
+            "tests/core/test_what_key_and_previews.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":gridlock_plugins", ":gridlock_core", ":gridlock_editor_core", ":test_what_key_and_previews_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "mpi_diagnostics_timestamp_tests_moc",
+        src = "tests/ui/test_mpi_diagnostics_timestamps.cpp",
+    )
+
+    cc_test(
+        name = "mpi_diagnostics_timestamp_tests",
+        srcs = ["tests/ui/test_mpi_diagnostics_timestamps.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":mpi_diagnostics_timestamp_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "perf_hud_tests_moc",
+        src = "tests/ui/test_perf_hud.cpp",
+    )
+
+    cc_test(
+        name = "perf_hud_tests",
+        srcs = ["tests/ui/test_perf_hud.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":perf_hud_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_qtawesome_icons_moc",
+        src = "tests/ui/test_qtawesome_icons.cpp",
+    )
+
+    cc_test(
+        name = "test_qtawesome_icons",
+        srcs = [
+            "tests/ui/test_qtawesome_icons.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_qtawesome_icons_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_split_and_jump_history_moc",
+        src = "tests/core/test_split_and_jump_history.cpp",
+    )
+
+    cc_test(
+        name = "test_split_and_jump_history",
+        srcs = [
+            "tests/core/test_split_and_jump_history.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":gridlock_editor_core", ":test_split_and_jump_history_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_split_syntax_highlighting_moc",
+        src = "tests/ui/test_split_syntax_highlighting.cpp",
+    )
+
+    cc_test(
+        name = "test_split_syntax_highlighting",
+        srcs = ["tests/ui/test_split_syntax_highlighting.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_split_syntax_highlighting_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_theme_icon_search_path_moc",
+        src = "tests/ui/test_theme_icon_search_path.cpp",
+    )
+
+    cc_test(
+        name = "test_theme_icon_search_path",
+        srcs = [
+            "tests/ui/test_theme_icon_search_path.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_theme_icon_search_path_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "lsp_code_actions_tests_moc",
+        src = "tests/core/test_lsp_code_actions.cpp",
+    )
+
+    cc_test(
+        name = "lsp_code_actions_tests",
+        srcs = ["tests/core/test_lsp_code_actions.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":lsp_code_actions_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "lsp_code_actions_ui_tests_moc",
+        src = "tests/core/test_lsp_code_actions_ui.cpp",
+    )
+
+    cc_test(
+        name = "lsp_code_actions_ui_tests",
+        srcs = ["tests/core/test_lsp_code_actions_ui.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":lsp_code_actions_ui_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "lsp_hierarchy_tests_moc",
+        src = "tests/core/test_lsp_hierarchy.cpp",
+    )
+
+    cc_test(
+        name = "lsp_hierarchy_tests",
+        srcs = ["tests/core/test_lsp_hierarchy.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":lsp_hierarchy_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "lsp_semantic_tokens_tests_moc",
+        src = "tests/core/test_lsp_semantic_tokens.cpp",
+    )
+
+    cc_test(
+        name = "lsp_semantic_tokens_tests",
+        srcs = ["tests/core/test_lsp_semantic_tokens.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":lsp_semantic_tokens_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_git_gutter_moc",
+        src = "tests/core/test_git_gutter.cpp",
+    )
+
+    cc_test(
+        name = "test_git_gutter",
+        srcs = [
+            "tests/core/test_git_gutter.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":gridlock_core", ":gridlock_editor_core", ":test_git_gutter_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_source_code_view_cutover_moc",
+        src = "tests/ui/test_source_code_view_cutover.cpp",
+    )
+
+    cc_test(
+        name = "test_source_code_view_cutover",
+        srcs = [
+            "tests/ui/test_source_code_view_cutover.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_source_code_view_cutover_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "lua_plugin_tests_moc",
+        src = "tests/core/test_lua_plugin_host.cpp",
+    )
+
+    cc_test(
+        name = "lua_plugin_tests",
+        srcs = ["tests/core/test_lua_plugin_host.cpp"],
+        copts = HOST_COPTS,
+        data = [
+            ":libgridlock_lua.so",
+            "plugins/examples/mpi_workflow_lua/init.lua",
+        ],
+        linkopts = QT6_TEST_LINKOPTS,
+        local_defines = [
+            'GRIDLOCK_LUA_PLUGIN_SO=\\"./libgridlock_lua.so\\"',
+            'GRIDLOCK_MPI_WORKFLOW_LUA_SRC=\\"plugins/examples/mpi_workflow_lua/init.lua\\"',
+        ],
+        deps = [":gridlock_plugins", ":lua_plugin_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "lua_vm_lifetimes_tests_moc",
+        src = "tests/core/test_lua_vm_lifetimes.cpp",
+    )
+
+    cc_test(
+        name = "lua_vm_lifetimes_tests",
+        srcs = ["tests/core/test_lua_vm_lifetimes.cpp"],
+        copts = HOST_COPTS,
+        data = [":libgridlock_lua.so"],
+        linkopts = QT6_TEST_LINKOPTS + ["-ldl"],
+        local_defines = ['GRIDLOCK_LUA_PLUGIN_SO=\\"./libgridlock_lua.so\\"'],
+        deps = [":plugin_api_headers", ":lua_vm_lifetimes_tests_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_editor_viewport_moc",
+        src = "tests/ui/test_editor_viewport.cpp",
+    )
+
+    qt_moc_cpp(
+        name = "test_editor_controller_moc",
+        src = "tests/ui/test_editor_controller.cpp",
+    )
+
+    qt_moc_cpp(
+        name = "test_editor_gutter_moc",
+        src = "tests/ui/test_editor_gutter.cpp",
+    )
+
+    qt_moc_cpp(
+        name = "test_box_selection_and_batch_edits_moc",
+        src = "tests/core/test_box_selection_and_batch_edits.cpp",
+    )
+
+    qt_moc_cpp(
+        name = "test_anchor_virt_lines_moc",
+        src = "tests/ui/test_anchor_virt_lines.cpp",
+    )
+
+    cc_test(
+        name = "test_editor_ui_suite",
+        srcs = [
+            "tests/ui/test_editor_ui_suite_main.cpp",
+            "tests/ui/test_editor_viewport.cpp",
+            "tests/ui/test_editor_controller.cpp",
+            "tests/ui/test_editor_gutter.cpp",
+            "tests/core/test_box_selection_and_batch_edits.cpp",
+            "tests/ui/test_anchor_virt_lines.cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        data = [":libgridlock_lua.so"],
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        local_defines = ['GRIDLOCK_LUA_PLUGIN_SO=\\"./libgridlock_lua.so\\"'],
+        deps = [
+            ":gridlock_editor_ui",
+            ":gridlock_plugins",
+            ":test_editor_viewport_moc",
+            ":test_editor_controller_moc",
+            ":test_editor_gutter_moc",
+            ":test_box_selection_and_batch_edits_moc",
+            ":test_anchor_virt_lines_moc",
+        ],
+    )
+
+    qt_moc_cpp(
+        name = "test_vim_motions_moc",
+        src = "tests/ui/test_vim_motions.cpp",
+    )
+
+    qt_moc_cpp(
+        name = "test_vim_operators_textobjects_moc",
+        src = "tests/ui/test_vim_operators_textobjects.cpp",
+    )
+
+    qt_moc_cpp(
+        name = "test_vim_repeat_macros_ex_moc",
+        src = "tests/ui/test_vim_repeat_macros_ex.cpp",
+    )
+
+    cc_test(
+        name = "test_vim_suite",
+        srcs = [
+            "tests/ui/test_vim_suite_main.cpp",
+            "tests/ui/test_vim_motions.cpp",
+            "tests/ui/test_vim_operators_textobjects.cpp",
+            "tests/ui/test_vim_repeat_macros_ex.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        data = [":libgridlock_lua.so"],
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        local_defines = ['GRIDLOCK_LUA_PLUGIN_SO=\\"libgridlock_lua.so\\"'],
+        deps = [
+            ":gridlock_ui",
+            ":gridlock_plugins",
+            ":gridlock_hpc",
+            ":test_vim_motions_moc",
+            ":test_vim_operators_textobjects_moc",
+            ":test_vim_repeat_macros_ex_moc",
+        ],
+    )
+
+    qt_moc_cpp(
+        name = "test_treesitter_service_moc",
+        src = "tests/services/test_treesitter_service.cpp",
+    )
+
+    qt_moc_cpp(
+        name = "test_ast_outline_and_selection_moc",
+        src = "tests/services/test_ast_outline_and_selection.cpp",
+    )
+
+    qt_moc_cpp(
+        name = "test_sticky_scope_headers_moc",
+        src = "tests/services/test_sticky_scope_headers.cpp",
+    )
+
+    qt_moc_cpp(
+        name = "test_inline_rank_lens_moc",
+        src = "tests/services/test_inline_rank_lens.cpp",
+    )
+
+    qt_moc_cpp(
+        name = "test_large_file_performance_moc",
+        src = "tests/services/test_large_file_performance.cpp",
+    )
+
+    cc_test(
+        name = "test_editor_services_suite",
+        srcs = [
+            "tests/services/test_editor_services_suite_main.cpp",
+            "tests/services/test_treesitter_service.cpp",
+            "tests/services/test_ast_outline_and_selection.cpp",
+            "tests/services/test_sticky_scope_headers.cpp",
+            "tests/services/test_inline_rank_lens.cpp",
+            "tests/services/test_large_file_performance.cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [
+            ":gridlock_editor_services",
+            ":test_treesitter_service_moc",
+            ":test_ast_outline_and_selection_moc",
+            ":test_sticky_scope_headers_moc",
+            ":test_inline_rank_lens_moc",
+            ":test_large_file_performance_moc",
+        ],
+    )
+
+    qt_moc_cpp(
+        name = "test_execution_control_dock_moc",
+        src = "tests/ui/test_execution_control_dock.cpp",
+    )
+
+    qt_moc_cpp(
+        name = "test_event_point_dialog_moc",
+        src = "tests/ui/test_event_point_dialog.cpp",
+    )
+
+    qt_moc_cpp(
+        name = "test_event_point_actions_ui_moc",
+        src = "tests/ui/test_event_point_actions_ui.cpp",
+    )
+
+    qt_moc_cpp(
+        name = "test_timepoints_moc",
+        src = "tests/ui/test_timepoints.cpp",
+    )
+
+    qt_moc_cpp(
+        name = "test_execution_control_integration_moc",
+        src = "tests/ui/test_execution_control_integration.cpp",
+    )
+
+    cc_test(
+        name = "test_execution_control_ui",
+        srcs = [
+            "tests/ui/test_execution_control_ui_main.cpp",
+            "tests/ui/test_execution_control_dock.cpp",
+            "tests/ui/test_event_point_dialog.cpp",
+            "tests/ui/test_event_point_actions_ui.cpp",
+            "tests/ui/test_timepoints.cpp",
+            "tests/ui/test_execution_control_integration.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [
+            ":gridlock_ui",
+            ":test_execution_control_dock_moc",
+            ":test_event_point_dialog_moc",
+            ":test_event_point_actions_ui_moc",
+            ":test_timepoints_moc",
+            ":test_execution_control_integration_moc",
+        ],
+    )
+
+    qt_moc_cpp(
+        name = "test_mainwindow_chrome_and_lifecycle_moc",
+        src = "tests/ui/test_ui_mainwindow_chrome_and_lifecycle.cpp",
+    )
+
+    cc_test(
+        name = "test_mainwindow_chrome_and_lifecycle",
+        srcs = [
+            "tests/ui/test_ui_mainwindow_chrome_and_lifecycle.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        data = native.glob(["tutorial/**"]),
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_mainwindow_chrome_and_lifecycle_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_models_and_teardown_moc",
+        src = "tests/ui/test_ui_models_and_teardown.cpp",
+    )
+
+    cc_test(
+        name = "test_models_and_teardown",
+        srcs = [
+            "tests/ui/test_ui_models_and_teardown.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_models_and_teardown_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_ui_bottom_dock_rail_moc",
+        src = "tests/ui/test_ui_bottom_dock_rail.cpp",
+    )
+
+    cc_test(
+        name = "test_ui_bottom_dock_rail",
+        srcs = [
+            "tests/ui/test_ui_bottom_dock_rail.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_ui_bottom_dock_rail_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_view_modes_moc",
+        src = "tests/ui/test_view_modes.cpp",
+    )
+
+    cc_test(
+        name = "test_view_modes",
+        srcs = [
+            "tests/ui/test_view_modes.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        data = native.glob(["tutorial/**"]),
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_view_modes_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "test_disasm_breakpoint_gutter_moc",
+        src = "tests/ui/test_disasm_breakpoint_gutter.cpp",
+    )
+
+    cc_test(
+        name = "test_disasm_breakpoint_gutter",
+        srcs = [
+            "tests/ui/test_disasm_breakpoint_gutter.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        data = native.glob(["tutorial/**"]),
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        local_defines = ['GRIDLOCK_SOURCE_DIR=\\".\\"'],
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_disasm_breakpoint_gutter_moc"],
+    )
+
+    qt_moc_cpp(
+        name = "plugin_playground_tests_moc",
+        src = "tests/ui/test_ui_plugin_playground.cpp",
+    )
+
+    cc_test(
+        name = "plugin_playground_tests",
+        srcs = [
+            "tests/ui/test_ui_plugin_playground.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        data = [":libgridlock_lua.so"] + native.glob([
+            "include/**",
+            "tutorial/**",
+        ]),
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        local_defines = [
+            "GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND=1",
+            'GRIDLOCK_PLAYGROUND_INCLUDE_DIR=\\"include\\"',
+            'GRIDLOCK_PLAYGROUND_LUA_SO=\\"./libgridlock_lua.so\\"',
+        ],
+        tags = ["exclusive"],
+        deps = [":gridlock_ui_playground", ":plugin_playground_tests_moc"],
+    )
+
