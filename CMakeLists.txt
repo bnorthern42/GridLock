@@ -908,6 +908,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/TerminalThemeBridge.cpp
   src/ui/docks/TerminalSessionContainer.cpp
   src/ui/docks/CallStackDockWidget.cpp
+  src/ui/docks/CallStackDockModel.cpp
   src/ui/docks/PluginReportDockWidget.cpp
   src/ui/docks/HierarchyExplorerWidget.cpp
   src/ui/docks/SymbolsDockWidget.cpp
