@@ -679,7 +679,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowDocks.cpp', 'src/ui/mainwindow/MainWindowStatusAndConsole.cpp', 'src/ui/mainwindow/MainWindowDockHeaders.cpp', 'src/ui/mainwindow/MainWindowEventPoints.cpp', 'src/ui/mainwindow/MainWindowDocksPanelsMenu.cpp', 'src/ui/mainwindow/MainWindowPanelVisibility.cpp', 'src/ui/mainwindow/MainWindowDebugger.cpp', 'src/ui/mainwindow/MainWindowVcsMenu.cpp', 'src/ui/mainwindow/MainWindowWindowMenus.cpp',
   'src/ui/utils/DockPanelIcons.cpp',
   'src/ui/widgets/DocksAndPanelsGridWidget.cpp',
-  'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
+  'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowRankSync.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginLifecycle.cpp', 'src/ui/mainwindow/MainWindowPluginMenuBuilder.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp', 'src/ui/mainwindow/MainWindowPluginPanels.cpp',
   'src/ui/views/mpi/ServerRackView.cpp',
   'src/ui/views/mpi/ServerRackViewRendering.cpp',

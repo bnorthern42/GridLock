@@ -780,6 +780,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/utils/DockPanelIcons.cpp
   src/ui/widgets/DocksAndPanelsGridWidget.cpp
   src/ui/mainwindow/MainWindowExecution.cpp
+  src/ui/mainwindow/MainWindowRankSync.cpp
   src/ui/mainwindow/MainWindowLaunch.cpp
   src/ui/mainwindow/MainWindowInspection.cpp
   src/ui/mainwindow/MainWindowBuild.cpp
