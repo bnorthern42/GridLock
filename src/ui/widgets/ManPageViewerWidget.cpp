@@ -242,10 +242,11 @@ void ManPageViewerWidget::startManProcess(FetchStage stage) {
     } else {
         args << QStringLiteral("-P") << QStringLiteral("cat");
     }
+    args << QStringLiteral("--");
     if (!m_activeSection.isEmpty()) {
         args << m_activeSection;
     }
-    args << QStringLiteral("--") << m_activeTopic;
+    args << m_activeTopic;
     m_process->start(QStringLiteral("man"), args);
 }
 
