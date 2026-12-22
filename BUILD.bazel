@@ -799,6 +799,7 @@ cc_library(
         "src/ui/views/editor/SourceCodeViewGutterPaint.cpp",
         "src/ui/views/editor/SourceCodeViewOverlays.cpp",
         "src/ui/views/editor/EditorRefactorController.cpp",
+        "src/ui/views/editor/EditorRefactorActions.cpp",
         "src/ui/dialogs/RefactorPreviewDialog.cpp",
         "src/ui/dialogs/FieldMethodPickerDialog.cpp",
         "src/ui/dialogs/ExtractDialog.cpp",
