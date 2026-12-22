@@ -11,6 +11,7 @@
 
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
+#include "../../core/hpc/analysis/ParallelStackTrie.hpp"
 #include "../../core/hpc/gdb/GdbMiParser.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"

@@ -30,6 +30,7 @@
 
 #include "../../RankState.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
+#include "../../core/hpc/analysis/ParallelStackTrie.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"

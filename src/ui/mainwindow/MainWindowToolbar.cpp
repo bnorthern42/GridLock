@@ -9,6 +9,7 @@
  * `MainWindowToolbarLayout.cpp`.
  */
 
+#include "../../core/hpc/analysis/ParallelStackTrie.hpp"
 #include "../../core/mpi/MpiLimits.hpp"
 #include "MainWindow.hpp"
 #include "MainWindowChromeStyles.hpp"

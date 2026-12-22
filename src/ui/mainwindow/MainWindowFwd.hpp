@@ -32,6 +32,10 @@ class MpiCollectiveAnalyzer;
 class MpiQueueAnalyzer;
 }  // namespace gridlock::core
 
+namespace gridlock::core::hpc {
+enum class RankSubGroupKind;
+}  // namespace gridlock::core::hpc
+
 namespace gridlock::core::mpi {
 class MpiCommunicatorRegistry;
 }  // namespace gridlock::core::mpi
@@ -66,7 +70,10 @@ class HierarchyExplorerWidget;
 class KeyChordDispatcher;
 class LazyDockHost;
 class LazyTabPlaceholder;
+class MemoryRankDiffCoordinator;
 class MpiCartesianGridWidget;
+class OsThreadsView;
+class PerfHudOverlay;
 class PluginReportDockWidget;
 class SymbolsDockWidget;
 

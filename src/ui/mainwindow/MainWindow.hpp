@@ -12,16 +12,13 @@
 #include "../../RankState.hpp"
 #include "../../core/hpc/DebugStepModeController.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
-#include "../../services/editor/InlineRankLensService.hpp"
-#include "../../core/hpc/analysis/ParallelStackTrie.hpp"
 #include "../../core/hpc/system/RemoteTargetConfig.hpp"
 #include "../../core/utils/SearchEverywhereEngine.hpp"
+#include "../../services/editor/InlineRankLensService.hpp"
 #include "MainWindowFwd.hpp"
 #include "MainWindowInternal.hpp"
 
 namespace gridlock::ui {
-class MemoryRankDiffCoordinator;
-class OsThreadsView;
 
 /**
  * @class MainWindow
@@ -214,11 +211,9 @@ public:
     bool insertRegexBreakpointWorkflow(const QString& explicitPattern = QString(), bool promptIfEmpty = true);
 
     /** @brief Analyzes whether jumping between lines crosses function, block, or variable init boundaries. */
-    static inline QString checkJumpLexicalScopeHazard(const QString& sourceText, int currentLine,
-                                                      int targetLine,
-                                                      const QString& currentFunction = QString()) {
-        return detail::checkJumpLexicalScopeHazardImpl(sourceText, currentLine, targetLine, currentFunction);
-    }
+    static QString checkJumpLexicalScopeHazard(const QString& sourceText, int currentLine,
+                                               int targetLine,
+                                               const QString& currentFunction = QString());
 
     /// @}
 
@@ -443,7 +438,7 @@ public:
                           bool screenshotModeActive = false,
                           bool capturePerfHudOverride = false);
     /** @brief Returns the active developer PerfHudOverlay widget, or nullptr when disabled/suppressed. */
-    class PerfHudOverlay* perfHudOverlay() const { return m_perfHud; }
+    PerfHudOverlay* perfHudOverlay() const { return m_perfHud; }
     /** @brief Applies standard workstation dock arrangement and metric constraints. */
     void applyCutterWorkspaceLayout();
     /** @brief Reorders, shows/hides, and inserts spacers/separators on `#MainToolbar` from @p layout tokens. */
@@ -931,7 +926,7 @@ private:
     QString m_constructedThemeSignature;
     QString m_appliedThemeSignature;
     KeyChordDispatcher* m_keyChordDispatcher = nullptr;
-    class PerfHudOverlay* m_perfHud = nullptr;
+    PerfHudOverlay* m_perfHud = nullptr;
 };
 
 }  // namespace gridlock::ui
