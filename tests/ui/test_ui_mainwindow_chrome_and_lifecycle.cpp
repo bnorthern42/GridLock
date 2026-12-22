@@ -1,0 +1,499 @@
+/**
+ * @file test_ui_mainwindow_chrome_and_lifecycle.cpp
+ * @brief Headless Qt regression tests for `MainWindow` teardown safety, optional-feature
+ *        menu/Command Palette gating, WCAG theme contrast and live chrome refresh,
+ *        font-scaled status/toolbar/dock metrics, `ProjectExplorerWidget` inline creation,
+ *        and exit-confirmation persistence.
+ */
+
+#include <QCheckBox>
+#include <QCloseEvent>
+#include <QColor>
+#include <QComboBox>
+#include <QDockWidget>
+#include <QFileInfo>
+#include <QFrame>
+#include <QGuiApplication>
+#include <QImage>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPalette>
+#include <QPointer>
+#include <QPushButton>
+#include <QScreen>
+#include <QSettings>
+#include <QSpinBox>
+#include <QStatusBar>
+#include <QTemporaryDir>
+#include <QToolBar>
+#include <QToolButton>
+#include <QtTest/QtTest>
+
+#include <algorithm>
+#include <memory>
+
+#include "core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "core/managers/ConfigManager.hpp"
+#include "core/managers/DocsetManager.hpp"
+#include "core/managers/ThemeManager.hpp"
+#include "ui/dialogs/plotter/TimingPlotCanvasWidget.hpp"
+#include "ui/dialogs/preferences/TerminalDocsetsPages.hpp"
+#include "ui/dialogs/search/CommandPaletteDialog.hpp"
+#include "ui/mainwindow/MainWindow.hpp"
+#include "ui/widgets/caliper/CaliperProfilerView.hpp"
+#include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
+
+class TestUiMainWindowChromeAndLifecycle : public QObject {
+  Q_OBJECT
+
+ private slots:
+  void testCommandPaletteDialogSurvivesMainWindowDestruction() {
+    QPointer<gridlock::ui::CommandPaletteDialog> dlgGuard;
+    auto dlg = std::make_unique<gridlock::ui::CommandPaletteDialog>();
+    dlgGuard = dlg.get();
+    QPointer<gridlock::ui::MainWindow> mwGuard;
+    {
+      auto mw = std::make_unique<gridlock::ui::MainWindow>();
+      mwGuard = mw.get();
+      dlg->populateFromMainWindow(mw.get());
+      mw->close();
+    }
+    QVERIFY(mwGuard.isNull());
+    QVERIFY(!dlgGuard.isNull());
+    // Triggering theme items after MainWindow destruction must be safe (guarded by QPointer<MainWindow>).
+    dlg->setFilterText(QStringLiteral("Theme:"));
+    QCoreApplication::processEvents();
+    const int themeMatches = dlg->resultCount();
+    QVERIFY(themeMatches >= 0);
+    if (themeMatches > 0) {
+      dlg->setSelectedIndex(0);
+      dlg->triggerSelected();
+      QCoreApplication::processEvents();
+    }
+    QVERIFY(!dlgGuard.isNull());
+    QCOMPARE(dlg->resultCount(), themeMatches);
+    dlg->setFilterText(QStringLiteral(""));
+    QCoreApplication::processEvents();
+    QVERIFY(dlg->findChild<QLineEdit*>() != nullptr);
+    QVERIFY(dlg->findChild<QListWidget*>() != nullptr);
+    dlg.reset();
+    QVERIFY(dlgGuard.isNull());
+  }
+
+  void testDisabledFeatureGatingInMenuAndCommandPalette() {
+    auto mw = std::make_unique<gridlock::ui::MainWindow>();
+    auto* reloadAct = mw->findChild<QAction*>(QStringLiteral("actionReloadInitLua"));
+    auto* openAct = mw->findChild<QAction*>(QStringLiteral("actionOpenOrCreateInitLua"));
+    QVERIFY(reloadAct != nullptr);
+    QVERIFY(openAct != nullptr);
+
+    gridlock::ui::CommandPaletteDialog palette;
+    palette.populateFromMainWindow(mw.get());
+    palette.openWithScope(gridlock::ui::CommandPaletteDialog::Scope::Actions,
+                          QStringLiteral("init.lua"));
+    QCoreApplication::processEvents();
+
+#if !(defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA)
+    QVERIFY(!reloadAct->isEnabled());
+    QVERIFY(!reloadAct->isVisible());
+    QVERIFY(!openAct->isEnabled());
+    QVERIFY(!openAct->isVisible());
+    QVERIFY(!reloadAct->toolTip().trimmed().isEmpty());
+    QVERIFY(!openAct->toolTip().trimmed().isEmpty());
+    QCOMPARE(palette.resultCount(), 0);
+#else
+    QVERIFY(reloadAct->isEnabled());
+    QVERIFY(reloadAct->isVisible());
+    QVERIFY(openAct->isEnabled());
+    QVERIFY(openAct->isVisible());
+    QVERIFY(palette.resultCount() >= 2);
+#endif
+    mw->close();
+
+    gridlock::ui::DocsetSettingsPage docsetPage;
+    auto* docDirEdit = docsetPage.findChild<QLineEdit*>(QStringLiteral("docsetDirectoryEdit"));
+    auto* docBrowse = docsetPage.findChild<QPushButton*>(QStringLiteral("docsetBrowseBtn"));
+    QVERIFY(docDirEdit != nullptr && docBrowse != nullptr);
+    const bool sqlAvail = gridlock::core::DocsetManager::isSqlIndexingAvailable();
+    QCOMPARE(docDirEdit->isEnabled(), sqlAvail);
+    QCOMPARE(docBrowse->isEnabled(), sqlAvail);
+    docsetPage.applySettings();
+
+    gridlock::ui::CaliperProfilerView calView;
+    auto* svgBtn = calView.findChild<QPushButton*>(QStringLiteral("caliperProfExportSvgBtn"));
+    QVERIFY(svgBtn != nullptr);
+    const bool svgAvail = gridlock::ui::TimingPlotCanvasWidget::isSvgExportAvailable();
+    QCOMPARE(svgBtn->isEnabled(), svgAvail);
+    QCOMPARE(!svgBtn->isHidden(), svgAvail);
+    QVERIFY(!svgBtn->toolTip().trimmed().isEmpty());
+  }
+
+  void testProjectExplorerWidgetReloadStyleAndCleanTeardown() {
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    QPointer<gridlock::ui::ProjectExplorerWidget> explorerGuard;
+    {
+      gridlock::ui::ProjectExplorerWidget explorer;
+      explorerGuard = &explorer;
+      explorer.setRootPath(wsDir.path());
+      const QString expectedRoot = QFileInfo(wsDir.path()).canonicalFilePath();
+      QCOMPARE(QFileInfo(explorer.rootPath()).canonicalFilePath(), expectedRoot);
+      explorer.reloadStyle();
+      const QString firstStyle = explorer.styleSheet();
+      explorer.reloadStyle();
+      QCoreApplication::processEvents();
+      QCOMPARE(explorer.styleSheet(), firstStyle);
+      QCOMPARE(QFileInfo(explorer.rootPath()).canonicalFilePath(), expectedRoot);
+      QVERIFY(!explorerGuard.isNull());
+    }
+    QCoreApplication::processEvents();
+    QVERIFY(explorerGuard.isNull());
+  }
+
+  void testWcagContrastHighContrastCatalogAndLiveChromeRefresh() {
+    using TM = gridlock::core::managers::ThemeManager;
+    using TP = TM::ThemePalette;
+    auto& tm = TM::instance();
+    const QString prevTheme = tm.activeThemeId().isEmpty() ? QStringLiteral("gridlock_slate") : tm.activeThemeId();
+    struct ThemeRestoreGuard {
+      QString saved;
+      ~ThemeRestoreGuard() {
+        TM::instance().applyTheme(saved, false);
+      }
+    } restoreGuard{prevTheme};
+
+    const QStringList catalogIds = tm.availableThemeIds();
+    QVERIFY(catalogIds.contains(QStringLiteral("high_contrast_dark")));
+    QVERIFY(catalogIds.contains(QStringLiteral("high_contrast_light")));
+
+    const TP slatePal = TM::paletteForTheme(QStringLiteral("gridlock_slate"));
+    for (const char* accent : {"#fabd2f", "#ffb000", "#00d2b4", "#ffd866", "#528bff", "#5e81ac", "#0969da", "#005fb8"}) {
+      const QString bgHex = QString::fromLatin1(accent);
+      const QString fgHex = slatePal.contrastTextFor(bgHex);
+      QVERIFY2(TP::wcagContrastRatio(QColor(bgHex), QColor(fgHex)) >= 4.5,
+               qPrintable(QStringLiteral("Accent %1 -> %2 failed WCAG 4.5:1").arg(bgHex, fgHex)));
+    }
+
+    QStringList allAuditIds = catalogIds;
+    for (const char* extra : {"gridlock_obsidian", "gridlock_cobalt", "monokai_pro", "solarized_dark", "terminal_amber", "github_light", "paper_nord"}) {
+      const QString id = QString::fromLatin1(extra);
+      if (!allAuditIds.contains(id)) allAuditIds.append(id);
+    }
+    for (const QString& tid : allAuditIds) {
+      const TP p = TM::paletteForTheme(tid);
+      QVERIFY2(TP::wcagContrastRatio(QColor(p.textHex), QColor(p.canvasHex)) >= 4.5, qPrintable(tid + QStringLiteral(" text/canvas")));
+      QVERIFY2(TP::wcagContrastRatio(QColor(p.textHex), QColor(p.headerHex)) >= 4.5, qPrintable(tid + QStringLiteral(" text/header")));
+      QVERIFY2(TP::wcagContrastRatio(QColor(p.mutedTextHex), QColor(p.canvasHex)) >= 4.5, qPrintable(tid + QStringLiteral(" muted/canvas")));
+      QVERIFY2(TP::wcagContrastRatio(QColor(p.mutedTextHex), QColor(p.headerHex)) >= 4.5, qPrintable(tid + QStringLiteral(" muted/header")));
+      QVERIFY2(TP::wcagContrastRatio(QColor(p.selectionTextHex), QColor(p.selectionBgHex)) >= 4.5, qPrintable(tid + QStringLiteral(" selection")));
+      QVERIFY2(TP::wcagContrastRatio(QColor(p.accentTextHex), QColor(p.accentHex)) >= 4.5, qPrintable(tid + QStringLiteral(" accent")));
+    }
+
+    tm.applyTheme(QStringLiteral("gruvbox_dark"), false);
+    const TP gruvboxPal = TM::paletteForTheme(QStringLiteral("gruvbox_dark"));
+    QCOMPARE(qApp->palette().color(QPalette::HighlightedText), QColor(gruvboxPal.accentTextHex));
+    QVERIFY(TP::wcagContrastRatio(QColor(gruvboxPal.accentHex), qApp->palette().color(QPalette::HighlightedText)) >= 4.5);
+
+    tm.applyTheme(QStringLiteral("gridlock_slate"), false);
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 800);
+    auto* debugRailBtn = mw.findChild<QToolButton*>(QStringLiteral("bottomRailBtn_Debug"));
+    auto* launchPanel = mw.findChild<QWidget*>(QStringLiteral("toolbarLaunchOptionsPanel"));
+    auto* restartBanner = mw.findChild<QFrame*>(QStringLiteral("mainWindowPluginRestartBanner"));
+    auto* asmBadge = mw.findChild<QLabel*>(QStringLiteral("toolbarAsmStepBadge"));
+    auto* hoverTip = mw.findChild<QLabel*>(QStringLiteral("plainJaneTooltip"));
+    QVERIFY(debugRailBtn && launchPanel && restartBanner && asmBadge && hoverTip);
+
+    const QImage darkRailImg = debugRailBtn->icon().pixmap(QSize(16, 16), 2.0).toImage();
+    QCOMPARE(darkRailImg.size(), QSize(32, 32));
+
+    tm.applyTheme(QStringLiteral("daylight_light"), false);
+    QApplication::processEvents();
+    const TP lightPal = TM::paletteForTheme(QStringLiteral("daylight_light"));
+    const QImage lightRailImg = debugRailBtn->icon().pixmap(QSize(16, 16), 2.0).toImage();
+    QCOMPARE(lightRailImg.size(), QSize(32, 32));
+    QVERIFY(lightRailImg != darkRailImg);
+    QVERIFY(launchPanel->styleSheet().contains(lightPal.headerHex, Qt::CaseInsensitive));
+    QVERIFY(restartBanner->styleSheet().contains(lightPal.warningBgHex, Qt::CaseInsensitive));
+    QVERIFY(asmBadge->styleSheet().contains(lightPal.surfaceHex, Qt::CaseInsensitive));
+
+    gridlock::GdbRankCoordinator coord;
+    mw.setCoordinator(&coord);
+    emit coord.hoverEvaluationComplete(QStringLiteral("vec"), QString(220, QLatin1Char('x')), QPoint(120, 120));
+    QVERIFY(hoverTip->wordWrap());
+    QCOMPARE(hoverTip->maximumWidth(), 480);
+    QVERIFY(hoverTip->width() <= 480);
+    QVERIFY(hoverTip->styleSheet().contains(lightPal.surfaceHex, Qt::CaseInsensitive));
+    hoverTip->hide();
+    mw.setCoordinator(nullptr);
+  }
+
+  void testStatusBarMessageVisibilityAndFontScaledToolbarDockMetrics() {
+    QSettings initSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+    const int savedUiPt = initSettings.value(QStringLiteral("appearance/ui_font_size"), 10).toInt();
+    const int savedCodePt = initSettings.value(QStringLiteral("appearance/code_font_size"), 10).toInt();
+
+    gridlock::ui::MainWindow mw;
+    struct FontRestoreGuard {
+      gridlock::ui::MainWindow* win;
+      int uiPt;
+      int codePt;
+      ~FontRestoreGuard() {
+        if (win) win->applyTypographySettings(QString(), uiPt, QString(), codePt);
+      }
+    } fontGuard{&mw, savedUiPt, savedCodePt};
+
+    mw.applyTypographySettings(QString(), 10, QString(), 10);
+    mw.resize(1280, 800);
+    mw.show();
+    QApplication::processEvents();
+
+    QStatusBar* bar = mw.statusBar();
+    auto* telemetry = mw.findChild<QLabel*>(QStringLiteral("cutterStatusTelemetry"));
+    QVERIFY(bar && telemetry);
+    QCOMPARE(telemetry->sizePolicy().horizontalPolicy(), QSizePolicy::Ignored);
+    QCOMPARE(telemetry->minimumWidth(), 0);
+    QVERIFY(telemetry->isVisible());
+    QVERIFY(!telemetry->text().isEmpty());
+    QCOMPARE(telemetry->toolTip(), telemetry->text());
+
+    bar->showMessage(QStringLiteral("Workspace snapshot saved"), 5000);
+    QApplication::processEvents();
+    QCOMPARE(bar->currentMessage(), QStringLiteral("Workspace snapshot saved"));
+    QVERIFY(!telemetry->isVisible());
+
+    bar->clearMessage();
+    QApplication::processEvents();
+    QVERIFY(bar->currentMessage().isEmpty());
+    QVERIFY(telemetry->isVisible());
+
+    const QString fullBeforeNarrow = telemetry->text();
+    const QFontMetrics telemetryFm(telemetry->font());
+    const int fullTextW = telemetryFm.horizontalAdvance(fullBeforeNarrow);
+    const int minVisibleW = (std::max)(24, telemetryFm.horizontalAdvance(QStringLiteral("ARCH...")));
+    QVERIFY(fullTextW > minVisibleW);
+    const int targetContentW = (std::clamp)(fullTextW / 3, minVisibleW, fullTextW - 1);
+    const int overheadW = (std::max)(0, telemetry->width() - telemetry->contentsRect().width());
+    const int narrowW = targetContentW + overheadW;
+    telemetry->setMaximumWidth(narrowW);
+    telemetry->resize(narrowW, telemetry->height());
+    QApplication::processEvents();
+    QCOMPARE(telemetry->text(), fullBeforeNarrow);
+    QCOMPARE(telemetry->toolTip(), fullBeforeNarrow);
+    const QString elidedProp = telemetry->property("gl_elided_text").toString();
+    QVERIFY(!elidedProp.isEmpty() && elidedProp.size() < fullBeforeNarrow.size());
+    telemetry->setMaximumWidth(QWIDGETSIZE_MAX);
+
+    auto* mainTb = mw.findChild<QToolBar*>(QStringLiteral("MainToolbar"));
+    auto* targetSel = mw.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector"));
+    auto* launchCfgSel = mw.findChild<QComboBox*>(QStringLiteral("toolbarLaunchConfigSelector"));
+    auto* rankSpin = mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin"));
+    auto* scopeCombo = mw.findChild<QComboBox*>(QStringLiteral("toolbarExecutionScopeCombo"));
+    auto* seekBar = mw.findChild<QLineEdit*>(QStringLiteral("cutterSeekBar"));
+    QVERIFY(mainTb && targetSel && launchCfgSel && rankSpin && scopeCombo && seekBar);
+    QCOMPARE(mainTb->maximumHeight(), QWIDGETSIZE_MAX);
+    QVERIFY(seekBar->minimumWidth() >= 60 && seekBar->maximumWidth() >= 150);
+    QVERIFY(launchCfgSel->width() >= 96);
+
+    QDockWidget* sampleDock = nullptr;
+    QToolButton* sampleFloatBtn = nullptr;
+    for (auto* d : mw.findChildren<QDockWidget*>()) {
+      if (d && d->titleBarWidget() && d->titleBarWidget()->objectName() == QLatin1String("customDockHeader")) {
+        auto* lbl = d->titleBarWidget()->findChild<QLabel*>();
+        auto* fb = d->titleBarWidget()->findChild<QToolButton*>(QStringLiteral("dockFloatBtn"));
+        if (lbl && fb && lbl->text().size() >= 12) {
+          sampleDock = d;
+          sampleFloatBtn = fb;
+          break;
+        }
+      }
+    }
+    QVERIFY(sampleDock && sampleFloatBtn);
+
+    const int baseTbMinH = mainTb->minimumHeight();
+    const int baseCtrlH = targetSel->height();
+    const int baseTargetW = targetSel->width();
+    const int baseLaunchW = launchCfgSel->width();
+    const int baseRankW = rankSpin->width();
+    const int baseScopeW = scopeCombo->width();
+    const int baseSeekMinW = seekBar->minimumWidth();
+    const int baseSeekMaxW = seekBar->maximumWidth();
+    const int baseDockMinW = sampleDock->minimumWidth();
+    sampleFloatBtn->ensurePolished();
+    const int baseFloatBtnMinW = sampleFloatBtn->minimumWidth();
+
+    mw.applyTypographySettings(QString(), 16, QString(), 10);
+    QApplication::processEvents();
+    sampleFloatBtn->ensurePolished();
+    QCOMPARE(mainTb->maximumHeight(), QWIDGETSIZE_MAX);
+    QVERIFY(mainTb->minimumHeight() > baseTbMinH);
+    QVERIFY(targetSel->height() > baseCtrlH);
+    QVERIFY(targetSel->width() > baseTargetW);
+    QVERIFY(launchCfgSel->width() > baseLaunchW);
+    QVERIFY(rankSpin->width() > baseRankW);
+    QVERIFY(scopeCombo->width() > baseScopeW);
+    QVERIFY(seekBar->minimumWidth() > baseSeekMinW);
+    QVERIFY(seekBar->maximumWidth() > baseSeekMaxW);
+    QVERIFY(sampleDock->minimumWidth() > baseDockMinW);
+    QVERIFY(sampleFloatBtn->minimumWidth() > baseFloatBtnMinW);
+
+    mw.applyTypographySettings(QString(), 10, QString(), 10);
+    QApplication::processEvents();
+    sampleFloatBtn->ensurePolished();
+    QCOMPARE(mainTb->minimumHeight(), baseTbMinH);
+    QCOMPARE(targetSel->height(), baseCtrlH);
+    QCOMPARE(targetSel->width(), baseTargetW);
+    QCOMPARE(launchCfgSel->width(), baseLaunchW);
+    QCOMPARE(rankSpin->width(), baseRankW);
+    QCOMPARE(scopeCombo->width(), baseScopeW);
+    QCOMPARE(seekBar->minimumWidth(), baseSeekMinW);
+    QCOMPARE(seekBar->maximumWidth(), baseSeekMaxW);
+    QCOMPARE(sampleDock->minimumWidth(), baseDockMinW);
+    QCOMPARE(sampleFloatBtn->minimumWidth(), baseFloatBtnMinW);
+
+    QComboBox wideCombo(&mw);
+    wideCombo.resize(140, 26);
+    wideCombo.addItem(QString(420, QLatin1Char('M')));
+    wideCombo.show();
+    QEvent polishEv(QEvent::Polish);
+    QCoreApplication::sendEvent(&wideCombo, &polishEv);
+    QVERIFY(wideCombo.view() != nullptr);
+    QCOMPARE(wideCombo.view()->textElideMode(), Qt::ElideMiddle);
+    if (QScreen* scr = wideCombo.screen() ? wideCombo.screen() : QGuiApplication::primaryScreen()) {
+      const int maxAllowed = (std::max)(wideCombo.width(), (scr->availableGeometry().width() * 60) / 100);
+      QVERIFY2(wideCombo.view()->minimumWidth() <= maxAllowed,
+               qPrintable(QStringLiteral("Combo popup minW=%1 exceeded 60%% screen cap=%2")
+                              .arg(wideCombo.view()->minimumWidth())
+                              .arg(maxAllowed)));
+    }
+    wideCombo.hide();
+    mw.hide();
+  }
+
+  void testProjectExplorerInlineNewFileAndFolder() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    gridlock::ui::ProjectExplorerWidget explorer;
+    explorer.setRootPath(tmp.path());
+    explorer.resize(320, 420);
+    explorer.show();
+    QCoreApplication::processEvents();
+
+    QMenu menu;
+    explorer.populateTreeContextMenu(&menu, QModelIndex());
+    auto* newFolderAct = menu.findChild<QAction*>(QStringLiteral("explorerNewFolderAction"));
+    auto* newSourceAct = menu.findChild<QAction*>(QStringLiteral("explorerNewSourceFileAction"));
+    QVERIFY(newFolderAct != nullptr);
+    QVERIFY(newSourceAct != nullptr);
+
+    newFolderAct->trigger();
+    QCoreApplication::processEvents();
+    QVERIFY(explorer.isInlineCreateActive());
+    QVERIFY(QApplication::activeModalWidget() == nullptr);
+    QLineEdit* edit = explorer.inlineCreateLineEdit();
+    QVERIFY(edit != nullptr);
+    edit->setText(QStringLiteral("inline_dir"));
+    QTest::keyClick(edit, Qt::Key_Return);
+    QCoreApplication::processEvents();
+    QVERIFY(!explorer.isInlineCreateActive());
+    QVERIFY(QFileInfo(tmp.filePath(QStringLiteral("inline_dir"))).isDir());
+
+    newSourceAct->trigger();
+    QCoreApplication::processEvents();
+    QVERIFY(explorer.isInlineCreateActive());
+    edit = explorer.inlineCreateLineEdit();
+    QVERIFY(edit != nullptr);
+    edit->setText(QStringLiteral("inline_src.cpp"));
+    QTest::keyClick(edit, Qt::Key_Return);
+    QCoreApplication::processEvents();
+    QVERIFY(!explorer.isInlineCreateActive());
+    QVERIFY(QFileInfo(tmp.filePath(QStringLiteral("inline_src.cpp"))).isFile());
+
+    newSourceAct->trigger();
+    QCoreApplication::processEvents();
+    QVERIFY(explorer.isInlineCreateActive());
+    edit = explorer.inlineCreateLineEdit();
+    QVERIFY(edit != nullptr);
+    edit->setText(QStringLiteral("cancelled_file.cpp"));
+    QTest::keyClick(edit, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QVERIFY(!explorer.isInlineCreateActive());
+    QVERIFY(!QFileInfo::exists(tmp.filePath(QStringLiteral("cancelled_file.cpp"))));
+  }
+
+  void testExitConfirmationDontShowAgainPersistence() {
+    QTemporaryDir tmpCfg;
+    QVERIFY(tmpCfg.isValid());
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", tmpCfg.path().toUtf8());
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.setConfirmQuitEnabled(true);
+    QVERIFY(cfg.confirmQuitEnabled());
+
+    {
+      gridlock::ui::MainWindow mw;
+      mw.setProperty("gl_force_exit_confirm", true);
+      mw.show();
+      QCoreApplication::processEvents();
+
+      // 1. Check "Do not show again" and click No: must cancel close and NOT suppress future prompts.
+      bool sawDialog1 = false;
+      QTimer::singleShot(30, &mw, [&]() {
+        for (QWidget* w : QApplication::topLevelWidgets()) {
+          auto* box = qobject_cast<QMessageBox*>(w);
+          if (!box || box->objectName() != QStringLiteral("exitConfirmDialog")) continue;
+          sawDialog1 = true;
+          if (QCheckBox* chk = box->checkBox()) chk->setChecked(true);
+          if (QAbstractButton* noBtn = box->button(QMessageBox::No)) noBtn->click();
+          break;
+        }
+      });
+      QCloseEvent ev1;
+      QCoreApplication::sendEvent(&mw, &ev1);
+      QVERIFY(sawDialog1);
+      QVERIFY(!ev1.isAccepted());
+      QVERIFY2(cfg.confirmQuitEnabled(), "Clicking No must not persist exit prompt suppression");
+
+      // 2. Check "Do not show again" and click Yes: must persist suppression before close completes.
+      bool sawDialog2 = false;
+      QTimer::singleShot(30, &mw, [&]() {
+        for (QWidget* w : QApplication::topLevelWidgets()) {
+          auto* box = qobject_cast<QMessageBox*>(w);
+          if (!box || box->objectName() != QStringLiteral("exitConfirmDialog")) continue;
+          sawDialog2 = true;
+          if (QCheckBox* chk = box->checkBox()) chk->setChecked(true);
+          if (QAbstractButton* yesBtn = box->button(QMessageBox::Yes)) yesBtn->click();
+          break;
+        }
+      });
+      QCloseEvent ev2;
+      QCoreApplication::sendEvent(&mw, &ev2);
+      QVERIFY(sawDialog2);
+      QVERIFY(ev2.isAccepted());
+      QVERIFY2(!cfg.confirmQuitEnabled(), "Clicking Yes with Do not show again checked must persist suppression");
+    }
+
+    // 3. Subsequent close skips the dialog cleanly because confirmQuitEnabled() is now false.
+    {
+      gridlock::ui::MainWindow mw2;
+      mw2.setProperty("gl_force_exit_confirm", true);
+      mw2.show();
+      QCoreApplication::processEvents();
+      QCloseEvent ev3;
+      QCoreApplication::sendEvent(&mw2, &ev3);
+      QVERIFY(ev3.isAccepted());
+    }
+
+    cfg.setConfirmQuitEnabled(true);
+    if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+  }
+};
+
+QTEST_MAIN(TestUiMainWindowChromeAndLifecycle)
+#include "test_ui_mainwindow_chrome_and_lifecycle.moc"
