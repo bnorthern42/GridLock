@@ -758,6 +758,7 @@ cc_library(
         "src/ui/mainwindow/MainWindowToolbar.cpp",
         "src/ui/mainwindow/MainWindowToolbarLayout.cpp",
         "src/ui/mainwindow/MainWindowNavigation.cpp",
+        "src/ui/mainwindow/MainWindowSessions.cpp",
         "src/ui/mainwindow/MainWindowBinaryNav.cpp",
         "src/ui/mainwindow/MainWindowCohesion.cpp",
         "src/ui/mainwindow/MainWindowPerspectives.cpp",
