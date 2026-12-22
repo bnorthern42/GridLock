@@ -612,13 +612,17 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
       connect(rp->fifoNotifier, &QSocketNotifier::activated, this, [this, id = i]() { handleGdbOutput(id); });
     }
     m_processes.push_back(std::move(rp));
-    const QString pidFile = QStringLiteral("%1/r%2.pid").arg(m_fifoTempDir).arg(i);
-    if (i > 0) mpiArgs << QStringLiteral(":");
-    mpiArgs << perRankFlag << QStringLiteral("1") << QStringLiteral("/bin/sh") << QStringLiteral("-c")
-            << QStringLiteral("in=\"$1\"; out=\"$2\"; pf=\"$3\"; shift 3; echo $$ >\"$pf\"; exec \"$@\" <\"$in\" >\"$out\" 2>&1")
-            << QStringLiteral("sh") << inFifo << outFifo << pidFile << gdbPath << buildGdbBaseArgs(ds.loadUserGdbInit);
-    if (!splitExecArgs.isEmpty()) mpiArgs << QStringLiteral("--args") << executable << splitExecArgs; else mpiArgs << executable;
   }
+  // Launch all ranks in one SPMD invocation and route each rank to its per-rank FIFO/PID files via
+  // standard MPI rank env vars (avoids Open MPI 5.0.7 PRRTE SIGSEGV on MPMD ':' app contexts and
+  // keeps argv O(1) at high rank counts).
+  mpiArgs << perRankFlag << QString::number(rankCount) << QStringLiteral("/bin/sh") << QStringLiteral("-c")
+          << QStringLiteral(
+                 "dir=\"$1\"; shift; "
+                 "r=${OMPI_COMM_WORLD_RANK:-${PMIX_RANK:-${PMI_RANK:-${SLURM_PROCID:-${MV2_COMM_WORLD_RANK:-0}}}}}; "
+                 "echo $$ >\"$dir/r$r.pid\"; exec \"$@\" <\"$dir/r$r.in\" >\"$dir/r$r.out\" 2>&1")
+          << QStringLiteral("sh") << m_fifoTempDir << gdbPath << buildGdbBaseArgs(ds.loadUserGdbInit);
+  if (!splitExecArgs.isEmpty()) mpiArgs << QStringLiteral("--args") << executable << splitExecArgs; else mpiArgs << executable;
   m_mpirunProcess = std::make_unique<QProcess>();
   m_miTranscript.setMpiLauncherMode(QStringLiteral("mpi:%1 (ranks=%2)").arg(QFileInfo(mpiBin).fileName()).arg(rankCount));
   if (!workDir.isEmpty() && QFileInfo(workDir).isDir()) m_mpirunProcess->setWorkingDirectory(workDir);

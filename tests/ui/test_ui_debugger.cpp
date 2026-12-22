@@ -141,7 +141,17 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     QVERIFY(bpLine1 > 0 && bpLine2 > bpLine1); srcView->toggleBreakpoint(bpLine1); srcView->toggleBreakpoint(bpLine2);
     mainWindow.startTargetWorkflow();
     QVERIFY(mainWindow.isDebugSessionActive() && mainWindow.isRunButtonLatched() && mainWindow.coordinator()->processCount() == 2);
-    QTRY_COMPARE_WITH_TIMEOUT(srcView->executionLine(), bpLine1, 30000);
+    (void)QTest::qWaitFor([&]() { return srcView->executionLine() == bpLine1; }, 30000);
+    if (srcView->executionLine() != bpLine1) {
+        auto* gdbCon = mainWindow.gdbConsoleWidget();
+        auto* gdbVp = gdbCon ? gdbCon->findChild<QPlainTextEdit*>(QStringLiteral("gdbConsoleViewport")) : nullptr;
+        auto* progOut = mainWindow.findChild<QPlainTextEdit*>(QStringLiteral("programOutputView"));
+        const QString diag = QStringLiteral("execLine=%1 expected=%2 procs=%3 pid0=%4 pid1=%5 progOut=[%6] gdb=[%7]")
+            .arg(srcView->executionLine()).arg(bpLine1).arg(mainWindow.coordinator()->processCount())
+            .arg(mainWindow.coordinator()->pidForRank(0)).arg(mainWindow.coordinator()->pidForRank(1))
+            .arg(progOut ? progOut->toPlainText().right(400) : QString(), gdbVp ? gdbVp->toPlainText().right(400) : QString());
+        QVERIFY2(srcView->executionLine() == bpLine1, qPrintable(diag));
+    }
     QTRY_VERIFY_WITH_TIMEOUT(mainWindow.coordinator()->pidForRank(0) > 0 && mainWindow.coordinator()->pidForRank(1) > 0, 10000);
     const qint64 pid0 = mainWindow.coordinator()->pidForRank(0), pid1 = mainWindow.coordinator()->pidForRank(1);
     QVERIFY(pid0 > 0 && pid1 > 0 && pid0 != pid1 && pid0 != QCoreApplication::applicationPid() && pid1 != QCoreApplication::applicationPid());

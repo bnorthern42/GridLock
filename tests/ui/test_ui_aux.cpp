@@ -228,7 +228,13 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     mw.syncCoordinatorWithConfig(); mw.startTargetWorkflow(); QApplication::processEvents();
     const QString launchTxt = launchCmdEd->text();
     QVERIFY2(launchTxt.contains(customWd) && (launchTxt.contains(QStringLiteral("mpirun")) || launchTxt.contains(QStringLiteral("mpiexec"))) && launchTxt.contains(QStringLiteral("-np")) && (launchTxt.contains(QStringLiteral("alt_solver")) || launchTxt.contains(QStringLiteral("solver_demo"))) && launchTxt.contains(QStringLiteral("HEX")), qPrintable(launchTxt));
-    QTRY_VERIFY_WITH_TIMEOUT(progOutView->toPlainText().contains(QStringLiteral("SOLVER_OUT_READY")), 15000);
+    (void)QTest::qWaitFor([&]() { return progOutView->toPlainText().contains(QStringLiteral("SOLVER_OUT_READY")); }, 15000);
+    if (!progOutView->toPlainText().contains(QStringLiteral("SOLVER_OUT_READY"))) {
+        auto* gdbVp = mw.findChild<QPlainTextEdit*>(QStringLiteral("gdbConsoleViewport"));
+        const QString diag = QStringLiteral("launch=[%1] progOut=[%2] gdb=[%3]")
+            .arg(launchTxt, progOutView->toPlainText().right(500), gdbVp ? gdbVp->toPlainText().right(500) : QString());
+        QVERIFY2(progOutView->toPlainText().contains(QStringLiteral("SOLVER_OUT_READY")), qPrintable(diag));
+    }
     QVERIFY2(!progOutView->toPlainText().contains(QStringLiteral("=thread-created")) && !progOutView->toPlainText().contains(QStringLiteral("*running,thread-id=")), qPrintable(progOutView->toPlainText()));
     mw.stopTargetWorkflow(); QApplication::processEvents();
     auto flushOut = [&]() { if (mw.metaObject()->indexOfMethod("flushProgramOutputBatch()") >= 0) QMetaObject::invokeMethod(&mw, "flushProgramOutputBatch"); else QCoreApplication::processEvents(); };
