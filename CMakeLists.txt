@@ -1464,6 +1464,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(gridlock_lsp_inlay_hints_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(lsp_inlay_hints_tests gridlock_lsp_inlay_hints_tests)
 
+  add_executable(gridlock_lsp_completion_popup_tests tests/core/test_lsp_completion_popup.cpp)
+  target_link_libraries(gridlock_lsp_completion_popup_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(lsp_completion_popup_tests gridlock_lsp_completion_popup_tests)
+
   add_executable(gridlock_lsp_signature_help_tests tests/core/test_lsp_signature_help.cpp)
   target_link_libraries(gridlock_lsp_signature_help_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(lsp_signature_help_tests gridlock_lsp_signature_help_tests)
