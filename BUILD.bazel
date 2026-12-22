@@ -1862,6 +1862,40 @@ cc_test(
 )
 
 qt_moc_cpp(
+    name = "test_appearance_and_terminal_theme_moc",
+    src = "tests/ui/test_appearance_and_terminal_theme.cpp",
+)
+
+cc_test(
+    name = "test_appearance_and_terminal_theme",
+    srcs = [
+        "tests/ui/test_appearance_and_terminal_theme.cpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    tags = ["exclusive"],
+    deps = [":gridlock_ui", ":test_appearance_and_terminal_theme_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_light_themes_and_importer_moc",
+    src = "tests/ui/test_light_themes_and_importer.cpp",
+)
+
+cc_test(
+    name = "test_light_themes_and_importer",
+    srcs = [
+        "tests/ui/test_light_themes_and_importer.cpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    tags = ["exclusive"],
+    deps = [":gridlock_ui", ":test_light_themes_and_importer_moc"],
+)
+
+qt_moc_cpp(
     name = "test_lsp_inlay_hints_moc",
     src = "tests/core/test_lsp_inlay_hints.cpp",
 )

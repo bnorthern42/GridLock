@@ -1730,6 +1730,17 @@ test_appearance_and_terminal_theme = executable('test_appearance_and_terminal_th
 )
 test('test_appearance_and_terminal_theme', test_appearance_and_terminal_theme, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
 
+test_light_themes_and_importer = executable('test_light_themes_and_importer',
+  ['tests/ui/test_light_themes_and_importer.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_light_themes_and_importer.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_light_themes_and_importer', test_light_themes_and_importer, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
+
 test_disasm_breakpoint_gutter = executable('test_disasm_breakpoint_gutter',
   ['tests/ui/test_disasm_breakpoint_gutter.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_disasm_breakpoint_gutter.cpp', dependencies : qt6_dep),

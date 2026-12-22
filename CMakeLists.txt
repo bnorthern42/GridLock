@@ -1713,6 +1713,11 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   gridlock_register_offscreen_test(test_appearance_and_terminal_theme test_appearance_and_terminal_theme)
   set_tests_properties(test_appearance_and_terminal_theme PROPERTIES RUN_SERIAL TRUE)
 
+  add_executable(test_light_themes_and_importer tests/ui/test_light_themes_and_importer.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_light_themes_and_importer PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_light_themes_and_importer test_light_themes_and_importer)
+  set_tests_properties(test_light_themes_and_importer PROPERTIES RUN_SERIAL TRUE)
+
   add_executable(test_disasm_breakpoint_gutter tests/ui/test_disasm_breakpoint_gutter.cpp ${GRIDLOCK_QRC_FILES})
   target_compile_definitions(test_disasm_breakpoint_gutter PRIVATE
     GRIDLOCK_SOURCE_DIR="${CMAKE_SOURCE_DIR}"

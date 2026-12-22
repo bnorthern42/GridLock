@@ -36,6 +36,8 @@ Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Me
   - `InlineFindBar` Whole Word (`W`), Regex (`.*`), and collapsible Replace row (`Ctrl+H`) with single-undo `Replace All`, plus `FindInFilesDockWidget` (`Ctrl+Shift+F` / `Ctrl+Shift+H`) glob filtering, checked-match replacement, and open-buffer synchronization.
 - `test_ui_editor_ergonomics.cpp`:
   - Smart `Enter`/`Return` auto-indentation (C/C++ `{` and `{|}` expansion, Fortran `subroutine`/`if ... then` blocks), bracket/quote auto-closing, closing-delimiter skip-over, paired `Backspace`, matching-bracket `ExtraSelection` highlights, and interactive `EditorBreadcrumbBar` navigation.
+- `test_appearance_and_terminal_theme.cpp`, `test_light_themes_and_importer.cpp`:
+  - Deferred `PreferencesDialog` theme Apply/Reject, swatch overrides + Reset, `WorkstationProxyStyle` ComboBox/SpinBox arrow rendering, lazy theme sync, and live `TerminalDockWidget` theme synchronization (`test_appearance_and_terminal_theme.cpp`), plus WCAG contrast checks across all light palettes, `FindInFilesDockWidget` and `DisassemblyView` light-mode retheming, and Base16/Vim/Emacs `ThemeImporter` persistence (`test_light_themes_and_importer.cpp`).
 
 ## UI Testing Scope Policy
 
@@ -45,9 +47,10 @@ Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Me
 
 ## Expected Behavior & Invariants
 
-- **Direct & Meson Execution**:
-  - Build with `ninja -C builddir gridlock_ui_tests`.
-  - Run via `QT_QPA_PLATFORM=offscreen meson test -C builddir ui_tests --print-errorlogs` or `QT_QPA_PLATFORM=offscreen ./builddir/gridlock_ui_tests`.
+- **Build & Execution (Bazel, CMake, Meson)**:
+  - Bazel: `QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors`
+  - CMake: `QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure`
+  - Meson: `ninja -C builddir gridlock_ui_tests && QT_QPA_PLATFORM=offscreen meson test -C builddir ui_tests --print-errorlogs`
   - Targeted single-slot runs work directly (e.g., `QT_QPA_PLATFORM=offscreen ./builddir/gridlock_ui_tests testWorkstationProxyStyleAndUiShowcaseCapture`).
 - **Opt-In Screenshot Regeneration (`GRIDLOCK_UPDATE_SCREENSHOTS=1`)**:
   - Routine `meson test` runs **never** write to tracked `docs/screenshots/*.png` files, keeping `git status` clean while still executing all offscreen rendering, pixel/contrast assertions, and fast `QTemporaryDir` serialization checks in memory.
