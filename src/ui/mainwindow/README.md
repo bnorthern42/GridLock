@@ -10,8 +10,8 @@ Modular `MainWindow` workstation shell split by domain concern, sharing internal
   - Backend coordinator binding (`setCoordinator`), status telemetry, session/geometry save on `closeEvent()`, teardown, and global `eventFilter()`.
 - `MainWindowNavigation.cpp`, `MainWindowBinaryNav.cpp`:
   - Source/session TOML I/O, recent sessions, Search Everywhere, snapshots, `AddressSpaceNavBar` seek history, CFG/decompiler sync, and `F12` symbol jumps.
-- `MainWindowWorkspace.cpp`, `MainWindowDocks.cpp`, `MainWindowStatusAndConsole.cpp`, `MainWindowPerspectives.cpp`:
-  - Dock/splitter layout choreography, float/redock behavior, status bar telemetry, bottom tool rail routing, Program Output console, Code/Debug/Binary perspectives, typography scaling, and theme propagation.
+- `MainWindowWorkspace.cpp`, `MainWindowDocks.cpp`, `MainWindowStatusAndConsole.cpp`, `MainWindowDocksPanelsMenu.cpp`, `MainWindowPanelVisibility.cpp`, `MainWindowPerspectives.cpp`:
+  - Dock/splitter layout choreography, float/redock behavior, status bar telemetry, bottom tool rail routing, Program Output console, `View -> Docks & Panels` grid menu registration (`MainWindowDocksPanelsMenu.cpp`), panel/bottom-tab visibility, layout persistence, and Zen Mode snapshot/restore (`MainWindowPanelVisibility.cpp`), Code/Debug/Binary perspectives, typography scaling, and theme propagation.
 - `MainWindowLazyViews.cpp`, `MainWindowLazyBinaryViews.cpp`:
   - On-demand lazy view materialization plumbing, accessors, and HPC/console view factories (`MainWindowLazyViews.cpp`) alongside binary, disassembly, register, symbol, and hierarchy view factories (`MainWindowLazyBinaryViews.cpp`).
 - `MainWindowToolbar.cpp`, `MainWindowToolbarLayout.cpp`, `MainWindowExecution.cpp`, `MainWindowDebugger.cpp`:
