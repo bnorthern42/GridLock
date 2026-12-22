@@ -89,3 +89,8 @@ tetris.lua
 
 # Local presentations
 presentations/
+
+# Bazel convenience symlinks and Python bytecode caches
+bazel-*
+__pycache__/
+*.py[cod]
