@@ -6,7 +6,8 @@ Optional Tier-2 plugin (`libgridlock_lua.so`, controlled via `-Dlua=auto|enabled
 ## 2. Key Classes, Modules & Bindings
 - `LuaPluginMain.cpp`: Exports `gridlock_plugin_init` (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`), constructs `LuaVmRuntime`, and tears down cleanly on `shutdown`.
 - `LuaVmRuntime.{hpp,cpp}`: Owns `lua_State*` via RAII, seeds offline LuaRocks `package.path` / `package.cpath` (`~/.config/gridlock/lua` and `~/.local/share/gridlock/luarocks/{share,lib}/lua/<abi>` plus `pcall(require, "luarocks.loader")`, zero networking), enforces a `1,000,000`-instruction `lua_sethook` timeout watchdog around every `lua_pcall`, sandboxes untrusted workspace `.gridlock/init.lua` scripts, and exposes `lua.reload_init` (`Reload Lua Configuration`) hot-reload.
-- `LuaBindingsCore.cpp`: Registers `gl.api`, `gl.buf`, `gl.keymap`, `gl.autocmd`, `gl.marks`, `gl.regs`, and `gl.diag`.
+- `LuaBindingsCore.cpp`: Registers `gl.api` / `gl.core`, `gl.keymap`, and `gl.autocmd`, delegating buffer, marks, register, and diagnostics registration to `LuaBindingsBuffers.cpp`.
+- `LuaBindingsBuffers.cpp`: Registers `gl.buf`, `gl.marks` (delegated to `LuaBindingsMarks.cpp`), `gl.regs`, and `gl.diag`.
 - `LuaBindingsDbgUi.cpp`: Registers `gl.dbg` / `gl.mpi` rank inspection, async MI, register/memory reads, type visualizers, and rank badges, delegating `gl.ui` registration to `LuaBindingsUi.cpp`.
 - `LuaBindingsUi.cpp`: Registers `gl.ui` panels, popups, status segments, prompts, split panes, and menu items.
 - `LuaBindingsCanvas.cpp`: Registers retained-mode 2D canvas helpers (`gl.ui.create_canvas`, `gl.ui.canvas_draw`, `gl.ui.canvas_heatmap`, `gl.ui.canvas_blit`, `gl.ui.canvas_on_click`) supporting docked and `"popup"` / `"floating"` overlays.

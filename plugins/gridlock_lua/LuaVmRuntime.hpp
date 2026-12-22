@@ -217,6 +217,7 @@ class LuaVmRuntime {
 };
 
 void registerLuaCoreBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
+void registerLuaBufferBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
 void registerLuaMarksBindings(lua_State* L, int glTableIdx);
 bool applyLuaVirtLinesOpt(lua_State* L,
                           LuaVmRuntime* rt,

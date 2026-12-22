@@ -271,6 +271,7 @@ if(HAVE_LUA)
     plugins/gridlock_lua/LuaPluginMain.cpp
     plugins/gridlock_lua/LuaVmRuntime.cpp
     plugins/gridlock_lua/LuaBindingsCore.cpp
+    plugins/gridlock_lua/LuaBindingsBuffers.cpp
     plugins/gridlock_lua/LuaBindingsMarks.cpp
     plugins/gridlock_lua/LuaBindingsEditor.cpp
     plugins/gridlock_lua/LuaBindingsDbgUi.cpp
