@@ -412,6 +412,7 @@ hpc_src_files = [
   'src/core/hpc/gdb/GdbMiParser.cpp',
   'src/core/hpc/gdb/GdbRankInspection.cpp',
   'src/core/hpc/gdb/GdbRankCommands.cpp',
+  'src/core/hpc/gdb/GdbRankBreakpoints.cpp',
   'src/core/hpc/gdb/GdbRankSymbolicBreakpoints.cpp',
   'src/core/hpc/gdb/MiSanitizer.cpp',
   'src/core/hpc/dap/DapCoordinator.cpp',

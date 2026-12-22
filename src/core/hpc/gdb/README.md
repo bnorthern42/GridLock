@@ -14,7 +14,9 @@ Multi-rank GDB Machine Interface v3 (`gdb --interpreter=mi3`) process launcher, 
   - Implements incremental GDB/MI3 stream parsing in `processGdbOutput`.
   - Routes `*stopped`/`*running`, `=thread-selected`/`^done,new-thread-id` GPU lane/thread switches, `214-data-list-register-names` per-architecture register name tables (for AMDGPU `amdgcn:gfx*` vector/scalar/PC registers alongside `x86_64`), hover/expression evaluations, locals, memory reads, watchpoint triggers, and inferior stdout/stderr.
 - `GdbRankCommands.cpp`:
-  - Emits MI commands for execution stepping (`-exec-*`), reverse debugging, breakpoints, watchpoints, catchpoints, signal `handle` rules, checkpoints, and variable/register writes.
+  - Emits MI commands for execution stepping (`-exec-*`), reverse debugging, signal `handle` rules, console dispatch/completions, watch variable registration, and variable/register writes.
+- `GdbRankBreakpoints.cpp`:
+  - Emits MI commands and tracks per-rank state for source/address/temporary/regex breakpoints, data watchpoints, and catchpoints (`^done,bkpt` and `=breakpoint-*` resolution).
 - `GdbRankInspection.cpp` (`535` lines):
   - Implements 64-frame backtrace unwinding (`requestStackAndThreads`), OS/OpenMP and `AMDGPU Wave` / `CUDA` thread parsing, `selectStackFrame`, and lazy `varobj` child expansion (`requestVariableChildren`).
 - `MiSanitizer.hpp` (`57` lines), `MiSanitizer.cpp`:
