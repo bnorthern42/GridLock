@@ -738,6 +738,7 @@ ui_src_files = [
   'src/ui/widgets/caliper/CaliperProfilerView.cpp',
   'src/ui/widgets/openmp/OpenMpInspectorTabs.cpp',
   'src/ui/widgets/openmp/OpenMpTaskWidget.cpp',
+  'src/ui/widgets/openmp/OpenMpTaskGraphView.cpp',
   'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/views/CodeDiagnosticsPanel.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/ExecutionControlDock.cpp', 'src/ui/docks/ExecutionControlDockPages.cpp', 'src/ui/docks/ExecutionControlDockMenus.cpp', 'src/ui/docks/ExecutionControlDockCaliperPage.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalThemeBridge.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp', 'src/ui/docks/CallStackDockModel.cpp',
   'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/HierarchyExplorerWidget.cpp', 'src/ui/docks/SymbolsDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
   'src/ui/widgets/console/GdbConsoleWidget.cpp',

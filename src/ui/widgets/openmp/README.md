@@ -5,7 +5,7 @@ Interactive widgets for inspecting OpenMP teams, barriers, tasks, and dependency
 ## Contents
 
 - `OpenMpInspectorTabs.cpp`: Tabbed sub-view builders (teams/barriers, ICV scopes, CPU/NUMA) for `OpenMpInspectorWidget`.
-- `OpenMpTaskWidget.hpp`, `OpenMpTaskWidget.cpp`: Filterable OpenMP task table and interactive keyboard-navigable task dependency DAG canvas.
+- `OpenMpTaskWidget.hpp`, `OpenMpTaskWidget.cpp`, `OpenMpTaskGraphView.cpp`: Filterable OpenMP task table/blocker analyzer (`OpenMpTaskWidget.cpp`) and interactive keyboard-navigable task dependency DAG canvas (`OpenMpTaskGraphView.cpp`).
 
 ## Verification
 

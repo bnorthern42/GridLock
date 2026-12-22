@@ -907,6 +907,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/caliper/CaliperProfilerView.cpp
   src/ui/widgets/openmp/OpenMpInspectorTabs.cpp
   src/ui/widgets/openmp/OpenMpTaskWidget.cpp
+  src/ui/widgets/openmp/OpenMpTaskGraphView.cpp
   src/ui/docks/BuildDiagnosticsDockWidget.cpp
   src/ui/views/CodeDiagnosticsPanel.cpp
   src/ui/docks/BreakpointsDockWidget.cpp
