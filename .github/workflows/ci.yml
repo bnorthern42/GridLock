@@ -86,7 +86,8 @@ jobs:
           submodules: recursive
 
       - name: Restore Bazel disk cache
-        uses: actions/cache@v6
+        id: bazel_cache
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/bazel-disk-cache
           key: bazel-${{ runner.os }}-${{ runner.arch }}-trixie-${{ hashFiles('MODULE.bazel', 'BUILD.bazel', 'qt_moc.bzl', '.bazelrc') }}-${{ github.sha }}
@@ -95,6 +96,7 @@ jobs:
             bazel-${{ runner.os }}-${{ runner.arch }}-trixie-
 
       - name: Build all targets with Bazel (fail-fast)
+        id: bazel_build
         run: |
           mkdir -p "${BAZEL_DISK_CACHE}"
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -103,6 +105,13 @@ jobs:
       - name: Run headless Bazel test suite
         run: |
           bazel test --config=ci --disk_cache="${BAZEL_DISK_CACHE}" //...
+
+      - name: Save Bazel disk cache
+        if: always() && !cancelled() && steps.bazel_build.outcome == 'success' && steps.bazel_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: /tmp/bazel-disk-cache
+          key: bazel-${{ runner.os }}-${{ runner.arch }}-trixie-${{ hashFiles('MODULE.bazel', 'BUILD.bazel', 'qt_moc.bzl', '.bazelrc') }}-${{ github.sha }}
 
   cmake-build-check:
     name: CMake First-Class Build & Smoke Tests
