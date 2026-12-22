@@ -13,6 +13,6 @@ JSON-RPC 2.0 MCP server exposing GridLock debugging tools and resources over `st
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `bazel build //...` (compile check; `mcp_server_tests` and `mcp_plugins_and_e2e_tests` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:mcp_server_tests --test_output=errors` (`mcp_plugins_and_e2e_tests` is registered in CMake and Meson)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(mcp_server_tests|mcp_plugins_and_e2e_tests)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir mcp_server_tests mcp_plugins_and_e2e_tests --print-errorlogs`

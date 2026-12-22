@@ -30,6 +30,6 @@ Modal dialogs managing HPC/MPI project creation, workspace imports, target binar
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:project_scaffolder_tests //:ui_helpers_and_dialogs_tests --test_output=errors` (`launch_config_tests` and `build_profiles_tests` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:project_scaffolder_tests //:ui_helpers_and_dialogs_tests //:launch_config_tests --test_output=errors` (`build_profiles_tests` is registered in CMake and Meson)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(project_scaffolder_tests|ui_helpers_and_dialogs_tests|launch_config_tests|build_profiles_tests)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir project_scaffolder_tests ui_helpers_and_dialogs_tests launch_config_tests build_profiles_tests --print-errorlogs`

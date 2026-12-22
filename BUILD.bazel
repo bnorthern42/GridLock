@@ -2011,3 +2011,175 @@ cc_test(
     linkopts = QT6_TEST_LINKOPTS,
     deps = [":gridlock_core", ":project_scaffolder_tests_moc"],
 )
+
+# ---------------------------------------------------------------------------
+# Batch 1A: Core, HPC, Binary, and MCP Unit Tests
+# ---------------------------------------------------------------------------
+
+qt_moc_cpp(
+    name = "filesystem_resilience_tests_moc",
+    src = "tests/core/test_filesystem_resilience.cpp",
+)
+
+cc_test(
+    name = "filesystem_resilience_tests",
+    srcs = ["tests/core/test_filesystem_resilience.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":filesystem_resilience_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "launch_config_tests_moc",
+    src = "tests/core/test_launch_config.cpp",
+)
+
+cc_test(
+    name = "launch_config_tests",
+    srcs = ["tests/core/test_launch_config.cpp"],
+    copts = HOST_COPTS,
+    env = {"QT_QPA_PLATFORM": "offscreen"},
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":launch_config_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "state_recovery_tests_moc",
+    src = "tests/core/test_state_recovery.cpp",
+)
+
+cc_test(
+    name = "state_recovery_tests",
+    srcs = ["tests/core/test_state_recovery.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":state_recovery_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "workspace_replace_tests_moc",
+    src = "tests/core/test_workspace_replace.cpp",
+)
+
+cc_test(
+    name = "workspace_replace_tests",
+    srcs = ["tests/core/test_workspace_replace.cpp"],
+    copts = HOST_COPTS,
+    env = {"QT_QPA_PLATFORM": "offscreen"},
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":workspace_replace_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "workspace_security_tests_moc",
+    src = "tests/core/test_workspace_security.cpp",
+)
+
+cc_test(
+    name = "workspace_security_tests",
+    srcs = ["tests/core/test_workspace_security.cpp"],
+    copts = HOST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_core", ":workspace_security_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "struct_layouts_tests_moc",
+    src = "tests/core/test_struct_layouts.cpp",
+)
+
+cc_test(
+    name = "struct_layouts_tests",
+    srcs = ["tests/core/test_struct_layouts.cpp"],
+    copts = QT_WIDGET_TEST_COPTS,
+    env = {"QT_QPA_PLATFORM": "offscreen"},
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_ui", ":gridlock_hpc", ":struct_layouts_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_execution_control_core_moc",
+    src = "tests/core/test_execution_control_core.cpp",
+)
+
+cc_test(
+    name = "test_execution_control_core",
+    srcs = ["tests/core/test_execution_control_core.cpp"],
+    copts = HOST_COPTS,
+    env = {"QT_QPA_PLATFORM": "offscreen"},
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_hpc", ":test_execution_control_core_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_fp_diagnostics_moc",
+    src = "tests/core/test_fp_diagnostics.cpp",
+)
+
+cc_test(
+    name = "test_fp_diagnostics",
+    srcs = ["tests/core/test_fp_diagnostics.cpp"],
+    copts = QT_WIDGET_TEST_COPTS,
+    env = {"QT_QPA_PLATFORM": "offscreen"},
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_ui", ":gridlock_hpc", ":test_fp_diagnostics_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_elf_assembly_variables_moc",
+    src = "tests/core/test_elf_assembly_variables.cpp",
+)
+
+cc_test(
+    name = "test_elf_assembly_variables",
+    srcs = ["tests/core/test_elf_assembly_variables.cpp"],
+    copts = QT_WIDGET_TEST_COPTS,
+    env = {"QT_QPA_PLATFORM": "offscreen"},
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_ui", ":gridlock_hpc", ":test_elf_assembly_variables_moc"],
+)
+
+qt_moc_cpp(
+    name = "test_register_simd_and_mpir_moc",
+    src = "tests/core/test_register_simd_and_mpir.cpp",
+)
+
+cc_test(
+    name = "test_register_simd_and_mpir",
+    srcs = ["tests/core/test_register_simd_and_mpir.cpp"],
+    copts = QT_WIDGET_TEST_COPTS,
+    env = {"QT_QPA_PLATFORM": "offscreen"},
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_ui", ":gridlock_hpc", ":test_register_simd_and_mpir_moc"],
+)
+
+qt_moc_cpp(
+    name = "mcp_server_tests_moc",
+    src = "tests/mcp/test_mcp_server.cpp",
+)
+
+cc_test(
+    name = "mcp_server_tests",
+    srcs = [
+        "tests/mcp/test_mcp_server.cpp",
+        "tests/mcp/McpTestHelpers.hpp",
+    ],
+    copts = HOST_COPTS,
+    env = {"QT_QPA_PLATFORM": "offscreen"},
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_hpc", ":gridlock_plugins", ":mcp_server_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "capstone_decoder_tests_moc",
+    src = "tests/core/test_capstone_decoder.cpp",
+)
+
+cc_test(
+    name = "capstone_decoder_tests",
+    srcs = ["tests/core/test_capstone_decoder.cpp"],
+    copts = QT_WIDGET_TEST_COPTS,
+    env = {"QT_QPA_PLATFORM": "offscreen"},
+    linkopts = QT6_TEST_LINKOPTS,
+    deps = [":gridlock_ui", ":capstone_decoder_tests_moc"],
+)

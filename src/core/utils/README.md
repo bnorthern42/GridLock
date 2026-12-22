@@ -47,6 +47,6 @@ Standalone infrastructure utilities for CLI argument parsing, Search Everywhere 
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:lsp_tests //:tier1_leaf_modules_tests //:calculator_engine_tests //:caliper_preset_tests --test_output=errors` (`cliparser_tests`, `filesystem_resilience_tests`, `workspace_security_tests`, and `state_recovery_tests` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:lsp_tests //:tier1_leaf_modules_tests //:calculator_engine_tests //:caliper_preset_tests //:filesystem_resilience_tests //:workspace_security_tests //:state_recovery_tests //:workspace_replace_tests --test_output=errors` (`cliparser_tests` is registered in CMake and Meson)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(cliparser_tests|lsp_tests|tier1_leaf_modules_tests|filesystem_resilience_tests|workspace_security_tests)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir cliparser_tests lsp_tests tier1_leaf_modules_tests filesystem_resilience_tests workspace_security_tests --print-errorlogs`
