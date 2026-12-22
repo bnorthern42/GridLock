@@ -32,18 +32,23 @@ bool writeTextFile(const QString& path, const QString& content) {
 
 class ScopedConfigDir {
  public:
-  explicit ScopedConfigDir(const QString& dir) : m_prev(ConfigManager::s_configDirOverride()) {
+  explicit ScopedConfigDir(const QString& dir)
+      : m_prev(ConfigManager::s_configDirOverride()),
+        m_prevWorkspace(ConfigManager::instance().workspacePath()) {
     ConfigManager::setConfigDirectoryOverride(dir);
+    ConfigManager::instance().setWorkspace(dir);
     ConfigManager::instance().loadConfig();
   }
   ~ScopedConfigDir() {
     SnippetRegistry::clearExtraSnippetPaths();
     ConfigManager::setConfigDirectoryOverride(m_prev);
+    ConfigManager::instance().setWorkspace(m_prevWorkspace);
     ConfigManager::instance().loadConfig();
   }
 
  private:
   QString m_prev;
+  QString m_prevWorkspace;
 };
 
 }  // namespace

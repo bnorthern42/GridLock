@@ -153,7 +153,13 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     explorer.setStringsMode(true); expFilter->setText(QStringLiteral("MPI_COMM")); QApplication::processEvents();
     QVERIFY2(strTable->rowCount() == 1 && strTable->item(0, 2)->text() == QStringLiteral("MPI_COMM_WORLD"), "STRINGS filter must isolate MPI_COMM_WORLD");
     expFilter->clear(); QApplication::processEvents(); QCOMPARE(strTable->rowCount(), 3);
-    strTable->sortByColumn(2, Qt::AscendingOrder); QApplication::processEvents(); QCOMPARE(strTable->item(0, 2)->text(), QStringLiteral("alpha_str"));
+    strTable->sortByColumn(2, Qt::AscendingOrder); QApplication::processEvents();
+    const QString expectedFirst =
+        QString::localeAwareCompare(QStringLiteral("alpha_str"), QStringLiteral("MPI_COMM_WORLD")) < 0
+            ? QStringLiteral("alpha_str")
+            : QStringLiteral("MPI_COMM_WORLD");
+    QCOMPARE(strTable->item(0, 2)->text(), expectedFirst);
+    QCOMPARE(strTable->item(2, 2)->text(), QStringLiteral("zebra_msg"));
     explorer.setSymbolsMode(false);
     const QString renamedPath = tempDir.filePath(QStringLiteral("mpi_solver_kernel.cpp")), mesonBuildPath = tempDir.filePath(QStringLiteral("meson.build"));
     QVERIFY2(explorer.renameEntry(cppPath, QStringLiteral("mpi_solver_kernel.cpp")) && !QFileInfo::exists(cppPath) && QFileInfo::exists(renamedPath) && renamedCount == 1, "renameEntry");

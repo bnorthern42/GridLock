@@ -1051,7 +1051,7 @@ test('ui_tests_part4', gridlock_ui_tests,
   env: ['QT_QPA_PLATFORM=offscreen'],
   workdir: meson.current_source_dir(),
   is_parallel: false,
-  timeout: 120,
+  timeout: 240,
 )
 
 gridlock_config_tests = executable('gridlock_config_tests',

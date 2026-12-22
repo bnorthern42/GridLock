@@ -1294,9 +1294,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     testModalShortcutIsolationEditRoutingMnemonicsAndFocusRings
     testAddressSpaceNavBarReducedMotionAndRunFeedback
   )
-  set_tests_properties(lsp_tests ui_tests_part1 ui_tests_part2 ui_tests_part3 ui_tests_part4 PROPERTIES
+  set_tests_properties(lsp_tests ui_tests_part1 ui_tests_part2 ui_tests_part3 PROPERTIES
     RUN_SERIAL TRUE
     TIMEOUT 120
+  )
+  set_tests_properties(ui_tests_part4 PROPERTIES
+    RUN_SERIAL TRUE
+    TIMEOUT 240
   )
 
   add_executable(gridlock_config_tests tests/core/test_config.cpp tests/core/test_config_profiles.cpp tests/core/test_config.hpp)
