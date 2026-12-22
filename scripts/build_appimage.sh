@@ -7,6 +7,8 @@ export NO_STRIP=1
 APPDIR_ONLY=0
 BUILD_LITE=1
 BUILD_TUTORIALS=1
+USE_BAZEL=0
+BIN_DIR=""
 OUTPUT_DIR="${OUTPUT_DIR:-}"
 
 while [ $# -gt 0 ]; do
@@ -21,6 +23,18 @@ while [ $# -gt 0 ]; do
         --with-tutorials)
             BUILD_LITE=0
             BUILD_TUTORIALS=1
+            ;;
+        --bazel)
+            USE_BAZEL=1
+            ;;
+        --bin-dir)
+            shift
+            BIN_DIR="${1:-}"
+            USE_BAZEL=1
+            ;;
+        --bin-dir=*)
+            BIN_DIR="${1#*=}"
+            USE_BAZEL=1
             ;;
         --output-dir)
             shift
@@ -57,13 +71,16 @@ case "$(uname -m)" in
         ;;
 esac
 
-# Dynamically determine version: environment variable > git tag > meson.build project version
+# Dynamically determine version: environment variable > git tag > bazel/common.bzl > meson.build
 if [ -n "${GRIDLOCK_VERSION:-}" ]; then
     export VERSION="${GRIDLOCK_VERSION}"
 elif [ -n "${GITHUB_REF_NAME:-}" ] && [[ "$GITHUB_REF_NAME" == v* ]]; then
     export VERSION="${GITHUB_REF_NAME#v}"
 else
-    export VERSION="$(grep -E "version\s*:\s*'" "${ROOT_DIR}/meson.build" 2>/dev/null | head -n1 | sed -E "s/.*version\s*:\s*'([^']+)'.*/\1/")"
+    export VERSION="$(sed -nE 's/^[[:space:]]*GRIDLOCK_VERSION[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "${ROOT_DIR}/bazel/common.bzl" 2>/dev/null | head -n1 || true)"
+    if [ -z "${VERSION}" ]; then
+        VERSION="$(grep -E "version\s*:\s*'" "${ROOT_DIR}/meson.build" 2>/dev/null | head -n1 | sed -E "s/.*version\s*:\s*'([^']+)'.*/\1/")"
+    fi
     if [ -z "${VERSION}" ]; then
         VERSION="$(grep -E "version\s*:\s*'" meson.build 2>/dev/null | head -n1 | sed -E "s/.*version\s*:\s*'([^']+)'.*/\1/")"
     fi
@@ -91,43 +108,67 @@ if [ -z "${QT_PLUGINS_DIR}" ] && [ -n "${QMAKE_BIN}" ]; then
 fi
 QT_PLUGINS_DIR="${QT_PLUGINS_DIR:-/usr/lib64/qt6/plugins}"
 
-echo "Building ${APP_NAME} Version: ${VERSION} (APPDIR_ONLY=${APPDIR_ONLY}, QT_PLUGINS_DIR=${QT_PLUGINS_DIR}, OUTPUT_DIR=${OUTPUT_DIR})"
+echo "Building ${APP_NAME} Version: ${VERSION} (APPDIR_ONLY=${APPDIR_ONLY}, USE_BAZEL=${USE_BAZEL}, QT_PLUGINS_DIR=${QT_PLUGINS_DIR}, OUTPUT_DIR=${OUTPUT_DIR})"
 
-if [ ! -f "${ACSS_LIB_DIR}/libqtadvancedcss.so" ] && [ -d "${ROOT_DIR}/external/Qt-Advanced-Stylesheets" ]; then
-    echo "Building external/Qt-Advanced-Stylesheets..."
-    cmake -S "${ROOT_DIR}/external/Qt-Advanced-Stylesheets" -B "${ROOT_DIR}/external/Qt-Advanced-Stylesheets/build" -GNinja -DQT_VERSION_MAJOR=6 -DCMAKE_BUILD_TYPE=Release
-    ninja -C "${ROOT_DIR}/external/Qt-Advanced-Stylesheets/build"
-fi
-
-if [ "${APPDIR_ONLY}" -eq 0 ]; then
-    echo "Initializing git submodules..."
-    git submodule update --init --recursive || true
-    rm -rf "${APPDIR}"
-    rm -f "${OUTPUT_DIR}/${APP_NAME}"-*.AppImage
-    if [ ! -d "${BUILD_DIR}" ]; then
-        "${MESON_CMD[@]}" setup "${BUILD_DIR}" --prefix=/usr --buildtype=release -Db_coverage=false
+if [ "${USE_BAZEL}" -eq 1 ]; then
+    BIN_DIR="${BIN_DIR:-${ROOT_DIR}/bazel-bin}"
+    if [[ "${BIN_DIR}" != /* ]]; then
+        BIN_DIR="${ROOT_DIR}/${BIN_DIR}"
     fi
-    ninja -C "${BUILD_DIR}" -j "${BUILD_JOBS}" gridlock
-else
+    if [ ! -f "${BIN_DIR}/${BIN_NAME}" ]; then
+        echo "ERROR: Bazel binary not found at ${BIN_DIR}/${BIN_NAME}" >&2
+        exit 1
+    fi
     rm -rf "${APPDIR}"
-    if [ ! -f "./${BUILD_DIR}/${BIN_NAME}" ]; then
+    if [ "${APPDIR_ONLY}" -eq 0 ]; then
+        rm -f "${OUTPUT_DIR}/${APP_NAME}"-*.AppImage
+    fi
+    echo "Staging Bazel outputs from ${BIN_DIR} into AppDir..."
+    mkdir -p "${APPDIR}/usr/bin" "${APPDIR}/usr/lib"
+    cp -Lf "${BIN_DIR}/${BIN_NAME}" "${APPDIR}/usr/bin/${BIN_NAME}"
+    chmod +x "${APPDIR}/usr/bin/${BIN_NAME}"
+    for so_name in libgridlock_pmpi.so libgridlock_pthread.so libgridlock_lua.so libsparse_matrix_viz.so; do
+        if [ -f "${BIN_DIR}/${so_name}" ]; then
+            cp -Lf "${BIN_DIR}/${so_name}" "${APPDIR}/usr/lib/${so_name}"
+        fi
+    done
+else
+    if [ ! -f "${ACSS_LIB_DIR}/libqtadvancedcss.so" ] && [ -d "${ROOT_DIR}/external/Qt-Advanced-Stylesheets" ]; then
+        echo "Building external/Qt-Advanced-Stylesheets..."
+        cmake -S "${ROOT_DIR}/external/Qt-Advanced-Stylesheets" -B "${ROOT_DIR}/external/Qt-Advanced-Stylesheets/build" -GNinja -DQT_VERSION_MAJOR=6 -DCMAKE_BUILD_TYPE=Release
+        ninja -C "${ROOT_DIR}/external/Qt-Advanced-Stylesheets/build"
+    fi
+
+    if [ "${APPDIR_ONLY}" -eq 0 ]; then
+        echo "Initializing git submodules..."
+        git submodule update --init --recursive || true
+        rm -rf "${APPDIR}"
+        rm -f "${OUTPUT_DIR}/${APP_NAME}"-*.AppImage
         if [ ! -d "${BUILD_DIR}" ]; then
             "${MESON_CMD[@]}" setup "${BUILD_DIR}" --prefix=/usr --buildtype=release -Db_coverage=false
         fi
         ninja -C "${BUILD_DIR}" -j "${BUILD_JOBS}" gridlock
+    else
+        rm -rf "${APPDIR}"
+        if [ ! -f "./${BUILD_DIR}/${BIN_NAME}" ]; then
+            if [ ! -d "${BUILD_DIR}" ]; then
+                "${MESON_CMD[@]}" setup "${BUILD_DIR}" --prefix=/usr --buildtype=release -Db_coverage=false
+            fi
+            ninja -C "${BUILD_DIR}" -j "${BUILD_JOBS}" gridlock
+        fi
     fi
-fi
 
-echo "Installing into AppDir..."
-if [ ! -f "./${BUILD_DIR}/${BIN_NAME}" ]; then
-    DESTDIR="${APPDIR}" ninja -C "${BUILD_DIR}" install
+    echo "Installing into AppDir..."
+    if [ ! -f "./${BUILD_DIR}/${BIN_NAME}" ]; then
+        DESTDIR="${APPDIR}" ninja -C "${BUILD_DIR}" install
+    fi
+    mkdir -p "${APPDIR}/usr/bin" "${APPDIR}/usr/lib"
+    if [ -f "./${BUILD_DIR}/${BIN_NAME}" ]; then
+        cp -af "./${BUILD_DIR}/${BIN_NAME}" "${APPDIR}/usr/bin/${BIN_NAME}"
+    fi
+    rm -rf "${APPDIR}/usr/bin/"*test*
+    chmod +x "${APPDIR}/usr/bin/${BIN_NAME}"
 fi
-mkdir -p "${APPDIR}/usr/bin" "${APPDIR}/usr/lib"
-if [ -f "./${BUILD_DIR}/${BIN_NAME}" ]; then
-    cp -af "./${BUILD_DIR}/${BIN_NAME}" "${APPDIR}/usr/bin/${BIN_NAME}"
-fi
-rm -rf "${APPDIR}/usr/bin/"*test*
-chmod +x "${APPDIR}/usr/bin/${BIN_NAME}"
 
 echo "Writing AppDir/usr/bin/qt.conf..."
 cat << 'EOF' > "${APPDIR}/usr/bin/qt.conf"
@@ -181,16 +222,18 @@ if [ -f "${QT_PLUGINS_DIR}/sqldrivers/libqsqlite.so" ]; then
     cp -Lf "${QT_PLUGINS_DIR}/sqldrivers/libqsqlite.so" "${APPDIR}/usr/plugins/sqldrivers/libqsqlite.so"
 fi
 
-echo "Bundling external/Qt-Advanced-Stylesheets/build/lib/libqtadvancedcss.so* and builddir shared libraries into AppDir/usr/lib/..."
-if [ -d "${ACSS_LIB_DIR}" ]; then
-    cp -af "${ACSS_LIB_DIR}"/libqtadvancedcss.so* "${APPDIR}/usr/lib/" 2>/dev/null || true
+if [ "${USE_BAZEL}" -eq 0 ]; then
+    echo "Bundling external/Qt-Advanced-Stylesheets/build/lib/libqtadvancedcss.so* and builddir shared libraries into AppDir/usr/lib/..."
+    if [ -d "${ACSS_LIB_DIR}" ]; then
+        cp -af "${ACSS_LIB_DIR}"/libqtadvancedcss.so* "${APPDIR}/usr/lib/" 2>/dev/null || true
+    fi
+    find "${ROOT_DIR}/external" "${ROOT_DIR}/${BUILD_DIR}" \
+        \( -type f -o -type l \) -name "*.so*" -exec cp -af {} "${APPDIR}/usr/lib/" \; 2>/dev/null || true
+    { find /usr/lib /usr/lib64 /usr/local/lib /usr/local/lib64 \
+        -name "libqtadvancedcss.so*" \( -type f -o -type l \) 2>/dev/null || true; } | while IFS= read -r acss_path; do
+        cp -af "${acss_path}" "${APPDIR}/usr/lib/" 2>/dev/null || true
+    done
 fi
-find "${ROOT_DIR}/external" "${ROOT_DIR}/${BUILD_DIR}" \
-    \( -type f -o -type l \) -name "*.so*" -exec cp -af {} "${APPDIR}/usr/lib/" \; 2>/dev/null || true
-{ find /usr/lib /usr/lib64 /usr/local/lib /usr/local/lib64 \
-    -name "libqtadvancedcss.so*" \( -type f -o -type l \) 2>/dev/null || true; } | while IFS= read -r acss_path; do
-    cp -af "${acss_path}" "${APPDIR}/usr/lib/" 2>/dev/null || true
-done
 
 echo "Bundling Qt6, Wayland, XCB, and core application shared libraries..."
 for lib_pattern in \

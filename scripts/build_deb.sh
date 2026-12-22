@@ -5,6 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 BUILD_DIR="builddir"
+BIN_DIR=""
+USE_BAZEL=0
 OUT_DIR="dist"
 VERSION=""
 ARCH=""
@@ -15,6 +17,8 @@ STAGE_ONLY=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --build-dir) BUILD_DIR="$2"; shift 2 ;;
+    --bin-dir) BIN_DIR="$2"; USE_BAZEL=1; shift 2 ;;
+    --bazel) USE_BAZEL=1; shift ;;
     --out-dir) OUT_DIR="$2"; shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
     --arch) ARCH="$2"; shift 2 ;;
@@ -22,7 +26,7 @@ while [[ $# -gt 0 ]]; do
     --stage-dir) STAGE_DIR="$2"; shift 2 ;;
     --stage-only) STAGE_ONLY=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--build-dir DIR] [--out-dir DIR] [--version VER] [--arch ARCH] [--destdir DIR] [--stage-dir DIR] [--stage-only]"
+      echo "Usage: $0 [--build-dir DIR] [--bazel] [--bin-dir DIR] [--out-dir DIR] [--version VER] [--arch ARCH] [--destdir DIR] [--stage-dir DIR] [--stage-only]"
       exit 0
       ;;
     *)
@@ -32,6 +36,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ -z "$VERSION" ]]; then
+  VERSION="$(sed -nE "s/^[[:space:]]*GRIDLOCK_VERSION[[:space:]]*=[[:space:]]*\"([^\"]+)\".*/\1/p" "${REPO_ROOT}/bazel/common.bzl" 2>/dev/null | head -n 1 || true)"
+fi
 if [[ -z "$VERSION" ]]; then
   VERSION="$(sed -nE "s/^[[:space:]]*version[[:space:]]*:[[:space:]]*'([^']+)'.*/\1/p" "${REPO_ROOT}/meson.build" | head -n 1)"
 fi
@@ -87,6 +94,45 @@ trap cleanup EXIT
 
 if [[ -n "$MOCK_DESTDIR" ]]; then
   cp -a "${MOCK_DESTDIR}/." "${STAGE_DIR}/"
+elif [[ "$USE_BAZEL" -eq 1 ]]; then
+  BIN_DIR="${BIN_DIR:-${REPO_ROOT}/bazel-bin}"
+  if [[ "$BIN_DIR" != /* ]]; then
+    BIN_DIR="${REPO_ROOT}/${BIN_DIR}"
+  fi
+  if [[ ! -f "${BIN_DIR}/gridlock" ]]; then
+    echo "ERROR: Bazel gridlock binary not found at ${BIN_DIR}/gridlock" >&2
+    exit 1
+  fi
+  install -Dm755 "${BIN_DIR}/gridlock" "${STAGE_DIR}/usr/bin/gridlock"
+  for so_name in libgridlock_pmpi.so libgridlock_pthread.so libgridlock_lua.so libsparse_matrix_viz.so; do
+    if [[ -f "${BIN_DIR}/${so_name}" ]]; then
+      install -Dm755 "${BIN_DIR}/${so_name}" "${STAGE_DIR}/${GRIDLOCK_LIBDIR}/${so_name}"
+    fi
+  done
+  install -Dm644 "${REPO_ROOT}/data/gridlock.desktop" "${STAGE_DIR}/usr/share/applications/gridlock.desktop"
+  install -Dm644 "${REPO_ROOT}/data/gridlock.metainfo.xml" "${STAGE_DIR}/usr/share/metainfo/com.hpcdebug.GridLock.metainfo.xml"
+  for icon_size in 16 32 48 64 128 256 512; do
+    icon_src="${REPO_ROOT}/resources/icons/hicolor/${icon_size}x${icon_size}/apps/gridlock.png"
+    if [[ -f "${icon_src}" ]]; then
+      install -Dm644 "${icon_src}" "${STAGE_DIR}/usr/share/icons/hicolor/${icon_size}x${icon_size}/apps/gridlock.png"
+    fi
+  done
+  if [[ -f "${REPO_ROOT}/resources/icons/hicolor/128x128/apps/gridlock.png" ]]; then
+    install -Dm644 "${REPO_ROOT}/resources/icons/hicolor/128x128/apps/gridlock.png" "${STAGE_DIR}/usr/share/pixmaps/gridlock.png"
+  fi
+  for hdr in "${REPO_ROOT}"/include/gridlock/*.h; do
+    if [[ -f "${hdr}" ]]; then
+      install -Dm644 "${hdr}" "${STAGE_DIR}/usr/include/gridlock/$(basename "${hdr}")"
+    fi
+  done
+  if [[ -d "${REPO_ROOT}/tutorial" ]]; then
+    mkdir -p "${STAGE_DIR}/usr/share/gridlock/tutorial"
+    cp -a "${REPO_ROOT}/tutorial/." "${STAGE_DIR}/usr/share/gridlock/tutorial/"
+  fi
+  if [[ -d "${REPO_ROOT}/docs/reference" ]]; then
+    mkdir -p "${STAGE_DIR}/usr/share/gridlock/docs/reference"
+    cp -a "${REPO_ROOT}/docs/reference/." "${STAGE_DIR}/usr/share/gridlock/docs/reference/"
+  fi
 else
   read -r -a MESON_CMD <<< "${MESON_BIN:-meson}"
   DESTDIR="${STAGE_DIR}" "${MESON_CMD[@]}" install -C "${BUILD_DIR}" --no-rebuild
