@@ -1748,12 +1748,31 @@ cc_test(
     name = "ui_helpers_and_dialogs_tests",
     srcs = [
         "tests/ui/test_ui_helpers_and_dialogs.cpp",
+        "tests/ui/ScopedEnvGuard.hpp",
         ":gridlock_resources_cpp",
     ],
     copts = QT_WIDGET_TEST_COPTS,
     linkopts = QT6_TEST_LINKOPTS,
     tags = ["exclusive"],
     deps = [":gridlock_ui", ":ui_helpers_and_dialogs_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "ui_docks_and_terminal_tests_moc",
+    src = "tests/ui/test_ui_docks_and_terminal.cpp",
+)
+
+cc_test(
+    name = "ui_docks_and_terminal_tests",
+    srcs = [
+        "tests/ui/test_ui_docks_and_terminal.cpp",
+        "tests/ui/ScopedEnvGuard.hpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    linkopts = QT6_TEST_LINKOPTS,
+    tags = ["exclusive"],
+    deps = [":gridlock_ui", ":ui_docks_and_terminal_tests_moc"],
 )
 
 qt_moc_group(

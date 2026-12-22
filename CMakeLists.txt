@@ -1381,6 +1381,14 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   gridlock_register_offscreen_test(ui_helpers_and_dialogs_tests gridlock_ui_helpers_and_dialogs_tests)
   set_tests_properties(ui_helpers_and_dialogs_tests PROPERTIES RUN_SERIAL TRUE)
 
+  add_executable(gridlock_ui_docks_and_terminal_tests
+    tests/ui/test_ui_docks_and_terminal.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(gridlock_ui_docks_and_terminal_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(ui_docks_and_terminal_tests gridlock_ui_docks_and_terminal_tests)
+  set_tests_properties(ui_docks_and_terminal_tests PROPERTIES RUN_SERIAL TRUE)
+
   add_executable(gridlock_automation_harness_tests
     tests/ui/test_automation_harness.cpp
     src/automation/TestGenerator.cpp

@@ -1205,6 +1205,17 @@ gridlock_ui_helpers_and_dialogs_tests = executable('gridlock_ui_helpers_and_dial
 test('ui_helpers_and_dialogs_tests', gridlock_ui_helpers_and_dialogs_tests,
   env: ['QT_QPA_PLATFORM=offscreen'], is_parallel: false)
 
+gridlock_ui_docks_and_terminal_tests = executable('gridlock_ui_docks_and_terminal_tests',
+  ['tests/ui/test_ui_docks_and_terminal.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_ui_docks_and_terminal.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('ui_docks_and_terminal_tests', gridlock_ui_docks_and_terminal_tests,
+  env: ['QT_QPA_PLATFORM=offscreen'], is_parallel: false)
+
 gridlock_automation_harness_tests = executable('gridlock_automation_harness_tests',
   [
     'tests/ui/test_automation_harness.cpp',
