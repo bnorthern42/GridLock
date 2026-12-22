@@ -17,6 +17,6 @@ Owned by `PluginHostBridge` (`api.dbg`) and wired into `VariablesDockWidget` / `
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `bazel build //...` (compile check; `plugin_abi_v2_tests` and `plugin_manager_tests` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:plugin_abi_v2_tests --test_output=errors` (`plugin_manager_tests` is registered in CMake and Meson)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(plugin_abi_v2_tests|plugin_manager_tests)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir plugin_abi_v2_tests plugin_manager_tests --print-errorlogs`

@@ -17,6 +17,6 @@ Intercepted in `SourceCodeView::keyPressEvent()` prior to default editor key han
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `bazel build //...` (compile check; `plugin_abi_v2_tests` and `test_what_key_and_previews` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:plugin_abi_v2_tests //:test_what_key_and_previews --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(plugin_abi_v2_tests|test_what_key_and_previews)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir plugin_abi_v2_tests test_what_key_and_previews --print-errorlogs`

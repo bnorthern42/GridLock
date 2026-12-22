@@ -20,6 +20,6 @@ Source code editor with two-lane breakpoint/Git gutter, syntax highlighting, `cl
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_refactor_editor_integration //:test_refactor_e2e //:test_lsp_completion_popup --test_output=errors` (`test_editor_ui_suite`, `test_source_code_view_cutover`, `test_git_gutter`, and `test_split_and_jump_history` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_refactor_editor_integration //:test_refactor_e2e //:test_lsp_completion_popup //:test_split_and_jump_history --test_output=errors` (`test_editor_ui_suite`, `test_source_code_view_cutover`, and `test_git_gutter` are registered in CMake and Meson)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_refactor_editor_integration|test_refactor_e2e|test_editor_ui_suite|test_source_code_view_cutover|test_git_gutter|test_split_and_jump_history)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_refactor_editor_integration test_refactor_e2e test_editor_ui_suite test_source_code_view_cutover test_git_gutter test_split_and_jump_history --print-errorlogs`

@@ -11,6 +11,6 @@ Custom `QProxyStyle` rendering HiDPI vector widget primitives across all dark an
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_appearance_and_terminal_theme //:test_light_themes_and_importer //:test_theme_importer_and_prefs_rollback --test_output=errors` (`test_qtawesome_icons` and `test_theme_icon_search_path` are also registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_appearance_and_terminal_theme //:test_light_themes_and_importer //:test_theme_importer_and_prefs_rollback //:test_qtawesome_icons //:test_theme_icon_search_path --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_appearance_and_terminal_theme|test_light_themes_and_importer|test_qtawesome_icons|test_theme_icon_search_path)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_appearance_and_terminal_theme test_light_themes_and_importer test_qtawesome_icons test_theme_icon_search_path --print-errorlogs`

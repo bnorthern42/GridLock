@@ -17,6 +17,6 @@ Bridged to `EditorTabManager` (`EditorTabManagerPlugins.cpp`) and `SourceCodeVie
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `bazel build //...` (compile check; `plugin_abi_v2_tests` and `test_plugin_buf_engine_bridge` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:plugin_abi_v2_tests //:test_plugin_buf_engine_bridge --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(plugin_abi_v2_tests|test_plugin_buf_engine_bridge)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir plugin_abi_v2_tests test_plugin_buf_engine_bridge --print-errorlogs`

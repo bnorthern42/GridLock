@@ -43,6 +43,6 @@ Command-pattern abstractions and concrete debug action implementations decouplin
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:tier1_leaf_modules_tests --test_output=errors` (`test_what_key_and_previews` and `ui_tests_part1`..`4` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:tier1_leaf_modules_tests //:test_what_key_and_previews --test_output=errors` (`ui_tests_part1`..`4` are registered in CMake and Meson)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(tier1_leaf_modules_tests|test_what_key_and_previews)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir tier1_leaf_modules_tests test_what_key_and_previews --print-errorlogs`

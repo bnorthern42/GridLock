@@ -34,6 +34,6 @@ Zero-Qt C++23 text buffer, multi-cursor selection, transactional undo/redo, and 
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_editor_core --test_output=errors` (`test_snippets`, `test_code_formatter`, and `code_folding_tests` (`gridlock_code_folding_tests` in Meson) are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_editor_core //:test_snippets //:test_code_formatter //:code_folding_tests --test_output=errors` (Meson names the folding target `gridlock_code_folding_tests`)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_editor_core|test_snippets|test_code_formatter|code_folding_tests)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_editor_core test_snippets test_code_formatter gridlock_code_folding_tests --print-errorlogs`

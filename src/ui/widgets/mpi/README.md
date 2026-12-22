@@ -12,6 +12,6 @@ Rank comparison, deadlock diagnostics, and MPI P2P/collective trace widgets.
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_docks_and_terminal_tests --test_output=errors` (`mpi_diagnostics_timestamp_tests` and `perf_hud_tests` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_docks_and_terminal_tests //:mpi_diagnostics_timestamp_tests //:perf_hud_tests --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(ui_docks_and_terminal_tests|mpi_diagnostics_timestamp_tests|perf_hud_tests)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir ui_docks_and_terminal_tests mpi_diagnostics_timestamp_tests perf_hud_tests --print-errorlogs`

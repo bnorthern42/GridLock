@@ -46,6 +46,6 @@ Non-GUI backend subsystems for debugger protocol coordination, native plugin loa
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:coordinator_tests //:config_tests //:tier1_leaf_modules_tests --test_output=errors` (`plugin_abi_tests`, `plugin_manager_tests`, and `cliparser_tests` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:coordinator_tests //:config_tests //:tier1_leaf_modules_tests //:plugin_abi_tests --test_output=errors` (`plugin_manager_tests` and `cliparser_tests` are registered in CMake and Meson)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(plugin_abi_tests|plugin_manager_tests|coordinator_tests|config_tests|cliparser_tests)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir plugin_abi_tests plugin_manager_tests coordinator_tests config_tests cliparser_tests --print-errorlogs`
