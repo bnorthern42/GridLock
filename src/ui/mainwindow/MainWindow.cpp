@@ -132,6 +132,9 @@ const SourceCodeView* MainWindow::getSourceCodeView() const { return sourceCodeV
  * @param parent Optional parent widget context.
  */
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make_unique<MainWindowState>()) {
+    m_state->lazyRegistry = std::make_unique<MainWindowLazyRegistry>(*this, *m_state);
+    m_state->zenController = std::make_unique<MainWindowZenController>(*this, *m_state);
+    m_state->buildLauncher = std::make_unique<MainWindowBuildLauncher>(*this, *m_state);
     gridlock::core::ThemeManager::instance().ensureIconSearchPath();
     if (!gridlock::core::ThemeManager::instance().currentStyleSheet().isEmpty()) {
         m_state->zen.constructedThemeSignature = currentThemeStyleSignature();
@@ -212,8 +215,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make
                         networkLog()->appendText(QStringLiteral("Navigated to definition: %1:%2\n").arg(filePath).arg(oneBasedLine));
                     }
                 });
-        connect(m_state->chrome.editorTabManager, &EditorTabManager::callHierarchyRequested, this, [this](const QString& f, const QString& s, int l, int c) { if (auto* he = ensureHierarchyExplorerWidget()) he->showCallHierarchy(f, s, l, c); });
-        connect(m_state->chrome.editorTabManager, &EditorTabManager::typeHierarchyRequested, this, [this](const QString& f, const QString& s, int l, int c) { if (auto* he = ensureHierarchyExplorerWidget()) he->showTypeHierarchy(f, s, l, c); });
+        connect(m_state->chrome.editorTabManager, &EditorTabManager::callHierarchyRequested, this, [this](const QString& f, const QString& s, int l, int c) { if (auto* he = m_state->lazyRegistry->ensureHierarchyExplorerWidget()) he->showCallHierarchy(f, s, l, c); });
+        connect(m_state->chrome.editorTabManager, &EditorTabManager::typeHierarchyRequested, this, [this](const QString& f, const QString& s, int l, int c) { if (auto* he = m_state->lazyRegistry->ensureHierarchyExplorerWidget()) he->showTypeHierarchy(f, s, l, c); });
     }
 
     bindShortcutManagerHooks();
@@ -392,7 +395,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make
             const bool showDis = (restoredSizes.value(1) > 0);
             m_state->zen.editorViewMode = showDis ? EditorViewMode::SplitSourceAsm : EditorViewMode::SourceOnly;
             if (showDis) {
-                if (DisassemblyView* dv = ensureDisassemblyView()) {
+                if (DisassemblyView* dv = m_state->lazyRegistry->ensureDisassemblyView()) {
                     dv->setVisible(true);
                     if (!isVisible()) {
                         sp->resize((std::max)(sp->width(), sp->minimumSizeHint().width()), sp->height());
@@ -432,7 +435,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make
         if (!restoredBottomTabObj.isEmpty() && !m_state->zen.hiddenBottomTabs.contains(restoredBottomTabObj) && m_state->chrome.bottomTabs) {
             for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
                 if (QWidget* w = m_state->chrome.bottomTabs->widget(i); w && effectiveTabObjectName(w) == restoredBottomTabObj) {
-                    activateBottomTab(materializeBottomTabAt(i));
+                    activateBottomTab(m_state->lazyRegistry->materializeBottomTabAt(i));
                     break;
                 }
             }
@@ -456,7 +459,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make
     setupSessionAutoSaveTimer();
     setProperty("gl_ctor_done", true);
     if (hasRestoredStateV9) {
-        materializeVisibleLazyDocksAfterRestore();
+        m_state->lazyRegistry->materializeVisibleLazyDocksAfterRestore();
     }
 }
 
@@ -700,7 +703,7 @@ void MainWindow::setupMenu() {
     arrayPlotAct->setObjectName(QStringLiteral("actionArrayPlotter"));
     arrayPlotAct->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_G));
     QAction* compareRanksMemAct = toolsMenu->addAction(tr("Compare Ranks in &Memory..."), this, [this]() {
-        if (MemView* mv = ensureMemView()) {
+        if (MemView* mv = m_state->lazyRegistry->ensureMemView()) {
             activateBottomTab(mv);
             mv->openRankDiffMode();
         }

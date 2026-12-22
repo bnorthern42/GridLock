@@ -45,7 +45,6 @@ void syncMainToolbarButtonMetrics(QToolBar* toolbar);
 void showPlainJaneTooltip(gridlock::PlainJaneTooltip* tooltip, const QPoint& globalPos, const QString& htmlText);
 QWidget* createAddressSpaceNavBar(MainWindow* window, QWidget* parent);
 QString resolveTutorialTarget(const QString& target);
-QString ensureWritableTutorialBinaryPath(const QString& sourcePath);
 QStringList collectExpressionCandidates(MainWindow* mw);
 void refreshDialogCompleters(MainWindow* mw);
 void graphStructTypeFromSource(MainWindow* mw, const QString& typeName);

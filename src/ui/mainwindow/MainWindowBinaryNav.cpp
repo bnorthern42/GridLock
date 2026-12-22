@@ -177,7 +177,7 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
 void MainWindow::enableDecompilerFallback(bool enabled) {
     m_state->debug.forceDecompilerFallback = enabled;
     m_state->debug.showingDecompilerFallback = enabled;
-    if (enabled) (void)ensureDisassemblyView();
+    if (enabled) (void)m_state->lazyRegistry->ensureDisassemblyView();
     if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->setSplitGraphDecompilerMode(enabled);
 }
 
@@ -211,7 +211,7 @@ void MainWindow::syncDisassemblySplitLayout() {
 
     const Qt::Orientation ori = effectiveDisassemblySplitOrientation();
     if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->setVisible(true);
-    if (DisassemblyView* dv = ensureDisassemblyView()) {
+    if (DisassemblyView* dv = m_state->lazyRegistry->ensureDisassemblyView()) {
         dv->setMinimumWidth(120);
         dv->setMinimumHeight(120);
         dv->setVisible(true);

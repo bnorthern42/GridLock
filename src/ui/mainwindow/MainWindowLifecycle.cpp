@@ -113,14 +113,14 @@ void MainWindow::loadPreviewFixture() {
     m_state->debug.useRealBinaryTarget = false;
     if (m_state->zen.workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(QStringLiteral("Code"));
     syncRankCountChrome(8);
-    if (SymbolsDockWidget* symDock = ensureSymbolsDockWidget()) {
+    if (SymbolsDockWidget* symDock = m_state->lazyRegistry->ensureSymbolsDockWidget()) {
         symDock->seedDefaultSymbols();
         symDock->seedDefaultStrings();
     }
-    if (DisassemblyView* dv = ensureDisassemblyView()) dv->loadSampleDisassembly();
-    if (RegisterView* rv = ensureRegisterView()) rv->seedPreviewRegisters();
-    if (MpiDiagnosticsWidget* mpi = ensureMpiDiagnosticsWidget()) mpi->populateDefaultRankTelemetry();
-    if (MemView* mv = ensureMemView()) {
+    if (DisassemblyView* dv = m_state->lazyRegistry->ensureDisassemblyView()) dv->loadSampleDisassembly();
+    if (RegisterView* rv = m_state->lazyRegistry->ensureRegisterView()) rv->seedPreviewRegisters();
+    if (MpiDiagnosticsWidget* mpi = m_state->lazyRegistry->ensureMpiDiagnosticsWidget()) mpi->populateDefaultRankTelemetry();
+    if (MemView* mv = m_state->lazyRegistry->ensureMemView()) {
         if (const QByteArray pm = synthesizeMemoryWindow(0x00401120ULL, 256); !pm.isEmpty()) {
             mv->setMemoryData(QStringLiteral("0x00401120"), pm);
         }
@@ -137,7 +137,7 @@ void MainWindow::loadPreviewFixture() {
         fixtureRanks.append(st);
         m_state->debug.latestStates[i] = st;
     }
-    if (ServerRackView* rack = ensureServerRackView()) {
+    if (ServerRackView* rack = m_state->lazyRegistry->ensureServerRackView()) {
         rack->updateRanks(fixtureRanks);
     } else if (m_state->chrome.disassemblyView) {
         QHash<int, uint64_t> pcs{{0, 0x00401120ULL}, {1, 0x00401155ULL}};
@@ -334,7 +334,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         } else {
             connect(m_state->debug.deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, this, [self](const gridlock::core::DeadlockInfo& info) {
                 if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing || self->m_state->chrome.mpiDiagnosticsWidget) return;
-                if (MpiDiagnosticsWidget* mpi = self->ensureMpiDiagnosticsWidget()) mpi->onDeadlockDetected(info);
+                if (MpiDiagnosticsWidget* mpi = self->m_state->lazyRegistry->ensureMpiDiagnosticsWidget()) mpi->onDeadlockDetected(info);
             });
         }
         connect(m_state->debug.deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, this,

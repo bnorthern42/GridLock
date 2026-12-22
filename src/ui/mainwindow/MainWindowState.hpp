@@ -22,8 +22,11 @@
 #include "../../core/hpc/IBackendCoordinator.hpp"
 #include "../../core/hpc/system/RemoteTargetConfig.hpp"
 #include "../../services/editor/InlineRankLensService.hpp"
+#include "MainWindowBuildLauncher.hpp"
 #include "MainWindowInternal.hpp"
+#include "MainWindowLazyRegistry.hpp"
 #include "MainWindowTypes.hpp"
+#include "MainWindowZenController.hpp"
 
 namespace gridlock::ui {
 
@@ -282,6 +285,9 @@ struct MainWindowState {
     ChromeControls chrome;
     DebugSessionState debug;
     DialogRegistry dialogs;
+    std::unique_ptr<MainWindowLazyRegistry> lazyRegistry;
+    std::unique_ptr<MainWindowZenController> zenController;
+    std::unique_ptr<MainWindowBuildLauncher> buildLauncher;
 };
 
 }  // namespace gridlock::ui

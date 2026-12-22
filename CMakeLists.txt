@@ -757,6 +757,9 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/mainwindow/MainWindowBottomTabs.cpp
   src/ui/mainwindow/MainWindowLazyViews.cpp
   src/ui/mainwindow/MainWindowLazyBinaryViews.cpp
+  src/ui/mainwindow/MainWindowLazyRegistry.cpp
+  src/ui/mainwindow/MainWindowZenController.cpp
+  src/ui/mainwindow/MainWindowBuildLauncher.cpp
   src/ui/mainwindow/MainWindowToolbar.cpp
   src/ui/mainwindow/MainWindowToolbarLayout.cpp
   src/ui/mainwindow/MainWindowViewMenu.cpp

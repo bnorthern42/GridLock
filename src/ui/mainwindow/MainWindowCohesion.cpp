@@ -137,7 +137,7 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         connect(m_state->chrome.variablesDockWidget, &gridlock::VariablesDockWidget::openMemoryAtAddressRequested, this,
                 [this](uint64_t addr) {
                     if (addr == 0ULL) return;
-                    if (MemView* mv = ensureMemView()) {
+                    if (MemView* mv = m_state->lazyRegistry->ensureMemView()) {
                         mv->setPinnedWatchAddress(true);
                         (void)mv->seekToAddress(addr);
                         activateBottomTab(mv);
@@ -325,7 +325,7 @@ void MainWindow::refreshBottomRailIcons() {
 bool MainWindow::lookupSymbolDocumentation(const QString& rawSymbol) {
     const QString normalized = gridlock::core::DocsetManager::normalizeSymbolName(rawSymbol);
     if (normalized.isEmpty() || !m_state->chrome.bottomTabs) return false;
-    ReferenceManualWidget* ref = ensureReferenceManualWidget();
+    ReferenceManualWidget* ref = m_state->lazyRegistry->ensureReferenceManualWidget();
     if (!ref || !ref->lookupSymbol(normalized)) return false;
 
     activateBottomTab(ref);
@@ -424,8 +424,8 @@ bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
     for (const auto& s : m_state->debug.elfInspector->symbols()) {
         if (s.isFunction && (s.name == QStringLiteral("main") || s.name == QStringLiteral("sym.main"))) { mainAddr = s.address; mainSymName = s.name; break; }
     }
-    (void)ensureDisassemblyView();
-    (void)ensureMemView();
+    (void)m_state->lazyRegistry->ensureDisassemblyView();
+    (void)m_state->lazyRegistry->ensureMemView();
     if (m_state->chrome.memView && !m_state->debug.debugSessionActive) m_state->chrome.memView->clear();
     if (mainAddr != 0ULL && !sourceFilter.isEmpty()) {
         const QString disasm = m_state->debug.elfInspector->disassembleSymbol(mainSymName, sourceFilter, &m_state->debug.dwarfLineToAddress, &m_state->debug.dwarfAddressToLine);

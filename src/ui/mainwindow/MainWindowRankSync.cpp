@@ -59,7 +59,7 @@ uint64_t parseHexToken(const QString& raw, bool* okOut) {
 /** @brief Opens and focuses DisassemblyView at @p pcVal when a stopped rank has no source file info. */
 void MainWindow::focusDisassemblyFallbackForStop(int rankId, uint64_t pcVal, const QString& funcName) {
     if (pcVal == 0ULL) return;
-    DisassemblyView* disasm = ensureDisassemblyView();
+    DisassemblyView* disasm = m_state->lazyRegistry->ensureDisassemblyView();
     if (!disasm) return;
     if (disasm->isHidden()) disasm->setVisible(true);
     if (auto* splitter = qobject_cast<QSplitter*>(m_state->chrome.disassemblyView->parentWidget())) {

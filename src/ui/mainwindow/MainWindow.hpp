@@ -673,7 +673,6 @@ private:
     void appendProgramOutput(int rank, const QString& text, bool isError);
     Q_INVOKABLE void flushProgramOutputBatch();
     void syncProgramOutputForLaunch(int rankCount);
-    void pushBuildDiagnosticsToEditors(const QVector<gridlock::core::CompilerDiagnostic>& diagnostics);
     void initializePluginSubsystem();
     void initializeDeclarativePluginSurfaces(gridlock::core::plugins::PluginHostBridge* bridge);
     bool populatePluginCommandSubmenus(QMenu* rootMenu);
@@ -687,38 +686,19 @@ private:
     void bindShortcutManagerHooks();
     void populateDefaultShowcaseTargets();
     static QString resolveWorkspacePath(const QString& rawPath);
-    RegisterView* ensureRegisterView(); QWidget* buildLazyRegisterView();
-    SymbolsDockWidget* ensureSymbolsDockWidget(); QWidget* buildLazySymbolsDockWidget();
-    HierarchyExplorerWidget* ensureHierarchyExplorerWidget();
-    ServerRackView* ensureServerRackView(); QWidget* buildLazyServerRackContainer();
-    OpenMpInspectorWidget* ensureOpenMpInspectorWidget(); QWidget* buildLazyOpenMpInspectorWidget();
-    OsThreadsView* ensureOsThreadsView(); QWidget* buildLazyOsThreadsView();
-    CaliperReportWidget* ensureCaliperReportWidget(); QWidget* buildLazyCaliperReportWidget();
-    DisassemblyView* ensureDisassemblyView();
-    FindInFilesDockWidget* ensureFindInFilesDock(); QWidget* buildLazyFindInFilesDock();
-    GdbConsoleWidget* ensureGdbConsoleWidget(); QWidget* buildLazyGdbConsoleWidget();
-    MemView* ensureMemView(); QWidget* buildLazyMemView();
-    ExpressionEvaluatorWidget* ensureExpressionEvaluatorWidget(); QWidget* buildLazyExpressionEvaluatorWidget();
-    MpiDiagnosticsWidget* ensureMpiDiagnosticsWidget(); QWidget* buildLazyMpiDiagnosticsWidget();
-    SpackManager* ensureHpcConsoleWidget(); QWidget* buildLazyHpcConsoleWidget();
-    TerminalDockWidget* ensureTerminalDock(); QWidget* buildLazyTerminalDock();
-    GitDockWidget* ensureGitDockWidget(); QWidget* buildLazyGitDockWidget();
-    ReferenceManualWidget* ensureReferenceManualWidget(); QWidget* buildLazyReferenceManualWidget();
-    QWidget* materializeBottomTabAt(int index);
-    QWidget* materializeBottomTabByName(const QString& targetObjectName);
-    void materializeVisibleLazyDocksAfterRestore();
     void registerAllDetachablePanes(); void syncBottomTabsCornerControls();
     void registerManagedSidebarDock(QDockWidget* dock, const QString& paneId, const QString& title, bool defaultFloating = false);
-    static QString ensureWritableTutorialBinaryPath(const QString& sourcePath);
     QComboBox* createLaunchConfigSelector(QToolBar* toolbar);
-    void syncZenStatusBarVisibility();
-    [[nodiscard]] bool shouldEscapeExitZenMode() const;
     void applyEditorViewModeInternal(EditorViewMode mode, bool preserveAutoAsmBackup);
     void syncViewModeControls();
     void handleStoppedFrameViewMode(bool asmStep, int rankId, uint64_t pcVal, const QString& funcName);
     void autoSurfaceAssemblyInspectionDocks();
 
     /// @}
+
+    friend class MainWindowLazyRegistry;
+    friend class MainWindowZenController;
+    friend class MainWindowBuildLauncher;
 
     using ViewMenuCheckBinding = gridlock::ui::ViewMenuCheckBinding;
     std::unique_ptr<MainWindowState> m_state;

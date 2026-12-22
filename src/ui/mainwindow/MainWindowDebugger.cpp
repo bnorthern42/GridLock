@@ -731,7 +731,7 @@ bool MainWindow::onSubmitSlurmJob(const QString& explicitBinaryPath) {
     }
 
     selectBottomToolGroup(QStringLiteral("Docs"));
-    if (SpackManager* hpcDock = ensureHpcConsoleWidget(); hpcDock && m_state->chrome.bottomTabs) {
+    if (SpackManager* hpcDock = m_state->lazyRegistry->ensureHpcConsoleWidget(); hpcDock && m_state->chrome.bottomTabs) {
         m_state->chrome.bottomTabs->setCurrentWidget(hpcDock);
         if (auto* hpcCon = dynamic_cast<HpcConsoleWidget*>(hpcDock)) hpcCon->setViewMode(QStringLiteral("Raw"));
     }

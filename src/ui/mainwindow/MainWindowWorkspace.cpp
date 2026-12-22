@@ -242,7 +242,7 @@ void MainWindow::setupDocks() {
   auto* registersDock = new QDockWidget("Registers", this);
   registersDock->setObjectName("RegisterViewDock");
   auto* regLazyHost = new LazyDockHost(
-      QStringLiteral("RegisterViewDock"), [this]() { return buildLazyRegisterView(); }, registersDock);
+      QStringLiteral("RegisterViewDock"), [this]() { return m_state->lazyRegistry->buildLazyRegisterView(); }, registersDock);
   m_state->zen.lazyDockHosts.insert(QStringLiteral("RegisterViewDock"), regLazyHost);
   registersDock->setWidget(regLazyHost);
   setupDockTitleBar(registersDock, QStringLiteral("REGISTERS"));
@@ -336,7 +336,7 @@ void MainWindow::setupDocks() {
   auto* symbolsDock = new QDockWidget("Symbols", this);
   symbolsDock->setObjectName("SymbolsDock");
   auto* symLazyHost = new LazyDockHost(
-      QStringLiteral("SymbolsDock"), [this]() { return buildLazySymbolsDockWidget(); }, symbolsDock);
+      QStringLiteral("SymbolsDock"), [this]() { return m_state->lazyRegistry->buildLazySymbolsDockWidget(); }, symbolsDock);
   m_state->zen.lazyDockHosts.insert(QStringLiteral("SymbolsDock"), symLazyHost);
   symbolsDock->setWidget(symLazyHost);
   setupDockTitleBar(symbolsDock, QStringLiteral("SYMBOLS / STRINGS"));
@@ -349,7 +349,7 @@ void MainWindow::setupDocks() {
   auto* serverRackDock = new QDockWidget("Server Rack", this);
   serverRackDock->setObjectName("ServerRackDock");
   auto* rackLazyHost = new LazyDockHost(
-      QStringLiteral("ServerRackDock"), [this]() { return buildLazyServerRackContainer(); }, serverRackDock);
+      QStringLiteral("ServerRackDock"), [this]() { return m_state->lazyRegistry->buildLazyServerRackContainer(); }, serverRackDock);
   m_state->zen.lazyDockHosts.insert(QStringLiteral("ServerRackDock"), rackLazyHost);
   serverRackDock->setWidget(rackLazyHost);
   setupDockTitleBar(serverRackDock, QStringLiteral("SERVER RACK"));
@@ -449,7 +449,7 @@ void MainWindow::setupDocks() {
   connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::cleanActionRequested, this, &MainWindow::cleanTargetWorkflow);
   connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticsUpdated, this,
           [this](const QVector<gridlock::core::CompilerDiagnostic>& diagnostics) {
-            pushBuildDiagnosticsToEditors(diagnostics);
+            m_state->buildLauncher->pushBuildDiagnosticsToEditors(diagnostics);
             updateBuildTabTitle();
           });
   connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticActivated, this, [this](const QString& path, int line, int col) {
@@ -525,37 +525,37 @@ void MainWindow::setupDocks() {
   m_state->chrome.bottomTabs->addTab(m_state->chrome.buildDiagnosticsDock, tr("Build"));
   m_state->chrome.bottomTabs->addTab(m_state->chrome.codeDiagnosticsPanel, tr("Code Diagnostics"));
   addLazyBottomTab(QStringLiteral("FindInFilesDock"), tr("Find in Files"), QStringLiteral("Build"),
-                   [this]() { return buildLazyFindInFilesDock(); });
+                   [this]() { return m_state->lazyRegistry->buildLazyFindInFilesDock(); });
   m_state->chrome.bottomTabs->addTab(createProgramOutputTab(), QStringLiteral("Program Output"));
   addLazyBottomTab(QStringLiteral("GdbConsoleWidget"), QStringLiteral("GDB Console"), QStringLiteral("Debug"),
-                   [this]() { return buildLazyGdbConsoleWidget(); });
+                   [this]() { return m_state->lazyRegistry->buildLazyGdbConsoleWidget(); });
   addLazyBottomTab(QStringLiteral("MemViewDock"), QStringLiteral("Memory View"), QStringLiteral("Debug"),
-                   [this]() { return buildLazyMemView(); });
+                   [this]() { return m_state->lazyRegistry->buildLazyMemView(); });
   addLazyBottomTab(QStringLiteral("ExpressionEvaluatorDock"), QStringLiteral("Evaluator"), QStringLiteral("Debug"),
-                   [this]() { return buildLazyExpressionEvaluatorWidget(); });
+                   [this]() { return m_state->lazyRegistry->buildLazyExpressionEvaluatorWidget(); });
   addLazyBottomTab(QStringLiteral("MpiDiagnosticsWidget"), QStringLiteral("MPI Diagnostics"), QStringLiteral("MPI"),
-                   [this]() { return buildLazyMpiDiagnosticsWidget(); });
+                   [this]() { return m_state->lazyRegistry->buildLazyMpiDiagnosticsWidget(); });
   addLazyBottomTab(QStringLiteral("CaliperReportWidget"), tr("Caliper Report"), QStringLiteral("MPI"),
-                   [this]() { return buildLazyCaliperReportWidget(); });
+                   [this]() { return m_state->lazyRegistry->buildLazyCaliperReportWidget(); });
   addLazyBottomTab(QStringLiteral("OpenMpInspectorWidget"), tr("OpenMP Inspector"), QStringLiteral("Threading"),
-                   [this]() { return buildLazyOpenMpInspectorWidget(); });
+                   [this]() { return m_state->lazyRegistry->buildLazyOpenMpInspectorWidget(); });
   addLazyBottomTab(QStringLiteral("OsThreadsView"), tr("OS Threads & Locks"), QStringLiteral("Threading"),
-                   [this]() { return buildLazyOsThreadsView(); });
+                   [this]() { return m_state->lazyRegistry->buildLazyOsThreadsView(); });
   addLazyBottomTab(QStringLiteral("HpcConsoleDock"), QStringLiteral("Package Manager"), QStringLiteral("Docs"),
-                   [this]() { return buildLazyHpcConsoleWidget(); });
+                   [this]() { return m_state->lazyRegistry->buildLazyHpcConsoleWidget(); });
   addLazyBottomTab(QStringLiteral("TerminalDock"), QStringLiteral("Terminal"), QStringLiteral("Terminal"),
-                   [this]() { return buildLazyTerminalDock(); });
+                   [this]() { return m_state->lazyRegistry->buildLazyTerminalDock(); });
   addLazyBottomTab(QStringLiteral("GitDockWidget"), tr("Git"), QStringLiteral("Git"),
-                   [this]() { return buildLazyGitDockWidget(); });
+                   [this]() { return m_state->lazyRegistry->buildLazyGitDockWidget(); });
   if (!m_state->chrome.gitPaneLayoutController) {
     m_state->chrome.gitPaneLayoutController = new GitPaneLayoutController(this, this);
-    m_state->chrome.gitPaneLayoutController->setEnsurePanesCallback([this]() { (void)ensureGitDockWidget(); });
+    m_state->chrome.gitPaneLayoutController->setEnsurePanesCallback([this]() { (void)m_state->lazyRegistry->ensureGitDockWidget(); });
   }
   addLazyBottomTab(QStringLiteral("ReferenceManualWidget"), QStringLiteral("Reference Manual"), QStringLiteral("Docs"),
-                   [this]() { return buildLazyReferenceManualWidget(); });
+                   [this]() { return m_state->lazyRegistry->buildLazyReferenceManualWidget(); });
   m_state->chrome.bottomTabs->setCurrentWidget(m_state->chrome.buildDiagnosticsDock);
   connect(m_state->chrome.bottomTabs, &QTabWidget::currentChanged, this, [this](int idx) {
-    QWidget* activeTab = materializeBottomTabAt(idx);
+    QWidget* activeTab = m_state->lazyRegistry->materializeBottomTabAt(idx);
     if (activeTab == m_state->chrome.terminalDock && m_state->chrome.terminalDock) m_state->chrome.terminalDock->ensureShellStarted();
     else if (activeTab == m_state->chrome.spackManager && m_state->chrome.spackManager) static_cast<HpcConsoleWidget*>(m_state->chrome.spackManager)->ensurePackagesLoaded();
     else if (activeTab == m_state->chrome.referenceManualWidget && m_state->chrome.referenceManualWidget) m_state->chrome.referenceManualWidget->ensureDocsetsInitialized();
@@ -663,125 +663,10 @@ void MainWindow::openNewProjectWizard() {
   (void)applyScaffoldedProject(result, dialog.ranks());
 }
 
-MemView* MainWindow::ensureMemView() {
-  if (m_state->chrome.memView) return m_state->chrome.memView;
-  if (auto ph = m_state->zen.lazyBottomTabs.value(QStringLiteral("MemViewDock"))) {
-    (void)ph->ensureMaterialized();
-  }
-  return m_state->chrome.memView;
-}
-
-QWidget* MainWindow::buildLazyMemView() {
-  if (m_state->chrome.memView) return m_state->chrome.memView;
-  m_state->chrome.memView = new MemView(m_state->chrome.bottomTabs);
-  m_state->chrome.memView->setObjectName(QStringLiteral("MemViewDock"));
-  m_state->chrome.memView->setStructLayoutResolver([this](const QString& typeName) {
-    const QString bin = !m_state->debug.loadedBinaryPath.isEmpty() ? m_state->debug.loadedBinaryPath : activeTargetBinaryPath();
-    return gridlock::core::hpc::DwarfStructLayoutAnalyzer::analyzeStructFromBinary(bin, typeName);
-  });
-  connect(m_state->chrome.memView, &MemView::requestMemory, this, [this](const QString& address, int length) {
-    seekToAddressOrExpression(address);
-    if (m_state->debug.coordinator) m_state->debug.coordinator->readMemory(m_state->debug.focusedRank, address, length);
-  });
-  connect(m_state->chrome.memView, &MemView::bytesPatched, this, [this](uint64_t addr, const QByteArray& bytes) {
-    if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) m_state->debug.elfInspector->writeVirtualMemory(addr, bytes);
-    if (m_state->debug.coordinator && (m_state->debug.debugSessionActive || m_state->debug.coordinator->processCount() > 0)) {
-      m_state->debug.coordinator->writeMemory(activeSteppingRank(), addr, bytes);
-    }
-  });
-  if (!m_state->chrome.memDiffCoordinator) {
-    m_state->chrome.memDiffCoordinator = new MemoryRankDiffCoordinator(this);
-    m_state->chrome.memDiffCoordinator->setRegisterResolver([this](int rank, const QString& rawExpr, bool* okOut) -> uint64_t {
-      if (okOut) *okOut = false;
-      const QString expr = rawExpr.trimmed();
-      if (!expr.startsWith(QLatin1Char('$')) || !m_state->debug.latestStates.count(rank)) return 0ULL;
-      static const QHash<QString, int> kRegSlots = {
-          {QStringLiteral("rax"), 0}, {QStringLiteral("rbx"), 1}, {QStringLiteral("rcx"), 2}, {QStringLiteral("rdx"), 3},
-          {QStringLiteral("rsi"), 4}, {QStringLiteral("rdi"), 5}, {QStringLiteral("rbp"), 6}, {QStringLiteral("fp"), 6},
-          {QStringLiteral("rsp"), 7}, {QStringLiteral("sp"), 7},  {QStringLiteral("rip"), 16}, {QStringLiteral("pc"), 16}};
-      const int slot = kRegSlots.value(expr.mid(1).toLower(), -1);
-      if (slot < 0) return 0ULL;
-      const QString tok = m_state->debug.latestStates[rank].registers.value(slot).section(QLatin1Char(' '), 0, 0);
-      bool regOk = false;
-      const uint64_t rv = tok.mid(tok.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&regOk, 16);
-      if (regOk && rv != 0ULL) {
-        if (okOut) *okOut = true;
-        return rv;
-      }
-      return 0ULL;
-    });
-    m_state->chrome.memDiffCoordinator->setRankStoppedCheck([this](int rank) -> bool {
-      const auto it = m_state->debug.latestStates.find(rank);
-      return it != m_state->debug.latestStates.end() && it->second.isStopped();
-    });
-    connect(m_state->chrome.memDiffCoordinator, &MemoryRankDiffCoordinator::diffCompleted,
-            m_state->chrome.memView, &MemView::displayTabbedMemoryDiff);
-  }
-  m_state->chrome.memDiffCoordinator->setBackendCoordinator(m_state->debug.coordinator);
-  connect(m_state->chrome.memView, &MemView::requestTabbedMemoryDiff, this,
-          [this](const MemoryDiffRequest& req) {
-            if (!m_state->chrome.memDiffCoordinator) return;
-            m_state->chrome.memDiffCoordinator->setBackendCoordinator(m_state->debug.coordinator);
-            (void)m_state->chrome.memDiffCoordinator->startComparison(req);
-          });
-  connect(m_state->chrome.memView, &MemView::sendToCalculatorRequested, this,
-          &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
-  connect(m_state->chrome.memView, &MemView::rankSelected, this, &MainWindow::setFocusedRank, Qt::UniqueConnection);
-  bindLiveMemViewHandlers();
-  m_state->chrome.memView->setFocusedRank(m_state->debug.focusedRank, configuredRankCount());
-  if (m_state->chrome.gitPaneLayoutController) {
-    if (DetachablePaneHost* memHost =
-            m_state->chrome.gitPaneLayoutController->paneHost(QStringLiteral("memory.view"))) {
-      memHost->bindMaterializedContent(m_state->chrome.memView);
-      m_state->chrome.memView->setDetachablePaneHost(memHost);
-    }
-  }
-  m_state->chrome.memView->reloadStyle();
-  return m_state->chrome.memView;
-}
-
-GitDockWidget* MainWindow::gitDockWidget() { return ensureGitDockWidget(); }
-
-GitDockWidget* MainWindow::ensureGitDockWidget() {
-  if (m_state->chrome.gitDockWidget) return m_state->chrome.gitDockWidget;
-  if (auto ph = m_state->zen.lazyBottomTabs.value(QStringLiteral("GitDockWidget"))) {
-    (void)materializeBottomTabByName(QStringLiteral("GitDockWidget"));
-    Q_UNUSED(ph);
-  }
-  return m_state->chrome.gitDockWidget;
-}
-
-QWidget* MainWindow::buildLazyGitDockWidget() {
-  if (m_state->chrome.gitDockWidget) return m_state->chrome.gitDockWidget;
-  m_state->chrome.gitDockWidget = new GitDockWidget(m_state->chrome.bottomTabs);
-  m_state->chrome.gitDockWidget->setObjectName(QStringLiteral("GitDockWidget"));
-  const QString wsRoot = !m_state->debug.activeWorkspaceDir.isEmpty()
-                             ? m_state->debug.activeWorkspaceDir
-                             : (m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->rootPath() : QString());
-  if (!wsRoot.isEmpty()) m_state->chrome.gitDockWidget->setRepositoryRoot(wsRoot);
-  connect(m_state->chrome.gitDockWidget, &GitDockWidget::openFileRequested, this,
-          [this](const QString& absFilePath) {
-            if (!absFilePath.isEmpty() && QFileInfo::exists(absFilePath)) {
-              loadSourceFile(absFilePath);
-            }
-          });
-  connect(m_state->chrome.gitDockWidget, &GitDockWidget::openWorktreeRequested, this,
-          [this](const QString& worktreePath) {
-            if (!worktreePath.isEmpty()) (void)switchWorkspaceDirectory(worktreePath);
-          });
-  connect(m_state->chrome.gitDockWidget, &GitDockWidget::initRepoRequested, this,
-          [this]() { openGitSetupConfigDialog(0); });
-  connect(m_state->chrome.gitDockWidget, &GitDockWidget::cloneRepoRequested, this,
-          [this]() { openGitSetupConfigDialog(0); });
-  if (m_state->chrome.gitPaneLayoutController) {
-    m_state->chrome.gitDockWidget->registerPanesWith(m_state->chrome.gitPaneLayoutController);
-  }
-  m_state->chrome.gitDockWidget->reloadStyle();
-  return m_state->chrome.gitDockWidget;
-}
+GitDockWidget* MainWindow::gitDockWidget() { return m_state->lazyRegistry->ensureGitDockWidget(); }
 
 void MainWindow::openGitDock(int tabIndex, bool focusReflog, bool focusBisect) {
-  GitDockWidget* gitDock = ensureGitDockWidget();
+  GitDockWidget* gitDock = m_state->lazyRegistry->ensureGitDockWidget();
   if (!gitDock) return;
   const QString wsRoot = !m_state->debug.activeWorkspaceDir.isEmpty()
                              ? m_state->debug.activeWorkspaceDir

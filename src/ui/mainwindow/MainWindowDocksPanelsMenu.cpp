@@ -189,7 +189,7 @@ void MainWindow::registerDocksAndPanelsActions() {
       },
       [this](bool on) {
         if (on) {
-          if (auto* mpi = ensureMpiDiagnosticsWidget()) {
+          if (auto* mpi = m_state->lazyRegistry->ensureMpiDiagnosticsWidget()) {
             mpi->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::DeadlockAnalyzer);
           }
         }
@@ -204,7 +204,7 @@ void MainWindow::registerDocksAndPanelsActions() {
       },
       [this](bool on) {
         if (on) {
-          if (auto* mpi = ensureMpiDiagnosticsWidget()) {
+          if (auto* mpi = m_state->lazyRegistry->ensureMpiDiagnosticsWidget()) {
             mpi->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::MessageQueues);
           }
         }
@@ -219,7 +219,7 @@ void MainWindow::registerDocksAndPanelsActions() {
       },
       [this](bool on) {
         if (on) {
-          if (auto* mpi = ensureMpiDiagnosticsWidget()) {
+          if (auto* mpi = m_state->lazyRegistry->ensureMpiDiagnosticsWidget()) {
             mpi->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::CollectiveAlignment);
           }
         }
@@ -267,7 +267,7 @@ void MainWindow::registerDocksAndPanelsActions() {
       [this](bool on) {
         setBottomTabVisibleByName(QStringLiteral("TerminalDock"), QStringLiteral("Terminal"), on);
         if (on) {
-          if (TerminalDockWidget* term = ensureTerminalDock()) term->ensureShellStarted();
+          if (TerminalDockWidget* term = m_state->lazyRegistry->ensureTerminalDock()) term->ensureShellStarted();
         }
       });
   registerToggle(
@@ -284,7 +284,7 @@ void MainWindow::registerDocksAndPanelsActions() {
       [this](bool on) {
         setBottomTabVisibleByName(QStringLiteral("ReferenceManualWidget"), QStringLiteral("Docs"), on);
         if (on) {
-          if (ReferenceManualWidget* ref = ensureReferenceManualWidget()) ref->ensureDocsetsInitialized();
+          if (ReferenceManualWidget* ref = m_state->lazyRegistry->ensureReferenceManualWidget()) ref->ensureDocsetsInitialized();
         }
       });
 

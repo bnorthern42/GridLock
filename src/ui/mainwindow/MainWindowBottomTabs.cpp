@@ -50,202 +50,6 @@
 
 namespace gridlock::ui {
 
-ExpressionEvaluatorWidget* MainWindow::ensureExpressionEvaluatorWidget() {
-  if (m_state->chrome.expressionEvaluatorWidget) return m_state->chrome.expressionEvaluatorWidget;
-  if (auto ph = m_state->zen.lazyBottomTabs.value(QStringLiteral("ExpressionEvaluatorDock"))) {
-    (void)ph->ensureMaterialized();
-  }
-  return m_state->chrome.expressionEvaluatorWidget;
-}
-
-QWidget* MainWindow::buildLazyExpressionEvaluatorWidget() {
-  if (m_state->chrome.expressionEvaluatorWidget) return m_state->chrome.expressionEvaluatorWidget;
-  m_state->chrome.expressionEvaluatorWidget = new ExpressionEvaluatorWidget(m_state->chrome.bottomTabs);
-  m_state->chrome.expressionEvaluatorWidget->setObjectName(QStringLiteral("ExpressionEvaluatorDock"));
-  auto* emptyEvalTitle = new QWidget(m_state->chrome.expressionEvaluatorWidget);
-  emptyEvalTitle->setFixedSize(0, 0);
-  m_state->chrome.expressionEvaluatorWidget->setTitleBarWidget(emptyEvalTitle);
-  connect(m_state->chrome.expressionEvaluatorWidget, &ExpressionEvaluatorWidget::evaluateRequested,
-          this, &MainWindow::evaluateExpressionFromWidget);
-  connect(m_state->chrome.expressionEvaluatorWidget, &ExpressionEvaluatorWidget::watchExpressionRequested, this,
-          [this](const QString& expr) {
-            const QString trimmed = expr.trimmed();
-            if (trimmed.isEmpty() || !m_state->chrome.differentialGrid) return;
-            m_state->chrome.differentialGrid->addVariableColumn(trimmed);
-            if (m_state->debug.coordinator) m_state->debug.coordinator->registerWatchVariable(trimmed);
-          });
-  if (m_state->debug.coordinator) {
-    connect(m_state->debug.coordinator, &IBackendCoordinator::expressionEvaluated,
-            m_state->chrome.expressionEvaluatorWidget, &ExpressionEvaluatorWidget::appendResult, Qt::UniqueConnection);
-  }
-  const int ranks = (m_state->debug.coordinator && m_state->debug.coordinator->processCount() > 0)
-                        ? m_state->debug.coordinator->processCount()
-                        : configuredRankCount();
-  m_state->chrome.expressionEvaluatorWidget->setAvailableRankCount(ranks);
-  if (QWidget* w = m_state->chrome.expressionEvaluatorWidget->findChild<QWidget*>(QStringLiteral("evaluatorRankCombo"))) {
-    w->setVisible(ranks > 1 || m_state->debug.remoteAttachSession);
-  }
-  m_state->chrome.expressionEvaluatorWidget->reloadStyle();
-  return m_state->chrome.expressionEvaluatorWidget;
-}
-
-MpiDiagnosticsWidget* MainWindow::ensureMpiDiagnosticsWidget() {
-  if (m_state->chrome.mpiDiagnosticsWidget) return m_state->chrome.mpiDiagnosticsWidget;
-  if (auto ph = m_state->zen.lazyBottomTabs.value(QStringLiteral("MpiDiagnosticsWidget"))) {
-    (void)ph->ensureMaterialized();
-  }
-  return m_state->chrome.mpiDiagnosticsWidget;
-}
-
-QWidget* MainWindow::buildLazyMpiDiagnosticsWidget() {
-  if (m_state->chrome.mpiDiagnosticsWidget) return m_state->chrome.mpiDiagnosticsWidget;
-  m_state->chrome.mpiDiagnosticsWidget = new MpiDiagnosticsWidget(m_state->chrome.bottomTabs);
-  m_state->chrome.mpiDiagnosticsWidget->setObjectName(QStringLiteral("MpiDiagnosticsWidget"));
-  m_state->chrome.mpiDiagnosticsWidget->setOpenMpTabVisible(false);
-  connect(m_state->chrome.mpiDiagnosticsWidget, &MpiDiagnosticsWidget::jumpToFrameRequested, this, &MainWindow::onRankSelected);
-  if (auto* ca = m_state->chrome.mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
-    connect(ca, &CollectiveAlignmentWidget::jumpToCallerRequested,
-            this, [this](int repRank, const QString& file, int line) {
-              setFocusedRank(repRank);
-              if (!file.isEmpty() && line > 0) (void)openFileAtLine(file, line);
-            });
-  }
-  if (auto* mq = m_state->chrome.mpiDiagnosticsWidget->messageQueueWidget()) {
-    const QPointer<MainWindow> self(this);
-    connect(mq, &MpiMessageQueueWidget::openMemoryAtAddressRequested, this,
-            [this](int rankId, uint64_t addr) {
-              if (addr == 0ULL) return;
-              const int targetRank = (std::max)(0, rankId);
-              setFocusedRank(targetRank);
-              if (MemView* mv = ensureMemView()) {
-                mv->setFocusedRank(targetRank);
-                (void)mv->seekToAddress(addr);
-                activateBottomTab(mv);
-              }
-            });
-    connect(mq, &MpiMessageQueueWidget::jumpToCallsiteRequested, this,
-            [self](int rank, const QString& file, int line) {
-              if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
-              self->setFocusedRank(rank);
-              if (!file.isEmpty() && line > 0) (void)self->openFileAtLine(file, line);
-            });
-    if (m_state->debug.queueAnalyzer) {
-      const auto snap = m_state->debug.queueAnalyzer->snapshot();
-      mq->updateSnapshot(snap);
-      if (auto* ca = m_state->chrome.mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
-        ca->updateSemanticValidation(snap.collectiveFindings, snap.lateRank);
-      }
-    }
-  }
-  if (m_state->debug.collectiveAnalyzer) {
-    if (auto* ca = m_state->chrome.mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
-      ca->updateGroups(m_state->debug.collectiveAnalyzer->alignmentGroups(),
-                       m_state->debug.collectiveAnalyzer->hasCollectiveMismatch());
-    }
-  }
-  if (m_state->debug.deadlockAnalyzer) {
-    connect(m_state->debug.deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected,
-            m_state->chrome.mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onDeadlockDetected, Qt::UniqueConnection);
-    connect(m_state->debug.deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankCleared,
-            m_state->chrome.mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankCleared, Qt::UniqueConnection);
-    connect(m_state->debug.deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected,
-            m_state->chrome.mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankFinalizing, Qt::UniqueConnection);
-  }
-  if (m_state->debug.coordinator && m_state->debug.coordinator->processCount() > 0) {
-    const int ranks = m_state->debug.coordinator->processCount();
-    m_state->chrome.mpiDiagnosticsWidget->beginLiveSession(ranks);
-    for (int r = 0; r < ranks; ++r) {
-      const qint64 livePid = m_state->debug.coordinator->pidForRank(r);
-      const auto it = m_state->debug.latestStates.find(r);
-      const QString stateLabel = (it != m_state->debug.latestStates.end())
-                                     ? (it->second.isStopped() ? QStringLiteral("PAUSED")
-                                                               : (it->second.isExited() ? QStringLiteral("EXITED")
-                                                                                        : QStringLiteral("RUNNING")))
-                                     : QStringLiteral("RUNNING");
-      const QString fn = (it != m_state->debug.latestStates.end() && !it->second.currentFunction.isEmpty())
-                             ? it->second.currentFunction
-                             : QStringLiteral("main");
-      const QString pcStr = (it != m_state->debug.latestStates.end() && !it->second.registers.value(16).isEmpty())
-                                ? it->second.registers.value(16)
-                                : QStringLiteral("0x00000000");
-      m_state->chrome.mpiDiagnosticsWidget->updateLiveRankRow(r, livePid, stateLabel, fn, QStringLiteral("LIVE"), pcStr, ranks);
-    }
-  }
-  m_state->chrome.mpiDiagnosticsWidget->reloadStyle();
-  return m_state->chrome.mpiDiagnosticsWidget;
-}
-
-SpackManager* MainWindow::ensureHpcConsoleWidget() {
-  if (m_state->chrome.spackManager) return m_state->chrome.spackManager;
-  if (auto ph = m_state->zen.lazyBottomTabs.value(QStringLiteral("HpcConsoleDock"))) {
-    (void)ph->ensureMaterialized();
-  }
-  return m_state->chrome.spackManager;
-}
-
-QWidget* MainWindow::buildLazyHpcConsoleWidget() {
-  if (m_state->chrome.spackManager) return m_state->chrome.spackManager;
-  m_state->chrome.spackManager = new HpcConsoleWidget(m_state->debug.hpcBackend, m_state->chrome.bottomTabs);
-  m_state->chrome.spackManager->setObjectName(QStringLiteral("HpcConsoleDock"));
-  m_state->chrome.spackManager->setAttribute(Qt::WA_StyledBackground, true);
-  m_state->chrome.spackManager->setContentsMargins(0, 0, 0, 0);
-  if (QLayout* l = m_state->chrome.spackManager->layout()) {
-    l->setContentsMargins(0, 0, 0, 0);
-    l->setSpacing(0);
-    if (auto* vbox = qobject_cast<QVBoxLayout*>(l)) {
-      for (int i = 0; i < vbox->count(); ++i) {
-        if (QLayout* sub = vbox->itemAt(i)->layout()) {
-          sub->setContentsMargins(6, 2, 6, 2);
-          sub->setSpacing(6);
-        }
-      }
-    }
-  }
-  const auto pal = gridlock::core::ThemeManager::activePalette();
-  const QString uiStack = gridlock::core::ThemeManager::uiFontCssStack();
-  const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
-  const QString uiPtStr = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
-  const QString codePtStr = QString::number(gridlock::core::ThemeManager::codeFont().pointSizeF(), 'g', 4);
-  m_state->chrome.spackManager->setStyleSheet(
-      chrome_styles::hpcConsoleDockStyle(pal, uiStack, codeStack, uiPtStr, codePtStr));
-  return m_state->chrome.spackManager;
-}
-
-TerminalDockWidget* MainWindow::ensureTerminalDock() {
-  if (m_state->chrome.terminalDock) return m_state->chrome.terminalDock;
-  if (auto ph = m_state->zen.lazyBottomTabs.value(QStringLiteral("TerminalDock"))) {
-    (void)ph->ensureMaterialized();
-  }
-  return m_state->chrome.terminalDock;
-}
-
-QWidget* MainWindow::buildLazyTerminalDock() {
-  if (m_state->chrome.terminalDock) return m_state->chrome.terminalDock;
-  m_state->chrome.terminalDock = new TerminalSessionContainer(m_state->chrome.bottomTabs);
-  m_state->chrome.terminalDock->setObjectName(QStringLiteral("TerminalDock"));
-  if (!m_state->debug.activeWorkspaceDir.isEmpty()) {
-    m_state->chrome.terminalDock->setWorkingDirectory(m_state->debug.activeWorkspaceDir);
-  }
-  m_state->chrome.terminalDock->reloadStyle();
-  return m_state->chrome.terminalDock;
-}
-
-ReferenceManualWidget* MainWindow::ensureReferenceManualWidget() {
-  if (m_state->chrome.referenceManualWidget) return m_state->chrome.referenceManualWidget;
-  if (auto ph = m_state->zen.lazyBottomTabs.value(QStringLiteral("ReferenceManualWidget"))) {
-    (void)ph->ensureMaterialized();
-  }
-  return m_state->chrome.referenceManualWidget;
-}
-
-QWidget* MainWindow::buildLazyReferenceManualWidget() {
-  if (m_state->chrome.referenceManualWidget) return m_state->chrome.referenceManualWidget;
-  m_state->chrome.referenceManualWidget = new ReferenceManualWidget(m_state->chrome.bottomTabs);
-  m_state->chrome.referenceManualWidget->setObjectName(QStringLiteral("ReferenceManualWidget"));
-  m_state->chrome.referenceManualWidget->reloadStyle();
-  return m_state->chrome.referenceManualWidget;
-}
-
 void MainWindow::registerManagedSidebarDock(QDockWidget* dock,
                                             const QString& paneId,
                                             const QString& title,
@@ -331,7 +135,7 @@ void MainWindow::syncBottomTabsCornerControls() {
 void MainWindow::registerAllDetachablePanes() {
   if (!m_state->chrome.gitPaneLayoutController) {
     m_state->chrome.gitPaneLayoutController = new PaneLayoutController(this, this);
-    m_state->chrome.gitPaneLayoutController->setEnsurePanesCallback([this]() { (void)ensureGitDockWidget(); });
+    m_state->chrome.gitPaneLayoutController->setEnsurePanesCallback([this]() { (void)m_state->lazyRegistry->ensureGitDockWidget(); });
   }
   if (m_state->chrome.bottomTabs && !m_state->chrome.bottomTabsCorner) {
     m_state->chrome.bottomTabsCorner = new QWidget(m_state->chrome.bottomTabs);
@@ -416,7 +220,7 @@ void MainWindow::registerAllDetachablePanes() {
     host->attachToTabSlot(m_state->chrome.bottomTabs, title, PaneDockArea::Bottom);
     if (!eagerContent) {
       host->setLazyContentResolver(
-          [this, targetObjName]() { return materializeBottomTabByName(targetObjName); });
+          [this, targetObjName]() { return m_state->lazyRegistry->materializeBottomTabByName(targetObjName); });
     }
     connect(host, &DetachablePaneHost::locationChanged, this,
             [this](const QString&, PaneDockArea) { syncBottomTabsCornerControls(); });

@@ -228,7 +228,7 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
     }
   }
   if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->hide();
-  if (DisassemblyView* dv = ensureDisassemblyView()) {
+  if (DisassemblyView* dv = m_state->lazyRegistry->ensureDisassemblyView()) {
     dv->setMinimumWidth(120);
     dv->setVisible(true);
     if (mode == EditorViewMode::AsmCfgOnly) dv->setGraphMode(true);
@@ -239,7 +239,7 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
     masterSplitter->setOrientation(Qt::Horizontal);
     masterSplitter->setSizes({0, (std::max)(masterSplitter->width(), 640)});
   }
-  if (MemView* mv = ensureMemView()) activateBottomTab(mv);
+  if (MemView* mv = m_state->lazyRegistry->ensureMemView()) activateBottomTab(mv);
   syncRankCountChrome();
   syncDisassemblyDecompilerVisibility(false);
   syncDockHeaderVisibility();
@@ -253,14 +253,14 @@ void MainWindow::autoSurfaceAssemblyInspectionDocks() {
     if (!isDockFloating(regsDock)) regsDock->setVisible(true);
     regsDock->raise();
   }
-  if (RegisterView* rv = ensureRegisterView()) {
+  if (RegisterView* rv = m_state->lazyRegistry->ensureRegisterView()) {
     if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid() &&
         rv->detectedArchitecture() == core::hpc::CpuArch::Unknown) {
       rv->setTargetElfMachine(m_state->debug.elfInspector->elfMachine());
     }
     rv->expandPrimaryCpuGroups();
   }
-  if (MemView* mv = ensureMemView()) {
+  if (MemView* mv = m_state->lazyRegistry->ensureMemView()) {
     activateBottomTab(mv);
     if (!m_state->zen.initialAsmMemSyncDone && !mv->hasPinnedWatchAddress()) {
       bool spOk = false;
@@ -384,9 +384,9 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
       } else {
         m_state->zen.editorViewMode = EditorViewMode::BinaryHex;
         if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->setVisible(false);
-        if (DisassemblyView* dv = ensureDisassemblyView()) { dv->setMinimumWidth(120); dv->setVisible(true); dv->setSplitGraphDecompilerMode(true); }
+        if (DisassemblyView* dv = m_state->lazyRegistry->ensureDisassemblyView()) { dv->setMinimumWidth(120); dv->setVisible(true); dv->setSplitGraphDecompilerMode(true); }
         if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({0, (std::max)(width() - 360, 640)}); }
-        if (MemView* mv = ensureMemView()) activateBottomTab(mv);
+        if (MemView* mv = m_state->lazyRegistry->ensureMemView()) activateBottomTab(mv);
       }
       break;
     case WorkspacePerspective::Debug:
@@ -396,7 +396,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
       } else {
         m_state->zen.editorViewMode = showDis ? EditorViewMode::SplitSourceAsm : EditorViewMode::SourceOnly;
         if (m_state->chrome.editorTabManager) { m_state->chrome.editorTabManager->setMinimumWidth(120); m_state->chrome.editorTabManager->setVisible(true); }
-        DisassemblyView* dv = showDis ? ensureDisassemblyView() : m_state->chrome.disassemblyView;
+        DisassemblyView* dv = showDis ? m_state->lazyRegistry->ensureDisassemblyView() : m_state->chrome.disassemblyView;
         if (dv) {
           dv->setMinimumWidth(showDis ? 120 : 0);
           dv->setVisible(showDis);

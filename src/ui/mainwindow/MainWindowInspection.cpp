@@ -268,14 +268,14 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
 }
 
 void MainWindow::openOpenMpInspector() {
-    if (OpenMpInspectorWidget* omp = ensureOpenMpInspectorWidget()) {
+    if (OpenMpInspectorWidget* omp = m_state->lazyRegistry->ensureOpenMpInspectorWidget()) {
         activateBottomTab(omp);
     }
     syncViewMenuCheckStates();
 }
 
 void MainWindow::openOsThreadsView() {
-    if (OsThreadsView* view = ensureOsThreadsView()) {
+    if (OsThreadsView* view = m_state->lazyRegistry->ensureOsThreadsView()) {
         activateBottomTab(view);
     }
     syncViewMenuCheckStates();
@@ -313,7 +313,7 @@ void MainWindow::openCaliperReport(const QString& filePath) {
         }
     }
     setBottomTabVisibleByName(QStringLiteral("CaliperReportWidget"), QStringLiteral("MPI"), true);
-    if (CaliperReportWidget* cali = ensureCaliperReportWidget()) {
+    if (CaliperReportWidget* cali = m_state->lazyRegistry->ensureCaliperReportWidget()) {
         activateBottomTab(cali);
         if (!targetPath.isEmpty()) {
             cali->loadCaliFile(targetPath);
@@ -336,7 +336,7 @@ void MainWindow::runCaliQueryInTerminal(const QString& filePath) {
         return;
     }
     setBottomTabVisibleByName(QStringLiteral("TerminalDock"), QStringLiteral("Terminal"), true);
-    if (TerminalDockWidget* term = ensureTerminalDock()) {
+    if (TerminalDockWidget* term = m_state->lazyRegistry->ensureTerminalDock()) {
         activateBottomTab(term);
         term->ensureShellStarted();
         QString escaped = cleaned;

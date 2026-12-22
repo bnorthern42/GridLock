@@ -158,7 +158,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
             return QMainWindow::eventFilter(watched, event);
         }
         auto* ke = static_cast<QKeyEvent*>(event);
-        if (ke->key() == Qt::Key_Escape && ke->modifiers() == Qt::NoModifier && shouldEscapeExitZenMode()) {
+        if (ke->key() == Qt::Key_Escape && ke->modifiers() == Qt::NoModifier && m_state->zenController->shouldEscapeExitZenMode()) {
             setZenMode(false);
             return true;
         }

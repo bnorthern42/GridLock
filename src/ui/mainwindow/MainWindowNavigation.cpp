@@ -319,7 +319,7 @@ void MainWindow::openSearchEverywhere(int scope, const QString& initialQuery) {
 
 /** @brief Opens and focuses the workspace Find in Files tab inside BottomConsoleTabs (`Ctrl+Shift+F` / `Ctrl+Shift+H`). */
 void MainWindow::openFindInFilesDock(bool focusReplace) {
-    FindInFilesDockWidget* findDock = ensureFindInFilesDock();
+    FindInFilesDockWidget* findDock = m_state->lazyRegistry->ensureFindInFilesDock();
     if (!findDock) return;
     const QString root = gridlock::core::utils::SearchEverywhereEngine::resolveWorkspaceRoot(
         m_state->debug.activeWorkspaceDir, m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->rootPath() : QString());
@@ -342,7 +342,7 @@ void MainWindow::openFindInFilesWithQuery(const QString& query,
 void MainWindow::openFindInFilesWithQuery(const QString& query,
                                           const gridlock::core::utils::SearchMatchOptions& options,
                                           gridlock::core::utils::FindFocusTarget focusTarget) {
-    FindInFilesDockWidget* findDock = ensureFindInFilesDock();
+    FindInFilesDockWidget* findDock = m_state->lazyRegistry->ensureFindInFilesDock();
     if (!findDock) return;
     const QString root = gridlock::core::utils::SearchEverywhereEngine::resolveWorkspaceRoot(
         m_state->debug.activeWorkspaceDir, m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->rootPath() : QString());
@@ -441,7 +441,7 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
                                           : (isFort ? QStringLiteral("mpifort")
                                                     : (isC ? QStringLiteral("mpicc") : QStringLiteral("mpic++"))))
                                  : resolvedCc;
-    const QString outBin = ensureWritableTutorialBinaryPath(absoluteFilePath);
+    const QString outBin = MainWindowBuildLauncher::ensureWritableTutorialBinaryPath(absoluteFilePath);
     if (outBin.isEmpty()) { updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("TUTORIAL BUILD FAILED")); return; }
     const QString baseName = fi.baseName();
 
