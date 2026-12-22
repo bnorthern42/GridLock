@@ -662,7 +662,7 @@ gridlock_editor_services_dep = declare_dependency(
 # 4. UI library: MainWindow shell, views, docks, dialogs, widgets, Spack console widget
 ui_src_files = [
   'src/ui/mainwindow/MainWindow.cpp', 'src/ui/mainwindow/MainWindowActions.cpp', 'src/ui/mainwindow/MainWindowLifecycle.cpp', 'src/ui/mainwindow/MainWindowSessionRestore.cpp', 'src/ui/mainwindow/MainWindowWorkspace.cpp', 'src/ui/mainwindow/MainWindowBottomTabs.cpp',
-  'src/ui/mainwindow/MainWindowLazyViews.cpp',
+  'src/ui/mainwindow/MainWindowLazyViews.cpp', 'src/ui/mainwindow/MainWindowLazyBinaryViews.cpp',
   'src/ui/mainwindow/MainWindowToolbar.cpp', 'src/ui/mainwindow/MainWindowToolbarLayout.cpp',
   'src/ui/mainwindow/MainWindowNavigation.cpp', 'src/ui/mainwindow/MainWindowBinaryNav.cpp',
   'src/ui/mainwindow/MainWindowCohesion.cpp', 'src/ui/mainwindow/MainWindowPerspectives.cpp', 'src/ui/mainwindow/MainWindowPerspectiveLayout.cpp',
