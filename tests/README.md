@@ -5,12 +5,12 @@ Domain-organized Qt Test suites spanning headless `MainWindow` UI workflows (`ui
 ## Contents
 
 - `ui/`:
-  - Headless Qt integration and UX regression suite (`gridlock_ui_tests` / Meson target `ui_tests`, 64 QTest slots).
+  - Headless Qt integration and UX regression suite (`gridlock_ui_tests` / CMake & Meson targets `ui_tests_part1`..`4`).
   - Covers docking, views, dialogs, Search Everywhere, visual cohesion, and screenshot captures.
 - `dap/`:
   - Nine standalone `DapCoordinator` suites (`dap_parser_tests`, `dap_lifecycle_tests`, `dap_commands_tests`, `dap_breakpoints_tests`, `dap_stacktrace_tests`, `dap_variables_tests`, `dap_evaluate_tests`, `dap_memory_tests`, `dap_native_bridge_tests`).
 - `hpc/`:
-  - Seven backend/system test suites (`coordinator_tests`, `mi_parser_tests`, `sanitizer_tests`, `lsp_tests`, `hpc_memory_tests`, `memory_export_tests`, `obfuscator_tests`).
+  - Seven backend/system test suites (`coordinator_tests`, `mi_parser_tests`, `lsp_tests`, `test_hpc_core_suite`, `os_threads_and_deadlock_tests`, `libdw_dwarf_tests`, `gdb_crash_resilience_tests`).
 - `core/`:
   - Five infrastructure suites (`cliparser_tests`, `config_tests`, `docset_tests`, `stride_security_tests`, `advanced_features_tests`).
 - `../scripts/e2e_cli_suite.mjs` (plus `../scripts/lib/e2e_helpers.mjs`, **manual developer-only**):

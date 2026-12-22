@@ -8,15 +8,15 @@ Targeted unit and integration suites for multi-rank GDB/MI3 coordination, MI par
   - Tests `GdbRankCoordinator` multi-rank startup, `*stopped`/`*running` state transitions, breakpoint routing, register extraction, variable inspection, deterministic CPU-only ROCm `rocgdb` MI3 parsing (`amdgcn:gfx*` pending-to-resolved kernel breakpoints, `AMDGPU Wave` threads, SIMD lanes, and VGPR/PC registers), and opt-in live HIP GPU kernel debugging (`testLiveRocgdbHipKernelOnGpuIfAvailable`, disabled by default via `QSKIP` unless `GRIDLOCK_ENABLE_GPU_TESTS=1` is set).
 - `test_mi_parser.cpp` (`mi_parser_tests`):
   - Tests `GdbConsoleWidget` GDB/MI output normalization, record stream classification, and `InlineFindBar` integration (embeds its `QObject` fixture via `#include "test_mi_parser.moc"`).
-- `test_sanitizer.hpp`, `test_sanitizer.cpp` (`sanitizer_tests`):
+- `test_sanitizer.hpp`, `test_sanitizer.cpp` (part of `test_hpc_core_suite`):
   - Exercises `MiSanitizer` length truncation, MI brace/bracket recursion depth caps, and ASCII control-character escaping.
 - `test_lsp.hpp`, `test_lsp.cpp` (`lsp_tests`):
   - Tests the unified `ClangdLspClient` (`JsonRpcFramer` `Content-Length` framing, fragmented JSON-RPC packets, initialization replies, async hover markdown extraction, `didOpen`/`didChange`/`didClose` document lifecycle, crash recovery, missing-binary graceful degradation, `compile_commands.json` precedence, diagnostics, completion, and cross-file navigation/rename).
-- `test_hpc_memory.hpp`, `test_hpc_memory.cpp` (`hpc_memory_tests`):
+- `test_hpc_memory.hpp`, `test_hpc_memory.cpp` (part of `test_hpc_core_suite`):
   - Forks a local child process and verifies `NativeMemoryReader` (`process_vm_readv`) double-array reads directly from child virtual memory.
-- `test_memory_export.hpp`, `test_memory_export.cpp` (`memory_export_tests`):
+- `test_memory_export.hpp`, `test_memory_export.cpp` (part of `test_hpc_core_suite`):
   - Verifies `MemoryExporter` byte-exact raw dumps, 2D CSV matrix formatting across `Int32`/`Float`/`Double`, and buffer underflow guards.
-- `test_obfuscator.hpp`, `test_obfuscator.cpp` (`obfuscator_tests`):
+- `test_obfuscator.hpp`, `test_obfuscator.cpp` (part of `test_hpc_core_suite`):
   - Verifies `TelemetryObfuscator` constant `1400`-byte MTU padding and `50 ms` timer flushing.
 
 ## Expected Behavior & Invariants
@@ -36,7 +36,7 @@ Targeted unit and integration suites for multi-rank GDB/MI3 coordination, MI par
   - `coordinator_tests` in `meson.build` links `GdbRankCoordinator.cpp`, `GdbMiParser.cpp`, `GdbRankInspection.cpp`, and `GdbRankCommands.cpp` directly.
   - Update its source list whenever splitting or renaming files in `src/core/hpc/gdb/`.
 - Offline Execution Guarantees:
-  - Keep `lsp_tests`, `sanitizer_tests`, and `obfuscator_tests` executable without external cluster daemons or live `clangd` binaries.
+  - Keep `lsp_tests` and `test_hpc_core_suite` executable without external cluster daemons or live `clangd` binaries.
 - Paths & File Ceiling:
   - Keep `#include "../../src/..."` relative includes accurate across every file in `tests/hpc/`.
   - Maintain strict `< 950` lines per file and update this `README.md` when adding new backend test targets.

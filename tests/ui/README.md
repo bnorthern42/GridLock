@@ -1,6 +1,6 @@
 # Headless UI & UX Test Suite (`tests/ui/`)
 
-Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Meson target `ui_tests`, 52 substantive test slots) verifying multi-rank debugging, binary/CFG inspection, split views, build/launch workflows, find/replace, editor ergonomics, session persistence, and crash/security safety.
+Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / CMake & Meson targets `ui_tests_part1`..`4`, 52 substantive test slots) verifying multi-rank debugging, binary/CFG inspection, split views, build/launch workflows, find/replace, editor ergonomics, session persistence, and crash/security safety.
 
 ## Contents
 
