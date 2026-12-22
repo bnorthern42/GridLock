@@ -434,6 +434,7 @@ hpc_src_files = [
   'src/core/hpc/DebugStepModeController.cpp',
   'src/core/hpc/dwarf/DwarfStructLayoutAnalyzer.cpp',
   'src/core/hpc/openmp/OmpdInspector.cpp',
+  'src/core/hpc/openmp/OmpdThreadFallback.cpp',
   'src/core/hpc/threads/DeadlockDetector.cpp',
   'src/core/hpc/threads/OsThreadTracker.cpp',
   'src/core/hpc/openmp/OmpdHierarchyTraversal.cpp',
