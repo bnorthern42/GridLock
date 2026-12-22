@@ -14,3 +14,31 @@ Follow [agent.md](agent.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for all archi
 1. **Test Substantive Features & Safety Only:** Write tests for substantive features, multi-component workflows (debugger/MPI stepping, breakpoints, build/launch, split views, find/replace, editor ergonomics, session persistence), and crash, data-loss, or security regressions. Never weaken or delete existing assertions to force green.
 2. **No Trivial Micro-UI Tests:** Do **not** add UI or unit tests for version-number bumps (`AboutDialog` version strings), static labels, individual button widths/margins, or minor cosmetic tweaks.
 3. **Keep `ui_tests` Fast (`< 35s` Headless):** Test cohesive workflows and prefer targeted widget fixtures or `acquireSharedMainWindow()` rather than booting a full `MainWindow` per minor UI adjustment.
+
+## Release Version Checklist
+
+Update every current version location below on each release (do not modify frozen Plugin ABI v2.x constants in `include/gridlock/plugin_api.h` or historical entries in `CHANGELOG.md`, `docs/Roadmap*.md`, and unit-test string fixtures):
+
+1. **Build definitions (generate `src/core/VersionConfig.hpp` from `src/core/VersionConfig.hpp.in`):**
+   - `CMakeLists.txt` (`project(... VERSION X.Y.Z)`)
+   - `meson.build` (`project(... version : 'X.Y.Z')`)
+   - `MODULE.bazel` (`module(... version = "X.Y.Z")`)
+   - `bazel/common.bzl` (`GRIDLOCK_VERSION = "X.Y.Z"`)
+2. **Application source version strings:**
+   - `src/core/managers/ThemeManager.cpp` (QSS disk cache tag `:vX.Y.Z`)
+   - `src/ui/docks/git/GitBranchesTagsRemotesTab.cpp` (tag prompt placeholder `e.g. vX.Y.Z`)
+3. **Packaging, CI & release scripts:**
+   - `flake.nix` (`version = "X.Y.Z";`)
+   - `data/gridlock.metainfo.xml` (prepend a new `<release version="X.Y.Z" date="YYYY-MM-DD"/>` entry above prior releases)
+   - `.github/workflows/release.yml` (manual dispatch version example)
+   - `scripts/sync_wiki.sh` (`VERSION="${VERSION:-X.Y.Z}"` and roadmap line)
+4. **Top-level & user documentation:**
+   - `README.md` (release badge and current released version line)
+   - `CONTRIBUTING.md` (intro version tag)
+   - `docs/Installation-and-Building.md` (AppImage and `.deb` download/install example filenames)
+   - `SECURITY.md` (update supported `X.Y.x` line on minor/major bumps only)
+   - `mkdocs.yml` (verify `nav:` parity against all non-stub `docs/**/*.md` files)
+   - `CHANGELOG.md` (promote `## [Unreleased]` under `## [X.Y.Z] - YYYY-MM-DD`, leaving an empty `## [Unreleased]` header above it)
+5. **Pre-tag verification:**
+   - Run `git grep -nE '<OLD_MAJOR>\.<OLD_MINOR>\.<OLD_PATCH>' -- ':!CHANGELOG.md' ':!build*' ':!bazel-*'` and verify any remaining hits are strictly intentional historical records or test fixtures.
+   - Always run the `mkdocs.yml` nav-parity check (`find docs -type f -name '*.md' | sort` vs `mkdocs.yml` `nav:`), `python3 scripts/validate_docs.py`, and `python3 -m unittest tests/scripts/test_prepare_mkdocs_from_wiki.py` on every release.

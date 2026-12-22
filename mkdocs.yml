@@ -62,8 +62,15 @@ nav:
       - Struct Layout & Cache Lines: Struct-Layout-and-Cache-Line-Inspector.md
       - Build Diagnostics & Find in Files: Build-and-Find-in-Files.md
       - Vim Modal Editing: Vim-Modal-Editing.md
+      - Emacs Editing Mode: Emacs-Mode.md
+      - Snippets & Live Templates: Snippets.md
       - Keyboard Shortcuts & Quick Reference: Keyboard-Shortcuts-and-Reference.md
       - Configuration & Customization: Configuration-and-Customization.md
+      - TOML Configuration Reference: TOML-Configuration-Reference.md
+      - Remote Target (remote.toml) Guide: Remote-TOML-Guide.md
+      - Global init.lua Configuration: Init-Lua.md
+      - Custom GridLock Distributions: Custom-Distributions.md
+      - CLI Batch Mode & MCP Server: CLI-and-Automation.md
       - Preferences Reference: Preferences.md
   - Language, Runtime & Assembly Reference:
       - Reference Overview: reference/README.md
@@ -74,25 +81,36 @@ nav:
       - MPI Reference: reference/MPI.md
       - OpenMP Reference: reference/OpenMP.md
       - POSIX Threads (Pthreads) Reference: reference/Pthreads.md
+      - Slurm Workload Manager Reference: reference/Slurm.md
       - x86-64 (AMD64) Assembly Reference: reference/ASM-x86_64.md
       - ARMv8-A (AArch64) Assembly Reference: reference/ASM-ARMv8.md
   - HPC & Parallel Analysis:
       - Server Rack View: Server-Rack-View.md
       - MPI Diagnostics & HPC Analysis: MPI-Diagnostics-and-HPC-Analysis.md
       - MPI Message Queue (MPIR / mqs_) Inspector: MPI-Message-Queue-Inspector.md
+      - MPI RMA & Deterministic Replay: MPI-RMA-and-Deterministic-Replay.md
+      - Hybrid MPI + OpenMP Debugging: Hybrid-MPI-OpenMP-Debugging.md
       - OpenMP Logical Region, Task & Barrier Inspector (OMPD): OpenMP-OMPD-Inspector.md
       - LLNL Caliper Integration: Caliper-Integration.md
       - "Caliper Example: Matrix Multiplication": Caliper-Matmul-Example.md
-  - Plugin System (ABI v2.0):
+  - Plugin System (ABI v2.1):
       - Using Plugins: Plugins.md
-      - Plugin API v2.0 Hub: Plugin-API-Hub.md
+      - Plugin API Hub: Plugin-API-Hub.md
       - Plugin Architecture, Lifecycle & Security: Plugin-Architecture-and-Lifecycle.md
-      - C99 Plugin ABI v2.0 Reference: Plugin-C99-ABI.md
+      - C99 Plugin ABI Reference: Plugin-C99-ABI.md
       - C++23 Plugin Guide: Plugin-CPP23-API.md
-      - Lua / LuaJIT gl.* API Reference: Lua-API.md
+      - Lua / LuaJIT gl.* API Hub: Lua-API.md
+      - Lua Debugger & MPI API: Lua-Debugger-Api.md
+      - Lua Editor, Keymaps & Hooks API: Lua-Editor-And-Hooks.md
+      - Lua UI, Panels & Canvas API: Lua-Ui-And-Panels.md
+      - Lua Detachable Pane Layout API: Lua-Layout-Api.md
+      - Lua Git & MCP API: Lua-Git-And-Mcp-Api.md
   - Project & Reference:
       - Developer Architecture & Testing: Developer-Architecture-and-Testing.md
       - C++23 & Qt 6 Developer Reference: Cpp23-and-Qt6-Developer-Reference.md
       - Reference Manual & Package Search: Reference-Manual-and-Package-Search.md
+      - v0.18 Roadmap: Roadmap-v0.18.md
       - Engineering Roadmap: Roadmap.md
+      - UI & UX Audit: UI-Audit.md
       - Stability Audit: Stability-Audit.md
+      - Stability Audit Archive (v0.10.0): audits/Stability-Audit-v0.10.0.md

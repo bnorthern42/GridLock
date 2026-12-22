@@ -11,7 +11,7 @@ qt_moc_cpp = _qt_moc_cpp
 qt_moc_cpp_group = _qt_moc_cpp_group
 qt_moc_group = _qt_moc_group
 
-GRIDLOCK_VERSION = "0.18.0"
+GRIDLOCK_VERSION = "0.18.1"
 
 HOST_COPTS = [
     "-DGRIDLOCK_BUILDING_HOST",

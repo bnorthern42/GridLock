@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-22
+
 ### Changed
 - Split the root `BUILD.bazel` into domain-focused Starlark macro files under `bazel/` (`common.bzl`, `libs_core.bzl`, `libs_ui.bzl`, `apps_and_plugins.bzl`, `tests_core.bzl`, `tests_ui.bzl`) while preserving all root `//:target` labels identically.
 - Split large translation units across `MainWindow`, editor/LSP, debugger/GDB/OpenMP, Git, Lua bindings, preferences, and test suites into focused files well below the `< 950`-line ceiling, and trimmed `MainWindow.hpp` includes via forward declarations.

@@ -174,13 +174,13 @@ git pull --ff-only
 
 To skip compilation, download **one** package from [GitHub Releases](https://github.com/bnorthern42/GridLock/releases):
 
-*(The filenames below use `v0.18.0` as an example. Run `uname -m` to check your architecture.)*
+*(The filenames below use `v0.18.1` as an example. Run `uname -m` to check your architecture.)*
 
 | Package | x86_64 | ARM64 (aarch64) |
 | --- | --- | --- |
-| Lite AppImage | `GridLock-0.18.0-x86_64.AppImage` | `GridLock-0.18.0-aarch64.AppImage` |
-| Tutorials AppImage | `GridLock-0.18.0-Tutorials-x86_64.AppImage` | `GridLock-0.18.0-Tutorials-aarch64.AppImage` |
-| Debian or Ubuntu | `gridlock_0.18.0_amd64.deb` | `gridlock_0.18.0_arm64.deb` |
+| Lite AppImage | `GridLock-0.18.1-x86_64.AppImage` | `GridLock-0.18.1-aarch64.AppImage` |
+| Tutorials AppImage | `GridLock-0.18.1-Tutorials-x86_64.AppImage` | `GridLock-0.18.1-Tutorials-aarch64.AppImage` |
+| Debian or Ubuntu | `gridlock_0.18.1_amd64.deb` | `gridlock_0.18.1_arm64.deb` |
 
 The **Lite AppImage** bundles GridLock, Qt platform plugins, `libqtadvancedcss`, terminal assets, the SQLite docset driver, and desktop metadata. Choose **Tutorials** for precompiled examples, including the native assembly demo. The **Debian package** installs the IDE, PMPI and Lua libraries, desktop files, icons, and tutorial sources.
 
@@ -189,7 +189,7 @@ The **Lite AppImage** bundles GridLock, Qt platform plugins, `libqtadvancedcss`,
 From the download directory, substitute the filename you downloaded.
 
 ```bash
-app=GridLock-0.18.0-Tutorials-x86_64.AppImage
+app=GridLock-0.18.1-Tutorials-x86_64.AppImage
 chmod +x "$app"
 ./"$app"
 ```
@@ -204,10 +204,10 @@ Run the command for your architecture from the download directory.
 
 ```bash
 # x86_64
-sudo apt install ./gridlock_0.18.0_amd64.deb
+sudo apt install ./gridlock_0.18.1_amd64.deb
 
 # ARM64
-sudo apt install ./gridlock_0.18.0_arm64.deb
+sudo apt install ./gridlock_0.18.1_arm64.deb
 ```
 
 ## Nix

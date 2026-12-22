@@ -2,7 +2,7 @@
 
 *A native IDE for C/C++, Fortran, x86/ARM Assembly, and scientific computing - built from the ground up with parallel and distributed programming as a first-class citizen.*
 
-[![release v0.18.0](https://img.shields.io/badge/release-v0.18.0-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
+[![release v0.18.1](https://img.shields.io/badge/release-v0.18.1-brightgreen?style=flat-square)](https://github.com/bnorthern42/GridLock/releases)
 [![docs](https://img.shields.io/badge/docs-GitHub%20Pages-0ea5e9?style=flat-square)](https://bnorthern42.github.io/GridLock/)
 ![C++ 23](https://img.shields.io/badge/C%2B%2B-23-blue?style=flat-square&logo=c%2B%2B)
 ![Qt 6](https://img.shields.io/badge/Qt-6-41CD52?style=flat-square&logo=qt)
@@ -355,7 +355,7 @@ See [Installation and Building](docs/Installation-and-Building.md) for distro de
 
 ## Roadmap
 
-**`v0.18.0` is released** on `master` (multi-language refactoring and code generation, unified detachable panes with Lua layout scripting, full asynchronous Git workbench and `VCS` menu, OS-thread deadlock/contention visibility, LSP completion and UI/UX polish, and Bazel primary CI with CMake first-class and Meson supported).
+**`v0.18.1` is released** on `master` (multi-language refactoring and code generation, unified detachable panes with Lua layout scripting, full asynchronous Git workbench and `VCS` menu, OS-thread deadlock/contention visibility, LSP completion and UI/UX polish, and Bazel primary CI with CMake first-class and Meson supported).
 
 The next milestone is **`v0.18.5`**, strictly a maintenance and **E2E test harness** update under `tests/e2e/` (no major new IDE features planned). Major new feature work (such as additional language refactor providers, optional runtime HPC tool integrations, and hardening toward `v1.0`) is deferred to **`v0.19.0+`**. See [ROADMAP.md](ROADMAP.md), the [v0.18.0 & v0.18.5 Roadmap](docs/Roadmap-v0.18.md), [v0.17 Roadmap](docs/Roadmap.md), and [Stability and Dependency Audit](docs/Stability-Audit.md).
 

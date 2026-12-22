@@ -567,7 +567,7 @@ void GitBranchesTagsRemotesTab::onCreateTag() {
   if (m_repoRoot.isEmpty()) return;
   bool ok = false;
   const QString name = QInputDialog::getText(
-      this, tr("Create Tag"), tr("Tag name (e.g. v0.18.0):"), QLineEdit::Normal, QString(), &ok).trimmed();
+      this, tr("Create Tag"), tr("Tag name (e.g. v0.18.1):"), QLineEdit::Normal, QString(), &ok).trimmed();
   if (!ok || name.isEmpty()) return;
   const QString msg = QInputDialog::getText(
       this, tr("Tag Message"), tr("Annotation message (leave empty for lightweight tag):"),
