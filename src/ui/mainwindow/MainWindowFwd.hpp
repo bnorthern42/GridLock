@@ -5,14 +5,10 @@
 
 #pragma once
 
-#include <QDockWidget>
-#include <QEventLoop>
 #include <QHash>
 #include <QMainWindow>
-#include <QMenu>
 #include <QPoint>
 #include <QPointer>
-#include <QProcess>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -21,21 +17,27 @@
 
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
+#include <optional>
 #include <unordered_map>
-#include <utility>
 
 class QAction;
 class QCheckBox;
 class QCloseEvent;
 class QColor;
 class QComboBox;
+class QDockWidget;
+class QEventLoop;
 class QIcon;
 class QLabel;
 class QLineEdit;
+class QMenu;
+class QMenuBar;
 class QPlainTextEdit;
+class QProcess;
 class QPushButton;
+class QScreen;
+class QShowEvent;
 class QSpinBox;
 class QSplitter;
 class QTabWidget;
@@ -44,7 +46,15 @@ class QToolBar;
 class QToolButton;
 class QVulkanInstance;
 
+class IBackendCoordinator;
+struct ResolvedBreakpointInfo;
+struct StackFrameEntry;
+struct ThreadEntry;
+
 namespace gridlock {
+struct RankState;
+struct RemoteTargetDialogState;
+struct RemoteTargetSpec;
 class GdbRankCoordinator;
 class VariablesDockWidget;
 class PlainJaneTooltip;
@@ -90,6 +100,7 @@ class WorkspaceGitBranchProbe;
 namespace gridlock::ui {
 
 class MainWindow;
+struct MainWindowState;
 class ArrayPlotDialog;
 class BreakpointsDockWidget;
 class BuildDiagnosticsDockWidget;

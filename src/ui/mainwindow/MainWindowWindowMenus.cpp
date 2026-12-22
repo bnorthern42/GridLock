@@ -5,6 +5,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include "../views/editor/EditorRefactorController.hpp"
 #include "../views/editor/SourceCodeView.hpp"
@@ -159,7 +160,7 @@ void MainWindow::setupWindowMenu(QMenuBar* menuBar) {
     windowMenu->setToolTipsVisible(true);
 
     DetachablePaneHost* focusedHost =
-        resolveFocusedPaneHost(this, m_gitPaneLayoutController, m_bottomTabs);
+        resolveFocusedPaneHost(this, m_state->chrome.gitPaneLayoutController, m_state->chrome.bottomTabs);
     const QPointer<DetachablePaneHost> hostGuard(focusedHost);
     const QString noFocusTip = tr("No detachable pane or tool window is currently open.");
 
@@ -247,7 +248,7 @@ void MainWindow::setupWindowMenu(QMenuBar* menuBar) {
       QAction* act = windowMenu->addAction(label);
       act->setObjectName(objName);
       act->setCheckable(true);
-      act->setChecked(m_workspacePerspective == persp);
+      act->setChecked(m_state->zen.workspacePerspective == persp);
       act->setToolTip(tip);
       perspGroup->addAction(act);
       connect(act, &QAction::triggered, this, [this, persp]() { setWorkspacePerspective(persp); });
@@ -264,7 +265,7 @@ void MainWindow::setupWindowMenu(QMenuBar* menuBar) {
     QAction* zenAct = windowMenu->addAction(tr("&Zen Mode"));
     zenAct->setObjectName(QStringLiteral("actionWindowZenMode"));
     zenAct->setCheckable(true);
-    zenAct->setChecked(m_zenModeActive);
+    zenAct->setChecked(m_state->zen.zenModeActive);
     const QString zenTip =
         tr("Toggle distraction-free Zen Mode to maximize the editor workspace (Ctrl+Alt+Z).");
     zenAct->setToolTip(zenTip);
@@ -284,13 +285,13 @@ void MainWindow::setupWindowMenu(QMenuBar* menuBar) {
 
     int addedSidebar = 0;
     int addedBottom = 0;
-    if (m_gitPaneLayoutController) {
-      const QStringList paneIds = m_gitPaneLayoutController->listPanes();
+    if (m_state->chrome.gitPaneLayoutController) {
+      const QStringList paneIds = m_state->chrome.gitPaneLayoutController->listPanes();
       QVector<DetachablePaneHost*> sidebarHosts;
       QVector<DetachablePaneHost*> bottomHosts;
       for (const QString& id : paneIds) {
         if (id.startsWith(QStringLiteral("git.")) && id != QLatin1String("git.dock")) continue;
-        DetachablePaneHost* h = m_gitPaneLayoutController->paneHost(id);
+        DetachablePaneHost* h = m_state->chrome.gitPaneLayoutController->paneHost(id);
         if (!h) continue;
         if (h->isManagedDock()) {
           sidebarHosts.push_back(h);
@@ -337,8 +338,8 @@ void MainWindow::setupWindowMenu(QMenuBar* menuBar) {
           active = h->floatingHostWidget() && h->floatingHostWidget()->isVisible();
         } else if (QDockWidget* ext = h->externalDockWidget(); ext && ext->isVisible()) {
           active = true;
-        } else if (m_bottomTabs && m_bottomTabs->isVisible()) {
-          active = h->matchesTabWidgetPage(m_bottomTabs->currentWidget());
+        } else if (m_state->chrome.bottomTabs && m_state->chrome.bottomTabs->isVisible()) {
+          active = h->matchesTabWidgetPage(m_state->chrome.bottomTabs->currentWidget());
         }
         act->setChecked(active);
         act->setToolTip(tr("Focus or toggle the %1 panel.").arg(h->title()));
@@ -360,10 +361,10 @@ void MainWindow::setupWindowMenu(QMenuBar* menuBar) {
             if (checked) ext->raise();
             return;
           }
-          if (m_bottomTabs) {
-            for (int i = 0; i < m_bottomTabs->count(); ++i) {
-              if (paneGuard->matchesTabWidgetPage(m_bottomTabs->widget(i))) {
-                activateBottomTab(m_bottomTabs->widget(i));
+          if (m_state->chrome.bottomTabs) {
+            for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
+              if (paneGuard->matchesTabWidgetPage(m_state->chrome.bottomTabs->widget(i))) {
+                activateBottomTab(m_state->chrome.bottomTabs->widget(i));
                 break;
               }
             }

@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 #include "MainWindowChromeStyles.hpp"
 
 #include <algorithm>
@@ -76,13 +77,13 @@ QString MainWindow::currentThemeStyleSignature() {
 void MainWindow::propagateThemeToAllWidgets() {
   auto& tm = gridlock::core::ThemeManager::instance();
   const QString themeSig = currentThemeStyleSignature();
-  if (m_appliedThemeSignature == themeSig) {
+  if (m_state->zen.appliedThemeSignature == themeSig) {
     return;
   }
   const bool skipConstructedChildReload =
-      m_appliedThemeSignature.isEmpty() && !m_constructedThemeSignature.isEmpty() &&
-      (m_constructedThemeSignature == themeSig);
-  m_appliedThemeSignature = themeSig;
+      m_state->zen.appliedThemeSignature.isEmpty() && !m_state->zen.constructedThemeSignature.isEmpty() &&
+      (m_state->zen.constructedThemeSignature == themeSig);
+  m_state->zen.appliedThemeSignature = themeSig;
   setProperty("gl_applied_theme_sig", themeSig);
   setProperty("gridlock_applied_theme_gen", static_cast<qulonglong>(tm.themeGeneration()));
 
@@ -194,11 +195,11 @@ void MainWindow::propagateThemeToAllWidgets() {
       btn->setFixedHeight(tbFixedH);
       btn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
     }
-    if (m_rankCountSpin) { m_rankCountSpin->setFont(selFont); m_rankCountSpin->setFixedSize(rankSpinW, tbFixedH); }
-    if (m_targetSelector) { m_targetSelector->setFont(selFont); m_targetSelector->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed); m_targetSelector->setFixedSize(targetSelW, tbFixedH); }
-    if (m_launchConfigSelector) { m_launchConfigSelector->setFont(selFont); m_launchConfigSelector->setFixedSize(launchCfgW, tbFixedH); }
-    if (m_executionScopeCombo) { m_executionScopeCombo->setFont(selFont); m_executionScopeCombo->setFixedSize(execScopeW, tbFixedH); }
-    if (m_runAction) if (QWidget* runBtn = mainToolBar->widgetForAction(m_runAction)) { runBtn->setObjectName(QStringLiteral("toolbarRunTargetBtn")); runBtn->setFixedHeight(tbFixedH); }
+    if (m_state->chrome.rankCountSpin) { m_state->chrome.rankCountSpin->setFont(selFont); m_state->chrome.rankCountSpin->setFixedSize(rankSpinW, tbFixedH); }
+    if (m_state->chrome.targetSelector) { m_state->chrome.targetSelector->setFont(selFont); m_state->chrome.targetSelector->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed); m_state->chrome.targetSelector->setFixedSize(targetSelW, tbFixedH); }
+    if (m_state->chrome.launchConfigSelector) { m_state->chrome.launchConfigSelector->setFont(selFont); m_state->chrome.launchConfigSelector->setFixedSize(launchCfgW, tbFixedH); }
+    if (m_state->chrome.executionScopeCombo) { m_state->chrome.executionScopeCombo->setFont(selFont); m_state->chrome.executionScopeCombo->setFixedSize(execScopeW, tbFixedH); }
+    if (m_state->chrome.runAction) if (QWidget* runBtn = mainToolBar->widgetForAction(m_state->chrome.runAction)) { runBtn->setObjectName(QStringLiteral("toolbarRunTargetBtn")); runBtn->setFixedHeight(tbFixedH); }
     applyExecutionToolbarStyle();
     if (QLayout* tbLay = mainToolBar->layout()) { tbLay->invalidate(); tbLay->activate(); }
   }
@@ -210,52 +211,52 @@ void MainWindow::propagateThemeToAllWidgets() {
     navToolBar->setMaximumHeight(QWIDGETSIZE_MAX);
     navToolBar->setStyleSheet(QStringLiteral("QToolBar#AddressNavToolbar { background-color: %1; border-bottom: 1px solid %2; padding: 0px; margin: 0px; } QToolBar#AddressNavToolbar::handle { background-color: %2; width: 4px; margin: 3px 2px; border-radius: 1px; }").arg(pal.headerHex, pal.borderHex));
   }
-  if (m_addressNavBar) {
-    m_addressNavBar->setMinimumHeight(navBarH);
-    m_addressNavBar->setMaximumHeight(QWIDGETSIZE_MAX);
-    QPalette np = m_addressNavBar->palette();
+  if (m_state->chrome.addressNavBar) {
+    m_state->chrome.addressNavBar->setMinimumHeight(navBarH);
+    m_state->chrome.addressNavBar->setMaximumHeight(QWIDGETSIZE_MAX);
+    QPalette np = m_state->chrome.addressNavBar->palette();
     np.setColor(QPalette::Window, QColor(pal.headerHex));
     np.setColor(QPalette::WindowText, QColor(pal.textHex));
-    m_addressNavBar->setPalette(np);
-    m_addressNavBar->setStyleSheet(QStringLiteral("#addressNavBar { background-color: %1; color: %2; border-bottom: 1px solid %3; } #addressNavBar:focus { border: 1.5px solid %4; outline: none; }").arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex));
-    m_addressNavBar->update();
+    m_state->chrome.addressNavBar->setPalette(np);
+    m_state->chrome.addressNavBar->setStyleSheet(QStringLiteral("#addressNavBar { background-color: %1; color: %2; border-bottom: 1px solid %3; } #addressNavBar:focus { border: 1.5px solid %4; outline: none; }").arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex));
+    m_state->chrome.addressNavBar->update();
   }
 
-  for (QPushButton* btn : {m_navBackBtn, m_navForwardBtn}) {
+  for (QPushButton* btn : {m_state->chrome.navBackBtn, m_state->chrome.navForwardBtn}) {
     if (btn && !btn->styleSheet().isEmpty()) btn->setStyleSheet(QString());
   }
-  if (m_seekBar) {
-    m_seekBar->setFont(selFont);
-    m_seekBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_seekBar->setMinimumWidth(seekMinW);
-    m_seekBar->setMaximumWidth(seekMaxW);
-    m_seekBar->setFixedHeight(tbFixedH);
-    m_seekBar->setStyleSheet(QStringLiteral(
+  if (m_state->chrome.seekBar) {
+    m_state->chrome.seekBar->setFont(selFont);
+    m_state->chrome.seekBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_state->chrome.seekBar->setMinimumWidth(seekMinW);
+    m_state->chrome.seekBar->setMaximumWidth(seekMaxW);
+    m_state->chrome.seekBar->setFixedHeight(tbFixedH);
+    m_state->chrome.seekBar->setStyleSheet(QStringLiteral(
         "QLineEdit#cutterSeekBar { background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px; padding: 0px 5px; margin: 0px; font-size: %5pt; } "
         "QLineEdit#cutterSeekBar:focus { border: 1.5px solid %4; outline: none; }")
                                  .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.accentHex, uiPtStr));
   }
 
-  for (QPushButton* btn : {m_perspSourceBtn, m_perspDebugBtn, m_perspBinaryBtn}) {
+  for (QPushButton* btn : {m_state->chrome.perspSourceBtn, m_state->chrome.perspDebugBtn, m_state->chrome.perspBinaryBtn}) {
     if (btn && !btn->styleSheet().isEmpty()) btn->setStyleSheet(QString());
   }
-  if (m_bottomToolRail) {
-    m_bottomToolRail->setStyleSheet(chrome_styles::bottomToolRailStyle(pal));
+  if (m_state->chrome.bottomToolRail) {
+    m_state->chrome.bottomToolRail->setStyleSheet(chrome_styles::bottomToolRailStyle(pal));
   }
   refreshBottomRailIcons();
   refreshDockPanelMenuIcons();
   if (auto* launchPanel = findChild<QWidget*>(QStringLiteral("toolbarLaunchOptionsPanel"))) {
     launchPanel->setStyleSheet(chrome_styles::toolbarLaunchOptionsPanelStyle(pal, uiStack, uiPtStr));
   }
-  if (m_asmStepBadge) {
-    m_asmStepBadge->setStyleSheet(chrome_styles::toolbarAsmStepBadgeStyle(pal, codeStack, perspPtStr));
+  if (m_state->chrome.asmStepBadge) {
+    m_state->chrome.asmStepBadge->setStyleSheet(chrome_styles::toolbarAsmStepBadgeStyle(pal, codeStack, perspPtStr));
   }
   if (auto* restartBanner = findChild<QFrame*>(QStringLiteral("mainWindowPluginRestartBanner"))) {
     restartBanner->setStyleSheet(chrome_styles::pluginRestartBannerStyle(pal, uiStack, uiPtStr));
   }
   updateVimStatusIndicator();
-  if (m_bottomTabs) {
-    m_bottomTabs->setStyleSheet(QStringLiteral(
+  if (m_state->chrome.bottomTabs) {
+    m_state->chrome.bottomTabs->setStyleSheet(QStringLiteral(
         "QTabWidget#BottomConsoleTabs::pane { border: 0px; margin: 0px; padding: 0px; background-color: %1; } "
         "QTabWidget#BottomConsoleTabs > QTabBar { background-color: %2; border-bottom: 1px solid %3; font-family: %6; font-size: %8pt; } "
         "QTabWidget#BottomConsoleTabs > QTabBar::tab { background-color: %2; color: %4; padding: 3px 10px; min-height: %10px; border-right: 1px solid %3; border-bottom: 1px solid %3; font-family: %6; font-size: %8pt; font-weight: 600; text-transform: none; } "
@@ -300,8 +301,8 @@ void MainWindow::propagateThemeToAllWidgets() {
     tb->setUsesScrollButtons(true); tb->setElideMode(Qt::ElideNone); tb->setExpanding(false);
     if (tb->parentWidget() == this) tb->setStyleSheet(dockTabStyle);
   }
-  if (m_watchCommCombo) m_watchCommCombo->setMinimumHeight(bottomCtrlMinH);
-  if (m_serverRackCommCombo) m_serverRackCommCombo->setMinimumHeight(bottomCtrlMinH);
+  if (m_state->chrome.watchCommCombo) m_state->chrome.watchCommCombo->setMinimumHeight(bottomCtrlMinH);
+  if (m_state->chrome.serverRackCommCombo) m_state->chrome.serverRackCommCombo->setMinimumHeight(bottomCtrlMinH);
   if (!skipConstructedChildReload) {
     auto deferOrReload = [](auto* widget) {
       if (!widget) return;
@@ -313,47 +314,47 @@ void MainWindow::propagateThemeToAllWidgets() {
         }
       });
     };
-    deferOrReload(m_variablesDockWidget);
-    deferOrReload(m_callStackDockWidget);
-    deferOrReload(m_breakpointsDockWidget);
-    deferOrReload(m_buildDiagnosticsDock);
-    deferOrReload(m_codeDiagnosticsPanel);
-    deferOrReload(m_findInFilesDock);
-    deferOrReload(m_memView);
-    deferOrReload(m_differentialGrid);
-    deferOrReload(m_serverRackView);
-    deferOrReload(m_serverRackCartGrid);
-    deferOrReload(m_rackCollectiveWidget);
-    deferOrReload(m_disassemblyView);
-    if (m_editorTabManager) {
-      m_editorTabManager->rehighlightAllTabs();
+    deferOrReload(m_state->chrome.variablesDockWidget);
+    deferOrReload(m_state->chrome.callStackDockWidget);
+    deferOrReload(m_state->chrome.breakpointsDockWidget);
+    deferOrReload(m_state->chrome.buildDiagnosticsDock);
+    deferOrReload(m_state->chrome.codeDiagnosticsPanel);
+    deferOrReload(m_state->chrome.findInFilesDock);
+    deferOrReload(m_state->chrome.memView);
+    deferOrReload(m_state->chrome.differentialGrid);
+    deferOrReload(m_state->chrome.serverRackView);
+    deferOrReload(m_state->chrome.serverRackCartGrid);
+    deferOrReload(m_state->chrome.rackCollectiveWidget);
+    deferOrReload(m_state->chrome.disassemblyView);
+    if (m_state->chrome.editorTabManager) {
+      m_state->chrome.editorTabManager->rehighlightAllTabs();
     } else if (SourceCodeView* sv = sourceCodeView()) {
       deferOrReload(sv);
     }
-    deferOrReload(m_projectExplorerWidget);
-    deferOrReload(m_symbolsDockWidget);
-    deferOrReload(m_gdbConsoleWidget);
-    deferOrReload(m_expressionEvaluatorWidget);
-    deferOrReload(m_mpiDiagnosticsWidget);
-    deferOrReload(m_openMpInspectorWidget);
-    deferOrReload(m_osThreadsView);
-    deferOrReload(m_caliperReportWidget);
-    deferOrReload(m_referenceManualWidget);
-    deferOrReload(m_terminalDock);
-    deferOrReload(m_gitDockWidget);
-    if (m_spackManager) {
-      const QPointer<QWidget> spackGuarded(m_spackManager);
+    deferOrReload(m_state->chrome.projectExplorerWidget);
+    deferOrReload(m_state->chrome.symbolsDockWidget);
+    deferOrReload(m_state->chrome.gdbConsoleWidget);
+    deferOrReload(m_state->chrome.expressionEvaluatorWidget);
+    deferOrReload(m_state->chrome.mpiDiagnosticsWidget);
+    deferOrReload(m_state->chrome.openMpInspectorWidget);
+    deferOrReload(m_state->chrome.osThreadsView);
+    deferOrReload(m_state->chrome.caliperReportWidget);
+    deferOrReload(m_state->chrome.referenceManualWidget);
+    deferOrReload(m_state->chrome.terminalDock);
+    deferOrReload(m_state->chrome.gitDockWidget);
+    if (m_state->chrome.spackManager) {
+      const QPointer<QWidget> spackGuarded(m_state->chrome.spackManager);
       gridlock::core::ThemeManager::syncOrDeferTheme(
-          m_spackManager, [spackGuarded, pal, uiStack, codeStack, uiPtStr, codePtStr]() {
+          m_state->chrome.spackManager, [spackGuarded, pal, uiStack, codeStack, uiPtStr, codePtStr]() {
             if (!spackGuarded) return;
             spackGuarded->setStyleSheet(
                 chrome_styles::hpcConsoleDockStyle(pal, uiStack, codeStack, uiPtStr, codePtStr));
           });
     }
   }
-  if (m_statusGitBranchLabel) {
+  if (m_state->chrome.statusGitBranchLabel) {
     const QColor infoFg = isDark ? QColor(pal.infoHex).lighter(108) : QColor(pal.infoHex).darker(125);
-    m_statusGitBranchLabel->setStyleSheet(QStringLiteral(
+    m_state->chrome.statusGitBranchLabel->setStyleSheet(QStringLiteral(
         "QLabel#cutterStatusGitBranch { color: %1; background: transparent; border-left: 1px solid %2; "
         "padding: 0px 8px; font-family: %3; font-size: %4pt; font-weight: 600; }")
                                               .arg(infoFg.name(), pal.borderHex, uiStack, uiPtStr));
@@ -369,8 +370,8 @@ bool MainWindow::areAllChromeToolbarsAndDockHeadersThemeAligned() const {
       const QString ss = mtb->styleSheet();
       if (ss.contains(QStringLiteral("#16181d"), Qt::CaseInsensitive) || ss.contains(QStringLiteral("#1b1e24"), Qt::CaseInsensitive) || ss.contains(QStringLiteral("#1e2228"), Qt::CaseInsensitive)) return false;
     }
-    if (m_bottomToolRail) {
-      const QString ss = m_bottomToolRail->styleSheet();
+    if (m_state->chrome.bottomToolRail) {
+      const QString ss = m_state->chrome.bottomToolRail->styleSheet();
       if (ss.contains(QStringLiteral("#181a1f"), Qt::CaseInsensitive) || ss.contains(QStringLiteral("#16181d"), Qt::CaseInsensitive)) return false;
     }
     for (auto* dock : findChildren<QDockWidget*>()) {

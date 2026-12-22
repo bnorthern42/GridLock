@@ -5,6 +5,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -120,7 +121,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
     tabs->setDocumentMode(true);
     dock->setWidget(tabs);
     setupDockTitleBar(dock, QStringLiteral("PLUGIN PANELS"));
-    m_dockHomeSlots.insert(dock, {nullptr, -1, Qt::RightDockWidgetArea});
+    m_state->zen.dockHomeSlots.insert(dock, {nullptr, -1, Qt::RightDockWidgetArea});
     addDockWidget(Qt::RightDockWidgetArea, dock);
     registerManagedSidebarDock(dock, QStringLiteral("plugins.panels"), tr("Plugin Panels"));
     state->rightPanelDock = dock;
@@ -129,7 +130,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
   };
 
   auto mountOrUpdatePanel = [this, bridge, safeUiReg, safeBufStore, state, ensureRightPanelDock](uint64_t panelId) {
-    if (m_isShuttingDown || m_isClosing || !safeUiReg) return;
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing || !safeUiReg) return;
     const auto infoOpt = safeUiReg->panelInfo(panelId);
     auto* model = safeUiReg->panelModel(panelId);
     if (!infoOpt.has_value() || !model) return;
@@ -184,14 +185,14 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       QTabWidget* rightTabs = ensureRightPanelDock();
       rightTabs->addTab(panelWidget, tabTitle);
       if (state->rightPanelDock) state->rightPanelDock->show();
-    } else if (m_bottomTabs) {
-      m_bottomTabs->addTab(panelWidget, tabTitle);
+    } else if (m_state->chrome.bottomTabs) {
+      m_state->chrome.bottomTabs->addTab(panelWidget, tabTitle);
       const QString dynPaneId = QStringLiteral("plugins.panel.") + info.panelKey;
       auto* host = new DetachablePaneHost(dynPaneId, tabTitle, panelWidget, this);
-      host->attachToTabSlot(m_bottomTabs, tabTitle, PaneDockArea::Bottom);
+      host->attachToTabSlot(m_state->chrome.bottomTabs, tabTitle, PaneDockArea::Bottom);
       connect(host, &DetachablePaneHost::locationChanged, this,
               [this](const QString&, PaneDockArea) { syncBottomTabsCornerControls(); });
-      if (m_gitPaneLayoutController) m_gitPaneLayoutController->registerPane(host);
+      if (m_state->chrome.gitPaneLayoutController) m_state->chrome.gitPaneLayoutController->registerPane(host);
       state->bottomPanelHosts.insert(panelId, host);
       syncBottomTabsCornerControls();
     } else {
@@ -225,14 +226,14 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       if (state->rightPanelTabs->count() == 0 && state->rightPanelDock) {
         state->rightPanelDock->hide();
       }
-    } else if (m_bottomTabs) {
+    } else if (m_state->chrome.bottomTabs) {
       if (DetachablePaneHost* host = state->bottomPanelHosts.take(panelId).data()) {
         if (host->location() != PaneDockArea::Bottom) (void)host->moveToArea(PaneDockArea::Bottom, false);
-        if (m_gitPaneLayoutController) m_gitPaneLayoutController->unregisterPane(host->paneId());
+        if (m_state->chrome.gitPaneLayoutController) m_state->chrome.gitPaneLayoutController->unregisterPane(host->paneId());
         delete host;
       }
-      const int idx = m_bottomTabs->indexOf(w);
-      if (idx >= 0) m_bottomTabs->removeTab(idx);
+      const int idx = m_state->chrome.bottomTabs->indexOf(w);
+      if (idx >= 0) m_state->chrome.bottomTabs->removeTab(idx);
       syncBottomTabsCornerControls();
     }
     w->setObjectName(QString());
@@ -242,7 +243,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
   };
 
   auto mountOrUpdatePopup = [this, safeUiReg, state](uint64_t popupId) {
-    if (m_isShuttingDown || m_isClosing || !safeUiReg) return;
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing || !safeUiReg) return;
     const auto specOpt = safeUiReg->popupSpec(popupId);
     if (!specOpt.has_value()) return;
     const auto& spec = *specOpt;
@@ -254,7 +255,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
       old->deleteLater();
     }
 
-    QFrame* frame = plugin_surfaces::createDeclarativePopupFrame(this, m_editorTabManager, popupId, spec);
+    QFrame* frame = plugin_surfaces::createDeclarativePopupFrame(this, m_state->chrome.editorTabManager, popupId, spec);
     state->popupFrames.insert(popupId, frame);
     state->popupBorders.insert(popupId, spec.border);
   };
@@ -270,7 +271,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
   };
 
   auto mountOrUpdateStatusSegment = [this, safeUiReg, state](const QString& segmentId) {
-    if (m_isShuttingDown || m_isClosing || !statusBar() || !safeUiReg) return;
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing || !statusBar() || !safeUiReg) return;
     const auto segOpt = safeUiReg->statusSegment(segmentId);
     if (!segOpt.has_value()) return;
     const auto& seg = *segOpt;
@@ -337,7 +338,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
           [this, safeUiReg](uint64_t promptId, const QString& title, const QString& label,
                             const QString& defaultValue, const QString& placeholder) {
             if (!safeUiReg) return;
-            if (m_isShuttingDown || m_isClosing) {
+            if (m_state->debug.isShuttingDown || m_state->debug.isClosing) {
               safeUiReg->completePrompt(promptId, false, QString());
               return;
             }
@@ -390,8 +391,8 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
 
   // Sync custom plugin diagnostics into BuildDiagnosticsDockWidget and CodeDiagnosticsPanel.
   auto syncPluginDiagnosticsToDock = [this, bridge, bufStore]() {
-    if (m_isShuttingDown || m_isClosing || !bridge || !bridge->diagnosticsStore()) return;
-    if (m_buildDiagnosticsDock) {
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing || !bridge || !bridge->diagnosticsStore()) return;
+    if (m_state->chrome.buildDiagnosticsDock) {
       QVector<gridlock::core::CompilerDiagnostic> converted;
       const auto raw = bridge->diagnosticsStore()->allDiagnostics();
       converted.reserve(raw.size());
@@ -406,10 +407,10 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
         cd.message = rec.code.isEmpty() ? rec.message : QStringLiteral("[%1] %2").arg(rec.code, rec.message);
         converted.append(std::move(cd));
       }
-      m_buildDiagnosticsDock->setPluginDiagnostics(converted);
+      m_state->chrome.buildDiagnosticsDock->setPluginDiagnostics(converted);
       updateBuildTabTitle();
     }
-    if (m_codeDiagnosticsPanel) {
+    if (m_state->chrome.codeDiagnosticsPanel) {
       QHash<QString, QVector<gridlock::core::LspDiagnostic>> byFile;
       for (const auto& rec : bridge->diagnosticsStore()->allFileDiagnostics()) {
         gridlock::core::LspDiagnostic d;
@@ -425,7 +426,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
         d.message = prefix + QLatin1Char(' ') + rec.message;
         byFile[rec.filePath].append(std::move(d));
       }
-      m_codeDiagnosticsPanel->setPluginDiagnostics(byFile);
+      m_state->chrome.codeDiagnosticsPanel->setPluginDiagnostics(byFile);
       updateCodeDiagnosticsUi();
     }
   };
@@ -440,13 +441,13 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
   // ABI v2.1 focus_rank handler: switch active rank and optional stack frame cleanly.
   if (auto* dbgReg = bridge->debuggerRegistry()) {
     dbgReg->setFocusRankHandler([this](int32_t rank, int32_t frameLevel) -> GridLockStatus {
-      if (m_isShuttingDown || m_isClosing) return GRIDLOCK_ERR_UNSUPPORTED;
-      m_focusedRank = rank;
-      if (m_serverRackView) m_serverRackView->selectRank(rank);
-      if (m_editorTabManager) m_editorTabManager->setActiveFocusRank(rank);
-      if (frameLevel >= 0 && m_coordinator) {
-        m_selectedFrameLevel[rank] = frameLevel;
-        m_coordinator->selectStackFrame(rank, 0, frameLevel);
+      if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return GRIDLOCK_ERR_UNSUPPORTED;
+      m_state->debug.focusedRank = rank;
+      if (m_state->chrome.serverRackView) m_state->chrome.serverRackView->selectRank(rank);
+      if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->setActiveFocusRank(rank);
+      if (frameLevel >= 0 && m_state->debug.coordinator) {
+        m_state->debug.selectedFrameLevel[rank] = frameLevel;
+        m_state->debug.coordinator->selectStackFrame(rank, 0, frameLevel);
       }
       return GRIDLOCK_OK;
     });
@@ -455,17 +456,17 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
   // ABI v2.1 profile dataset & artifact push into the shared CaliperProfilerView host sink.
   connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::profileDatasetPublished, this,
           [this](const gridlock::core::plugins::PluginProfileDataset& ds) {
-            if (m_isShuttingDown || m_isClosing || !m_caliperReportWidget || !m_caliperReportWidget->profilerView()) return;
+            if (m_state->debug.isShuttingDown || m_state->debug.isClosing || !m_state->chrome.caliperReportWidget || !m_state->chrome.caliperReportWidget->profilerView()) return;
             const CaliperRun run = plugin_surfaces::convertPluginProfileDatasetToCaliperRun(ds);
             if (ds.appendComparison) {
-              m_caliperReportWidget->profilerView()->addComparisonRunData(run);
+              m_state->chrome.caliperReportWidget->profilerView()->addComparisonRunData(run);
             } else {
-              m_caliperReportWidget->profilerView()->setPrimaryRun(run);
+              m_state->chrome.caliperReportWidget->profilerView()->setPrimaryRun(run);
             }
           });
   connect(uiReg, &gridlock::core::plugins::DeclarativeUiRegistry::profileArtifactPublished, this,
           [this](const gridlock::core::plugins::PluginProfileArtifact& art) {
-            if (m_isShuttingDown || m_isClosing) return;
+            if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
             const QJsonObject obj{
                 {QStringLiteral("provider"), art.providerId},
                 {QStringLiteral("format"), art.format},
@@ -477,18 +478,18 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
           });
 
 #ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
-  if (m_projectExplorerWidget && m_editorTabManager && m_pluginManager) {
-    auto* runner = new gridlock::core::plugins::PluginPlaygroundRunner(m_pluginManager, this);
-    auto* sidebar = new PluginPlaygroundSidebarWidget(m_projectExplorerWidget);
-    m_projectExplorerWidget->attachPlaygroundTab(sidebar);
+  if (m_state->chrome.projectExplorerWidget && m_state->chrome.editorTabManager && m_state->debug.pluginManager) {
+    auto* runner = new gridlock::core::plugins::PluginPlaygroundRunner(m_state->debug.pluginManager, this);
+    auto* sidebar = new PluginPlaygroundSidebarWidget(m_state->chrome.projectExplorerWidget);
+    m_state->chrome.projectExplorerWidget->attachPlaygroundTab(sidebar);
 
     auto activePlaygroundView = [this]() -> SourceCodeView* {
-      if (!m_editorTabManager) return nullptr;
-      if (SourceCodeView* cur = m_editorTabManager->currentSourceCodeView();
+      if (!m_state->chrome.editorTabManager) return nullptr;
+      if (SourceCodeView* cur = m_state->chrome.editorTabManager->currentSourceCodeView();
           cur && cur->property("isPlaygroundTab").toBool()) {
         return cur;
       }
-      for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+      for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) {
         if (sv && sv->property("isPlaygroundTab").toBool()) return sv;
       }
       return nullptr;
@@ -506,7 +507,7 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
 
     connect(sidebar, &PluginPlaygroundSidebarWidget::openTemplateRequested, this,
             [this](const QString& uri, const QString& title, const QString& code) {
-              if (m_editorTabManager) m_editorTabManager->openPlaygroundBuffer(uri, title, code);
+              if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->openPlaygroundBuffer(uri, title, code);
             });
     connect(sidebar, &PluginPlaygroundSidebarWidget::loadExternalFileRequested, this,
             [this, sidebar](const QString& filePath) {
@@ -516,8 +517,8 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
                 return;
               }
               const QString title = QFileInfo(filePath).fileName();
-              if (m_editorTabManager) {
-                m_editorTabManager->openPlaygroundBuffer(filePath, title, QString::fromUtf8(f.readAll()));
+              if (m_state->chrome.editorTabManager) {
+                m_state->chrome.editorTabManager->openPlaygroundBuffer(filePath, title, QString::fromUtf8(f.readAll()));
               }
             });
     connect(sidebar, &PluginPlaygroundSidebarWidget::reloadActiveRequested, this,
@@ -531,15 +532,15 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
                 sidebar->appendLog(QStringLiteral("Open a Playground template or file first."), true);
                 return;
               }
-              if (m_editorTabManager) (void)m_editorTabManager->savePlaygroundBuffer(v, true);
+              if (m_state->chrome.editorTabManager) (void)m_state->chrome.editorTabManager->savePlaygroundBuffer(v, true);
             });
 
-    connect(m_editorTabManager, &EditorTabManager::playgroundReloadRequested, this, triggerReloadOnView);
-    connect(m_editorTabManager, &EditorTabManager::playgroundUnloadRequested, runner,
+    connect(m_state->chrome.editorTabManager, &EditorTabManager::playgroundReloadRequested, this, triggerReloadOnView);
+    connect(m_state->chrome.editorTabManager, &EditorTabManager::playgroundUnloadRequested, runner,
             [runner](SourceCodeView*) { runner->unloadActive(); });
-    connect(m_editorTabManager, &EditorTabManager::playgroundSaveAsRequested, this,
+    connect(m_state->chrome.editorTabManager, &EditorTabManager::playgroundSaveAsRequested, this,
             [this](SourceCodeView* v) {
-              if (m_editorTabManager && v) (void)m_editorTabManager->savePlaygroundBuffer(v, true);
+              if (m_state->chrome.editorTabManager && v) (void)m_state->chrome.editorTabManager->savePlaygroundBuffer(v, true);
             });
 
     connect(runner, &gridlock::core::plugins::PluginPlaygroundRunner::logMessage,
@@ -548,18 +549,18 @@ void MainWindow::initializeDeclarativePluginSurfaces(gridlock::core::plugins::Pl
             sidebar, &PluginPlaygroundSidebarWidget::setActiveStatus);
     connect(runner, &gridlock::core::plugins::PluginPlaygroundRunner::diagnosticsProduced, this,
             [this](const QVector<gridlock::core::CompilerDiagnostic>& diags) {
-              if (m_isShuttingDown || m_isClosing || !m_buildDiagnosticsDock) return;
-              m_buildDiagnosticsDock->setPluginDiagnostics(diags);
+              if (m_state->debug.isShuttingDown || m_state->debug.isClosing || !m_state->chrome.buildDiagnosticsDock) return;
+              m_state->chrome.buildDiagnosticsDock->setPluginDiagnostics(diags);
               updateBuildTabTitle();
             });
 
-    if (m_buildDiagnosticsDock) {
-      connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticActivated, this,
+    if (m_state->chrome.buildDiagnosticsDock) {
+      connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticActivated, this,
               [this](const QString& filePath, int line, int col) {
-                if (!m_editorTabManager || !filePath.startsWith(QStringLiteral("playground://"))) return;
-                for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+                if (!m_state->chrome.editorTabManager || !filePath.startsWith(QStringLiteral("playground://"))) return;
+                for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) {
                   if (sv && sv->currentFile() == filePath) {
-                    m_editorTabManager->setCurrentWidget(sv);
+                    m_state->chrome.editorTabManager->setCurrentWidget(sv);
                     sv->goToLine((std::max)(1, line));
                     (void)col;
                     break;

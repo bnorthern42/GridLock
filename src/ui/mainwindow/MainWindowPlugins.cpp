@@ -5,6 +5,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 #include "../input/KeyChordDispatcher.hpp"
 
 #include <algorithm>
@@ -155,53 +156,53 @@ void styleStatusButton(QToolButton* btn, const QString& colorToken) {
 }  // namespace
 
 gridlock::core::plugins::PluginManager* MainWindow::pluginManager() {
-  if (m_pluginManager == nullptr && !m_isShuttingDown && !m_isClosing) {
+  if (m_state->debug.pluginManager == nullptr && !m_state->debug.isShuttingDown && !m_state->debug.isClosing) {
     initializePluginSubsystem();
   }
-  return m_pluginManager;
+  return m_state->debug.pluginManager;
 }
 
 void MainWindow::initializePluginSubsystem() {
-  if (m_pluginManager != nullptr) return;
+  if (m_state->debug.pluginManager != nullptr) return;
 
-  auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator);
-  m_pluginManager = new gridlock::core::plugins::PluginManager(gdbCoord, this);
-  auto* bridge = m_pluginManager->hostBridge();
-  if (m_keyChordDispatcher) m_keyChordDispatcher->setPluginBridge(bridge);
-  bridge->setActiveRank(m_focusedRank);
-  if (m_collectiveAnalyzer != nullptr) bridge->setCollectiveAnalyzer(m_collectiveAnalyzer);
-  if (m_queueAnalyzer != nullptr) bridge->setQueueAnalyzer(m_queueAnalyzer);
+  auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator);
+  m_state->debug.pluginManager = new gridlock::core::plugins::PluginManager(gdbCoord, this);
+  auto* bridge = m_state->debug.pluginManager->hostBridge();
+  if (m_state->chrome.keyChordDispatcher) m_state->chrome.keyChordDispatcher->setPluginBridge(bridge);
+  bridge->setActiveRank(m_state->debug.focusedRank);
+  if (m_state->debug.collectiveAnalyzer != nullptr) bridge->setCollectiveAnalyzer(m_state->debug.collectiveAnalyzer);
+  if (m_state->debug.queueAnalyzer != nullptr) bridge->setQueueAnalyzer(m_state->debug.queueAnalyzer);
   auto uiState = std::make_shared<PluginUiRuntimeState>();
   const GridLockThemeInfo initialTheme = buildCurrentPluginThemeInfo();
   uiState->lastBroadcastThemeId = QString::fromUtf8(initialTheme.theme_id_utf8);
   uiState->lastBroadcastIsDark = initialTheme.is_dark;
 
-  if (m_variablesDockWidget != nullptr) {
-    m_variablesDockWidget->setPluginHostBridge(bridge);
-    connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::coordinatorBound,
+  if (m_state->chrome.variablesDockWidget != nullptr) {
+    m_state->chrome.variablesDockWidget->setPluginHostBridge(bridge);
+    connect(m_state->chrome.variablesDockWidget, &gridlock::VariablesDockWidget::coordinatorBound,
             this, &MainWindow::bindPluginCoordinatorSignals, Qt::UniqueConnection);
   }
-  if (m_callStackDockWidget != nullptr) {
-    m_callStackDockWidget->setPluginHostBridge(bridge);
-    m_callStackDockWidget->setFocusedRank(m_focusedRank);
+  if (m_state->chrome.callStackDockWidget != nullptr) {
+    m_state->chrome.callStackDockWidget->setPluginHostBridge(bridge);
+    m_state->chrome.callStackDockWidget->setFocusedRank(m_state->debug.focusedRank);
   }
-  if (m_serverRackView != nullptr) m_serverRackView->setPluginHostBridge(bridge);
-  if (m_editorTabManager != nullptr) m_editorTabManager->setPluginHostBridge(bridge);
+  if (m_state->chrome.serverRackView != nullptr) m_state->chrome.serverRackView->setPluginHostBridge(bridge);
+  if (m_state->chrome.editorTabManager != nullptr) m_state->chrome.editorTabManager->setPluginHostBridge(bridge);
 
-  if (!m_pluginReportDock) {
-    m_pluginReportDock = new PluginReportDockWidget(this);
-    m_pluginReportDock->installEventFilter(this);
-    setupDockTitleBar(m_pluginReportDock, QStringLiteral("PLUGIN REPORTS"));
-    addDockWidget(Qt::RightDockWidgetArea, m_pluginReportDock);
+  if (!m_state->chrome.pluginReportDock) {
+    m_state->chrome.pluginReportDock = new PluginReportDockWidget(this);
+    m_state->chrome.pluginReportDock->installEventFilter(this);
+    setupDockTitleBar(m_state->chrome.pluginReportDock, QStringLiteral("PLUGIN REPORTS"));
+    addDockWidget(Qt::RightDockWidgetArea, m_state->chrome.pluginReportDock);
     if (auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock")))
-      tabifyDockWidget(watchDock, m_pluginReportDock);
-    m_dockHomeSlots.insert(m_pluginReportDock, {nullptr, -1, Qt::RightDockWidgetArea});
-    m_pluginReportDock->hide();
+      tabifyDockWidget(watchDock, m_state->chrome.pluginReportDock);
+    m_state->zen.dockHomeSlots.insert(m_state->chrome.pluginReportDock, {nullptr, -1, Qt::RightDockWidgetArea});
+    m_state->chrome.pluginReportDock->hide();
   }
 
   connect(this, &MainWindow::focusedRankChanged, this, [this, bridge](int rank) {
     bridge->setActiveRank(rank);
-    if (m_callStackDockWidget != nullptr) m_callStackDockWidget->setFocusedRank(rank);
+    if (m_state->chrome.callStackDockWidget != nullptr) m_state->chrome.callStackDockWidget->setFocusedRank(rank);
   });
 
   auto syncAnnotationsForView = [bridge](SourceCodeView* view) {
@@ -214,14 +215,14 @@ void MainWindow::initializePluginSubsystem() {
         view->upsertPluginAnnotation({ann.pluginId, ann.annotationId, ann.line, ann.badgeText, ann.detailText, ann.colorToken});
   };
 
-  if (m_editorTabManager != nullptr) {
+  if (m_state->chrome.editorTabManager != nullptr) {
     auto lookupEditorVarType = [this](const QString& expr) -> QString {
-      if (!m_variablesDockWidget || !m_variablesDockWidget->variableModel() || expr.trimmed().isEmpty()) return {};
-      if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator);
-          gdb && gdb->processCount() > 0 && !gdb->getRankState(m_focusedRank).isStopped()) {
+      if (!m_state->chrome.variablesDockWidget || !m_state->chrome.variablesDockWidget->variableModel() || expr.trimmed().isEmpty()) return {};
+      if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator);
+          gdb && gdb->processCount() > 0 && !gdb->getRankState(m_state->debug.focusedRank).isStopped()) {
         return {};
       }
-      return resolveModelVariableType(m_variablesDockWidget->variableModel(), expr);
+      return resolveModelVariableType(m_state->chrome.variablesDockWidget->variableModel(), expr);
     };
     auto editorHook = [this, bridge, lookupEditorVarType](
                           QMenu* menu, const QString& filePath, int lineOneBased, int colOneBased,
@@ -247,13 +248,13 @@ void MainWindow::initializePluginSubsystem() {
         pAct->setObjectName(QStringLiteral("pluginCtxAct_") + actId);
         connect(pAct, &QAction::triggered, this,
                 [this, bridge, lookupEditorVarType, actId, filePath, lineOneBased, colOneBased, symbol, selectedText]() {
-                  const int frameLvl = m_callStackDockWidget ? (std::max)(0, m_callStackDockWidget->activeFrameLevel()) : 0;
+                  const int frameLvl = m_state->chrome.callStackDockWidget ? (std::max)(0, m_state->chrome.callStackDockWidget->activeFrameLevel()) : 0;
                   const QString symType = lookupEditorVarType(!symbol.isEmpty() ? symbol : selectedText.trimmed());
                   const QByteArray symUtf8 = symbol.toUtf8(), typeUtf8 = symType.toUtf8();
                   const QByteArray fileUtf8 = filePath.toUtf8(), selUtf8 = selectedText.toUtf8();
                   GridLockSurfaceContext ctx = {static_cast<uint32_t>(sizeof(GridLockSurfaceContext)),
                                              GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR, 0u,
-                                             GRIDLOCK_SURFACE_CODE_EDITOR, m_focusedRank, frameLvl,
+                                             GRIDLOCK_SURFACE_CODE_EDITOR, m_state->debug.focusedRank, frameLvl,
                                              lineOneBased, colOneBased, -1, sourceLineToAddress(lineOneBased),
                                              symUtf8.isEmpty() ? nullptr : symUtf8.constData(),
                                              typeUtf8.isEmpty() ? nullptr : typeUtf8.constData(),
@@ -277,11 +278,11 @@ void MainWindow::initializePluginSubsystem() {
         QAction* pAct = plugSub->addAction(act.menuLabel);
         pAct->setObjectName(QStringLiteral("pluginCtxAct_") + actId);
         connect(pAct, &QAction::triggered, this, [this, bridge, actId, filePath, lineOneBased, bpId]() {
-          const int frameLvl = m_callStackDockWidget ? (std::max)(0, m_callStackDockWidget->activeFrameLevel()) : 0;
+          const int frameLvl = m_state->chrome.callStackDockWidget ? (std::max)(0, m_state->chrome.callStackDockWidget->activeFrameLevel()) : 0;
           const QByteArray fileUtf8 = filePath.toUtf8();
           GridLockSurfaceContext ctx = {static_cast<uint32_t>(sizeof(GridLockSurfaceContext)),
                                      GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR, 0u,
-                                     GRIDLOCK_SURFACE_BREAKPOINTS, m_focusedRank, frameLvl,
+                                     GRIDLOCK_SURFACE_BREAKPOINTS, m_state->debug.focusedRank, frameLvl,
                                      lineOneBased, -1, bpId, sourceLineToAddress(lineOneBased),
                                      nullptr, nullptr,
                                      fileUtf8.isEmpty() ? nullptr : fileUtf8.constData(), nullptr};
@@ -290,8 +291,8 @@ void MainWindow::initializePluginSubsystem() {
       }
     };
 
-    m_editorTabManager->setPluginMenuHooks(editorHook, breakpointHook);
-    connect(m_editorTabManager, &EditorTabManager::sourceViewCreated, this, syncAnnotationsForView);
+    m_state->chrome.editorTabManager->setPluginMenuHooks(editorHook, breakpointHook);
+    connect(m_state->chrome.editorTabManager, &EditorTabManager::sourceViewCreated, this, syncAnnotationsForView);
   }
 
   // Coalesce console preview updates on a 50 ms single-shot timer so tight stop loops never stall UI layout.
@@ -299,18 +300,18 @@ void MainWindow::initializePluginSubsystem() {
   auto* consoleFlushTimer = new QTimer(this);
   consoleFlushTimer->setSingleShot(true); consoleFlushTimer->setInterval(kPluginConsoleBatchFlushMs);
   connect(consoleFlushTimer, &QTimer::timeout, this, [this, consoleBatch]() {
-    if (m_isShuttingDown || m_isClosing || m_spackManager == nullptr) { consoleBatch->clear(); return; }
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing || m_state->chrome.spackManager == nullptr) { consoleBatch->clear(); return; }
     if (consoleBatch->lines.isEmpty() && consoleBatch->droppedCount == 0) return;
     QStringList out = std::move(consoleBatch->lines);
     if (consoleBatch->droppedCount > 0)
       out.append(QStringLiteral("[Plugin] ... (%1 additional messages coalesced)").arg(consoleBatch->droppedCount));
     const bool isErr = consoleBatch->hasError;
     consoleBatch->clear();
-    m_spackManager->appendMessage(out.join(QLatin1Char('\n')), isErr);
+    m_state->chrome.spackManager->appendMessage(out.join(QLatin1Char('\n')), isErr);
   });
 
   auto enqueueConsoleLine = [this, consoleBatch, consoleFlushTimer](const QString& rawLine, bool isError) {
-    if (m_isShuttingDown || m_isClosing || m_spackManager == nullptr) return;
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing || m_state->chrome.spackManager == nullptr) return;
     if (consoleBatch->lines.size() < kMaxPluginLinesPerWindow) consoleBatch->lines.append(truncatePluginConsoleLine(rawLine));
     else ++consoleBatch->droppedCount;
     if (isError) consoleBatch->hasError = true;
@@ -319,13 +320,13 @@ void MainWindow::initializePluginSubsystem() {
 
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::structuredEventEmitted, this,
           [this, enqueueConsoleLine](const QString& channel, const QString& jsonPayload) {
-            if (m_isShuttingDown || m_isClosing) return;
+            if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
             enqueueConsoleLine(QStringLiteral("[Plugin:%1] %2").arg(channel, jsonPayload), false);
             emit pluginStructuredEventEmitted(channel, jsonPayload);
           });
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::pluginLogReceived, this,
           [this, enqueueConsoleLine](const QString& pluginId, int level, const QString& message) {
-            if (m_isShuttingDown || m_isClosing) return;
+            if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
             if (level <= GRIDLOCK_LOG_DEBUG && qEnvironmentVariableIntValue("GRIDLOCK_PLUGIN_VERBOSE_LOGS") != 1) return;
             const QString tag = pluginId.isEmpty() ? QStringLiteral("plugin") : pluginId;
             enqueueConsoleLine(QStringLiteral("[PluginLog:%1] %2").arg(tag, message), level >= GRIDLOCK_LOG_ERROR);
@@ -335,7 +336,7 @@ void MainWindow::initializePluginSubsystem() {
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::messageBoxRequested, this,
           [this](const QString&, int severity, int buttons, const QString& title,
                  const QString& body, int32_t* outResult, bool* outHandled) {
-            if (m_isShuttingDown || m_isClosing || !outResult || !outHandled) return;
+            if (m_state->debug.isShuttingDown || m_state->debug.isClosing || !outResult || !outHandled) return;
             setProperty("gl_last_plugin_msgbox_title", title); setProperty("gl_last_plugin_msgbox_body", body);
             if (property("gl_plugin_msgbox_auto_result").isValid()) {
               *outResult = property("gl_plugin_msgbox_auto_result").toInt(); *outHandled = true; return;
@@ -350,7 +351,7 @@ void MainWindow::initializePluginSubsystem() {
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::promptInputRequested, this,
           [this](const QString&, const QString& title, const QString& label,
                  const QString& defaultValue, QString* outValue, bool* outAccepted, bool* outHandled) {
-            if (m_isShuttingDown || m_isClosing || !outValue || !outAccepted || !outHandled) return;
+            if (m_state->debug.isShuttingDown || m_state->debug.isClosing || !outValue || !outAccepted || !outHandled) return;
             setProperty("gl_last_plugin_prompt_title", title); setProperty("gl_last_plugin_prompt_label", label);
             if (property("gl_plugin_prompt_auto_accept").isValid()) {
               *outAccepted = property("gl_plugin_prompt_auto_accept").toBool();
@@ -366,7 +367,7 @@ void MainWindow::initializePluginSubsystem() {
 
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::toastRequested, this,
           [this, uiState](const QString&, int severity, const QString& title, const QString& body, int durationMs) {
-            if (m_isShuttingDown || m_isClosing) return;
+            if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
             if (statusBar()) statusBar()->showMessage(QStringLiteral("[%1] %2").arg(title, body), durationMs);
             if (!uiState->toastBanner) {
               auto* banner = new QFrame(this); banner->setObjectName(QStringLiteral("pluginToastBanner"));
@@ -421,7 +422,7 @@ void MainWindow::initializePluginSubsystem() {
 
   // Status-bar items, editor navigation/annotations, theme queries, and declarative reports.
   auto mountOrUpdateStatusItem = [this, bridge, uiState](const gridlock::core::plugins::PluginStatusItem& item) {
-    if (m_isShuttingDown || m_isClosing || !statusBar()) return;
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing || !statusBar()) return;
     QToolButton* btn = uiState->statusButtons.value(item.itemId).data();
     if (!btn) {
       btn = new QToolButton(statusBar());
@@ -453,21 +454,21 @@ void MainWindow::initializePluginSubsystem() {
           });
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::navigateRequested, this,
           [this](const QString&, const QString& filePath, int line, int column) {
-            if (!m_isShuttingDown && !m_isClosing) openFileAtLine(filePath, line, column);
+            if (!m_state->debug.isShuttingDown && !m_state->debug.isClosing) openFileAtLine(filePath, line, column);
           });
 
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::editorAnnotationUpdated, this,
           [this](const gridlock::core::plugins::PluginEditorAnnotation& ann) {
-            if (m_isShuttingDown || m_isClosing || !m_editorTabManager) return;
+            if (m_state->debug.isShuttingDown || m_state->debug.isClosing || !m_state->chrome.editorTabManager) return;
             const QString targetCanon = canonicalOrAbsolutePath(ann.filePath);
-            for (SourceCodeView* v : m_editorTabManager->openViews())
+            for (SourceCodeView* v : m_state->chrome.editorTabManager->openViews())
               if (v && canonicalOrAbsolutePath(v->currentFile()) == targetCanon)
                 v->upsertPluginAnnotation({ann.pluginId, ann.annotationId, ann.line, ann.badgeText, ann.detailText, ann.colorToken});
           });
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::editorAnnotationsCleared, this,
           [this](const QString& pluginId, const QString& idPrefix) {
-            if (m_editorTabManager)
-              for (SourceCodeView* v : m_editorTabManager->openViews()) if (v) v->clearPluginAnnotations(pluginId, idPrefix);
+            if (m_state->chrome.editorTabManager)
+              for (SourceCodeView* v : m_state->chrome.editorTabManager->openViews()) if (v) v->clearPluginAnnotations(pluginId, idPrefix);
           });
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::themeInfoRequested, this,
           [](GridLockThemeInfo* outTheme, bool* outHandled) {
@@ -475,29 +476,29 @@ void MainWindow::initializePluginSubsystem() {
           });
   connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
           this, [this, uiState](bool) {
-            if (m_isShuttingDown || m_isClosing || !m_pluginManager) return;
+            if (m_state->debug.isShuttingDown || m_state->debug.isClosing || !m_state->debug.pluginManager) return;
             for (auto it = uiState->statusButtons.cbegin(); it != uiState->statusButtons.cend(); ++it)
               if (it.value()) styleStatusButton(it.value(), uiState->statusColorTokens.value(it.key()));
-            if (m_pluginReportDock) m_pluginReportDock->reloadStyle();
+            if (m_state->chrome.pluginReportDock) m_state->chrome.pluginReportDock->reloadStyle();
             const GridLockThemeInfo theme = buildCurrentPluginThemeInfo();
             const QString newId = QString::fromUtf8(theme.theme_id_utf8);
             if (newId != uiState->lastBroadcastThemeId || theme.is_dark != uiState->lastBroadcastIsDark) {
               uiState->lastBroadcastThemeId = newId; uiState->lastBroadcastIsDark = theme.is_dark;
-              m_pluginManager->notifyThemeChanged(theme);
+              m_state->debug.pluginManager->notifyThemeChanged(theme);
             }
           });
 
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::reportViewPublished, this,
           [this](const gridlock::core::plugins::PluginReportPanel& panel) {
-            if (!m_isShuttingDown && !m_isClosing && m_pluginReportDock) m_pluginReportDock->upsertPanel(panel);
+            if (!m_state->debug.isShuttingDown && !m_state->debug.isClosing && m_state->chrome.pluginReportDock) m_state->chrome.pluginReportDock->upsertPanel(panel);
           });
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::reportViewClosed, this,
           [this](const QString& pluginId, const QString& panelId) {
-            if (m_pluginReportDock) m_pluginReportDock->removePanel(pluginId, panelId);
+            if (m_state->chrome.pluginReportDock) m_state->chrome.pluginReportDock->removePanel(pluginId, panelId);
           });
-  if (m_pluginReportDock) {
-    connect(m_pluginReportDock, &PluginReportDockWidget::panelClosedByUser, this, [this](const QString&, const QString&) {
-      if (m_pluginReportDock && m_pluginReportDock->panelCount() == 0) m_pluginReportDock->hide();
+  if (m_state->chrome.pluginReportDock) {
+    connect(m_state->chrome.pluginReportDock, &PluginReportDockWidget::panelClosedByUser, this, [this](const QString&, const QString&) {
+      if (m_state->chrome.pluginReportDock && m_state->chrome.pluginReportDock->panelCount() == 0) m_state->chrome.pluginReportDock->hide();
     });
   }
 
@@ -507,48 +508,48 @@ void MainWindow::initializePluginSubsystem() {
   QLabel* noticeLbl = findChild<QLabel*>(QStringLiteral("mainWindowPluginRestartLabel"));
   if (auto* hotReloadBtn = findChild<QPushButton*>(QStringLiteral("pluginHotReloadBtn"))) {
     connect(hotReloadBtn, &QPushButton::clicked, this, [this, restartNotice, noticeLbl, enqueueConsoleLine]() {
-      if (!m_pluginManager) return;
-      const int ranks = (m_coordinator != nullptr && m_coordinator->processCount() > 0)
-                            ? m_coordinator->processCount()
-                            : (m_debugSessionActive ? configuredRankCount() : 0);
-      const bool hadPinnedUnique = m_pluginManager->hasLoadedGnuUniquePlugins();
-      const int rc = m_pluginManager->hotReloadPlugins(ranks);
-      const bool hasUniqueAfter = m_pluginManager->hasLoadedGnuUniquePlugins();
+      if (!m_state->debug.pluginManager) return;
+      const int ranks = (m_state->debug.coordinator != nullptr && m_state->debug.coordinator->processCount() > 0)
+                            ? m_state->debug.coordinator->processCount()
+                            : (m_state->debug.debugSessionActive ? configuredRankCount() : 0);
+      const bool hadPinnedUnique = m_state->debug.pluginManager->hasLoadedGnuUniquePlugins();
+      const int rc = m_state->debug.pluginManager->hotReloadPlugins(ranks);
+      const bool hasUniqueAfter = m_state->debug.pluginManager->hasLoadedGnuUniquePlugins();
       if (rc < 0 || hadPinnedUnique || hasUniqueAfter) {
         const QString warnMsg =
             (rc < 0)
                 ? tr("Plugin callback active: full restart required")
                 : tr("STB_GNU_UNIQUE ('u') symbols pinned by glibc (use -Wl,--version-script): full restart required");
-        m_pluginManager->setProperty("gl_restart_required", true);
-        m_pluginManager->setProperty("gl_gnu_unique_warning", rc >= 0);
+        m_state->debug.pluginManager->setProperty("gl_restart_required", true);
+        m_state->debug.pluginManager->setProperty("gl_gnu_unique_warning", rc >= 0);
         if (noticeLbl) noticeLbl->setText(warnMsg);
         if (restartNotice) restartNotice->setVisible(true);
         if (statusBar()) statusBar()->showMessage(warnMsg, 10000);
         enqueueConsoleLine(QStringLiteral("[Plugins] ") + warnMsg, true);
         return;
       }
-      if (ranks > 0) m_pluginSessionActive = true;
+      if (ranks > 0) m_state->debug.pluginSessionActive = true;
       if (noticeLbl) noticeLbl->setText(tr("Plugin changes require restart"));
       if (restartNotice) restartNotice->setVisible(false);
       if (statusBar()) statusBar()->showMessage(tr("Hot-reloaded %1 plugin(s) cleanly.").arg(rc), 5000);
     });
   }
 
-  if (!m_toolsPluginsMenu && menuBar() != nullptr) {
+  if (!m_state->chrome.toolsPluginsMenu && menuBar() != nullptr) {
     for (QAction* topAct : menuBar()->actions()) {
       QMenu* m = topAct ? topAct->menu() : nullptr;
       if (m != nullptr && topAct->text().contains(QStringLiteral("Tools"), Qt::CaseInsensitive)) {
         m->addSeparator();
-        m_toolsPluginsMenu = m->addMenu(tr("Plugins"));
-        m_toolsPluginsMenu->setObjectName(QStringLiteral("menuToolsPlugins"));
-        connect(m_toolsPluginsMenu, &QMenu::aboutToShow, this, &MainWindow::rebuildToolsPluginsMenu);
+        m_state->chrome.toolsPluginsMenu = m->addMenu(tr("Plugins"));
+        m_state->chrome.toolsPluginsMenu->setObjectName(QStringLiteral("menuToolsPlugins"));
+        connect(m_state->chrome.toolsPluginsMenu, &QMenu::aboutToShow, this, &MainWindow::rebuildToolsPluginsMenu);
         break;
       }
     }
   }
 
   auto reconcilePluginUiState = [this, bridge, uiState, mountOrUpdateStatusItem, syncAnnotationsForView]() {
-    if (m_isShuttingDown || m_isClosing || !bridge) return;
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing || !bridge) return;
     QSet<QString> liveStatusIds;
     for (const auto& item : bridge->statusItems()) { liveStatusIds.insert(item.itemId); mountOrUpdateStatusItem(item); }
     for (const QString& existingId : uiState->statusButtons.keys()) {
@@ -559,29 +560,29 @@ void MainWindow::initializePluginSubsystem() {
         btn->setObjectName(QString()); btn->setParent(nullptr); btn->deleteLater();
       }
     }
-    if (m_pluginReportDock) {
+    if (m_state->chrome.pluginReportDock) {
       QSet<QString> livePanelIds;
-      for (const auto& p : bridge->reportPanels()) { livePanelIds.insert(p.panelId); m_pluginReportDock->upsertPanel(p); }
-      if (livePanelIds.isEmpty() && m_pluginReportDock->panelCount() > 0) m_pluginReportDock->removePanelsForPlugin(QString());
+      for (const auto& p : bridge->reportPanels()) { livePanelIds.insert(p.panelId); m_state->chrome.pluginReportDock->upsertPanel(p); }
+      if (livePanelIds.isEmpty() && m_state->chrome.pluginReportDock->panelCount() > 0) m_state->chrome.pluginReportDock->removePanelsForPlugin(QString());
     }
-    if (m_editorTabManager) for (SourceCodeView* v : m_editorTabManager->openViews()) syncAnnotationsForView(v);
+    if (m_state->chrome.editorTabManager) for (SourceCodeView* v : m_state->chrome.editorTabManager->openViews()) syncAnnotationsForView(v);
   };
 
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::registeredActionsChanged, this, &MainWindow::rebuildToolsPluginsMenu, Qt::QueuedConnection);
   connect(bridge, &gridlock::core::plugins::PluginHostBridge::menuActionsChanged, this, &MainWindow::rebuildToolsPluginsMenu, Qt::QueuedConnection);
   connect(bridge->commandRegistry(), &gridlock::core::plugins::CommandRegistry::commandsChanged, this, &MainWindow::rebuildToolsPluginsMenu, Qt::QueuedConnection);
-  connect(m_pluginManager, &gridlock::core::plugins::PluginManager::pluginsChanged, this,
+  connect(m_state->debug.pluginManager, &gridlock::core::plugins::PluginManager::pluginsChanged, this,
           [this, restartNotice, noticeLbl, enqueueConsoleLine, reconcilePluginUiState]() {
             rebuildToolsPluginsMenu(); reconcilePluginUiState();
-            if (m_isShuttingDown || m_isClosing || m_pluginManager == nullptr) return;
-            if (m_coordinator != nullptr && m_coordinator->processCount() > 0) m_pluginSessionActive = true;
-            const auto& list = m_pluginManager->plugins();
-            const bool needRestart = m_pluginManager->property("gl_restart_required").toBool() ||
+            if (m_state->debug.isShuttingDown || m_state->debug.isClosing || m_state->debug.pluginManager == nullptr) return;
+            if (m_state->debug.coordinator != nullptr && m_state->debug.coordinator->processCount() > 0) m_state->debug.pluginSessionActive = true;
+            const auto& list = m_state->debug.pluginManager->plugins();
+            const bool needRestart = m_state->debug.pluginManager->property("gl_restart_required").toBool() ||
                                      std::any_of(list.cbegin(), list.cend(), [](const auto& i) { return i.requiresRestart; });
             if (restartNotice != nullptr) {
               if (noticeLbl != nullptr) {
                 noticeLbl->setText(
-                    m_pluginManager->property("gl_gnu_unique_warning").toBool()
+                    m_state->debug.pluginManager->property("gl_gnu_unique_warning").toBool()
                         ? tr("STB_GNU_UNIQUE ('u') symbols pinned by glibc (use -Wl,--version-script): full restart required")
                         : tr("Plugin changes require restart"));
               }
@@ -595,23 +596,23 @@ void MainWindow::initializePluginSubsystem() {
             }
           });
 
-  if (m_runAction != nullptr) {
-    connect(m_runAction, &QAction::changed, this, [this]() {
-      if (m_isShuttingDown || m_isClosing || m_pluginManager == nullptr) return;
-      const bool active = m_debugSessionActive || (m_coordinator != nullptr && m_coordinator->processCount() > 0);
-      if (active && !m_pluginSessionActive) {
-        const int ranks = (m_coordinator != nullptr && m_coordinator->processCount() > 0) ? m_coordinator->processCount() : configuredRankCount();
+  if (m_state->chrome.runAction != nullptr) {
+    connect(m_state->chrome.runAction, &QAction::changed, this, [this]() {
+      if (m_state->debug.isShuttingDown || m_state->debug.isClosing || m_state->debug.pluginManager == nullptr) return;
+      const bool active = m_state->debug.debugSessionActive || (m_state->debug.coordinator != nullptr && m_state->debug.coordinator->processCount() > 0);
+      if (active && !m_state->debug.pluginSessionActive) {
+        const int ranks = (m_state->debug.coordinator != nullptr && m_state->debug.coordinator->processCount() > 0) ? m_state->debug.coordinator->processCount() : configuredRankCount();
         notifySessionStart(ranks, activeTargetBinaryPath());
-      } else if (!active && m_pluginSessionActive) notifySessionEnd();
+      } else if (!active && m_state->debug.pluginSessionActive) notifySessionEnd();
     });
   }
-  if (m_stopAction != nullptr) {
-    connect(m_stopAction, &QAction::triggered, this, [this]() { if (m_pluginSessionActive) notifySessionEnd(); });
+  if (m_state->chrome.stopAction != nullptr) {
+    connect(m_state->chrome.stopAction, &QAction::triggered, this, [this]() { if (m_state->debug.pluginSessionActive) notifySessionEnd(); });
   }
 
   initializeDeclarativePluginSurfaces(bridge);
-  bindPluginCoordinatorSignals(m_coordinator);
-  m_pluginManager->discoverAndLoad();
+  bindPluginCoordinatorSignals(m_state->debug.coordinator);
+  m_state->debug.pluginManager->discoverAndLoad();
   reconcilePluginUiState();
   rebuildToolsPluginsMenu();
 }

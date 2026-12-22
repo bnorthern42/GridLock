@@ -9,11 +9,6 @@
 
 #pragma once
 
-#include "../../RankState.hpp"
-#include "../../core/hpc/DebugStepModeController.hpp"
-#include "../../core/hpc/IBackendCoordinator.hpp"
-#include "../../core/hpc/system/RemoteTargetConfig.hpp"
-#include "../../services/editor/InlineRankLensService.hpp"
 #include "MainWindowInternal.hpp"
 #include "MainWindowTypes.hpp"
 
@@ -47,89 +42,89 @@ public:
     /// @name Subview Accessors
     /// @{
     ServerRackView* serverRackView();
-    const ServerRackView* serverRackView() const noexcept { return m_serverRackView; }
-    EditorTabManager* editorTabManager() noexcept { return m_editorTabManager; }
-    const EditorTabManager* editorTabManager() const noexcept { return m_editorTabManager; }
+    const ServerRackView* serverRackView() const noexcept;
+    EditorTabManager* editorTabManager() noexcept;
+    const EditorTabManager* editorTabManager() const noexcept;
     SourceCodeView* sourceCodeView();
     const SourceCodeView* sourceCodeView() const;
     SourceCodeView* getSourceCodeView();
     const SourceCodeView* getSourceCodeView() const;
     DisassemblyView* disassemblyView();
-    const DisassemblyView* disassemblyView() const noexcept { return m_disassemblyView; }
+    const DisassemblyView* disassemblyView() const noexcept;
     ReferenceManualWidget* referenceManualWidget();
-    const ReferenceManualWidget* referenceManualWidget() const noexcept { return m_referenceManualWidget; }
-    DifferentialGrid* differentialGrid() noexcept { return m_differentialGrid; }
-    const DifferentialGrid* differentialGrid() const noexcept { return m_differentialGrid; }
+    const ReferenceManualWidget* referenceManualWidget() const noexcept;
+    DifferentialGrid* differentialGrid() noexcept;
+    const DifferentialGrid* differentialGrid() const noexcept;
     TerminalDockWidget* terminalDock();
-    const TerminalDockWidget* terminalDock() const noexcept { return m_terminalDock; }
+    const TerminalDockWidget* terminalDock() const noexcept;
     TerminalSessionContainer* terminalSessionContainer();
     const TerminalSessionContainer* terminalSessionContainer() const noexcept;
     MpiNetworkLogWidget* networkLog();
     const MpiNetworkLogWidget* networkLog() const;
     GdbConsoleWidget* gdbConsoleWidget();
-    const GdbConsoleWidget* gdbConsoleWidget() const noexcept { return m_gdbConsoleWidget; }
+    const GdbConsoleWidget* gdbConsoleWidget() const noexcept;
     MemView* memView();
-    const MemView* memView() const noexcept { return m_memView; }
+    const MemView* memView() const noexcept;
     RegisterView* registerView();
-    const RegisterView* registerView() const noexcept { return m_registerView; }
-    ProjectExplorerWidget* projectExplorerWidget() noexcept { return m_projectExplorerWidget; }
-    const ProjectExplorerWidget* projectExplorerWidget() const noexcept { return m_projectExplorerWidget; }
+    const RegisterView* registerView() const noexcept;
+    ProjectExplorerWidget* projectExplorerWidget() noexcept;
+    const ProjectExplorerWidget* projectExplorerWidget() const noexcept;
     SymbolsDockWidget* symbolsDockWidget();
-    const SymbolsDockWidget* symbolsDockWidget() const noexcept { return m_symbolsDockWidget; }
-    gridlock::core::ElfBinaryInspector* elfInspector() noexcept { return m_elfInspector.get(); }
-    const gridlock::core::ElfBinaryInspector* elfInspector() const noexcept { return m_elfInspector.get(); }
-    gridlock::VariablesDockWidget* variablesDockWidget() noexcept { return m_variablesDockWidget; }
-    const gridlock::VariablesDockWidget* variablesDockWidget() const noexcept { return m_variablesDockWidget; }
-    CallStackDockWidget* callStackDockWidget() noexcept { return m_callStackDockWidget; }
-    const CallStackDockWidget* callStackDockWidget() const noexcept { return m_callStackDockWidget; }
-    BreakpointsDockWidget* breakpointsDockWidget() noexcept { return m_breakpointsDockWidget; }
-    const BreakpointsDockWidget* breakpointsDockWidget() const noexcept { return m_breakpointsDockWidget; }
-    ExecutionControlDock* executionControlDock() noexcept { return m_executionControlDock; }
-    const ExecutionControlDock* executionControlDock() const noexcept { return m_executionControlDock; }
+    const SymbolsDockWidget* symbolsDockWidget() const noexcept;
+    gridlock::core::ElfBinaryInspector* elfInspector() noexcept;
+    const gridlock::core::ElfBinaryInspector* elfInspector() const noexcept;
+    gridlock::VariablesDockWidget* variablesDockWidget() noexcept;
+    const gridlock::VariablesDockWidget* variablesDockWidget() const noexcept;
+    CallStackDockWidget* callStackDockWidget() noexcept;
+    const CallStackDockWidget* callStackDockWidget() const noexcept;
+    BreakpointsDockWidget* breakpointsDockWidget() noexcept;
+    const BreakpointsDockWidget* breakpointsDockWidget() const noexcept;
+    ExecutionControlDock* executionControlDock() noexcept;
+    const ExecutionControlDock* executionControlDock() const noexcept;
     MpiDiagnosticsWidget* mpiDiagnosticsWidget();
-    const MpiDiagnosticsWidget* mpiDiagnosticsWidget() const noexcept { return m_mpiDiagnosticsWidget; }
+    const MpiDiagnosticsWidget* mpiDiagnosticsWidget() const noexcept;
     OpenMpInspectorWidget* openMpInspectorWidget();
-    const OpenMpInspectorWidget* openMpInspectorWidget() const noexcept { return m_openMpInspectorWidget; }
+    const OpenMpInspectorWidget* openMpInspectorWidget() const noexcept;
     CaliperReportWidget* caliperReportWidget();
-    const CaliperReportWidget* caliperReportWidget() const noexcept { return m_caliperReportWidget; }
+    const CaliperReportWidget* caliperReportWidget() const noexcept;
     FindInFilesDockWidget* findInFilesDock();
-    const FindInFilesDockWidget* findInFilesDock() const noexcept { return m_findInFilesDock; }
+    const FindInFilesDockWidget* findInFilesDock() const noexcept;
     GitDockWidget* gitDockWidget();
     ExpressionEvaluatorWidget* expressionEvaluatorWidget();
-    const ExpressionEvaluatorWidget* expressionEvaluatorWidget() const noexcept { return m_expressionEvaluatorWidget; }
-    gridlock::core::mpi::MpiCommunicatorRegistry* mpiCommunicatorRegistry() noexcept { return m_commRegistry; }
-    const gridlock::core::mpi::MpiCommunicatorRegistry* mpiCommunicatorRegistry() const noexcept { return m_commRegistry; }
+    const ExpressionEvaluatorWidget* expressionEvaluatorWidget() const noexcept;
+    gridlock::core::mpi::MpiCommunicatorRegistry* mpiCommunicatorRegistry() noexcept;
+    const gridlock::core::mpi::MpiCommunicatorRegistry* mpiCommunicatorRegistry() const noexcept;
     MpiCartesianGridWidget* serverRackCartesianGrid();
-    const MpiCartesianGridWidget* serverRackCartesianGrid() const noexcept { return m_serverRackCartGrid; }
+    const MpiCartesianGridWidget* serverRackCartesianGrid() const noexcept;
     [[nodiscard]] bool isDockMaterialized(const QString& dockObjectName) const;
     [[nodiscard]] bool isBottomTabMaterialized(const QString& tabObjectName) const;
-    [[nodiscard]] bool isDisassemblyMaterialized() const noexcept { return m_disassemblyView != nullptr; }
+    [[nodiscard]] bool isDisassemblyMaterialized() const noexcept;
     void openTerminal();
     void openMemoryView();
     void openReferenceManual();
-    ArrayPlotDialog* arrayPlotDialog() noexcept { return m_arrayPlotDialog; }
-    const ArrayPlotDialog* arrayPlotDialog() const noexcept { return m_arrayPlotDialog; }
-    CheckpointDialog* checkpointDialog() noexcept { return m_checkpointDialog; }
-    const CheckpointDialog* checkpointDialog() const noexcept { return m_checkpointDialog; }
-    PointerGraphDialog* pointerGraphDialog() noexcept { return m_pointerGraphDialog; }
-    const PointerGraphDialog* pointerGraphDialog() const noexcept { return m_pointerGraphDialog; }
-    CommandPaletteDialog* commandPaletteDialog() noexcept { return m_commandPaletteDialog; }
-    const CommandPaletteDialog* commandPaletteDialog() const noexcept { return m_commandPaletteDialog; }
-    ProgrammerCalculatorDialog* programmerCalculatorDialog() noexcept { return m_programmerCalculatorDialog; }
-    const ProgrammerCalculatorDialog* programmerCalculatorDialog() const noexcept { return m_programmerCalculatorDialog; }
-    StructLayoutDialog* structLayoutDialog() noexcept { return m_structLayoutDialog; }
-    const StructLayoutDialog* structLayoutDialog() const noexcept { return m_structLayoutDialog; }
-    PluginReportDockWidget* pluginReportDockWidget() noexcept { return m_pluginReportDock; }
-    const PluginReportDockWidget* pluginReportDockWidget() const noexcept { return m_pluginReportDock; }
+    ArrayPlotDialog* arrayPlotDialog() noexcept;
+    const ArrayPlotDialog* arrayPlotDialog() const noexcept;
+    CheckpointDialog* checkpointDialog() noexcept;
+    const CheckpointDialog* checkpointDialog() const noexcept;
+    PointerGraphDialog* pointerGraphDialog() noexcept;
+    const PointerGraphDialog* pointerGraphDialog() const noexcept;
+    CommandPaletteDialog* commandPaletteDialog() noexcept;
+    const CommandPaletteDialog* commandPaletteDialog() const noexcept;
+    ProgrammerCalculatorDialog* programmerCalculatorDialog() noexcept;
+    const ProgrammerCalculatorDialog* programmerCalculatorDialog() const noexcept;
+    StructLayoutDialog* structLayoutDialog() noexcept;
+    const StructLayoutDialog* structLayoutDialog() const noexcept;
+    PluginReportDockWidget* pluginReportDockWidget() noexcept;
+    const PluginReportDockWidget* pluginReportDockWidget() const noexcept;
     gridlock::core::plugins::PluginManager* pluginManager();
-    const gridlock::core::plugins::PluginManager* pluginManager() const noexcept { return m_pluginManager; }
-    KeyChordDispatcher* keyChordDispatcher() noexcept { return m_keyChordDispatcher; }
-    [[nodiscard]] bool isPluginSubsystemInitialized() const noexcept { return m_pluginManager != nullptr; }
-    IBackendCoordinator* coordinator() noexcept { return m_coordinator; }
-    const IBackendCoordinator* coordinator() const noexcept { return m_coordinator; }
-    int focusedRank() const { return m_focusedRank; }
+    const gridlock::core::plugins::PluginManager* pluginManager() const noexcept;
+    KeyChordDispatcher* keyChordDispatcher() noexcept;
+    [[nodiscard]] bool isPluginSubsystemInitialized() const noexcept;
+    IBackendCoordinator* coordinator() noexcept;
+    const IBackendCoordinator* coordinator() const noexcept;
+    int focusedRank() const;
     int configuredRankCount() const;
-    const std::unordered_map<int, RankState>& latestRankStates() const { return m_latestStates; }
+    const std::unordered_map<int, RankState>& latestRankStates() const;
 
     /// @}
 
@@ -138,9 +133,9 @@ public:
     /** @brief Launches an MPI debug session on @p binaryPath with @p ranks processes. */
     void startDebuggingSession(const QString& binaryPath, int ranks);
     /** @brief Returns whether an interactive or live debugging session is currently active. */
-    bool isDebugSessionActive() const { return m_debugSessionActive; }
+    bool isDebugSessionActive() const;
     /** @brief Returns whether zero-breakpoint launches automatically pause at `main()`. */
-    bool stopAtMainOnLaunch() const { return m_stopAtMainOnLaunch; }
+    bool stopAtMainOnLaunch() const;
     /** @brief Enables or disables automatic temporary `main()` breakpoint insertion on launch. */
     void setStopAtMainOnLaunch(bool enabled);
     /** @brief Applies a CLI positional target binary/workspace/source path and `-- <program_args...>`. */
@@ -171,7 +166,7 @@ public:
     /** @brief Synchronously disconnects signals and stops/reaps active debug sessions during shutdown. */
     void shutdownActiveSessionSync();
     /** @brief Returns true once window close or destructor teardown has started. */
-    bool isShuttingDown() const { return m_isShuttingDown; }
+    bool isShuttingDown() const;
     /** @brief Steps over the current source line on the active execution scope. */
     bool stepOverWorkflow();
     /** @brief Steps into the callee on the active execution scope. */
@@ -187,11 +182,11 @@ public:
     /** @brief Steps over a single machine instruction on the active MPI rank (`nexti`). */
     bool nextInstructionWorkflow();
     /** @brief Returns true when Auto-Assembly Step Mode is active due to a sourceless or assembly source frame. */
-    bool isAssemblyStepMode() const noexcept { return m_stepModeController.isAssemblyStepMode(); }
+    bool isAssemblyStepMode() const noexcept;
     /** @brief Returns true when automatic layout/dock surfacing for assembly stops is disabled by user override. */
-    bool isCustomLayoutLocked() const noexcept { return m_customLayoutLocked; }
+    bool isCustomLayoutLocked() const noexcept;
     /** @brief Locks or unlocks automatic assembly-target layout and dock surfacing on stop events. */
-    void setCustomLayoutLocked(bool locked) noexcept { m_customLayoutLocked = locked; }
+    void setCustomLayoutLocked(bool locked) noexcept;
     /** @brief Updates the subtle `[ASM STEP]` toolbar badge and step tooltips for the current step mode. */
     void syncAssemblyStepModeBadge();
     /** @brief Refreshes AnchorStore inline multi-rank value lenses on the active stopped source line. */
@@ -251,9 +246,9 @@ public:
     /** @brief Legacy alias forwarding to reconfigureTargetWorkflow(). */
     bool reconfigureBuildWorkflow() { return reconfigureTargetWorkflow(); }
     /** @brief Returns the BuildDiagnosticsDockWidget mounted in BottomConsoleTabs. */
-    BuildDiagnosticsDockWidget* buildDiagnosticsDock() const { return m_buildDiagnosticsDock; }
+    BuildDiagnosticsDockWidget* buildDiagnosticsDock() const;
     /** @brief Returns the live LSP CodeDiagnosticsPanel mounted in BottomConsoleTabs. */
-    CodeDiagnosticsPanel* codeDiagnosticsPanel() const { return m_codeDiagnosticsPanel; }
+    CodeDiagnosticsPanel* codeDiagnosticsPanel() const;
     /** @brief Selects an active target in `#toolbarTargetSelector` by name or path and syncs all views. */
     bool selectTargetByName(const QString& targetName);
     /** @brief Flushes all modified primary and split editor buffers to disk before compilation. */
@@ -281,8 +276,8 @@ public:
 
     /** @brief Transitions the central editor/disassembly workspace deterministically to @p mode. */
     void setEditorViewMode(EditorViewMode mode);
-    [[nodiscard]] EditorViewMode editorViewMode() const noexcept { return m_editorViewMode; }
-    [[nodiscard]] std::optional<EditorViewMode> preAutoAsmViewMode() const noexcept { return m_preAutoAsmViewMode; }
+    [[nodiscard]] EditorViewMode editorViewMode() const noexcept;
+    [[nodiscard]] std::optional<EditorViewMode> preAutoAsmViewMode() const noexcept;
     /** @brief Records the current MasterHorizontalSplitter ratio when both Source and Assembly are visible. */
     void recordCurrentSplitRatio();
 
@@ -302,13 +297,13 @@ public:
     /** @brief Toggles the pinned Source + Disassembly split view (`Ctrl+Alt+D`). */
     void toggleDisassemblySplit();
     /// @brief Returns true when Suckless ZEN Editing Mode is currently active.
-    [[nodiscard]] bool isZenModeActive() const noexcept { return m_zenModeActive; }
+    [[nodiscard]] bool isZenModeActive() const noexcept;
     /// @brief Enters or exits Suckless ZEN Editing Mode, snapshotting and restoring layout state.
     void setZenMode(bool enabled);
     /// @brief Toggles Suckless ZEN Editing Mode on or off.
     void toggleZenMode();
     /** @brief Returns true when Source + Disassembly split coexistence is pinned across perspective switches. */
-    bool isDisassemblySplitPinned() const noexcept { return m_disassemblySplitPinned; }
+    bool isDisassemblySplitPinned() const noexcept;
     /** @brief Resolves effective MasterHorizontalSplitter orientation respecting editor splits and window width. */
     Qt::Orientation effectiveDisassemblySplitOrientation() const;
     /** @brief Synchronizes MasterHorizontalSplitter orientation, visibility, and nav chrome for pinned Disassembly Split. */
@@ -338,15 +333,15 @@ public:
     /** @brief Synchronizes `#toolbarExecutionScopeCombo` visibility, tooltips, and coordinator continue scope. */
     void syncExecutionScopeUi();
     /** @brief Returns the currently active workspace perspective identifier. */
-    QString workspacePerspective() const { return workspacePerspectiveToString(m_workspacePerspective); }
+    QString workspacePerspective() const;
     /** @brief Returns the strongly typed active workspace perspective. */
-    WorkspacePerspective workspacePerspectiveKind() const noexcept { return m_workspacePerspective; }
+    WorkspacePerspective workspacePerspectiveKind() const noexcept;
     /** @brief Toggles the bottom console dock between standard height (260px) and maximized height (65%). */
     void toggleMaximizeBottomConsole();
     /** @brief Returns the ordered list of bottom tool-window icon rail group identifiers. */
     QStringList bottomToolGroups() const;
     /** @brief Returns the currently active bottom tool-window group identifier. */
-    QString activeBottomToolGroup() const { return m_activeBottomToolGroup; }
+    QString activeBottomToolGroup() const;
     /** @brief Activates a bottom tool-window group, filtering visible tabs strictly to its linked views. */
     void selectBottomToolGroup(const QString& groupName);
     /** @brief Expands the bottom console splitter if collapsed, activates @p page's rail group, and selects it. */
@@ -356,7 +351,7 @@ public:
     /** @brief Computes the current ThemeManager palette/typography/motion signature for deduplicating reloads. */
     static QString currentThemeStyleSignature();
     /** @brief Returns the last theme signature applied across MainWindow chrome and materialized widgets. */
-    [[nodiscard]] QString appliedThemeSignature() const { return m_appliedThemeSignature; }
+    [[nodiscard]] QString appliedThemeSignature() const;
     /** @brief Propagates the active ThemeManager palette across all chrome toolbars, docks, and views. */
     Q_INVOKABLE void propagateThemeToAllWidgets();
     /** @brief Reloads workstation theme styling according to ThemeManager palette. */
@@ -428,7 +423,7 @@ public:
                           bool screenshotModeActive = false,
                           bool capturePerfHudOverride = false);
     /** @brief Returns the active developer PerfHudOverlay widget, or nullptr when disabled/suppressed. */
-    PerfHudOverlay* perfHudOverlay() const { return m_perfHud; }
+    PerfHudOverlay* perfHudOverlay() const;
     /** @brief Applies standard workstation dock arrangement and metric constraints. */
     void applyCutterWorkspaceLayout();
     /** @brief Reorders, shows/hides, and inserts spacers/separators on `#MainToolbar` from @p layout tokens. */
@@ -436,7 +431,7 @@ public:
     /** @brief Shows (`true`) or hides (`false`, default) the opt-in `Minimize / Maximize / Close` corner controls in `menuBar()`. */
     void setMenuBarWindowControlsVisible(bool visible);
     /** @brief Returns true when the menu-bar window control buttons are visible. */
-    bool areMenuBarWindowControlsVisible() const { return m_menuBarWindowControlsVisible; }
+    bool areMenuBarWindowControlsVisible() const;
     /** @brief Seeks memory, disassembly, and decompiler views to an address or symbol. */
     bool seekToAddressOrExpression(const QString& expr);
     /** @brief Synthesizes a deterministic memory window for preview/fallback targets. */
@@ -461,11 +456,11 @@ public:
     bool navigateForward();
     /** @brief Jumps the active source editor cursor to the clangd-resolved symbol definition (F12). */
     bool goToDefinitionAtCursor();
-    bool isShowingDecompilerFallback() const { return m_showingDecompilerFallback; }
+    bool isShowingDecompilerFallback() const;
     void enableDecompilerFallback(bool enabled);
     QScreen* resolvePreferredScreen(const QString& monitorHint) const;
     void applyPreferredScreenRouting(const QString& monitorHint, bool openUnfocused);
-    QString preferredMonitorHint() const { return m_preferredMonitorHint; }
+    QString preferredMonitorHint() const;
     /** @brief Opens `AttachProcessDialog` or attaches directly to @p explicitPid via `m_coordinator`. */
     bool attachToProcessWorkflow(qint64 explicitPid = 0);
     /** @brief Attaches `m_coordinator` to one or more running processes or an entire MPI job. */
@@ -475,12 +470,12 @@ public:
     /** @brief Resolves the compiled target binary, submits a Slurm debug job via `LocalSlurmBackend`, and attaches on RUNNING. */
     bool onSubmitSlurmJob(const QString& explicitBinaryPath = QString());
     /** @brief Returns the active HPC/Slurm backend owned by this window. */
-    gridlock::core::HpcBackend* hpcBackend() noexcept { return m_hpcBackend; }
-    const gridlock::core::HpcBackend* hpcBackend() const noexcept { return m_hpcBackend; }
+    gridlock::core::HpcBackend* hpcBackend() noexcept;
+    const gridlock::core::HpcBackend* hpcBackend() const noexcept;
     /** @brief Returns the persisted in-memory Remote Target dialog fields for this window session. */
-    const RemoteTargetDialogState& remoteTargetDialogState() const { return m_remoteDialogState; }
+    const RemoteTargetDialogState& remoteTargetDialogState() const;
     /** @brief Stores the latest Remote Target dialog fields in memory across dialog reopens. */
-    void setRemoteTargetDialogState(const RemoteTargetDialogState& state) { m_remoteDialogState = state; }
+    void setRemoteTargetDialogState(const RemoteTargetDialogState& state);
     /** @brief Loads persisted `RemoteTarget/` fields from `QSettings` into `m_remoteDialogState`. */
     void loadRemoteTargetDialogState();
     /** @brief Saves @p state both in memory (`m_remoteDialogState`) and to `QSettings` (`RemoteTarget/`). */
@@ -490,7 +485,7 @@ public:
     /** @brief Resets session, target, dock, and editor state so headless test suites can reuse one window cleanly. */
     void resetForTestReuse(int width = 1440, int height = 900);
     /** @brief Returns the canonical or absolute path of the active workspace directory. */
-    QString activeWorkspaceDirectory() const { return m_activeWorkspaceDir; }
+    QString activeWorkspaceDirectory() const;
     /** @brief Resolves the active workspace directory, falling back to Project Explorer or current file. */
     QString effectiveWorkspaceDirectory() const;
 
@@ -515,8 +510,8 @@ public slots:
     void onRankBreakpointChanged(const QString& file, int line, bool isSet, int rankFilter,
                                  const QString& condition);
     void syncTabBreakpointMetadata(SourceCodeView* view) const;
-    void setRestoringBreakpoints(bool restoring) noexcept { m_restoringEventPoints = restoring; }
-    [[nodiscard]] bool isRestoringBreakpoints() const noexcept { return m_restoringEventPoints; }
+    void setRestoringBreakpoints(bool restoring) noexcept;
+    [[nodiscard]] bool isRestoringBreakpoints() const noexcept;
     void persistBreakpointMetadataToConfig(const QString& targetBinary = QString()) const;
     void loadBreakpointMetadataFromConfig(const QString& targetBinary = QString());
     void syncRegisteredEventPointsToCoordinator();
@@ -535,8 +530,8 @@ public slots:
     void saveSessionAs();
     void loadSession();
     void markSessionDirty();
-    [[nodiscard]] bool isSessionDirty() const noexcept { return m_sessionDirty; }
-    [[nodiscard]] QTimer* sessionAutoSaveTimer() const noexcept { return m_sessionAutoSaveTimer; }
+    [[nodiscard]] bool isSessionDirty() const noexcept;
+    [[nodiscard]] QTimer* sessionAutoSaveTimer() const noexcept;
     bool runSessionAutoSaveTick();
     /** @brief Saves a rich named session snapshot under `<workspace>/.gridlock/sessions/<name>.toml`. */
     bool saveNamedSessionSnapshot(const QString& name, bool showStatusMessage = true);
@@ -714,207 +709,19 @@ private:
     void materializeVisibleLazyDocksAfterRestore();
     void registerAllDetachablePanes(); void syncBottomTabsCornerControls();
     void registerManagedSidebarDock(QDockWidget* dock, const QString& paneId, const QString& title, bool defaultFloating = false);
-
-    /// @}
-
-    /// @name Dock, View & Chrome Widget Pointers
-    /// @{
-    bool m_syncingFocusedRank = false;
-    ServerRackView* m_serverRackView = nullptr; QMenu* m_recentSessionsMenu = nullptr; QMenu* m_sessionSnapshotsMenu = nullptr;
-    EditorTabManager* m_editorTabManager = nullptr; DisassemblyView* m_disassemblyView = nullptr;
-    ReferenceManualWidget* m_referenceManualWidget = nullptr; DifferentialGrid* m_differentialGrid = nullptr;
-    ProjectExplorerWidget* m_projectExplorerWidget = nullptr; TerminalDockWidget* m_terminalDock = nullptr;
-    SymbolsDockWidget* m_symbolsDockWidget = nullptr;
-    HierarchyExplorerWidget* m_hierarchyExplorerWidget = nullptr; QDockWidget* m_hierarchyDock = nullptr;
-    BuildDiagnosticsDockWidget* m_buildDiagnosticsDock = nullptr;
-    CodeDiagnosticsPanel* m_codeDiagnosticsPanel = nullptr;
-    FindInFilesDockWidget* m_findInFilesDock = nullptr;
-    GitDockWidget* m_gitDockWidget = nullptr; GitPaneLayoutController* m_gitPaneLayoutController = nullptr;
-    GdbConsoleWidget* m_gdbConsoleWidget = nullptr; MemView* m_memView = nullptr; MemoryRankDiffCoordinator* m_memDiffCoordinator = nullptr; RegisterView* m_registerView = nullptr;
-    ExpressionEvaluatorWidget* m_expressionEvaluatorWidget = nullptr;
-    gridlock::VariablesDockWidget* m_variablesDockWidget = nullptr;
-    CallStackDockWidget* m_callStackDockWidget = nullptr; BreakpointsDockWidget* m_breakpointsDockWidget = nullptr;
-    ExecutionControlDock* m_executionControlDock = nullptr;
-    MpiDiagnosticsWidget* m_mpiDiagnosticsWidget = nullptr;
-    OpenMpInspectorWidget* m_openMpInspectorWidget = nullptr;
-    OsThreadsView* m_osThreadsView = nullptr;
-    CaliperReportWidget* m_caliperReportWidget = nullptr;
-    gridlock::core::mpi::MpiCommunicatorRegistry* m_commRegistry = nullptr;
-    QComboBox* m_serverRackCommCombo = nullptr;
-    QComboBox* m_watchCommCombo = nullptr;
-    MpiCartesianGridWidget* m_serverRackCartGrid = nullptr;
-    QWidget* m_bottomToolRail = nullptr; QTabWidget* m_bottomTabs = nullptr;
-    QWidget* m_bottomTabsCorner = nullptr; QToolButton* m_bottomTabsPopOutBtn = nullptr;
-    QLineEdit* m_programLaunchCommandEdit = nullptr; QPlainTextEdit* m_programOutputView = nullptr;
-    QComboBox* m_programOutputRankFilter = nullptr;
-    QVector<std::pair<int, QString>> m_programOutputLines;
-    QTimer* m_programOutputFlushTimer = nullptr; QTimer* m_telemetryTimer = nullptr;
-    QStringList m_pendingProgramOutputBatch;
-    QString m_activeSessionFilePath;
-    QHash<QString, QToolButton*> m_bottomRailButtons;
-    QString m_activeBottomToolGroup = QStringLiteral("Build");
-    bool m_syncingBottomToolGroup = false;
-    bool m_syncingDockHeaders = false;
-    bool m_isClosing = false;
-    bool m_isShuttingDown = false;
-    QPointer<QEventLoop> m_activeCompileLoop;
-    QPointer<QProcess> m_tutorialCompileProcess;
     static QString ensureWritableTutorialBinaryPath(const QString& sourcePath);
-
-    /// @}
-
-    /// @name Toolbar, Execution Scope & Launch Options Controls
-    /// @{
     QComboBox* createLaunchConfigSelector(QToolBar* toolbar);
-    QComboBox* m_targetSelector = nullptr; QComboBox* m_launchConfigSelector = nullptr; QToolButton* m_launchOptionsBtn = nullptr;
-    QLineEdit* m_launchOptionsArgsEdit = nullptr; QLineEdit* m_launchOptionsWorkDirEdit = nullptr;
-    QCheckBox* m_launchOptionsStopAtMainCheck = nullptr;
-    bool m_stopAtMainOnLaunch = true, m_stopAtMainExplicit = false, m_sessionRestoredEmptyBps = false;
-    QSpinBox* m_rankCountSpin = nullptr; QComboBox* m_executionScopeCombo = nullptr;
-    QAction* m_executionScopeAction = nullptr; QAction* m_runAction = nullptr; QAction* m_continueAction = nullptr;
-    QAction* m_stepOverAction = nullptr; QAction* m_stepIntoAction = nullptr; QAction* m_stepOutAction = nullptr;
-    QAction* m_runToCursorAction = nullptr;
-    QAction* m_stepAction = nullptr; QAction* m_pauseAction = nullptr; QAction* m_pauseAllAction = nullptr; QAction* m_stopAction = nullptr;
-    bool m_syncingScopeUi = false;
-    QString m_customRankSubsetSpec;
-    QPushButton* m_navBackBtn = nullptr; QPushButton* m_navForwardBtn = nullptr;
-    QLineEdit* m_seekBar = nullptr; QWidget* m_addressNavBar = nullptr; QLabel* m_statusTelemetryLabel = nullptr;
-    QLabel* m_statusVimPendingLabel = nullptr; QLabel* m_statusVimModeLabel = nullptr;
-    QToolButton* m_statusDiagnosticsBtn = nullptr;
-    QLabel* m_statusGitBranchLabel = nullptr;
-    gridlock::core::utils::WorkspaceGitBranchProbe* m_gitBranchProbe = nullptr;
-    QString m_currentSeekOrPc = QStringLiteral("0x00000000"), m_currentTargetState = QStringLiteral("IDLE"), m_preferredMonitorHint;
-    QVector<QString> m_seekHistory; int m_seekHistoryIndex = -1;
-    bool m_isNavigatingHistory = false, m_showingDecompilerFallback = false, m_forceDecompilerFallback = false;
-    bool m_disassemblySplitPinned = false;
-    std::optional<Qt::Orientation> m_disassemblySplitOrientationOverride = std::nullopt;
-    QAction* m_toggleDisassemblySplitAction = nullptr;
-    QAction* m_zenModeAction = nullptr;
-    bool m_zenModeActive = false;
-    QByteArray m_zenSavedWindowState;
-    QHash<QString, bool> m_zenSavedToolbarVisibility;
-    bool m_zenSavedMenuBarVisible = true;
-    bool m_zenSavedStatusBarVisible = true;
-    QList<QPair<QPointer<QWidget>, bool>> m_zenSavedStatusWidgetVisibility;
     void syncZenStatusBarVisibility();
-    EditorViewMode m_zenSavedEditorViewMode = EditorViewMode::SourceOnly;
-    bool m_zenSavedBottomContainerVisible = true;
-    QList<int> m_zenSavedVerticalSplitterSizes;
     [[nodiscard]] bool shouldEscapeExitZenMode() const;
-    QAction* m_revertAllPatchesAction = nullptr;
-    bool m_debugSessionActive = false, m_remoteAttachSession = false, m_attachingSlurmJob = false, m_suppressMemViewBroadcast = false, m_suppressExecutionTabSwitch = false, m_bottomConsoleMaximized = false;
-    quint64 m_memInspectRequestSeq = 0;
-    WorkspacePerspective m_workspacePerspective = WorkspacePerspective::Source;
-    EditorViewMode m_editorViewMode = EditorViewMode::SourceOnly;
-    bool m_initialShowLayoutEnforced = false;
-    bool m_customLayoutLocked = false;
-    bool m_initialAsmMemSyncDone = false;
-    std::optional<EditorViewMode> m_preAutoAsmViewMode = std::nullopt;
-    double m_savedSplitSourceRatio = 0.50;
     void applyEditorViewModeInternal(EditorViewMode mode, bool preserveAutoAsmBackup);
     void syncViewModeControls();
     void handleStoppedFrameViewMode(bool asmStep, int rankId, uint64_t pcVal, const QString& funcName);
     void autoSurfaceAssemblyInspectionDocks();
-    QPushButton* m_perspSourceBtn = nullptr; QPushButton* m_perspDebugBtn = nullptr;
-    QPushButton* m_perspBinaryBtn = nullptr;
-    QAction* m_targetSelectorAct = nullptr; QAction* m_launchConfigSelectorAct = nullptr; QAction* m_launchOptionsAct = nullptr; QAction* m_rankCountAct = nullptr;
-    QPointer<QProcess> m_nonDebugRunProcess;
-    QAction* m_buildSplitAct = nullptr; QAction* m_stepOverTbAct = nullptr; QAction* m_stepIntoTbAct = nullptr; QAction* m_stepOutTbAct = nullptr;
-    QAction* m_runToCursorTbAct = nullptr;
-    QLabel* m_asmStepBadge = nullptr; QAction* m_asmStepBadgeAct = nullptr;
-    gridlock::core::DebugStepModeController m_stepModeController;
-    gridlock::services::editor::InlineRankLensService m_inlineRankLensService;
-    QAction* m_pauseTbAct = nullptr; QAction* m_pauseAllTbAct = nullptr; QAction* m_stopTbAct = nullptr; QAction* m_recordHistoryAct = nullptr;
-    QAction* m_stepBackTbAct = nullptr; QAction* m_revContinueTbAct = nullptr;
-    QAction* m_navBackTbAct = nullptr; QAction* m_navForwardTbAct = nullptr;
-    QAction* m_searchEverywhereAct = nullptr; QAction* m_seekBarTbAct = nullptr;
-    QAction* m_submitSlurmJobAction = nullptr;
-    QMenu* m_stepIntoMenu = nullptr;
-    QMenu* m_viewMenu = nullptr;
-    QList<QAction*> m_perspActs, m_dynamicToolbarActions;
-    QList<QPointer<QWidget>> m_dynamicToolbarWidgets;
 
     /// @}
 
-    /// @name Backend Coordinators, Rank Caches & Modeless Tool Dialogs
-    /// @{
-    IBackendCoordinator* m_coordinator = nullptr;
-    IBackendCoordinator* m_ownedCoordinator = nullptr;
-    PlainJaneTooltip* m_plainJaneTooltip = nullptr;
-    gridlock::core::HpcBackend* m_hpcBackend = nullptr;
-    gridlock::core::DeadlockAnalyzer* m_deadlockAnalyzer = nullptr;
-    gridlock::core::MpiCollectiveAnalyzer* m_collectiveAnalyzer = nullptr;
-    gridlock::core::MpiQueueAnalyzer* m_queueAnalyzer = nullptr;
-    CollectiveAlignmentWidget* m_rackCollectiveWidget = nullptr;
-    SpackManager* m_spackManager = nullptr;
-    int m_focusedRank = 0;
-    std::unordered_map<int, RankState> m_latestStates;
-    QHash<int, QVector<StackFrameEntry>> m_cachedStackFrames;
-    QHash<int, QVector<ThreadEntry>> m_cachedThreads;
-    QHash<int, int> m_selectedFrameLevel;
-    QString m_currentFile;
-    QString m_activeWorkspaceDir;
-    bool m_switchingWorkspace = false;
-    mutable bool m_restoringEventPoints = false;
-    bool m_restoringSessionState = false;
-    bool m_sessionDirty = false;
-    QTimer* m_sessionAutoSaveTimer = nullptr;
-    QHash<QString, QHash<int, BreakpointRankMeta>> m_breakpointRankMeta;
-    QHash<QString, QSet<int>> m_persistentBreakpoints;
-    QSet<uint64_t> m_addressBreakpoints;
-    QHash<QString, uint64_t> m_resolvedBpAddrByLoc;
-    std::unique_ptr<gridlock::core::ElfBinaryInspector> m_elfInspector;
-    std::map<int, uint64_t> m_dynamicLineToAddress;
-    std::map<uint64_t, int> m_dynamicAddressToLine;
-    std::map<int, uint64_t> m_dwarfLineToAddress;
-    std::map<uint64_t, int> m_dwarfAddressToLine;
-    QHash<int, int> m_rankLoopCounter;
-    QString m_loadedBinaryPath;
-    bool m_useRealBinaryTarget = false;
-    bool m_previewFixtureOnly = false;
-    bool m_autoFocusCheckPending = false;
-    bool m_singleRankStepInFlight = false;
-    QHash<QDockWidget*, DockHomeSlot> m_dockHomeSlots;
-    QPointer<QDockWidget> m_draggingDock = nullptr;
-    QPoint m_dragOffset;
-    ArrayPlotDialog* m_arrayPlotDialog = nullptr;
-    PointerGraphDialog* m_pointerGraphDialog = nullptr;
-    CommandPaletteDialog* m_commandPaletteDialog = nullptr;
-    ProgrammerCalculatorDialog* m_programmerCalculatorDialog = nullptr;
-    StructLayoutDialog* m_structLayoutDialog = nullptr;
-    UiShowcaseDialog* m_uiShowcaseDialog = nullptr;
-    SignalCatchpointDialog* m_signalCatchpointDialog = nullptr;
-    CheckpointDialog* m_checkpointDialog = nullptr;
-    qint64 m_lastBareShiftReleaseMs = 0;
-    bool m_bareShiftArmed = false;
-    QWidget* m_windowControlsWidget = nullptr;
-    QToolButton* m_windowMinimizeBtn = nullptr;
-    QToolButton* m_windowMaximizeBtn = nullptr;
-    QToolButton* m_windowCloseBtn = nullptr;
-    bool m_menuBarWindowControlsVisible = false;
-    gridlock::core::plugins::PluginManager* m_pluginManager = nullptr;
-    PluginReportDockWidget* m_pluginReportDock = nullptr;
-    QPointer<QMenu> m_toolsPluginsMenu;
-    QPointer<QAction> m_toggleMcpServerAction;
-    gridlock::core::mcp::McpServerHost* m_mcpServerHost = nullptr;
-    QList<QMetaObject::Connection> m_pluginCoordConns;
-    bool m_pluginSessionActive = false;
-    RemoteTargetDialogState m_remoteDialogState;
-    bool m_inSeek = false;
-    /// @}
-    QHash<QString, QPointer<LazyTabPlaceholder>> m_lazyBottomTabs;
-    QHash<QString, QPointer<LazyDockHost>> m_lazyDockHosts;
-    QPointer<QWidget> m_disassemblyPlaceholder;
-    QHash<uint64_t, QByteArray> m_savedInstBytes;
-    QSet<int> m_patchedRanks;
     using ViewMenuCheckBinding = gridlock::ui::ViewMenuCheckBinding;
-    QVector<ViewMenuCheckBinding> m_viewMenuCheckBindings;
-    QSet<QString> m_hiddenBottomTabs;
-    QPointer<QWidget> m_docksAndPanelsGrid;
-    QString m_constructedThemeSignature;
-    QString m_appliedThemeSignature;
-    KeyChordDispatcher* m_keyChordDispatcher = nullptr;
-    PerfHudOverlay* m_perfHud = nullptr;
+    std::unique_ptr<MainWindowState> m_state;
 };
 
 }  // namespace gridlock::ui

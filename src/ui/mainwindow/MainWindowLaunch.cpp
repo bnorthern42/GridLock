@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 #include "../../core/hpc/threads/GridlockPthreadTrace.h"
 #include "../../core/hpc/threads/OsThreadTracker.hpp"
 #include "../views/threads/OsThreadsView.hpp"
@@ -105,67 +106,67 @@ QComboBox* MainWindow::createLaunchConfigSelector(QToolBar* toolbar) {
     selFont.setItalic(false);
     selFont.setWeight(QFont::Medium);
     const int lcW = (std::max)(96, QFontMetrics(selFont).horizontalAdvance(QStringLiteral("Debug MPI (8)")) + 28);
-    m_launchConfigSelector = createCompactToolbarComboBox(toolbar, lcW);
-    m_launchConfigSelector->setFont(selFont);
-    m_launchConfigSelector->setObjectName(QStringLiteral("toolbarLaunchConfigSelector"));
-    if (m_launchConfigSelector->view()) { m_launchConfigSelector->view()->setTextElideMode(Qt::ElideRight); m_launchConfigSelector->view()->setMinimumWidth(220); }
-    m_launchConfigSelector->setToolTip(tr("Active Run / Debug Configuration"));
-    connect(m_launchConfigSelector, &QComboBox::currentIndexChanged, this, [this](int index) {
-        if (!m_launchConfigSelector || index < 0) return;
-        const QString data = m_launchConfigSelector->itemData(index).toString();
+    m_state->chrome.launchConfigSelector = createCompactToolbarComboBox(toolbar, lcW);
+    m_state->chrome.launchConfigSelector->setFont(selFont);
+    m_state->chrome.launchConfigSelector->setObjectName(QStringLiteral("toolbarLaunchConfigSelector"));
+    if (m_state->chrome.launchConfigSelector->view()) { m_state->chrome.launchConfigSelector->view()->setTextElideMode(Qt::ElideRight); m_state->chrome.launchConfigSelector->view()->setMinimumWidth(220); }
+    m_state->chrome.launchConfigSelector->setToolTip(tr("Active Run / Debug Configuration"));
+    connect(m_state->chrome.launchConfigSelector, &QComboBox::currentIndexChanged, this, [this](int index) {
+        if (!m_state->chrome.launchConfigSelector || index < 0) return;
+        const QString data = m_state->chrome.launchConfigSelector->itemData(index).toString();
         if (data == QStringLiteral("__edit_launch_configs__")) {
             refreshLaunchConfigSelector();
             openLaunchConfigurationsDialog();
             return;
         }
         if (data.isEmpty()) return;
-        const QString ws = !m_activeWorkspaceDir.isEmpty()
-                               ? m_activeWorkspaceDir
+        const QString ws = !m_state->debug.activeWorkspaceDir.isEmpty()
+                               ? m_state->debug.activeWorkspaceDir
                                : gridlock::core::ConfigManager::instance().workspacePath();
         auto& lcm = gridlock::core::LaunchConfigManager::instance();
         if (lcm.setActiveConfigId(ws, data)) {
             const auto active = lcm.activeConfig(ws);
-            if (m_rankCountSpin && active.mpiRanks > 0) m_rankCountSpin->setValue(active.mpiRanks);
+            if (m_state->chrome.rankCountSpin && active.mpiRanks > 0) m_state->chrome.rankCountSpin->setValue(active.mpiRanks);
             if (!active.targetBinary.isEmpty()) (void)selectTargetByName(active.targetBinary);
             syncCoordinatorWithConfig();
             markSessionDirty();
         }
     });
     refreshLaunchConfigSelector();
-    return m_launchConfigSelector;
+    return m_state->chrome.launchConfigSelector;
 }
 
 void MainWindow::refreshLaunchConfigSelector() {
-    if (!m_launchConfigSelector) return;
-    const QString ws = !m_activeWorkspaceDir.isEmpty()
-                           ? m_activeWorkspaceDir
+    if (!m_state->chrome.launchConfigSelector) return;
+    const QString ws = !m_state->debug.activeWorkspaceDir.isEmpty()
+                           ? m_state->debug.activeWorkspaceDir
                            : gridlock::core::ConfigManager::instance().workspacePath();
     const bool hasExplicit = hasExplicitWorkspaceLaunchConfigs(ws);
     auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
-    const bool onToolbar = !mainTb || !m_launchConfigSelectorAct || mainTb->actions().contains(m_launchConfigSelectorAct);
+    const bool onToolbar = !mainTb || !m_state->chrome.launchConfigSelectorAct || mainTb->actions().contains(m_state->chrome.launchConfigSelectorAct);
     const bool shouldShow = onToolbar;
     {
-        const QSignalBlocker blocker(m_launchConfigSelector);
-        m_launchConfigSelector->clear();
+        const QSignalBlocker blocker(m_state->chrome.launchConfigSelector);
+        m_state->chrome.launchConfigSelector->clear();
         if (hasExplicit) {
             auto& lcm = gridlock::core::LaunchConfigManager::instance();
             const auto configs = lcm.loadForWorkspace(ws);
             const QString activeId = lcm.activeConfigId(ws);
             int activeIdx = 0;
             for (int i = 0; i < configs.size(); ++i) {
-                m_launchConfigSelector->addItem(configs.at(i).name, configs.at(i).id);
+                m_state->chrome.launchConfigSelector->addItem(configs.at(i).name, configs.at(i).id);
                 if (configs.at(i).id == activeId) activeIdx = i;
             }
-            m_launchConfigSelector->addItem(tr("Edit Configurations..."), QStringLiteral("__edit_launch_configs__"));
-            if (m_launchConfigSelector->count() > 1) m_launchConfigSelector->setCurrentIndex(activeIdx);
+            m_state->chrome.launchConfigSelector->addItem(tr("Edit Configurations..."), QStringLiteral("__edit_launch_configs__"));
+            if (m_state->chrome.launchConfigSelector->count() > 1) m_state->chrome.launchConfigSelector->setCurrentIndex(activeIdx);
         } else {
-            m_launchConfigSelector->addItem(tr("Default Config"), QString());
-            m_launchConfigSelector->addItem(tr("New / Edit Configurations..."), QStringLiteral("__edit_launch_configs__"));
-            m_launchConfigSelector->setCurrentIndex(0);
+            m_state->chrome.launchConfigSelector->addItem(tr("Default Config"), QString());
+            m_state->chrome.launchConfigSelector->addItem(tr("New / Edit Configurations..."), QStringLiteral("__edit_launch_configs__"));
+            m_state->chrome.launchConfigSelector->setCurrentIndex(0);
         }
     }
-    if (m_launchConfigSelectorAct) m_launchConfigSelectorAct->setVisible(shouldShow);
-    m_launchConfigSelector->setVisible(shouldShow);
+    if (m_state->chrome.launchConfigSelectorAct) m_state->chrome.launchConfigSelectorAct->setVisible(shouldShow);
+    m_state->chrome.launchConfigSelector->setVisible(shouldShow);
     if (mainTb && mainTb->layout()) {
         mainTb->layout()->invalidate();
         mainTb->layout()->activate();
@@ -173,14 +174,14 @@ void MainWindow::refreshLaunchConfigSelector() {
 }
 
 void MainWindow::openLaunchConfigurationsDialog() {
-    const QString ws = !m_activeWorkspaceDir.isEmpty()
-                           ? m_activeWorkspaceDir
+    const QString ws = !m_state->debug.activeWorkspaceDir.isEmpty()
+                           ? m_state->debug.activeWorkspaceDir
                            : gridlock::core::ConfigManager::instance().workspacePath();
     LaunchConfigDialog dlg(ws, this);
     if (dlg.exec() == QDialog::Accepted) {
         refreshLaunchConfigSelector();
         const auto active = gridlock::core::LaunchConfigManager::instance().activeConfig(ws);
-        if (m_rankCountSpin && active.mpiRanks > 0) m_rankCountSpin->setValue(active.mpiRanks);
+        if (m_state->chrome.rankCountSpin && active.mpiRanks > 0) m_state->chrome.rankCountSpin->setValue(active.mpiRanks);
         if (!active.targetBinary.isEmpty()) (void)selectTargetByName(active.targetBinary);
         syncCoordinatorWithConfig();
         markSessionDirty();
@@ -188,13 +189,13 @@ void MainWindow::openLaunchConfigurationsDialog() {
 }
 
 bool MainWindow::isNonDebugRunActive() const {
-    return m_nonDebugRunProcess && m_nonDebugRunProcess->state() != QProcess::NotRunning;
+    return m_state->debug.nonDebugRunProcess && m_state->debug.nonDebugRunProcess->state() != QProcess::NotRunning;
 }
 
 void MainWindow::stopNonDebugRunProcess() {
-    if (!m_nonDebugRunProcess) return;
-    QProcess* proc = m_nonDebugRunProcess.data();
-    m_nonDebugRunProcess.clear();
+    if (!m_state->debug.nonDebugRunProcess) return;
+    QProcess* proc = m_state->debug.nonDebugRunProcess.data();
+    m_state->debug.nonDebugRunProcess.clear();
     proc->disconnect(this);
     if (proc->state() != QProcess::NotRunning) {
         proc->terminate();
@@ -207,7 +208,7 @@ void MainWindow::stopNonDebugRunProcess() {
 }
 
 bool MainWindow::runTargetWithoutDebuggerWorkflow() {
-    if (!m_previewFixtureOnly && !ensureTargetBinaryCompiled()) return false;
+    if (!m_state->debug.previewFixtureOnly && !ensureTargetBinaryCompiled()) return false;
     stopNonDebugRunProcess();
 
     auto& cfg = gridlock::core::ConfigManager::instance();
@@ -220,7 +221,7 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
         return false;
     }
 
-    const int ranks = (std::max)(1, m_rankCountSpin ? m_rankCountSpin->value() : ps.mpiRanks);
+    const int ranks = (std::max)(1, m_state->chrome.rankCountSpin ? m_state->chrome.rankCountSpin->value() : ps.mpiRanks);
     const QString rawArgs = !cfg.programArgs(binPath).isEmpty()
                                 ? cfg.programArgs(binPath)
                                 : (!ps.targetArguments.isEmpty()
@@ -250,7 +251,7 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
     }
 
     auto* proc = new QProcess(this);
-    m_nonDebugRunProcess = proc;
+    m_state->debug.nonDebugRunProcess = proc;
     const QString wd = QString::fromStdString(ps.workingDirectory).trimmed();
     if (!wd.isEmpty() && QDir(wd).exists()) proc->setWorkingDirectory(wd);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
@@ -286,20 +287,20 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
             QFile::remove(traceFile);
             env.insert(QStringLiteral(GRIDLOCK_PTHREAD_TRACE_FILE_ENV), traceFile);
             env.insert(QStringLiteral(GRIDLOCK_PTHREAD_RANK_ENV), QStringLiteral("0"));
-            if (m_osThreadsView) {
-                m_osThreadsView->clearData();
-                m_osThreadsView->setTraceFilePath(traceFile);
+            if (m_state->chrome.osThreadsView) {
+                m_state->chrome.osThreadsView->clearData();
+                m_state->chrome.osThreadsView->setTraceFilePath(traceFile);
             }
         }
     }
     gridlock::core::applyCaliperEnv(env, gridlock::core::ConfigManager::instance().caliperConfig());
-    if (m_pluginManager && m_pluginManager->hostBridge()) {
+    if (m_state->debug.pluginManager && m_state->debug.pluginManager->hostBridge()) {
         QStringList pluginWrapperArgs;
         QStringList pluginTargetArgs;
         const uint32_t launchFlags =
             static_cast<uint32_t>(GRIDLOCK_LAUNCH_FLAG_NO_DEBUG) |
             (ranks > 1 ? static_cast<uint32_t>(GRIDLOCK_LAUNCH_FLAG_MPI) : 0u);
-        m_pluginManager->hostBridge()->debuggerRegistry()->runLaunchHooks(
+        m_state->debug.pluginManager->hostBridge()->debuggerRegistry()->runLaunchHooks(
             binPath, wd, static_cast<int32_t>(ranks), launchFlags, env,
             pluginWrapperArgs, pluginTargetArgs);
         if (!pluginTargetArgs.isEmpty()) execArgs.append(pluginTargetArgs);
@@ -318,8 +319,8 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
         activateBottomTab(po);
     }
     syncProgramOutputForLaunch(ranks);
-    if (m_programLaunchCommandEdit) {
-        m_programLaunchCommandEdit->setText(program + QLatin1Char(' ') + execArgs.join(QLatin1Char(' ')));
+    if (m_state->chrome.programLaunchCommandEdit) {
+        m_state->chrome.programLaunchCommandEdit->setText(program + QLatin1Char(' ') + execArgs.join(QLatin1Char(' ')));
     }
 
     connect(proc, &QProcess::readyReadStandardOutput, this, [this, proc]() {
@@ -334,8 +335,8 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
         proc->setProperty("gridlock_start_failed_handled", true);
         appendProgramOutput(-1, QStringLiteral("[Failed to launch '%1': %2]").arg(program, reason), true);
         flushProgramOutputBatch();
-        updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("IDLE"));
-        if (m_nonDebugRunProcess == proc) m_nonDebugRunProcess.clear();
+        updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("IDLE"));
+        if (m_state->debug.nonDebugRunProcess == proc) m_state->debug.nonDebugRunProcess.clear();
         proc->deleteLater();
     };
     connect(proc, &QProcess::errorOccurred, this,
@@ -350,11 +351,11 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
                 if (!tail.isEmpty()) appendProgramOutput(0, tail, false);
                 appendProgramOutput(-1, QStringLiteral("[Process exited with code %1]").arg(code), code != 0);
                 flushProgramOutputBatch();
-                updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("IDLE"));
-                if (m_nonDebugRunProcess == proc) m_nonDebugRunProcess.clear();
+                updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("IDLE"));
+                if (m_state->debug.nonDebugRunProcess == proc) m_state->debug.nonDebugRunProcess.clear();
                 proc->deleteLater();
             });
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("RUNNING (NO DEBUG)"));
+    updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("RUNNING (NO DEBUG)"));
     QPointer<QProcess> procGuard(proc);
     proc->start(program, execArgs);
     if (!proc->waitForStarted(1500)) {
@@ -394,9 +395,9 @@ bool MainWindow::attachToRunningProcesses(const QList<qint64>& explicitPids) {
             t.executablePath = QFileInfo(QStringLiteral("/proc/%1/exe").arg(t.pid)).symLinkTarget();
         }
     }
-    if (m_debugSessionActive || m_remoteAttachSession) stopTargetWorkflow();
-    m_remoteAttachSession = false;
-    syncCoordinatorWithConfig(); if (!m_coordinator) return false;
+    if (m_state->debug.debugSessionActive || m_state->debug.remoteAttachSession) stopTargetWorkflow();
+    m_state->debug.remoteAttachSession = false;
+    syncCoordinatorWithConfig(); if (!m_state->debug.coordinator) return false;
 
     const QString exePath = targets.first().executablePath.trimmed();
     if (!exePath.isEmpty() && QFileInfo::exists(exePath) && QFileInfo(exePath).isFile()) {
@@ -406,34 +407,34 @@ bool MainWindow::attachToRunningProcesses(const QList<qint64>& explicitPids) {
         }
     }
 
-    const bool attached = qobject_cast<GdbRankCoordinator*>(m_coordinator) ? qobject_cast<GdbRankCoordinator*>(m_coordinator)->attachToProcesses(targets)
-                        : (qobject_cast<DapCoordinator*>(m_coordinator) ? qobject_cast<DapCoordinator*>(m_coordinator)->attachToProcesses(targets) : m_coordinator->attachToProcess(static_cast<qint64>(targets.first().pid)));
+    const bool attached = qobject_cast<GdbRankCoordinator*>(m_state->debug.coordinator) ? qobject_cast<GdbRankCoordinator*>(m_state->debug.coordinator)->attachToProcesses(targets)
+                        : (qobject_cast<DapCoordinator*>(m_state->debug.coordinator) ? qobject_cast<DapCoordinator*>(m_state->debug.coordinator)->attachToProcesses(targets) : m_state->debug.coordinator->attachToProcess(static_cast<qint64>(targets.first().pid)));
     if (!attached) return false;
 
-    if (m_editorTabManager) {
-        for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+    if (m_state->chrome.editorTabManager) {
+        for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) {
             if (!sv || sv->currentFile().isEmpty()) continue;
             for (int bpLine : sv->breakpoints()) {
                 const auto bm = sv->breakpointInfoForLine(bpLine);
-                if (bm.temporary) m_coordinator->insertTemporaryBreakpoint(sv->currentFile(), bpLine, sv->breakpointCondition(bpLine), sv->breakpointRankFilterForLine(bpLine));
-                else m_coordinator->setBreakpoint(sv->currentFile(), bpLine, sv->breakpointCondition(bpLine), sv->breakpointRankFilterForLine(bpLine));
-                if (!bm.enabled) m_coordinator->setBreakpointEnabled(sv->currentFile(), bpLine, false);
+                if (bm.temporary) m_state->debug.coordinator->insertTemporaryBreakpoint(sv->currentFile(), bpLine, sv->breakpointCondition(bpLine), sv->breakpointRankFilterForLine(bpLine));
+                else m_state->debug.coordinator->setBreakpoint(sv->currentFile(), bpLine, sv->breakpointCondition(bpLine), sv->breakpointRankFilterForLine(bpLine));
+                if (!bm.enabled) m_state->debug.coordinator->setBreakpointEnabled(sv->currentFile(), bpLine, false);
             }
         }
     }
     syncRegisteredEventPointsToCoordinator();
 
-    const int rankCount = targets.size(); m_debugSessionActive = true; m_focusedRank = 0; m_latestStates.clear(); QList<RankState> rankStates;
-    if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->beginLiveSession(rankCount);
+    const int rankCount = targets.size(); m_state->debug.debugSessionActive = true; m_state->debug.focusedRank = 0; m_state->debug.latestStates.clear(); QList<RankState> rankStates;
+    if (m_state->chrome.mpiDiagnosticsWidget) m_state->chrome.mpiDiagnosticsWidget->beginLiveSession(rankCount);
     for (int r = 0; r < rankCount; ++r) {
-        RankState st; st.rankId = r; st.currentState = gridlock::RankExecutionState::Stopped; m_latestStates[r] = st; rankStates.append(st);
-        if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->updateLiveRankRow(r, static_cast<qint64>(targets[r].pid), QStringLiteral("PAUSED"), QStringLiteral("attached"), QStringLiteral("LOCAL PID"), QStringLiteral("0x00000000"), rankCount);
+        RankState st; st.rankId = r; st.currentState = gridlock::RankExecutionState::Stopped; m_state->debug.latestStates[r] = st; rankStates.append(st);
+        if (m_state->chrome.mpiDiagnosticsWidget) m_state->chrome.mpiDiagnosticsWidget->updateLiveRankRow(r, static_cast<qint64>(targets[r].pid), QStringLiteral("PAUSED"), QStringLiteral("attached"), QStringLiteral("LOCAL PID"), QStringLiteral("0x00000000"), rankCount);
     }
-    if (m_serverRackView) { m_serverRackView->updateRanks(rankStates); m_serverRackView->selectRank(0); }
-    if (m_workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(WorkspacePerspective::Debug);
-    if (m_memView) m_memView->setSourceModeLabel(QStringLiteral("LIVE RANK 0 (PID %1)").arg(targets.first().pid));
-    if (m_gdbConsoleWidget) m_gdbConsoleWidget->ensureRankCount(rankCount);
-    m_coordinator->requestStackAndThreads(0);
+    if (m_state->chrome.serverRackView) { m_state->chrome.serverRackView->updateRanks(rankStates); m_state->chrome.serverRackView->selectRank(0); }
+    if (m_state->zen.workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(WorkspacePerspective::Debug);
+    if (m_state->chrome.memView) m_state->chrome.memView->setSourceModeLabel(QStringLiteral("LIVE RANK 0 (PID %1)").arg(targets.first().pid));
+    if (m_state->chrome.gdbConsoleWidget) m_state->chrome.gdbConsoleWidget->ensureRankCount(rankCount);
+    m_state->debug.coordinator->requestStackAndThreads(0);
     updateDebugToolbarState();
     syncRankCountChrome(rankCount);
     syncExecutionScopeUi();
@@ -443,21 +444,21 @@ bool MainWindow::attachToRunningProcesses(const QList<qint64>& explicitPids) {
 
 bool MainWindow::attachToRemoteTargets(const QList<RemoteTargetSpec>& explicitTargets) {
     if (explicitTargets.isEmpty()) return false;
-    if (m_debugSessionActive || m_remoteAttachSession) stopTargetWorkflow();
+    if (m_state->debug.debugSessionActive || m_state->debug.remoteAttachSession) stopTargetWorkflow();
     gridlock::core::ConfigManager::instance().setDebuggerEngine(QStringLiteral("gdb")); syncCoordinatorWithConfig();
-    auto* gdbCoord = qobject_cast<GdbRankCoordinator*>(m_coordinator);
+    auto* gdbCoord = qobject_cast<GdbRankCoordinator*>(m_state->debug.coordinator);
     if (!gdbCoord) return false;
 
-    if (m_editorTabManager) {
-        for (int i = m_editorTabManager->count() - 1; i >= 0; --i) {
-            if (m_editorTabManager->isTabModified(i)) continue;
-            const QWidget* w = m_editorTabManager->widget(i);
+    if (m_state->chrome.editorTabManager) {
+        for (int i = m_state->chrome.editorTabManager->count() - 1; i >= 0; --i) {
+            if (m_state->chrome.editorTabManager->isTabModified(i)) continue;
+            const QWidget* w = m_state->chrome.editorTabManager->widget(i);
             const QString tabPath = w ? w->property("absolutePath").toString() : QString();
-            const QString title = m_editorTabManager->tabText(i);
+            const QString title = m_state->chrome.editorTabManager->tabText(i);
             if (tabPath.contains(QStringLiteral("/tutorial/")) || tabPath.startsWith(QStringLiteral("tutorial/")) ||
                 title.contains(QStringLiteral("Welcome"), Qt::CaseInsensitive) ||
                 title.contains(QStringLiteral("Tutorial"), Qt::CaseInsensitive)) {
-                emit m_editorTabManager->tabCloseRequested(i);
+                emit m_state->chrome.editorTabManager->tabCloseRequested(i);
             }
         }
     }
@@ -469,11 +470,11 @@ bool MainWindow::attachToRemoteTargets(const QList<RemoteTargetSpec>& explicitTa
             loadSourceFile(sibSrc);
         }
     } else if (symBin.isEmpty()) {
-        m_useRealBinaryTarget = false;
-        m_loadedBinaryPath.clear();
+        m_state->debug.useRealBinaryTarget = false;
+        m_state->debug.loadedBinaryPath.clear();
     }
-    if (!symBin.isEmpty() && m_editorTabManager) {
-        for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+    if (!symBin.isEmpty() && m_state->chrome.editorTabManager) {
+        for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) {
             if (!sv || sv->currentFile().isEmpty()) continue;
             for (int bpLine : sv->breakpoints()) {
                 const auto bm = sv->breakpointInfoForLine(bpLine);
@@ -487,101 +488,101 @@ bool MainWindow::attachToRemoteTargets(const QList<RemoteTargetSpec>& explicitTa
     if (!gdbCoord->attachToRemoteTargets(explicitTargets)) return false;
 
     const int rankCount = explicitTargets.size();
-    m_debugSessionActive = true; m_remoteAttachSession = true; m_focusedRank = 0; m_latestStates.clear();
+    m_state->debug.debugSessionActive = true; m_state->debug.remoteAttachSession = true; m_state->debug.focusedRank = 0; m_state->debug.latestStates.clear();
     QList<RankState> rankStates;
-    if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->beginLiveSession(rankCount);
+    if (m_state->chrome.mpiDiagnosticsWidget) m_state->chrome.mpiDiagnosticsWidget->beginLiveSession(rankCount);
     for (int r = 0; r < rankCount; ++r) {
-        RankState st; st.rankId = r; st.currentState = gridlock::RankExecutionState::Stopped; m_latestStates[r] = st; rankStates.append(st);
-        if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->updateLiveRankRow(r, 0, QStringLiteral("PAUSED"), QStringLiteral("remote"), explicitTargets[r].endpoint, QStringLiteral("0x00000000"), rankCount);
+        RankState st; st.rankId = r; st.currentState = gridlock::RankExecutionState::Stopped; m_state->debug.latestStates[r] = st; rankStates.append(st);
+        if (m_state->chrome.mpiDiagnosticsWidget) m_state->chrome.mpiDiagnosticsWidget->updateLiveRankRow(r, 0, QStringLiteral("PAUSED"), QStringLiteral("remote"), explicitTargets[r].endpoint, QStringLiteral("0x00000000"), rankCount);
     }
-    if (m_serverRackView) { m_serverRackView->updateRanks(rankStates); m_serverRackView->selectRank(0); }
-    if (m_workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(WorkspacePerspective::Debug);
-    if (m_disassemblyView) {
-        m_disassemblyView->setVisible(true);
+    if (m_state->chrome.serverRackView) { m_state->chrome.serverRackView->updateRanks(rankStates); m_state->chrome.serverRackView->selectRank(0); }
+    if (m_state->zen.workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(WorkspacePerspective::Debug);
+    if (m_state->chrome.disassemblyView) {
+        m_state->chrome.disassemblyView->setVisible(true);
         if (auto* ms = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter")); ms && ms->count() >= 2 && ms->sizes().value(1) == 0)
             ms->setSizes({440, 520});
     }
-    if (m_memView) m_memView->setSourceModeLabel(QStringLiteral("REMOTE RANK 0 (%1)").arg(explicitTargets.first().endpoint));
-    if (m_gdbConsoleWidget) m_gdbConsoleWidget->ensureRankCount(rankCount);
+    if (m_state->chrome.memView) m_state->chrome.memView->setSourceModeLabel(QStringLiteral("REMOTE RANK 0 (%1)").arg(explicitTargets.first().endpoint));
+    if (m_state->chrome.gdbConsoleWidget) m_state->chrome.gdbConsoleWidget->ensureRankCount(rankCount);
     updateDebugToolbarState(); syncRankCountChrome(rankCount); syncExecutionScopeUi();
     updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("REMOTE (%1)").arg(explicitTargets.first().endpoint));
     refreshStatusBarMemoryTelemetry(); return true;
 }
 
 void MainWindow::teardownMpiQueueRoutes() {
-    if (m_pluginManager && m_pluginManager->hostBridge()) {
-        m_pluginManager->hostBridge()->setQueueAnalyzer(nullptr);
+    if (m_state->debug.pluginManager && m_state->debug.pluginManager->hostBridge()) {
+        m_state->debug.pluginManager->hostBridge()->setQueueAnalyzer(nullptr);
     }
-    if (m_queueAnalyzer) {
-        delete m_queueAnalyzer;
-        m_queueAnalyzer = nullptr;
+    if (m_state->debug.queueAnalyzer) {
+        delete m_state->debug.queueAnalyzer;
+        m_state->debug.queueAnalyzer = nullptr;
     }
-    if (!m_isShuttingDown && !m_isClosing) {
-        if (m_commRegistry) m_commRegistry->reset(0);
-        if (m_rackCollectiveWidget) {
-            m_rackCollectiveWidget->clearMatrix();
-            m_rackCollectiveWidget->setVisible(false);
+    if (!m_state->debug.isShuttingDown && !m_state->debug.isClosing) {
+        if (m_state->debug.commRegistry) m_state->debug.commRegistry->reset(0);
+        if (m_state->chrome.rackCollectiveWidget) {
+            m_state->chrome.rackCollectiveWidget->clearMatrix();
+            m_state->chrome.rackCollectiveWidget->setVisible(false);
         }
     }
 }
 
 void MainWindow::bindMpiQueueRoutes() {
     teardownMpiQueueRoutes();
-    if (!m_coordinator) return;
-    m_queueAnalyzer = new gridlock::core::MpiQueueAnalyzer(m_coordinator, this);
-    m_queueAnalyzer->setElfInspector(m_elfInspector.get());
-    if (m_pluginManager && m_pluginManager->hostBridge()) {
-        m_pluginManager->hostBridge()->setQueueAnalyzer(m_queueAnalyzer);
+    if (!m_state->debug.coordinator) return;
+    m_state->debug.queueAnalyzer = new gridlock::core::MpiQueueAnalyzer(m_state->debug.coordinator, this);
+    m_state->debug.queueAnalyzer->setElfInspector(m_state->debug.elfInspector.get());
+    if (m_state->debug.pluginManager && m_state->debug.pluginManager->hostBridge()) {
+        m_state->debug.pluginManager->hostBridge()->setQueueAnalyzer(m_state->debug.queueAnalyzer);
     }
     const QPointer<MainWindow> self(this);
-    connect(m_queueAnalyzer, &gridlock::core::MpiQueueAnalyzer::queuesUpdated, this, [self]() {
-        if (!self || self->m_isShuttingDown || self->m_isClosing || !self->m_queueAnalyzer) return;
-        const auto snap = self->m_queueAnalyzer->snapshot();
-        if (self->m_mpiDiagnosticsWidget && self->m_mpiDiagnosticsWidget->messageQueueWidget()) {
-            self->m_mpiDiagnosticsWidget->messageQueueWidget()->updateSnapshot(snap);
+    connect(m_state->debug.queueAnalyzer, &gridlock::core::MpiQueueAnalyzer::queuesUpdated, this, [self]() {
+        if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing || !self->m_state->debug.queueAnalyzer) return;
+        const auto snap = self->m_state->debug.queueAnalyzer->snapshot();
+        if (self->m_state->chrome.mpiDiagnosticsWidget && self->m_state->chrome.mpiDiagnosticsWidget->messageQueueWidget()) {
+            self->m_state->chrome.mpiDiagnosticsWidget->messageQueueWidget()->updateSnapshot(snap);
         }
-        if (self->m_mpiDiagnosticsWidget && self->m_mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
-            self->m_mpiDiagnosticsWidget->collectiveAlignmentWidget()->updateSemanticValidation(
+        if (self->m_state->chrome.mpiDiagnosticsWidget && self->m_state->chrome.mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
+            self->m_state->chrome.mpiDiagnosticsWidget->collectiveAlignmentWidget()->updateSemanticValidation(
                 snap.collectiveFindings, snap.lateRank);
         }
-        if (self->m_mpiDiagnosticsWidget) {
-            self->m_mpiDiagnosticsWidget->updateRmaReport(snap.rmaReport);
+        if (self->m_state->chrome.mpiDiagnosticsWidget) {
+            self->m_state->chrome.mpiDiagnosticsWidget->updateRmaReport(snap.rmaReport);
         }
-        if (self->m_rackCollectiveWidget) {
-            self->m_rackCollectiveWidget->updateSemanticValidation(
+        if (self->m_state->chrome.rackCollectiveWidget) {
+            self->m_state->chrome.rackCollectiveWidget->updateSemanticValidation(
                 snap.collectiveFindings, snap.lateRank);
-            self->m_rackCollectiveWidget->setVisible(
-                self->m_rackCollectiveWidget->groupRowCount() > 0 ||
-                self->m_rackCollectiveWidget->semanticFindingCount() > 0 ||
-                self->m_rackCollectiveWidget->lateRankId() >= 0);
+            self->m_state->chrome.rackCollectiveWidget->setVisible(
+                self->m_state->chrome.rackCollectiveWidget->groupRowCount() > 0 ||
+                self->m_state->chrome.rackCollectiveWidget->semanticFindingCount() > 0 ||
+                self->m_state->chrome.rackCollectiveWidget->lateRankId() >= 0);
         }
-        const QString pmpiPrefix = self->m_queueAnalyzer->activeSharedMemoryPrefix();
-        if (self->m_commRegistry && !pmpiPrefix.isEmpty()) {
-            const int maxR = self->m_coordinator
-                                 ? (std::clamp)(self->m_coordinator->processCount(), 8,
+        const QString pmpiPrefix = self->m_state->debug.queueAnalyzer->activeSharedMemoryPrefix();
+        if (self->m_state->debug.commRegistry && !pmpiPrefix.isEmpty()) {
+            const int maxR = self->m_state->debug.coordinator
+                                 ? (std::clamp)(self->m_state->debug.coordinator->processCount(), 8,
                                                 gridlock::core::mpi::kMaxSingleHostMpiRanks)
                                  : gridlock::core::mpi::kMaxSingleHostMpiRanks;
-            (void)self->m_commRegistry->ingestSharedMemorySession(pmpiPrefix, maxR);
+            (void)self->m_state->debug.commRegistry->ingestSharedMemorySession(pmpiPrefix, maxR);
         }
     });
-    if (m_mpiDiagnosticsWidget && m_mpiDiagnosticsWidget->messageQueueWidget()) {
-        auto* qw = m_mpiDiagnosticsWidget->messageQueueWidget();
+    if (m_state->chrome.mpiDiagnosticsWidget && m_state->chrome.mpiDiagnosticsWidget->messageQueueWidget()) {
+        auto* qw = m_state->chrome.mpiDiagnosticsWidget->messageQueueWidget();
         QObject::disconnect(qw, &MpiMessageQueueWidget::jumpToCallsiteRequested, this, nullptr);
         connect(qw, &MpiMessageQueueWidget::jumpToCallsiteRequested, this,
                 [self](int rank, const QString& file, int line) {
-                    if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+                    if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
                     self->setFocusedRank(rank);
                     if (!file.isEmpty() && line > 0) (void)self->openFileAtLine(file, line);
                 });
     }
-    if (m_mpiDiagnosticsWidget) {
+    if (m_state->chrome.mpiDiagnosticsWidget) {
         const auto curPs = gridlock::core::ConfigManager::instance().loadProjectSettings();
-        m_mpiDiagnosticsWidget->setReplayMode(
+        m_state->chrome.mpiDiagnosticsWidget->setReplayMode(
             gridlock::core::mpi::MpiDeterministicReplay::modeFromString(curPs.mpiReplayMode));
-        QObject::disconnect(m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::replayModeChanged, this, nullptr);
-        connect(m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::replayModeChanged, this,
+        QObject::disconnect(m_state->chrome.mpiDiagnosticsWidget, &MpiDiagnosticsWidget::replayModeChanged, this, nullptr);
+        connect(m_state->chrome.mpiDiagnosticsWidget, &MpiDiagnosticsWidget::replayModeChanged, this,
                 [self](gridlock::core::mpi::MpiReplayMode mode) {
-                    if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+                    if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
                     auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
                     ps.mpiReplayMode = gridlock::core::mpi::MpiDeterministicReplay::modeToString(mode);
                     if (mode != gridlock::core::mpi::MpiReplayMode::Off) {
@@ -590,17 +591,17 @@ void MainWindow::bindMpiQueueRoutes() {
                     gridlock::core::ConfigManager::instance().saveProjectSettings(ps);
                 });
     }
-    if (m_deadlockAnalyzer) {
-        connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, this,
+    if (m_state->debug.deadlockAnalyzer) {
+        connect(m_state->debug.deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, this,
                 [self](int rankId, const QString&, const QString&, int) {
-                    if (self && self->m_queueAnalyzer) self->m_queueAnalyzer->markRankFinalizing(rankId);
+                    if (self && self->m_state->debug.queueAnalyzer) self->m_state->debug.queueAnalyzer->markRankFinalizing(rankId);
                 });
     }
 }
 
 void MainWindow::syncCommunicatorViews() {
-    if (m_isShuttingDown || m_isClosing || !m_commRegistry) return;
-    const QVector<gridlock::core::mpi::MpiCommunicatorInfo> comms = m_commRegistry->communicators();
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing || !m_state->debug.commRegistry) return;
+    const QVector<gridlock::core::mpi::MpiCommunicatorInfo> comms = m_state->debug.commRegistry->communicators();
 
     auto repopulateCombo = [&](QComboBox* combo) -> QString {
         if (!combo) return QStringLiteral("MPI_COMM_WORLD");
@@ -618,47 +619,47 @@ void MainWindow::syncCommunicatorViews() {
         return combo->currentData().toString();
     };
 
-    const QString rackComm = repopulateCombo(m_serverRackCommCombo);
-    const QString watchComm = repopulateCombo(m_watchCommCombo);
+    const QString rackComm = repopulateCombo(m_state->chrome.serverRackCommCombo);
+    const QString watchComm = repopulateCombo(m_state->chrome.watchCommCombo);
     applyServerRackCommunicatorFilter(rackComm);
     applyWatchCommunicatorFilter(watchComm);
-    if (m_callStackDockWidget) {
-        m_callStackDockWidget->setCommunicators(comms);
+    if (m_state->chrome.callStackDockWidget) {
+        m_state->chrome.callStackDockWidget->setCommunicators(comms);
     }
 }
 
 void MainWindow::applyServerRackCommunicatorFilter(const QString& commId) {
-    const auto comm = (m_commRegistry && !commId.isEmpty())
-                          ? m_commRegistry->communicatorById(commId)
+    const auto comm = (m_state->debug.commRegistry && !commId.isEmpty())
+                          ? m_state->debug.commRegistry->communicatorById(commId)
                           : std::nullopt;
-    if (m_serverRackView) {
-        m_serverRackView->setCommunicatorFilter(comm);
+    if (m_state->chrome.serverRackView) {
+        m_state->chrome.serverRackView->setCommunicatorFilter(comm);
     }
-    if (m_serverRackCartGrid) {
+    if (m_state->chrome.serverRackCartGrid) {
         if (comm.has_value() && comm->cart.isValid()) {
-            m_serverRackCartGrid->setCommunicator(comm);
-            if (m_serverRackView) {
-                m_serverRackCartGrid->setRankStateStrings(m_serverRackView->rankStateStrings());
-                m_serverRackCartGrid->setSelectedWorldRank(m_serverRackView->selectedRank());
+            m_state->chrome.serverRackCartGrid->setCommunicator(comm);
+            if (m_state->chrome.serverRackView) {
+                m_state->chrome.serverRackCartGrid->setRankStateStrings(m_state->chrome.serverRackView->rankStateStrings());
+                m_state->chrome.serverRackCartGrid->setSelectedWorldRank(m_state->chrome.serverRackView->selectedRank());
             }
         } else {
-            m_serverRackCartGrid->setCommunicator(std::nullopt);
+            m_state->chrome.serverRackCartGrid->setCommunicator(std::nullopt);
         }
     }
 }
 
 void MainWindow::applyWatchCommunicatorFilter(const QString& commId) {
-    if (!m_differentialGrid) return;
-    if (!m_commRegistry || commId.isEmpty() || commId == QLatin1String("MPI_COMM_WORLD")) {
-        m_differentialGrid->clearRankFilter();
+    if (!m_state->chrome.differentialGrid) return;
+    if (!m_state->debug.commRegistry || commId.isEmpty() || commId == QLatin1String("MPI_COMM_WORLD")) {
+        m_state->chrome.differentialGrid->clearRankFilter();
         return;
     }
-    const auto comm = m_commRegistry->communicatorById(commId);
+    const auto comm = m_state->debug.commRegistry->communicatorById(commId);
     if (!comm.has_value()) {
-        m_differentialGrid->clearRankFilter();
+        m_state->chrome.differentialGrid->clearRankFilter();
         return;
     }
-    m_differentialGrid->setRankFilter(comm->worldRankSet(), comm->id);
+    m_state->chrome.differentialGrid->setRankFilter(comm->worldRankSet(), comm->id);
 }
 
 QString MainWindow::checkJumpLexicalScopeHazard(const QString& sourceText, int currentLine,

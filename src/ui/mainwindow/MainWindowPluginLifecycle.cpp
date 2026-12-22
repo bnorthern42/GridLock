@@ -5,6 +5,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 #include "MainWindowChromeStyles.hpp"
 
 #include <algorithm>
@@ -64,17 +65,17 @@ void applyPluginShortcutChecked(QAction* act, const QString& shortcutHint) {
 }  // namespace
 
 bool MainWindow::openFileAtLine(const QString& filePath, int lineOneBased, int columnOneBased) {
-  if (filePath.trimmed().isEmpty() || !m_editorTabManager) return false;
+  if (filePath.trimmed().isEmpty() || !m_state->chrome.editorTabManager) return false;
   const QFileInfo rawFi(filePath.trimmed());
   const QString resolved = rawFi.exists() ? rawFi.absoluteFilePath() : resolveWorkspacePath(filePath.trimmed());
   if (resolved.isEmpty() || !QFileInfo::exists(resolved)) return false;
 
-  SourceCodeView* view = m_editorTabManager->navigateToLocation(
+  SourceCodeView* view = m_state->chrome.editorTabManager->navigateToLocation(
       resolved, (std::max)(1, lineOneBased), (std::max)(0, columnOneBased - 1));
   if (!view) return false;
-  m_currentFile = view->currentFile().isEmpty() ? resolved : view->currentFile();
+  m_state->debug.currentFile = view->currentFile().isEmpty() ? resolved : view->currentFile();
   syncTabBreakpointMetadata(view);
-  view->setActiveFocusRank(m_focusedRank);
+  view->setActiveFocusRank(m_state->debug.focusedRank);
   return true;
 }
 
@@ -103,9 +104,9 @@ void MainWindow::setupPluginRestartBanner() {
   bar->addPermanentWidget(restartNotice);
 
   connect(restartBtn, &QPushButton::clicked, this, [this]() {
-    if (m_editorTabManager && !m_editorTabManager->confirmCloseAllModifiedTabs()) return;
-    if (!m_activeWorkspaceDir.isEmpty()) saveSession(false);
-    if (m_debugSessionActive) stopTargetWorkflow();
+    if (m_state->chrome.editorTabManager && !m_state->chrome.editorTabManager->confirmCloseAllModifiedTabs()) return;
+    if (!m_state->debug.activeWorkspaceDir.isEmpty()) saveSession(false);
+    if (m_state->debug.debugSessionActive) stopTargetWorkflow();
     gridlock::core::ConfigManager::instance().saveGlobalConfig();
     QSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat).sync();
     if (qEnvironmentVariableIntValue("GRIDLOCK_DRY_RUN_SELF_RESTART") == 1) {
@@ -123,24 +124,24 @@ void MainWindow::setupPluginRestartBanner() {
 }
 
 void MainWindow::bindPluginCoordinatorSignals(IBackendCoordinator* coord) {
-  if (m_pluginManager == nullptr) return;
-  for (const auto& c : m_pluginCoordConns) QObject::disconnect(c);
-  m_pluginCoordConns.clear();
+  if (m_state->debug.pluginManager == nullptr) return;
+  for (const auto& c : m_state->debug.pluginCoordConns) QObject::disconnect(c);
+  m_state->debug.pluginCoordConns.clear();
 
   auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(coord);
-  m_pluginManager->setCoordinator(gdbCoord);
+  m_state->debug.pluginManager->setCoordinator(gdbCoord);
   if (gdbCoord == nullptr) {
-    if (m_pluginSessionActive) notifySessionEnd();
+    if (m_state->debug.pluginSessionActive) notifySessionEnd();
     return;
   }
 
   const QPointer<MainWindow> self(this);
   const QPointer<gridlock::GdbRankCoordinator> gdbGuard(gdbCoord);
-  m_pluginCoordConns.append(connect(
+  m_state->debug.pluginCoordConns.append(connect(
       gdbCoord, &gridlock::GdbRankCoordinator::rankStateChanged, this,
       [self, gdbGuard](int, const RankState& st) {
-        if (!self || !gdbGuard || self->m_isShuttingDown || self->m_isClosing) return;
-        if (!self->m_pluginSessionActive && gdbGuard->processCount() > 0 &&
+        if (!self || !gdbGuard || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+        if (!self->m_state->debug.pluginSessionActive && gdbGuard->processCount() > 0 &&
             (st.isRunning() || st.isStopped())) {
           self->notifySessionStart(gdbGuard->processCount(), gdbGuard->currentBinaryPath());
         }
@@ -148,63 +149,63 @@ void MainWindow::bindPluginCoordinatorSignals(IBackendCoordinator* coord) {
 }
 
 void MainWindow::notifySessionStart(int numRanks, const QString& targetPath) {
-  if (m_pluginManager == nullptr) return;
-  m_pluginSessionActive = true;
-  m_pluginManager->notifySessionStarted(static_cast<int32_t>(numRanks));
-  m_pluginManager->hostBridge()->autocmdDispatcher()->dispatchDebugSessionStart(
+  if (m_state->debug.pluginManager == nullptr) return;
+  m_state->debug.pluginSessionActive = true;
+  m_state->debug.pluginManager->notifySessionStarted(static_cast<int32_t>(numRanks));
+  m_state->debug.pluginManager->hostBridge()->autocmdDispatcher()->dispatchDebugSessionStart(
       targetPath, static_cast<int32_t>(numRanks));
 }
 
 void MainWindow::notifyRankStopped(int rank, const QString& file, int line, const QString& reason) {
-  if (m_pluginManager == nullptr) return;
+  if (m_state->debug.pluginManager == nullptr) return;
   uint64_t pc = 0u;
   QString func;
-  if (const auto it = m_latestStates.find(rank); it != m_latestStates.end()) {
+  if (const auto it = m_state->debug.latestStates.find(rank); it != m_state->debug.latestStates.end()) {
     func = it->second.currentFunction;
     const QString pcStr = it->second.registers.value(16);
     bool ok = false;
     if (pcStr.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)) pc = pcStr.mid(2).toULongLong(&ok, 16);
   }
-  m_pluginManager->notifyRankStopped(rank, file, line, func, pc, reason);
+  m_state->debug.pluginManager->notifyRankStopped(rank, file, line, func, pc, reason);
 }
 
 void MainWindow::notifySessionEnd() {
-  if (m_pluginManager == nullptr || !m_pluginSessionActive) return;
-  m_pluginSessionActive = false;
-  m_pluginManager->notifySessionEnded();
+  if (m_state->debug.pluginManager == nullptr || !m_state->debug.pluginSessionActive) return;
+  m_state->debug.pluginSessionActive = false;
+  m_state->debug.pluginManager->notifySessionEnded();
 }
 
 void MainWindow::rebuildToolsPluginsMenu() {
-  if (m_isShuttingDown || m_isClosing || m_toolsPluginsMenu == nullptr || m_pluginManager == nullptr) return;
-  m_toolsPluginsMenu->clear();
+  if (m_state->debug.isShuttingDown || m_state->debug.isClosing || m_state->chrome.toolsPluginsMenu == nullptr || m_state->debug.pluginManager == nullptr) return;
+  m_state->chrome.toolsPluginsMenu->clear();
 
-  auto* bridge = m_pluginManager->hostBridge();
+  auto* bridge = m_state->debug.pluginManager->hostBridge();
   const auto commands = bridge->commandActions();
   const auto nestedMenus = bridge->menuActions();
-  const bool addedV2Submenus = populatePluginCommandSubmenus(m_toolsPluginsMenu);
+  const bool addedV2Submenus = populatePluginCommandSubmenus(m_state->chrome.toolsPluginsMenu);
 
   if (commands.isEmpty() && !addedV2Submenus && nestedMenus.isEmpty()) {
-    QAction* emptyAct = m_toolsPluginsMenu->addAction(tr("(No plugin commands registered)"));
+    QAction* emptyAct = m_state->chrome.toolsPluginsMenu->addAction(tr("(No plugin commands registered)"));
     emptyAct->setEnabled(false);
   } else {
     auto bindCommandTrigger = [this](QAction* act, const QString& id, const QString& label,
                                      const QString& hint, bool isMenuPath) {
       applyPluginShortcutChecked(act, hint);
       connect(act, &QAction::triggered, this, [this, id, label, hint, isMenuPath]() {
-        if (!m_pluginManager) return;
+        if (!m_state->debug.pluginManager) return;
         const QByteArray idUtf8 = id.toUtf8(), lblUtf8 = label.toUtf8(), hintUtf8 = hint.toUtf8();
         GridLockCommandSpec spec = {static_cast<uint32_t>(sizeof(GridLockCommandSpec)),
                                  GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR, 0u,
-                                 m_focusedRank, m_coordinator ? m_coordinator->processCount() : 0,
+                                 m_state->debug.focusedRank, m_state->debug.coordinator ? m_state->debug.coordinator->processCount() : 0,
                                  idUtf8.constData(), lblUtf8.constData(),
                                  hintUtf8.isEmpty() ? nullptr : hintUtf8.constData(), nullptr};
-        auto* hb = m_pluginManager->hostBridge();
+        auto* hb = m_state->debug.pluginManager->hostBridge();
         (void)(isMenuPath ? hb->invokeMenuAction(id, spec) : hb->invokeCommandAction(id, spec));
       });
     };
 
     for (const auto& cmd : commands) {
-      QAction* act = m_toolsPluginsMenu->addAction(cmd.menuLabel);
+      QAction* act = m_state->chrome.toolsPluginsMenu->addAction(cmd.menuLabel);
       act->setObjectName(QStringLiteral("pluginCmd_") + cmd.commandId);
       bindCommandTrigger(act, cmd.commandId, cmd.menuLabel, cmd.shortcutHint, false);
     }
@@ -212,7 +213,7 @@ void MainWindow::rebuildToolsPluginsMenu() {
     QHash<QString, QMenu*> submenuByPrefix;
     for (const auto& item : nestedMenus) {
       if (item.pathSegments.isEmpty()) continue;
-      QMenu* parentMenu = m_toolsPluginsMenu;
+      QMenu* parentMenu = m_state->chrome.toolsPluginsMenu;
       QString prefix;
       for (int i = 0; i + 1 < item.pathSegments.size(); ++i) {
         const QString& seg = item.pathSegments.at(i);
@@ -231,8 +232,8 @@ void MainWindow::rebuildToolsPluginsMenu() {
     }
   }
 
-  m_toolsPluginsMenu->addSeparator();
-  QAction* manageAct = m_toolsPluginsMenu->addAction(tr("Manage Plugins..."));
+  m_state->chrome.toolsPluginsMenu->addSeparator();
+  QAction* manageAct = m_state->chrome.toolsPluginsMenu->addAction(tr("Manage Plugins..."));
   manageAct->setObjectName(QStringLiteral("actionManagePlugins"));
   connect(manageAct, &QAction::triggered, this, [this]() {
     PreferencesDialog dlg(this, true, 10);
@@ -248,42 +249,42 @@ void MainWindow::rebuildToolsPluginsMenu() {
 void MainWindow::syncMcpServerFromSettings() {
   const auto ds = gridlock::core::ConfigManager::instance().debuggerSettings();
   if (!ds.mcpSseEnabled) {
-    if (m_mcpServerHost) {
-      m_mcpServerHost->stopSseServer();
-      m_mcpServerHost->setCoordinator(nullptr);
-      m_mcpServerHost->setAnalyzers(nullptr, nullptr, nullptr);
-      m_mcpServerHost->setAccessMode(gridlock::core::mcp::McpAccessMode::ReadOnly);
+    if (m_state->debug.mcpServerHost) {
+      m_state->debug.mcpServerHost->stopSseServer();
+      m_state->debug.mcpServerHost->setCoordinator(nullptr);
+      m_state->debug.mcpServerHost->setAnalyzers(nullptr, nullptr, nullptr);
+      m_state->debug.mcpServerHost->setAccessMode(gridlock::core::mcp::McpAccessMode::ReadOnly);
     }
-    if (m_toggleMcpServerAction) {
-      const QSignalBlocker sb(m_toggleMcpServerAction);
-      m_toggleMcpServerAction->setChecked(false);
+    if (m_state->chrome.toggleMcpServerAction) {
+      const QSignalBlocker sb(m_state->chrome.toggleMcpServerAction);
+      m_state->chrome.toggleMcpServerAction->setChecked(false);
     }
     return;
   }
 
-  if (!m_mcpServerHost) {
-    m_mcpServerHost = new gridlock::core::mcp::McpServerHost(this);
+  if (!m_state->debug.mcpServerHost) {
+    m_state->debug.mcpServerHost = new gridlock::core::mcp::McpServerHost(this);
   }
-  m_mcpServerHost->setCoordinator(m_coordinator);
-  m_mcpServerHost->setAnalyzers(m_deadlockAnalyzer, m_collectiveAnalyzer, m_queueAnalyzer);
-  m_mcpServerHost->setPluginManager(m_pluginManager);
-  m_mcpServerHost->setAccessMode(ds.mcpAllowWriteTools ? gridlock::core::mcp::McpAccessMode::ReadWrite
+  m_state->debug.mcpServerHost->setCoordinator(m_state->debug.coordinator);
+  m_state->debug.mcpServerHost->setAnalyzers(m_state->debug.deadlockAnalyzer, m_state->debug.collectiveAnalyzer, m_state->debug.queueAnalyzer);
+  m_state->debug.mcpServerHost->setPluginManager(m_state->debug.pluginManager);
+  m_state->debug.mcpServerHost->setAccessMode(ds.mcpAllowWriteTools ? gridlock::core::mcp::McpAccessMode::ReadWrite
                                                        : gridlock::core::mcp::McpAccessMode::ReadOnly);
   QString err;
-  const bool started = m_mcpServerHost->startSseServer(static_cast<quint16>(ds.mcpSsePort), &err);
+  const bool started = m_state->debug.mcpServerHost->startSseServer(static_cast<quint16>(ds.mcpSsePort), &err);
   if (!started) {
-    m_mcpServerHost->setCoordinator(nullptr);
-    m_mcpServerHost->setAnalyzers(nullptr, nullptr, nullptr);
+    m_state->debug.mcpServerHost->setCoordinator(nullptr);
+    m_state->debug.mcpServerHost->setAnalyzers(nullptr, nullptr, nullptr);
   }
-  if (m_toggleMcpServerAction) {
-    const QSignalBlocker sb(m_toggleMcpServerAction);
-    m_toggleMcpServerAction->setChecked(started);
+  if (m_state->chrome.toggleMcpServerAction) {
+    const QSignalBlocker sb(m_state->chrome.toggleMcpServerAction);
+    m_state->chrome.toggleMcpServerAction->setChecked(started);
   }
   if (statusBar()) {
     if (started) {
       statusBar()->showMessage(
           tr("Localhost MCP SSE server listening on %1 (%2)")
-              .arg(m_mcpServerHost->sseEndpointUrl(),
+              .arg(m_state->debug.mcpServerHost->sseEndpointUrl(),
                    ds.mcpAllowWriteTools ? tr("read-write") : tr("read-only")),
           4000);
     } else if (!err.isEmpty()) {
@@ -300,7 +301,7 @@ void MainWindow::toggleMcpSseServer(bool enabled) {
     cfg.saveDebuggerSettings(ds);
   }
   syncMcpServerFromSettings();
-  if (enabled && (!m_mcpServerHost || !m_mcpServerHost->isSseRunning())) {
+  if (enabled && (!m_state->debug.mcpServerHost || !m_state->debug.mcpServerHost->isSseRunning())) {
     ds.mcpSseEnabled = false;
     cfg.saveDebuggerSettings(ds);
   }

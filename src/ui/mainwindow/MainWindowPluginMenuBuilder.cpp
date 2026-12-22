@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
 #include "../../core/plugins/keymaps/CommandRegistry.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
@@ -42,13 +43,13 @@ bool MainWindow::populatePluginCommandSubmenus(QMenu* rootMenu) {
       if (topAct && topAct->menu()) pruneInjected(pruneInjected, topAct->menu());
     }
   }
-  if (!rootMenu || !m_pluginManager || !m_pluginManager->hostBridge()) return false;
-  auto* bridge = m_pluginManager->hostBridge();
+  if (!rootMenu || !m_state->debug.pluginManager || !m_state->debug.pluginManager->hostBridge()) return false;
+  auto* bridge = m_state->debug.pluginManager->hostBridge();
   const auto v2Commands = bridge->commandRegistry()->commands();
   if (v2Commands.isEmpty()) return false;
 
   QHash<QString, QString> displayNamesById;
-  for (const auto& info : m_pluginManager->plugins()) {
+  for (const auto& info : m_state->debug.pluginManager->plugins()) {
     if (!info.id.isEmpty() && !info.name.isEmpty()) displayNamesById.insert(info.id, info.name);
   }
   auto findTopLevelMenu = [this](const QString& seg) -> QMenu* {
@@ -148,8 +149,8 @@ bool MainWindow::populatePluginCommandSubmenus(QMenu* rootMenu) {
       act->setProperty("gl_plugin_injected_menu_item", true);
       if (!v2c.description.isEmpty()) act->setToolTip(v2c.description);
       connect(act, &QAction::triggered, this, [self, cmdId = v2c.commandId]() {
-        if (!self || self->m_isShuttingDown || self->m_isClosing || !self->m_pluginManager) return;
-        auto* hb = self->m_pluginManager->hostBridge();
+        if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing || !self->m_state->debug.pluginManager) return;
+        auto* hb = self->m_state->debug.pluginManager->hostBridge();
         if (!hb || !hb->commandRegistry()) return;
         (void)hb->commandRegistry()->executeCommand(cmdId);
       });

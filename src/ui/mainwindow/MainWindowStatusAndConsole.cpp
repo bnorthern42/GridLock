@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
@@ -93,64 +94,64 @@ void MainWindow::setupStatusBar() {
   QStatusBar *bar = statusBar();
   bar->setObjectName(QStringLiteral("cutterStatusBar"));
   bar->setSizeGripEnabled(false); bar->setContentsMargins(6, 0, 6, 0);
-  if (m_currentSeekOrPc == QStringLiteral("0x00000000") || m_currentSeekOrPc.isEmpty()) m_currentSeekOrPc = QStringLiteral("\u2014");
-  m_statusTelemetryLabel = new ElidingStatusLabel(bar);
-  m_statusTelemetryLabel->setObjectName(QStringLiteral("cutterStatusTelemetry"));
-  m_statusTelemetryLabel->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
-  m_statusTelemetryLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-  m_statusTelemetryLabel->setMinimumWidth(0);
-  bar->addWidget(m_statusTelemetryLabel, 1);
+  if (m_state->debug.currentSeekOrPc == QStringLiteral("0x00000000") || m_state->debug.currentSeekOrPc.isEmpty()) m_state->debug.currentSeekOrPc = QStringLiteral("\u2014");
+  m_state->chrome.statusTelemetryLabel = new ElidingStatusLabel(bar);
+  m_state->chrome.statusTelemetryLabel->setObjectName(QStringLiteral("cutterStatusTelemetry"));
+  m_state->chrome.statusTelemetryLabel->setAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+  m_state->chrome.statusTelemetryLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  m_state->chrome.statusTelemetryLabel->setMinimumWidth(0);
+  bar->addWidget(m_state->chrome.statusTelemetryLabel, 1);
 
-  m_statusVimPendingLabel = new QLabel(bar); m_statusVimPendingLabel->setObjectName(QStringLiteral("statusVimPendingKeys"));
-  m_statusVimPendingLabel->setVisible(false); bar->addPermanentWidget(m_statusVimPendingLabel, 0);
-  m_statusVimModeLabel = new QLabel(bar); m_statusVimModeLabel->setObjectName(QStringLiteral("statusVimModePill"));
-  m_statusVimModeLabel->setVisible(false); bar->addPermanentWidget(m_statusVimModeLabel, 0);
+  m_state->chrome.statusVimPendingLabel = new QLabel(bar); m_state->chrome.statusVimPendingLabel->setObjectName(QStringLiteral("statusVimPendingKeys"));
+  m_state->chrome.statusVimPendingLabel->setVisible(false); bar->addPermanentWidget(m_state->chrome.statusVimPendingLabel, 0);
+  m_state->chrome.statusVimModeLabel = new QLabel(bar); m_state->chrome.statusVimModeLabel->setObjectName(QStringLiteral("statusVimModePill"));
+  m_state->chrome.statusVimModeLabel->setVisible(false); bar->addPermanentWidget(m_state->chrome.statusVimModeLabel, 0);
 
-  m_statusDiagnosticsBtn = new QToolButton(bar);
-  m_statusDiagnosticsBtn->setObjectName(QStringLiteral("statusCodeDiagnosticsPill"));
-  m_statusDiagnosticsBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  m_statusDiagnosticsBtn->setIconSize(QSize(13, 13));
-  m_statusDiagnosticsBtn->setCursor(Qt::PointingHandCursor);
-  m_statusDiagnosticsBtn->setFocusPolicy(Qt::NoFocus);
-  connect(m_statusDiagnosticsBtn, &QToolButton::clicked, this, &MainWindow::toggleCodeDiagnosticsPanel);
-  bar->addPermanentWidget(m_statusDiagnosticsBtn, 0);
+  m_state->chrome.statusDiagnosticsBtn = new QToolButton(bar);
+  m_state->chrome.statusDiagnosticsBtn->setObjectName(QStringLiteral("statusCodeDiagnosticsPill"));
+  m_state->chrome.statusDiagnosticsBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+  m_state->chrome.statusDiagnosticsBtn->setIconSize(QSize(13, 13));
+  m_state->chrome.statusDiagnosticsBtn->setCursor(Qt::PointingHandCursor);
+  m_state->chrome.statusDiagnosticsBtn->setFocusPolicy(Qt::NoFocus);
+  connect(m_state->chrome.statusDiagnosticsBtn, &QToolButton::clicked, this, &MainWindow::toggleCodeDiagnosticsPanel);
+  bar->addPermanentWidget(m_state->chrome.statusDiagnosticsBtn, 0);
 
-  m_statusGitBranchLabel = new QLabel(bar); m_statusGitBranchLabel->setObjectName(QStringLiteral("cutterStatusGitBranch"));
-  m_statusGitBranchLabel->setAlignment(Qt::AlignVCenter | Qt::AlignRight);
-  m_statusGitBranchLabel->setVisible(false); bar->addPermanentWidget(m_statusGitBranchLabel, 0);
+  m_state->chrome.statusGitBranchLabel = new QLabel(bar); m_state->chrome.statusGitBranchLabel->setObjectName(QStringLiteral("cutterStatusGitBranch"));
+  m_state->chrome.statusGitBranchLabel->setAlignment(Qt::AlignVCenter | Qt::AlignRight);
+  m_state->chrome.statusGitBranchLabel->setVisible(false); bar->addPermanentWidget(m_state->chrome.statusGitBranchLabel, 0);
 
-  m_gitBranchProbe = new gridlock::core::utils::WorkspaceGitBranchProbe(this);
-  connect(m_gitBranchProbe, &gridlock::core::utils::WorkspaceGitBranchProbe::branchChanged,
+  m_state->chrome.gitBranchProbe = new gridlock::core::utils::WorkspaceGitBranchProbe(this);
+  connect(m_state->chrome.gitBranchProbe, &gridlock::core::utils::WorkspaceGitBranchProbe::branchChanged,
           this, &MainWindow::updateGitBranchStatusBadge);
   syncVcsStatusConfig();
-  m_gitBranchProbe->setWorkspaceRoot(m_activeWorkspaceDir.isEmpty() ? QDir::currentPath() : m_activeWorkspaceDir);
+  m_state->chrome.gitBranchProbe->setWorkspaceRoot(m_state->debug.activeWorkspaceDir.isEmpty() ? QDir::currentPath() : m_state->debug.activeWorkspaceDir);
 
-  updateStatusTelemetry(m_currentSeekOrPc, m_currentTargetState);
+  updateStatusTelemetry(m_state->debug.currentSeekOrPc, m_state->debug.currentTargetState);
   updateVimStatusIndicator();
   updateCodeDiagnosticsUi();
 }
 
 /** @brief Returns true if backward address history traversal is possible. */
-bool MainWindow::canNavigateBack() const { return m_seekHistoryIndex > 0; }
+bool MainWindow::canNavigateBack() const { return m_state->debug.seekHistoryIndex > 0; }
 
 /** @brief Returns true if forward address history traversal is possible. */
 bool MainWindow::canNavigateForward() const {
-  return m_seekHistoryIndex >= 0 && m_seekHistoryIndex + 1 < m_seekHistory.size();
+  return m_state->debug.seekHistoryIndex >= 0 && m_state->debug.seekHistoryIndex + 1 < m_state->debug.seekHistory.size();
 }
 
 /** @brief Synchronizes enabled/disabled state of toolbar navigation buttons. */
 void MainWindow::updateNavigationButtons() {
-  if (m_navBackBtn) m_navBackBtn->setEnabled(canNavigateBack());
-  if (m_navForwardBtn) m_navForwardBtn->setEnabled(canNavigateForward());
+  if (m_state->chrome.navBackBtn) m_state->chrome.navBackBtn->setEnabled(canNavigateBack());
+  if (m_state->chrome.navForwardBtn) m_state->chrome.navForwardBtn->setEnabled(canNavigateForward());
 }
 
 /** @brief Navigates backward in the address seek history stack. */
 bool MainWindow::navigateBack() {
   if (!canNavigateBack()) return false;
-  --m_seekHistoryIndex;
-  m_isNavigatingHistory = true;
-  const bool ok = seekToAddressOrExpression(m_seekHistory.at(m_seekHistoryIndex));
-  m_isNavigatingHistory = false;
+  --m_state->debug.seekHistoryIndex;
+  m_state->debug.isNavigatingHistory = true;
+  const bool ok = seekToAddressOrExpression(m_state->debug.seekHistory.at(m_state->debug.seekHistoryIndex));
+  m_state->debug.isNavigatingHistory = false;
   updateNavigationButtons();
   return ok;
 }
@@ -158,10 +159,10 @@ bool MainWindow::navigateBack() {
 /** @brief Navigates forward in the address seek history stack. */
 bool MainWindow::navigateForward() {
   if (!canNavigateForward()) return false;
-  ++m_seekHistoryIndex;
-  m_isNavigatingHistory = true;
-  const bool ok = seekToAddressOrExpression(m_seekHistory.at(m_seekHistoryIndex));
-  m_isNavigatingHistory = false;
+  ++m_state->debug.seekHistoryIndex;
+  m_state->debug.isNavigatingHistory = true;
+  const bool ok = seekToAddressOrExpression(m_state->debug.seekHistory.at(m_state->debug.seekHistoryIndex));
+  m_state->debug.isNavigatingHistory = false;
   updateNavigationButtons();
   return ok;
 }
@@ -175,33 +176,33 @@ QStringList MainWindow::bottomToolGroups() const {
 
 /** @brief Maps a BottomConsoleTabs index to its parent tool-window rail group name. */
 QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
-  if (!m_bottomTabs || tabIndex < 0 || tabIndex >= m_bottomTabs->count()) return {};
-  const QWidget* page = m_bottomTabs->widget(tabIndex);
+  if (!m_state->chrome.bottomTabs || tabIndex < 0 || tabIndex >= m_state->chrome.bottomTabs->count()) return {};
+  const QWidget* page = m_state->chrome.bottomTabs->widget(tabIndex);
   if (const QString lazyGroup = effectiveTabToolGroup(page); !lazyGroup.isEmpty()) return lazyGroup;
-  if (page == m_terminalDock) return QStringLiteral("Terminal");
-  if (page == m_gitDockWidget ||
+  if (page == m_state->chrome.terminalDock) return QStringLiteral("Terminal");
+  if (page == m_state->chrome.gitDockWidget ||
       (page && page->objectName() == QStringLiteral("GitDockWidget"))) {
     return QStringLiteral("Git");
   }
-  if (page == m_referenceManualWidget || page == m_spackManager) {
+  if (page == m_state->chrome.referenceManualWidget || page == m_state->chrome.spackManager) {
     return QStringLiteral("Docs");
   }
-  if (page == m_openMpInspectorWidget || page == m_osThreadsView) return QStringLiteral("Threading");
-  if (page == m_mpiDiagnosticsWidget) return QStringLiteral("MPI");
-  if (page == m_buildDiagnosticsDock || page == m_codeDiagnosticsPanel || page == m_findInFilesDock ||
+  if (page == m_state->chrome.openMpInspectorWidget || page == m_state->chrome.osThreadsView) return QStringLiteral("Threading");
+  if (page == m_state->chrome.mpiDiagnosticsWidget) return QStringLiteral("MPI");
+  if (page == m_state->chrome.buildDiagnosticsDock || page == m_state->chrome.codeDiagnosticsPanel || page == m_state->chrome.findInFilesDock ||
       (page && (page->objectName() == QStringLiteral("BuildDiagnosticsDock") ||
                 page->objectName() == QStringLiteral("CodeDiagnosticsDock") ||
                 page->objectName() == QStringLiteral("FindInFilesDock") ||
                 page->objectName() == QStringLiteral("ProgramOutputDock")))) {
     return QStringLiteral("Build");
   }
-  if (page == m_gdbConsoleWidget || page == m_memView || page == m_expressionEvaluatorWidget ||
+  if (page == m_state->chrome.gdbConsoleWidget || page == m_state->chrome.memView || page == m_state->chrome.expressionEvaluatorWidget ||
       (page && (page->objectName() == QStringLiteral("GdbConsoleWidget") ||
                 page->objectName() == QStringLiteral("MemViewDock") ||
                 page->objectName() == QStringLiteral("ExpressionEvaluatorDock")))) {
     return QStringLiteral("Debug");
   }
-  const QString title = m_bottomTabs->tabText(tabIndex);
+  const QString title = m_state->chrome.bottomTabs->tabText(tabIndex);
   if (title.contains(QStringLiteral("Terminal"), Qt::CaseInsensitive)) return QStringLiteral("Terminal");
   if (title.compare(QStringLiteral("Git"), Qt::CaseInsensitive) == 0) return QStringLiteral("Git");
   if (title.contains(QStringLiteral("Reference"), Qt::CaseInsensitive) ||
@@ -225,11 +226,11 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
  * @brief Updates the Build tab title inside BottomConsoleTabs with live error/warning count badge.
  */
 void MainWindow::updateBuildTabTitle() {
-  if (!m_bottomTabs || !m_buildDiagnosticsDock) return;
-  const int idx = m_bottomTabs->indexOf(m_buildDiagnosticsDock);
+  if (!m_state->chrome.bottomTabs || !m_state->chrome.buildDiagnosticsDock) return;
+  const int idx = m_state->chrome.bottomTabs->indexOf(m_state->chrome.buildDiagnosticsDock);
   if (idx < 0) return;
-  const int total = m_buildDiagnosticsDock->errorCount() + m_buildDiagnosticsDock->warningCount();
-  m_bottomTabs->setTabText(idx, total > 0 ? tr("Build (%1)").arg(total) : tr("Build"));
+  const int total = m_state->chrome.buildDiagnosticsDock->errorCount() + m_state->chrome.buildDiagnosticsDock->warningCount();
+  m_state->chrome.bottomTabs->setTabText(idx, total > 0 ? tr("Build (%1)").arg(total) : tr("Build"));
 }
 
 /**
@@ -238,7 +239,7 @@ void MainWindow::updateBuildTabTitle() {
  */
 void MainWindow::syncBottomToolRailToTab(int tabIndex) {
   const QString grp = bottomToolGroupForTabIndex(tabIndex);
-  if (!grp.isEmpty() && grp != m_activeBottomToolGroup) {
+  if (!grp.isEmpty() && grp != m_state->zen.activeBottomToolGroup) {
     selectBottomToolGroup(grp);
   }
 }
@@ -272,10 +273,10 @@ QScreen* MainWindow::resolvePreferredScreen(const QString& monitorHint) const {
  * @param openUnfocused Whether window should remain unfocused on launch.
  */
 void MainWindow::applyPreferredScreenRouting(const QString& monitorHint, bool openUnfocused) {
-  m_preferredMonitorHint = monitorHint.trimmed();
-  if (m_preferredMonitorHint.isEmpty()) { setAttribute(Qt::WA_ShowWithoutActivating, false); return; }
+  m_state->zen.preferredMonitorHint = monitorHint.trimmed();
+  if (m_state->zen.preferredMonitorHint.isEmpty()) { setAttribute(Qt::WA_ShowWithoutActivating, false); return; }
   setAttribute(Qt::WA_ShowWithoutActivating, openUnfocused);
-  if (QScreen* target = resolvePreferredScreen(m_preferredMonitorHint)) {
+  if (QScreen* target = resolvePreferredScreen(m_state->zen.preferredMonitorHint)) {
     if (target != QGuiApplication::primaryScreen()) {
       setScreen(target);
       if (windowHandle()) windowHandle()->setScreen(target);
@@ -286,8 +287,8 @@ void MainWindow::applyPreferredScreenRouting(const QString& monitorHint, bool op
 
 /** @brief Updates automatic `Stop at main()` launch behavior and syncs `#launchOptionsStopAtMainCheck`. */
 void MainWindow::setStopAtMainOnLaunch(bool enabled) {
-  m_stopAtMainOnLaunch = enabled; m_stopAtMainExplicit = true; m_sessionRestoredEmptyBps = false;
-  if (m_launchOptionsStopAtMainCheck) { QSignalBlocker b(m_launchOptionsStopAtMainCheck); m_launchOptionsStopAtMainCheck->setChecked(enabled); }
+  m_state->debug.stopAtMainOnLaunch = enabled; m_state->debug.stopAtMainExplicit = true; m_state->debug.sessionRestoredEmptyBps = false;
+  if (m_state->chrome.launchOptionsStopAtMainCheck) { QSignalBlocker b(m_state->chrome.launchOptionsStopAtMainCheck); m_state->chrome.launchOptionsStopAtMainCheck->setChecked(enabled); }
   QSettings s(QStringLiteral("gridlock"), QStringLiteral("gridlock")); s.setValue(QStringLiteral("debugger/stopOnEntry"), enabled);
 }
 
@@ -300,10 +301,10 @@ bool MainWindow::applyCliLaunchOptions(const QString& targetPath, const QStringL
     else if (fi.exists() && fi.isFile()) {
       resolvedFile = fi.absoluteFilePath(); QDir wsDir = fi.dir();
       if (wsDir.dirName().startsWith(QStringLiteral("build"), Qt::CaseInsensitive)) wsDir.cdUp();
-      if (wsDir.exists() && m_activeWorkspaceDir != wsDir.absolutePath()) switchWorkspaceDirectory(wsDir.absolutePath());
-      if (m_targetSelector && !selectTargetByName(resolvedFile)) {
+      if (wsDir.exists() && m_state->debug.activeWorkspaceDir != wsDir.absolutePath()) switchWorkspaceDirectory(wsDir.absolutePath());
+      if (m_state->chrome.targetSelector && !selectTargetByName(resolvedFile)) {
         const QString lbl = QStringLiteral("%1 (%2)").arg(fi.fileName(), fi.suffix().isEmpty() ? QStringLiteral("ELF") : QStringLiteral("Source"));
-        m_targetSelector->blockSignals(true); m_targetSelector->insertItem(0, lbl, resolvedFile); m_targetSelector->blockSignals(false);
+        m_state->chrome.targetSelector->blockSignals(true); m_state->chrome.targetSelector->insertItem(0, lbl, resolvedFile); m_state->chrome.targetSelector->blockSignals(false);
         selectTargetByName(resolvedFile);
       }
       gridlock::core::ConfigManager::instance().recordRecentSession(resolvedFile);
@@ -316,7 +317,7 @@ bool MainWindow::applyCliLaunchOptions(const QString& targetPath, const QStringL
     if (!resolvedFile.isEmpty()) ps.targetBinary = activeTargetBinaryPath().toStdString();
     if (!programArgs.isEmpty()) { ps.targetArguments = qArgs.join(QLatin1Char(' ')); ps.programArguments = ps.targetArguments.toStdString(); }
     cfg.saveProjectSettings(ps);
-    if (!programArgs.isEmpty() && m_launchOptionsArgsEdit) { QSignalBlocker b(m_launchOptionsArgsEdit); m_launchOptionsArgsEdit->setText(ps.targetArguments); }
+    if (!programArgs.isEmpty() && m_state->chrome.launchOptionsArgsEdit) { QSignalBlocker b(m_state->chrome.launchOptionsArgsEdit); m_state->chrome.launchOptionsArgsEdit->setText(ps.targetArguments); }
     syncCoordinatorWithConfig(); ok = true;
   }
   return ok;
@@ -324,15 +325,15 @@ bool MainWindow::applyCliLaunchOptions(const QString& targetPath, const QStringL
 
 /** @brief Launches a multi-rank MPI debugging session through the unified `startTargetWorkflow()` pipeline. */
 void MainWindow::startDebuggingSession(const QString &binaryPath, int ranks) {
-  m_sessionRestoredEmptyBps = false;
-  if (ranks > 0 && m_rankCountSpin) { m_rankCountSpin->setValue(std::clamp(ranks, 1, 256)); }
+  m_state->debug.sessionRestoredEmptyBps = false;
+  if (ranks > 0 && m_state->chrome.rankCountSpin) { m_state->chrome.rankCountSpin->setValue(std::clamp(ranks, 1, 256)); }
   const QString resolvedBin = binaryPath.trimmed().isEmpty() ? QString() : resolveWorkspacePath(binaryPath.trimmed());
   if (!resolvedBin.isEmpty() && QFileInfo::exists(resolvedBin) && QFileInfo(resolvedBin).isFile()) {
-    m_previewFixtureOnly = false;
+    m_state->debug.previewFixtureOnly = false;
     auto &cfg = gridlock::core::ConfigManager::instance(); auto ps = cfg.loadProjectSettings();
     ps.targetBinary = resolvedBin.toStdString(); if (ranks > 0) ps.mpiRanks = ranks; cfg.saveProjectSettings(ps);
-    if (m_targetSelector && !selectTargetByName(resolvedBin)) {
-      m_targetSelector->blockSignals(true); m_targetSelector->insertItem(0, QStringLiteral("%1 (ELF)").arg(QFileInfo(resolvedBin).fileName()), resolvedBin); m_targetSelector->blockSignals(false);
+    if (m_state->chrome.targetSelector && !selectTargetByName(resolvedBin)) {
+      m_state->chrome.targetSelector->blockSignals(true); m_state->chrome.targetSelector->insertItem(0, QStringLiteral("%1 (ELF)").arg(QFileInfo(resolvedBin).fileName()), resolvedBin); m_state->chrome.targetSelector->blockSignals(false);
       selectTargetByName(resolvedBin);
     }
   }
@@ -342,72 +343,72 @@ void MainWindow::startDebuggingSession(const QString &binaryPath, int ranks) {
 
 /** @brief Builds the Program Output bottom tab with read-only launch command banner and batched stdout view. */
 QWidget* MainWindow::createProgramOutputTab() {
-  auto* page = new QWidget(m_bottomTabs); page->setObjectName(QStringLiteral("ProgramOutputDock")); auto* lay = new QVBoxLayout(page); lay->setContentsMargins(0, 0, 0, 0); lay->setSpacing(0);
+  auto* page = new QWidget(m_state->chrome.bottomTabs); page->setObjectName(QStringLiteral("ProgramOutputDock")); auto* lay = new QVBoxLayout(page); lay->setContentsMargins(0, 0, 0, 0); lay->setSpacing(0);
   const int barMinH = (std::max)(28, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 10);
   auto* bar = new QWidget(page); bar->setMinimumHeight(barMinH); auto* hb = new QHBoxLayout(bar); hb->setContentsMargins(6, 2, 6, 2); hb->setSpacing(6);
-  m_programLaunchCommandEdit = new QLineEdit(bar); m_programLaunchCommandEdit->setObjectName(QStringLiteral("programLaunchCommandEdit")); m_programLaunchCommandEdit->setReadOnly(true);
-  m_programLaunchCommandEdit->setToolTip(tr("Resolved MPI / debugger launch command for the current session"));
+  m_state->chrome.programLaunchCommandEdit = new QLineEdit(bar); m_state->chrome.programLaunchCommandEdit->setObjectName(QStringLiteral("programLaunchCommandEdit")); m_state->chrome.programLaunchCommandEdit->setReadOnly(true);
+  m_state->chrome.programLaunchCommandEdit->setToolTip(tr("Resolved MPI / debugger launch command for the current session"));
   auto* copyBtn = new QPushButton(tr("Copy Cmd"), bar); copyBtn->setObjectName(QStringLiteral("programOutputCopyCmdBtn")); copyBtn->setToolTip(tr("Copy launch command to clipboard"));
   auto* clearBtn = new QPushButton(tr("Clear"), bar); clearBtn->setObjectName(QStringLiteral("programOutputClearBtn")); clearBtn->setToolTip(tr("Clear program output log"));
-  m_programOutputRankFilter = new QComboBox(bar); m_programOutputRankFilter->addItem(QStringLiteral("All Ranks"), -1); m_programOutputRankFilter->setToolTip(tr("Filter program stdout/stderr by MPI rank"));
-  hb->addWidget(new QLabel(tr("CMD:"), bar)); hb->addWidget(m_programLaunchCommandEdit, 1); hb->addWidget(copyBtn); hb->addWidget(m_programOutputRankFilter); hb->addWidget(clearBtn);
-  m_programOutputView = new QPlainTextEdit(page); m_programOutputView->setObjectName(QStringLiteral("programOutputView")); m_programOutputView->setReadOnly(true);
+  m_state->chrome.programOutputRankFilter = new QComboBox(bar); m_state->chrome.programOutputRankFilter->addItem(QStringLiteral("All Ranks"), -1); m_state->chrome.programOutputRankFilter->setToolTip(tr("Filter program stdout/stderr by MPI rank"));
+  hb->addWidget(new QLabel(tr("CMD:"), bar)); hb->addWidget(m_state->chrome.programLaunchCommandEdit, 1); hb->addWidget(copyBtn); hb->addWidget(m_state->chrome.programOutputRankFilter); hb->addWidget(clearBtn);
+  m_state->chrome.programOutputView = new QPlainTextEdit(page); m_state->chrome.programOutputView->setObjectName(QStringLiteral("programOutputView")); m_state->chrome.programOutputView->setReadOnly(true);
   // Disable undo/redo and wrapping and coalesce burst inserts at 60 FPS so 8-rank stdout never jitters.
-  m_programOutputView->setUndoRedoEnabled(false); m_programOutputView->setMaximumBlockCount(10000); m_programOutputView->setWordWrapMode(QTextOption::NoWrap); m_programOutputView->setFont(gridlock::core::ThemeManager::codeFont());
-  m_programOutputFlushTimer = new QTimer(this); m_programOutputFlushTimer->setSingleShot(true); m_programOutputFlushTimer->setInterval(16);
-  connect(m_programOutputFlushTimer, &QTimer::timeout, this, &MainWindow::flushProgramOutputBatch);
-  connect(copyBtn, &QPushButton::clicked, this, [this]() { if (m_programLaunchCommandEdit) QApplication::clipboard()->setText(m_programLaunchCommandEdit->text()); });
-  connect(clearBtn, &QPushButton::clicked, this, [this]() { m_programOutputLines.clear(); m_pendingProgramOutputBatch.clear(); if (m_programOutputFlushTimer) m_programOutputFlushTimer->stop(); if (m_programOutputView) m_programOutputView->clear(); });
+  m_state->chrome.programOutputView->setUndoRedoEnabled(false); m_state->chrome.programOutputView->setMaximumBlockCount(10000); m_state->chrome.programOutputView->setWordWrapMode(QTextOption::NoWrap); m_state->chrome.programOutputView->setFont(gridlock::core::ThemeManager::codeFont());
+  m_state->chrome.programOutputFlushTimer = new QTimer(this); m_state->chrome.programOutputFlushTimer->setSingleShot(true); m_state->chrome.programOutputFlushTimer->setInterval(16);
+  connect(m_state->chrome.programOutputFlushTimer, &QTimer::timeout, this, &MainWindow::flushProgramOutputBatch);
+  connect(copyBtn, &QPushButton::clicked, this, [this]() { if (m_state->chrome.programLaunchCommandEdit) QApplication::clipboard()->setText(m_state->chrome.programLaunchCommandEdit->text()); });
+  connect(clearBtn, &QPushButton::clicked, this, [this]() { m_state->chrome.programOutputLines.clear(); m_state->chrome.pendingProgramOutputBatch.clear(); if (m_state->chrome.programOutputFlushTimer) m_state->chrome.programOutputFlushTimer->stop(); if (m_state->chrome.programOutputView) m_state->chrome.programOutputView->clear(); });
   // Rebuild filtered viewport in one pass while preserving user scroll position when scrolled up.
-  connect(m_programOutputRankFilter, &QComboBox::currentIndexChanged, this, [this]() {
-    if (!m_programOutputView || !m_programOutputRankFilter) return;
-    if (m_programOutputFlushTimer) m_programOutputFlushTimer->stop();
-    m_pendingProgramOutputBatch.clear(); QStringList match; const int w = m_programOutputRankFilter->currentData().toInt();
-    for (const auto& e : m_programOutputLines) if (w < 0 || e.first == w) match << e.second;
-    QScrollBar* sb = m_programOutputView->verticalScrollBar(); const int pv = sb ? sb->value() : 0; const bool stick = sb && (pv >= sb->maximum() - 8);
-    m_programOutputView->setUpdatesEnabled(false); m_programOutputView->setPlainText(match.join(QLatin1Char('\n')));
-    m_programOutputView->setUpdatesEnabled(true); if (sb) sb->setValue(stick ? sb->maximum() : pv);
+  connect(m_state->chrome.programOutputRankFilter, &QComboBox::currentIndexChanged, this, [this]() {
+    if (!m_state->chrome.programOutputView || !m_state->chrome.programOutputRankFilter) return;
+    if (m_state->chrome.programOutputFlushTimer) m_state->chrome.programOutputFlushTimer->stop();
+    m_state->chrome.pendingProgramOutputBatch.clear(); QStringList match; const int w = m_state->chrome.programOutputRankFilter->currentData().toInt();
+    for (const auto& e : m_state->chrome.programOutputLines) if (w < 0 || e.first == w) match << e.second;
+    QScrollBar* sb = m_state->chrome.programOutputView->verticalScrollBar(); const int pv = sb ? sb->value() : 0; const bool stick = sb && (pv >= sb->maximum() - 8);
+    m_state->chrome.programOutputView->setUpdatesEnabled(false); m_state->chrome.programOutputView->setPlainText(match.join(QLatin1Char('\n')));
+    m_state->chrome.programOutputView->setUpdatesEnabled(true); if (sb) sb->setValue(stick ? sb->maximum() : pv);
   });
-  lay->addWidget(bar); lay->addWidget(m_programOutputView, 1); return page;
+  lay->addWidget(bar); lay->addWidget(m_state->chrome.programOutputView, 1); return page;
 }
 
 /** @brief Clears buffered Program Output and populates the rank filter for a new launch. */
 void MainWindow::syncProgramOutputForLaunch(int rankCount) {
-  m_programOutputLines.clear(); m_pendingProgramOutputBatch.clear(); if (m_programOutputFlushTimer) m_programOutputFlushTimer->stop(); if (m_programOutputView) m_programOutputView->clear();
-  if (m_programLaunchCommandEdit && m_coordinator) m_programLaunchCommandEdit->setText(m_coordinator->lastLaunchCommandSummary());
-  if (!m_programOutputRankFilter) return;
-  m_programOutputRankFilter->blockSignals(true); m_programOutputRankFilter->clear(); m_programOutputRankFilter->addItem(QStringLiteral("All Ranks"), -1);
-  for (int r = 0; r < (std::max)(1, rankCount); ++r) { m_programOutputRankFilter->addItem(QStringLiteral("Rank %1").arg(r), r); } m_programOutputRankFilter->blockSignals(false);
-  m_programOutputRankFilter->setVisible(rankCount > 1);
+  m_state->chrome.programOutputLines.clear(); m_state->chrome.pendingProgramOutputBatch.clear(); if (m_state->chrome.programOutputFlushTimer) m_state->chrome.programOutputFlushTimer->stop(); if (m_state->chrome.programOutputView) m_state->chrome.programOutputView->clear();
+  if (m_state->chrome.programLaunchCommandEdit && m_state->debug.coordinator) m_state->chrome.programLaunchCommandEdit->setText(m_state->debug.coordinator->lastLaunchCommandSummary());
+  if (!m_state->chrome.programOutputRankFilter) return;
+  m_state->chrome.programOutputRankFilter->blockSignals(true); m_state->chrome.programOutputRankFilter->clear(); m_state->chrome.programOutputRankFilter->addItem(QStringLiteral("All Ranks"), -1);
+  for (int r = 0; r < (std::max)(1, rankCount); ++r) { m_state->chrome.programOutputRankFilter->addItem(QStringLiteral("Rank %1").arg(r), r); } m_state->chrome.programOutputRankFilter->blockSignals(false);
+  m_state->chrome.programOutputRankFilter->setVisible(rankCount > 1);
 }
 
 /** @brief Queues one or more cleaned rank stdout/stderr lines and arms the 16ms coalescing timer. */
 void MainWindow::appendProgramOutput(int rank, const QString& text, bool isError) {
   const QString sanitized = gridlock::core::utils::WorkspaceSecurityGuard::sanitizeProcessOutput(text);
-  const int filterRank = m_programOutputRankFilter ? m_programOutputRankFilter->currentData().toInt() : -1; bool queued = false;
+  const int filterRank = m_state->chrome.programOutputRankFilter ? m_state->chrome.programOutputRankFilter->currentData().toInt() : -1; bool queued = false;
   for (const QString& ln : sanitized.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
     const QString clean = ln.trimmed(); if (clean.isEmpty()) continue;
     const QString fmt = (rank < 0)
                             ? (clean.startsWith(QLatin1Char('[')) ? clean : QStringLiteral("[Diagnostics] %1").arg(clean))
                             : QStringLiteral("[Rank %1%2] %3").arg(rank).arg(isError ? QStringLiteral(" stderr") : QString()).arg(clean);
-    m_programOutputLines.append(std::make_pair(rank, fmt));
-    if (m_programOutputView && (filterRank < 0 || rank < 0 || filterRank == rank)) { m_pendingProgramOutputBatch.append(fmt); queued = true; }
+    m_state->chrome.programOutputLines.append(std::make_pair(rank, fmt));
+    if (m_state->chrome.programOutputView && (filterRank < 0 || rank < 0 || filterRank == rank)) { m_state->chrome.pendingProgramOutputBatch.append(fmt); queued = true; }
   }
   // Cap retained line history and start the single-shot 60 FPS flush timer once per burst.
-  if (m_programOutputLines.size() > 12000) m_programOutputLines.remove(0, m_programOutputLines.size() - 10000);
-  if (queued && m_programOutputFlushTimer && !m_programOutputFlushTimer->isActive()) m_programOutputFlushTimer->start();
+  if (m_state->chrome.programOutputLines.size() > 12000) m_state->chrome.programOutputLines.remove(0, m_state->chrome.programOutputLines.size() - 10000);
+  if (queued && m_state->chrome.programOutputFlushTimer && !m_state->chrome.programOutputFlushTimer->isActive()) m_state->chrome.programOutputFlushTimer->start();
 }
 
 /** @brief Flushes pending Program Output lines in a single cursor insert while preserving scroll position. */
 void MainWindow::flushProgramOutputBatch() {
-  if (m_programOutputFlushTimer) m_programOutputFlushTimer->stop();
-  if (!m_programOutputView || m_pendingProgramOutputBatch.isEmpty()) return;
-  QScrollBar* sb = m_programOutputView->verticalScrollBar(); const int pv = sb ? sb->value() : 0; const bool stick = sb && (pv >= sb->maximum() - 8);
-  const QString batch = m_pendingProgramOutputBatch.join(QLatin1Char('\n')); m_pendingProgramOutputBatch.clear();
+  if (m_state->chrome.programOutputFlushTimer) m_state->chrome.programOutputFlushTimer->stop();
+  if (!m_state->chrome.programOutputView || m_state->chrome.pendingProgramOutputBatch.isEmpty()) return;
+  QScrollBar* sb = m_state->chrome.programOutputView->verticalScrollBar(); const int pv = sb ? sb->value() : 0; const bool stick = sb && (pv >= sb->maximum() - 8);
+  const QString batch = m_state->chrome.pendingProgramOutputBatch.join(QLatin1Char('\n')); m_state->chrome.pendingProgramOutputBatch.clear();
   // Lock repaint during cursor insertion and keep scrolled-up viewport offsets pinned.
-  m_programOutputView->setUpdatesEnabled(false); QTextCursor cur(m_programOutputView->document()); cur.movePosition(QTextCursor::End);
-  cur.insertText(m_programOutputView->document()->isEmpty() ? batch : (QLatin1Char('\n') + batch));
-  m_programOutputView->setUpdatesEnabled(true); if (sb) sb->setValue(stick ? sb->maximum() : pv);
+  m_state->chrome.programOutputView->setUpdatesEnabled(false); QTextCursor cur(m_state->chrome.programOutputView->document()); cur.movePosition(QTextCursor::End);
+  cur.insertText(m_state->chrome.programOutputView->document()->isEmpty() ? batch : (QLatin1Char('\n') + batch));
+  m_state->chrome.programOutputView->setUpdatesEnabled(true); if (sb) sb->setValue(stick ? sb->maximum() : pv);
 }
 
 void MainWindow::setVulkanInstance([[maybe_unused]] QVulkanInstance *inst) {}

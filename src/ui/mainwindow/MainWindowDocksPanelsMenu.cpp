@@ -5,6 +5,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include "../../core/managers/ThemeManager.hpp"
 #include "../docks/TerminalDockWidget.hpp"
@@ -33,10 +34,10 @@ constexpr const char* kPanelGridActionProp = "gl_panel_grid_action";
 }  // namespace
 
 void MainWindow::syncViewMenuCheckStates() {
-  if (m_isShuttingDown || m_isClosing) return;
-  for (auto it = m_viewMenuCheckBindings.begin(); it != m_viewMenuCheckBindings.end();) {
+  if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
+  for (auto it = m_state->chrome.viewMenuCheckBindings.begin(); it != m_state->chrome.viewMenuCheckBindings.end();) {
     if (!it->action) {
-      it = m_viewMenuCheckBindings.erase(it);
+      it = m_state->chrome.viewMenuCheckBindings.erase(it);
       continue;
     }
     if (it->isChecked) {
@@ -46,16 +47,16 @@ void MainWindow::syncViewMenuCheckStates() {
     }
     ++it;
   }
-  if (auto* grid = qobject_cast<DocksAndPanelsGridWidget*>(m_docksAndPanelsGrid.data())) {
+  if (auto* grid = qobject_cast<DocksAndPanelsGridWidget*>(m_state->zen.docksAndPanelsGrid.data())) {
     grid->syncStatesAndTheme();
   }
-  if (m_toggleDisassemblySplitAction) {
-    const QSignalBlocker blocker(m_toggleDisassemblySplitAction);
-    m_toggleDisassemblySplitAction->setChecked(m_disassemblySplitPinned);
+  if (m_state->chrome.toggleDisassemblySplitAction) {
+    const QSignalBlocker blocker(m_state->chrome.toggleDisassemblySplitAction);
+    m_state->chrome.toggleDisassemblySplitAction->setChecked(m_state->zen.disassemblySplitPinned);
   }
-  if (m_zenModeAction) {
-    const QSignalBlocker blocker(m_zenModeAction);
-    m_zenModeAction->setChecked(m_zenModeActive);
+  if (m_state->chrome.zenModeAction) {
+    const QSignalBlocker blocker(m_state->chrome.zenModeAction);
+    m_state->chrome.zenModeAction->setChecked(m_state->zen.zenModeActive);
   }
 }
 
@@ -66,10 +67,10 @@ void MainWindow::registerDocksAndPanelsActions() {
       delete oldAct;
     }
   }
-  m_viewMenuCheckBindings.erase(
-      std::remove_if(m_viewMenuCheckBindings.begin(), m_viewMenuCheckBindings.end(),
+  m_state->chrome.viewMenuCheckBindings.erase(
+      std::remove_if(m_state->chrome.viewMenuCheckBindings.begin(), m_state->chrome.viewMenuCheckBindings.end(),
                      [](const ViewMenuCheckBinding& b) { return b.action.isNull(); }),
-      m_viewMenuCheckBindings.end());
+      m_state->chrome.viewMenuCheckBindings.end());
 
   const auto pal = gridlock::core::ThemeManager::activePalette();
   const QColor iconColor(pal.textHex);
@@ -92,7 +93,7 @@ void MainWindow::registerDocksAndPanelsActions() {
       if (onToggleFn) onToggleFn(checked);
       syncViewMenuCheckStates();
     });
-    m_viewMenuCheckBindings.append({QPointer<QAction>(act), std::move(isCheckedFn)});
+    m_state->chrome.viewMenuCheckBindings.append({QPointer<QAction>(act), std::move(isCheckedFn)});
   };
 
   auto registerDock = [&](int colIdx, const QString& dockObjName, const QString& label,
@@ -145,8 +146,8 @@ void MainWindow::registerDocksAndPanelsActions() {
         if (on) {
           setDisassemblySplitVisible(true);
         } else {
-          if (m_disassemblySplitPinned) setDisassemblySplitVisible(false);
-          if (m_editorViewMode != EditorViewMode::SourceOnly) setEditorViewMode(EditorViewMode::SourceOnly);
+          if (m_state->zen.disassemblySplitPinned) setDisassemblySplitVisible(false);
+          if (m_state->zen.editorViewMode != EditorViewMode::SourceOnly) setEditorViewMode(EditorViewMode::SourceOnly);
         }
       });
   registerDock(1, QStringLiteral("RegisterViewDock"), tr("Registers & SIMD"), "registers_simd",
@@ -183,8 +184,8 @@ void MainWindow::registerDocksAndPanelsActions() {
       tr("Show or hide the MPI Deadlock Analyzer & RMA Audit tab"),
       [this]() {
         return isBottomTabCurrentlyShown(QStringLiteral("MpiDiagnosticsWidget")) &&
-               (!m_mpiDiagnosticsWidget ||
-                m_mpiDiagnosticsWidget->activeSubView() == MpiDiagnosticsWidget::DiagnosticsSubView::DeadlockAnalyzer);
+               (!m_state->chrome.mpiDiagnosticsWidget ||
+                m_state->chrome.mpiDiagnosticsWidget->activeSubView() == MpiDiagnosticsWidget::DiagnosticsSubView::DeadlockAnalyzer);
       },
       [this](bool on) {
         if (on) {
@@ -198,8 +199,8 @@ void MainWindow::registerDocksAndPanelsActions() {
       2, QStringLiteral("actionPanelToggleMpiMessageQueue"), tr("MPI Message Queue"), "mpi_message_queue",
       tr("Show or hide the MPI Message Queue & Derived Datatype Preview"),
       [this]() {
-        return m_mpiDiagnosticsWidget && isBottomTabCurrentlyShown(QStringLiteral("MpiDiagnosticsWidget")) &&
-               m_mpiDiagnosticsWidget->activeSubView() == MpiDiagnosticsWidget::DiagnosticsSubView::MessageQueues;
+        return m_state->chrome.mpiDiagnosticsWidget && isBottomTabCurrentlyShown(QStringLiteral("MpiDiagnosticsWidget")) &&
+               m_state->chrome.mpiDiagnosticsWidget->activeSubView() == MpiDiagnosticsWidget::DiagnosticsSubView::MessageQueues;
       },
       [this](bool on) {
         if (on) {
@@ -213,8 +214,8 @@ void MainWindow::registerDocksAndPanelsActions() {
       2, QStringLiteral("actionPanelToggleCollectiveAlignment"), tr("Collective Alignment"), "collective_alignment",
       tr("Show or hide the MPI Collective Alignment Matrix & Semantic Validator"),
       [this]() {
-        return m_mpiDiagnosticsWidget && isBottomTabCurrentlyShown(QStringLiteral("MpiDiagnosticsWidget")) &&
-               m_mpiDiagnosticsWidget->activeSubView() == MpiDiagnosticsWidget::DiagnosticsSubView::CollectiveAlignment;
+        return m_state->chrome.mpiDiagnosticsWidget && isBottomTabCurrentlyShown(QStringLiteral("MpiDiagnosticsWidget")) &&
+               m_state->chrome.mpiDiagnosticsWidget->activeSubView() == MpiDiagnosticsWidget::DiagnosticsSubView::CollectiveAlignment;
       },
       [this](bool on) {
         if (on) {
@@ -334,14 +335,14 @@ void MainWindow::populateDocksAndPanelsGrid(DocksAndPanelsGridWidget* gridWidget
   gridWidget->setFooterActions(
       findChild<QAction*>(QStringLiteral("actionShowActiveSessionPanels"), Qt::FindDirectChildrenOnly),
       findChild<QAction*>(QStringLiteral("actionDocksResetDefaultLayout"), Qt::FindDirectChildrenOnly));
-  m_docksAndPanelsGrid = gridWidget;
+  m_state->zen.docksAndPanelsGrid = gridWidget;
   syncViewMenuCheckStates();
 }
 
 void MainWindow::refreshDockPanelMenuIcons() {
   const auto pal = gridlock::core::ThemeManager::activePalette();
   const QColor iconColor(pal.textHex);
-  if (auto* grid = qobject_cast<DocksAndPanelsGridWidget*>(m_docksAndPanelsGrid.data())) {
+  if (auto* grid = qobject_cast<DocksAndPanelsGridWidget*>(m_state->zen.docksAndPanelsGrid.data())) {
     grid->syncStatesAndTheme();
   }
   const QList<QDockWidget*> docks = findChildren<QDockWidget*>();

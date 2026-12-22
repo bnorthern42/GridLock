@@ -7,6 +7,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include <algorithm>
 
@@ -32,7 +33,7 @@ namespace gridlock::ui {
 
 /** @brief Populates View menu toolbar/split/dock toggle actions and clears legacy geometry keys. */
 void MainWindow::registerViewMenuToolbarAndDockActions() {
-  QMenu* viewMenu = m_viewMenu ? m_viewMenu : findChild<QMenu*>(QStringLiteral("menuView"));
+  QMenu* viewMenu = m_state->chrome.viewMenu ? m_state->chrome.viewMenu : findChild<QMenu*>(QStringLiteral("menuView"));
   if (!viewMenu && menuBar()) {
     for (QAction* action : menuBar()->actions()) {
       if (action->menu() && (action->menu()->objectName() == QLatin1String("menuView") ||
@@ -43,8 +44,8 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     }
   }
   if (viewMenu) {
-    m_viewMenu = viewMenu;
-    m_viewMenuCheckBindings.clear();
+    m_state->chrome.viewMenu = viewMenu;
+    m_state->chrome.viewMenuCheckBindings.clear();
     connect(viewMenu, &QMenu::aboutToShow, this, &MainWindow::syncViewMenuCheckStates, Qt::UniqueConnection);
     for (QAction* act : viewMenu->actions()) {
       if (act && act->objectName() != QLatin1String("actionCommandPalette")) {
@@ -83,8 +84,8 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
         addToolBarBreak(Qt::TopToolBarArea);
         navTb->setOrientation(Qt::Horizontal);
         addToolBar(Qt::TopToolBarArea, navTb);
-        navTb->setVisible(m_workspacePerspective == WorkspacePerspective::Binary ||
-                          (m_disassemblyView && !static_cast<QWidget*>(m_disassemblyView)->isHidden()));
+        navTb->setVisible(m_state->zen.workspacePerspective == WorkspacePerspective::Binary ||
+                          (m_state->chrome.disassemblyView && !static_cast<QWidget*>(m_state->chrome.disassemblyView)->isHidden()));
       }
       for (auto* tb : allTbs) {
         if (tb != mainTb && tb != navTb) {
@@ -104,28 +105,28 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
 
     viewMenu->addSeparator();
     auto* splitRightAct = viewMenu->addAction(tr("Split Editor &Right"), this, [this]() {
-      if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Horizontal);
+      if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->splitEditor(Qt::Horizontal);
     });
     splitRightAct->setObjectName(QStringLiteral("actionSplitEditorRight"));
     splitRightAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Backslash));
     auto* splitDownAct = viewMenu->addAction(tr("Split Editor &Down"), this, [this]() {
-      if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Vertical);
+      if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->splitEditor(Qt::Vertical);
     });
     splitDownAct->setObjectName(QStringLiteral("actionSplitEditorDown"));
     viewMenu->addAction(tr("Close &Split"), this, [this]() {
-      if (m_editorTabManager) m_editorTabManager->closeSplit();
+      if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->closeSplit();
     });
-    m_toggleDisassemblySplitAction = viewMenu->addAction(tr("Toggle Disassembl&y Split"), this, &MainWindow::toggleDisassemblySplit);
-    m_toggleDisassemblySplitAction->setObjectName(QStringLiteral("view.toggle_disassembly_split"));
-    m_toggleDisassemblySplitAction->setCheckable(true);
-    m_toggleDisassemblySplitAction->setChecked(m_disassemblySplitPinned);
-    m_toggleDisassemblySplitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_D));
-    m_zenModeAction = viewMenu->addAction(tr("&ZEN Editing Mode"), this, &MainWindow::toggleZenMode);
-    m_zenModeAction->setObjectName(QStringLiteral("view.toggle_zen_mode"));
-    m_zenModeAction->setCheckable(true);
-    m_zenModeAction->setChecked(m_zenModeActive);
-    m_zenModeAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Z));
-    m_zenModeAction->setToolTip(tr("Distraction-free full-viewport editing mode (Esc to restore)"));
+    m_state->chrome.toggleDisassemblySplitAction = viewMenu->addAction(tr("Toggle Disassembl&y Split"), this, &MainWindow::toggleDisassemblySplit);
+    m_state->chrome.toggleDisassemblySplitAction->setObjectName(QStringLiteral("view.toggle_disassembly_split"));
+    m_state->chrome.toggleDisassemblySplitAction->setCheckable(true);
+    m_state->chrome.toggleDisassemblySplitAction->setChecked(m_state->zen.disassemblySplitPinned);
+    m_state->chrome.toggleDisassemblySplitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_D));
+    m_state->chrome.zenModeAction = viewMenu->addAction(tr("&ZEN Editing Mode"), this, &MainWindow::toggleZenMode);
+    m_state->chrome.zenModeAction->setObjectName(QStringLiteral("view.toggle_zen_mode"));
+    m_state->chrome.zenModeAction->setCheckable(true);
+    m_state->chrome.zenModeAction->setChecked(m_state->zen.zenModeActive);
+    m_state->chrome.zenModeAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Z));
+    m_state->chrome.zenModeAction->setToolTip(tr("Distraction-free full-viewport editing mode (Esc to restore)"));
     auto* navBackAct = viewMenu->addAction(tr("Navigate &Back"), this, &MainWindow::navigateBack);
     navBackAct->setObjectName(QStringLiteral("actionNavigateBack"));
     navBackAct->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Left));
@@ -140,7 +141,7 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       QAction* a = viewMenu->addAction(text);
       a->setObjectName(obj);
       a->setCheckable(true);
-      a->setChecked(m_editorViewMode == mode);
+      a->setChecked(m_state->zen.editorViewMode == mode);
       if (!ks.isEmpty()) a->setShortcut(ks);
       vmGroup->addAction(a);
       connect(a, &QAction::triggered, this, [this, mode]() { setEditorViewMode(mode); });
@@ -161,9 +162,9 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     QAction* lensAct = viewMenu->addAction(tr("&Inline Rank Value Lenses"));
     lensAct->setObjectName(QStringLiteral("actionToggleInlineRankLenses"));
     lensAct->setCheckable(true);
-    lensAct->setChecked(m_inlineRankLensService.isEnabled());
+    lensAct->setChecked(m_state->debug.inlineRankLensService.isEnabled());
     connect(lensAct, &QAction::toggled, this, [this](bool on) {
-      m_inlineRankLensService.setEnabled(on);
+      m_state->debug.inlineRankLensService.setEnabled(on);
       refreshInlineRankLenses();
     });
 
@@ -193,8 +194,8 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
       s.setValue(QStringLiteral("editor.sticky_scroll"), on);
       s.sync();
-      if (m_editorTabManager) {
-        for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+      if (m_state->chrome.editorTabManager) {
+        for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) {
           if (sv && sv->editorViewport()) sv->editorViewport()->set_sticky_scroll_enabled(on);
         }
       } else if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
@@ -248,8 +249,8 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
 void MainWindow::syncVimModeAcrossWorkspace() {
   const bool vimEnabled = gridlock::core::ConfigManager::instance().vimModeEnabled();
   const bool emacsEnabled = !vimEnabled && gridlock::core::ConfigManager::instance().emacsModeEnabled();
-  if (m_editorTabManager) {
-    for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+  if (m_state->chrome.editorTabManager) {
+    for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) {
       if (!sv) continue;
       if (emacsEnabled) {
         sv->setEmacsModeEnabled(true);
@@ -262,11 +263,11 @@ void MainWindow::syncVimModeAcrossWorkspace() {
     }
   }
   updateVimStatusIndicator();
-  if (m_zenModeActive) syncZenStatusBarVisibility();
+  if (m_state->zen.zenModeActive) syncZenStatusBarVisibility();
 }
 
 void MainWindow::updateVimStatusIndicator() {
-  if (!m_statusVimModeLabel || !m_statusVimPendingLabel) return;
+  if (!m_state->chrome.statusVimModeLabel || !m_state->chrome.statusVimPendingLabel) return;
   SourceCodeView* sv = getSourceCodeView();
   const bool vimEnabled = (sv != nullptr) ? sv->isVimModeEnabled()
                                           : gridlock::core::ConfigManager::instance().vimModeEnabled();
@@ -274,8 +275,8 @@ void MainWindow::updateVimStatusIndicator() {
                             ((sv != nullptr) ? sv->isEmacsModeEnabled()
                                              : gridlock::core::ConfigManager::instance().emacsModeEnabled());
   if (!vimEnabled && !emacsEnabled) {
-    m_statusVimModeLabel->setVisible(false);
-    m_statusVimPendingLabel->setVisible(false);
+    m_state->chrome.statusVimModeLabel->setVisible(false);
+    m_state->chrome.statusVimPendingLabel->setVisible(false);
     return;
   }
 
@@ -317,18 +318,18 @@ void MainWindow::updateVimStatusIndicator() {
   if (gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(QColor(fg), QColor(bg)) < 4.5) {
     fg = pal.contrastTextFor(bg);
   }
-  m_statusVimModeLabel->setText(modeText);
-  m_statusVimModeLabel->setStyleSheet(
+  m_state->chrome.statusVimModeLabel->setText(modeText);
+  m_state->chrome.statusVimModeLabel->setStyleSheet(
       QStringLiteral("color: %1; background: %2; border: 1px solid %1; border-radius: 3px; "
                      "padding: 1px 8px; font-family: %3; font-size: %4pt; font-weight: 700; margin-right: 4px;")
           .arg(fg, bg, uiStack, uiPtStr));
-  m_statusVimModeLabel->setVisible(true);
+  m_state->chrome.statusVimModeLabel->setVisible(true);
 
-  m_statusVimPendingLabel->setText(pendingText);
-  m_statusVimPendingLabel->setStyleSheet(
+  m_state->chrome.statusVimPendingLabel->setText(pendingText);
+  m_state->chrome.statusVimPendingLabel->setStyleSheet(
       QStringLiteral("color: %1; font-family: %2; font-size: %3pt; font-weight: 700; padding: 1px 6px;")
           .arg(pal.textHex, uiStack, uiPtStr));
-  m_statusVimPendingLabel->setVisible(!pendingText.isEmpty());
+  m_state->chrome.statusVimPendingLabel->setVisible(!pendingText.isEmpty());
 }
 
 }  // namespace gridlock::ui

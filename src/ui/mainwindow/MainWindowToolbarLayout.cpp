@@ -9,6 +9,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -178,35 +179,35 @@ void MainWindow::refreshToolbarIcons() {
   const QSize execIconSz(spec.iconPx, spec.iconPx);
   const QColor fg(pal.textHex);
   const QColor disFg(pal.disabledTextHex);
-  const QColor runFg(m_runAction && !m_runAction->isEnabled() ? pal.disabledTextHex : pal.accentTextHex);
+  const QColor runFg(m_state->chrome.runAction && !m_state->chrome.runAction->isEnabled() ? pal.disabledTextHex : pal.accentTextHex);
   const QColor recFg(pal.errorHex);
   auto actFg = [&](const QAction* act) { return (act && !act->isEnabled()) ? disFg : fg; };
   auto faRole = [](QStringView kind, const QColor& col) {
     return gridlock::core::ThemeManager::iconForRole(kind, col);
   };
-  if (m_runAction) m_runAction->setIcon(faRole(m_debugSessionActive ? u"running" : u"run", runFg));
-  if (m_continueAction) m_continueAction->setIcon(faRole(u"continue", actFg(m_continueAction)));
-  if (m_stepOverAction) m_stepOverAction->setIcon(faRole(u"step_over", actFg(m_stepOverAction)));
-  if (m_stepIntoAction) m_stepIntoAction->setIcon(faRole(u"step_into", actFg(m_stepIntoAction)));
-  if (m_stepOutAction) m_stepOutAction->setIcon(faRole(u"step_out", actFg(m_stepOutAction)));
-  if (m_runToCursorAction) m_runToCursorAction->setIcon(faRole(u"run_to_cursor", actFg(m_runToCursorAction)));
-  if (m_pauseAction) m_pauseAction->setIcon(faRole(u"pause", actFg(m_pauseAction)));
-  if (m_pauseAllAction) m_pauseAllAction->setIcon(faRole(u"pause_all", actFg(m_pauseAllAction)));
-  if (m_stopAction) m_stopAction->setIcon(faRole(u"stop", actFg(m_stopAction)));
-  if (m_zenModeAction) m_zenModeAction->setIcon(faRole(u"zen_mode", actFg(m_zenModeAction)));
+  if (m_state->chrome.runAction) m_state->chrome.runAction->setIcon(faRole(m_state->debug.debugSessionActive ? u"running" : u"run", runFg));
+  if (m_state->chrome.continueAction) m_state->chrome.continueAction->setIcon(faRole(u"continue", actFg(m_state->chrome.continueAction)));
+  if (m_state->chrome.stepOverAction) m_state->chrome.stepOverAction->setIcon(faRole(u"step_over", actFg(m_state->chrome.stepOverAction)));
+  if (m_state->chrome.stepIntoAction) m_state->chrome.stepIntoAction->setIcon(faRole(u"step_into", actFg(m_state->chrome.stepIntoAction)));
+  if (m_state->chrome.stepOutAction) m_state->chrome.stepOutAction->setIcon(faRole(u"step_out", actFg(m_state->chrome.stepOutAction)));
+  if (m_state->chrome.runToCursorAction) m_state->chrome.runToCursorAction->setIcon(faRole(u"run_to_cursor", actFg(m_state->chrome.runToCursorAction)));
+  if (m_state->chrome.pauseAction) m_state->chrome.pauseAction->setIcon(faRole(u"pause", actFg(m_state->chrome.pauseAction)));
+  if (m_state->chrome.pauseAllAction) m_state->chrome.pauseAllAction->setIcon(faRole(u"pause_all", actFg(m_state->chrome.pauseAllAction)));
+  if (m_state->chrome.stopAction) m_state->chrome.stopAction->setIcon(faRole(u"stop", actFg(m_state->chrome.stopAction)));
+  if (m_state->chrome.zenModeAction) m_state->chrome.zenModeAction->setIcon(faRole(u"zen_mode", actFg(m_state->chrome.zenModeAction)));
   auto syncExecBtnIcon = [&](const QString& objName, QStringView iconKind, const QAction* srcAct) {
     if (auto* btn = findChild<QToolButton*>(objName)) {
       btn->setIcon(faRole(iconKind, actFg(srcAct)));
       btn->setIconSize(execIconSz);
     }
   };
-  syncExecBtnIcon(QStringLiteral("toolbarStepOverBtn"), u"step_over", m_stepOverAction);
-  syncExecBtnIcon(QStringLiteral("toolbarStepIntoBtn"), u"step_into", m_stepIntoAction);
-  syncExecBtnIcon(QStringLiteral("toolbarStepOutBtn"), u"step_out", m_stepOutAction);
-  syncExecBtnIcon(QStringLiteral("toolbarRunToCursorBtn"), u"run_to_cursor", m_runToCursorAction);
-  syncExecBtnIcon(QStringLiteral("toolbarPauseBtn"), u"pause", m_pauseAction);
-  syncExecBtnIcon(QStringLiteral("toolbarPauseAllRanksBtn"), u"pause_all", m_pauseAllAction);
-  syncExecBtnIcon(QStringLiteral("toolbarStopBtn"), u"stop", m_stopAction);
+  syncExecBtnIcon(QStringLiteral("toolbarStepOverBtn"), u"step_over", m_state->chrome.stepOverAction);
+  syncExecBtnIcon(QStringLiteral("toolbarStepIntoBtn"), u"step_into", m_state->chrome.stepIntoAction);
+  syncExecBtnIcon(QStringLiteral("toolbarStepOutBtn"), u"step_out", m_state->chrome.stepOutAction);
+  syncExecBtnIcon(QStringLiteral("toolbarRunToCursorBtn"), u"run_to_cursor", m_state->chrome.runToCursorAction);
+  syncExecBtnIcon(QStringLiteral("toolbarPauseBtn"), u"pause", m_state->chrome.pauseAction);
+  syncExecBtnIcon(QStringLiteral("toolbarPauseAllRanksBtn"), u"pause_all", m_state->chrome.pauseAllAction);
+  syncExecBtnIcon(QStringLiteral("toolbarStopBtn"), u"stop", m_state->chrome.stopAction);
   if (auto* recBtn = findChild<QPushButton*>(QStringLiteral("toolbarRecordHistoryBtn"))) {
     recBtn->setIcon(faRole(u"record", recBtn->isChecked() ? recFg : fg));
     recBtn->setIconSize(QSize(12, 12));
@@ -228,31 +229,31 @@ void MainWindow::refreshToolbarIcons() {
       "QToolButton { background: transparent; border: none; border-radius: 3px; padding: 0px; } "
       "QToolButton:hover { background: %1; } "
       "QToolButton:focus { border: 1.5px solid %2; outline: none; }").arg(pal.errorHex, pal.accentHex);
-  if (m_windowMinimizeBtn) {
-    m_windowMinimizeBtn->setText(QString());
-    m_windowMinimizeBtn->setIcon(faRole(u"win_minimize", fg));
-    m_windowMinimizeBtn->setIconSize(QSize(12, 12));
-    m_windowMinimizeBtn->setStyleSheet(winBtnStyle);
+  if (m_state->chrome.windowMinimizeBtn) {
+    m_state->chrome.windowMinimizeBtn->setText(QString());
+    m_state->chrome.windowMinimizeBtn->setIcon(faRole(u"win_minimize", fg));
+    m_state->chrome.windowMinimizeBtn->setIconSize(QSize(12, 12));
+    m_state->chrome.windowMinimizeBtn->setStyleSheet(winBtnStyle);
   }
-  if (m_windowMaximizeBtn) {
-    m_windowMaximizeBtn->setText(QString());
-    m_windowMaximizeBtn->setIcon(faRole(isMaximized() ? u"win_restore" : u"win_maximize", fg));
-    m_windowMaximizeBtn->setIconSize(QSize(12, 12));
-    m_windowMaximizeBtn->setStyleSheet(winBtnStyle);
+  if (m_state->chrome.windowMaximizeBtn) {
+    m_state->chrome.windowMaximizeBtn->setText(QString());
+    m_state->chrome.windowMaximizeBtn->setIcon(faRole(isMaximized() ? u"win_restore" : u"win_maximize", fg));
+    m_state->chrome.windowMaximizeBtn->setIconSize(QSize(12, 12));
+    m_state->chrome.windowMaximizeBtn->setStyleSheet(winBtnStyle);
   }
-  if (m_windowCloseBtn) {
+  if (m_state->chrome.windowCloseBtn) {
     const QColor closeHoverFg(pal.contrastTextFor(pal.errorHex));
-    m_windowCloseBtn->setProperty("gl_normal_fg", fg.name());
-    m_windowCloseBtn->setProperty("gl_hover_fg", closeHoverFg.name());
-    if (!m_windowCloseBtn->property("gl_hover_filter_installed").toBool()) {
-      m_windowCloseBtn->setProperty("gl_hover_filter_installed", true);
-      m_windowCloseBtn->installEventFilter(new WindowCloseHoverFilter(m_windowCloseBtn));
+    m_state->chrome.windowCloseBtn->setProperty("gl_normal_fg", fg.name());
+    m_state->chrome.windowCloseBtn->setProperty("gl_hover_fg", closeHoverFg.name());
+    if (!m_state->chrome.windowCloseBtn->property("gl_hover_filter_installed").toBool()) {
+      m_state->chrome.windowCloseBtn->setProperty("gl_hover_filter_installed", true);
+      m_state->chrome.windowCloseBtn->installEventFilter(new WindowCloseHoverFilter(m_state->chrome.windowCloseBtn));
     }
-    m_windowCloseBtn->setText(QString());
-    m_windowCloseBtn->setIcon(
-        faRole(u"win_close", m_windowCloseBtn->underMouse() ? closeHoverFg : fg));
-    m_windowCloseBtn->setIconSize(QSize(12, 12));
-    m_windowCloseBtn->setStyleSheet(closeBtnStyle);
+    m_state->chrome.windowCloseBtn->setText(QString());
+    m_state->chrome.windowCloseBtn->setIcon(
+        faRole(u"win_close", m_state->chrome.windowCloseBtn->underMouse() ? closeHoverFg : fg));
+    m_state->chrome.windowCloseBtn->setIconSize(QSize(12, 12));
+    m_state->chrome.windowCloseBtn->setStyleSheet(closeBtnStyle);
   }
 }
 
@@ -267,8 +268,8 @@ void MainWindow::applyExecutionToolbarStyle() {
   btnFont.setWeight(QFont::DemiBold);
   const QFontMetrics fm(btnFont);
 
-  if (m_continueAction) {
-    m_continueAction->setIconText(tr("Continue"));
+  if (m_state->chrome.continueAction) {
+    m_state->chrome.continueAction->setIconText(tr("Continue"));
   }
 
   auto configureExecBtn = [&](QToolButton* btn, Qt::ToolButtonStyle style, const QString& label, bool hasIcon) {
@@ -306,15 +307,15 @@ void MainWindow::applyExecutionToolbarStyle() {
   if (auto* buildBtn = findChild<QToolButton*>(QStringLiteral("toolbarBuildSplitBtn"))) {
     configureExecBtn(buildBtn, Qt::ToolButtonTextOnly, buildBtn->text(), false);
   }
-  if (m_runAction) {
-    if (auto* runBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_runAction))) {
+  if (m_state->chrome.runAction) {
+    if (auto* runBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_state->chrome.runAction))) {
       runBtn->setObjectName(QStringLiteral("toolbarRunTargetBtn"));
-      configureExecBtn(runBtn, Qt::ToolButtonTextBesideIcon, m_runAction->iconText(), true);
+      configureExecBtn(runBtn, Qt::ToolButtonTextBesideIcon, m_state->chrome.runAction->iconText(), true);
     }
   }
   const Qt::ToolButtonStyle stepStyle = spec.showLabels ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly;
-  if (m_continueAction) {
-    if (auto* contBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_continueAction))) {
+  if (m_state->chrome.continueAction) {
+    if (auto* contBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_state->chrome.continueAction))) {
       contBtn->setObjectName(QStringLiteral("toolbarContinueBtn"));
       configureExecBtn(contBtn, stepStyle, spec.showLabels ? tr("Continue") : QString(), true);
     }
@@ -353,15 +354,15 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   if (!toolbar) return;
   setProperty("gl_toolbar_rebuild_count", property("gl_toolbar_rebuild_count").toInt() + 1);
 
-  for (QAction* da : m_dynamicToolbarActions) {
+  for (QAction* da : m_state->chrome.dynamicToolbarActions) {
     toolbar->removeAction(da);
     delete da;
   }
-  m_dynamicToolbarActions.clear();
-  for (const QPointer<QWidget>& dw : m_dynamicToolbarWidgets) {
+  m_state->chrome.dynamicToolbarActions.clear();
+  for (const QPointer<QWidget>& dw : m_state->chrome.dynamicToolbarWidgets) {
     if (dw) delete dw.data();
   }
-  m_dynamicToolbarWidgets.clear();
+  m_state->chrome.dynamicToolbarWidgets.clear();
 
   for (QAction* act : toolbar->actions()) {
     toolbar->removeAction(act);
@@ -378,13 +379,13 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
       }
     }
   };
-  for (QAction* a : {m_targetSelectorAct, m_launchConfigSelectorAct, m_launchOptionsAct, m_rankCountAct,
-                     m_buildSplitAct, m_stepOverTbAct, m_stepIntoTbAct, m_stepOutTbAct, m_runToCursorTbAct, m_asmStepBadgeAct, m_executionScopeAction,
-                     m_pauseTbAct, m_pauseAllTbAct, m_stopTbAct, m_recordHistoryAct, m_stepBackTbAct,
-                     m_revContinueTbAct, m_navBackTbAct, m_navForwardTbAct, m_searchEverywhereAct, m_seekBarTbAct}) {
+  for (QAction* a : {m_state->chrome.targetSelectorAct, m_state->chrome.launchConfigSelectorAct, m_state->chrome.launchOptionsAct, m_state->chrome.rankCountAct,
+                     m_state->chrome.buildSplitAct, m_state->chrome.stepOverTbAct, m_state->chrome.stepIntoTbAct, m_state->chrome.stepOutTbAct, m_state->chrome.runToCursorTbAct, m_state->chrome.asmStepBadgeAct, m_state->chrome.executionScopeAction,
+                     m_state->chrome.pauseTbAct, m_state->chrome.pauseAllTbAct, m_state->chrome.stopTbAct, m_state->chrome.recordHistoryAct, m_state->chrome.stepBackTbAct,
+                     m_state->chrome.revContinueTbAct, m_state->chrome.navBackTbAct, m_state->chrome.navForwardTbAct, m_state->chrome.searchEverywhereAct, m_state->chrome.seekBarTbAct}) {
     hideWa(a);
   }
-  for (QAction* pa : m_perspActs) hideWa(pa);
+  for (QAction* pa : m_state->chrome.perspActs) hideWa(pa);
 
   auto showAndAddWa = [toolbar](QAction* a) {
     if (!a) return;
@@ -400,53 +401,53 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   };
 
   regSingle(QStringLiteral("target_selector"), [&](QToolBar* tb) {
-    showAndAddWa(m_targetSelectorAct);
+    showAndAddWa(m_state->chrome.targetSelectorAct);
     // Add the launch config selector action without forcing visibility; refreshLaunchConfigSelector()
     // reveals it only when the active workspace defines explicit named launch configurations.
-    if (m_launchConfigSelectorAct) tb->addAction(m_launchConfigSelectorAct);
+    if (m_state->chrome.launchConfigSelectorAct) tb->addAction(m_state->chrome.launchConfigSelectorAct);
   });
-  regSingle(QStringLiteral("config_menu"), [&](QToolBar*) { showAndAddWa(m_launchOptionsAct); });
-  regSingle(QStringLiteral("rank_spin"), [&](QToolBar*) { showAndAddWa(m_rankCountAct); });
-  regSingle(QStringLiteral("build"), [&](QToolBar*) { showAndAddWa(m_buildSplitAct); });
+  regSingle(QStringLiteral("config_menu"), [&](QToolBar*) { showAndAddWa(m_state->chrome.launchOptionsAct); });
+  regSingle(QStringLiteral("rank_spin"), [&](QToolBar*) { showAndAddWa(m_state->chrome.rankCountAct); });
+  regSingle(QStringLiteral("build"), [&](QToolBar*) { showAndAddWa(m_state->chrome.buildSplitAct); });
   regSingle(QStringLiteral("run"), [&](QToolBar* tb) {
-    if (m_runAction) tb->addAction(m_runAction);
+    if (m_state->chrome.runAction) tb->addAction(m_state->chrome.runAction);
   });
   regSingle(QStringLiteral("continue"), [&](QToolBar* tb) {
-    if (m_executionScopeAction) tb->addAction(m_executionScopeAction);
-    if (m_continueAction) tb->addAction(m_continueAction);
+    if (m_state->chrome.executionScopeAction) tb->addAction(m_state->chrome.executionScopeAction);
+    if (m_state->chrome.continueAction) tb->addAction(m_state->chrome.continueAction);
   });
-  regSingle(QStringLiteral("step_over"), [&](QToolBar*) { showAndAddWa(m_stepOverTbAct); });
-  regSingle(QStringLiteral("step_into"), [&](QToolBar*) { showAndAddWa(m_stepIntoTbAct); });
+  regSingle(QStringLiteral("step_over"), [&](QToolBar*) { showAndAddWa(m_state->chrome.stepOverTbAct); });
+  regSingle(QStringLiteral("step_into"), [&](QToolBar*) { showAndAddWa(m_state->chrome.stepIntoTbAct); });
   regSingle(QStringLiteral("step_out"), [&](QToolBar* tb) {
-    showAndAddWa(m_stepOutTbAct);
-    if (m_asmStepBadgeAct) tb->addAction(m_asmStepBadgeAct);
+    showAndAddWa(m_state->chrome.stepOutTbAct);
+    if (m_state->chrome.asmStepBadgeAct) tb->addAction(m_state->chrome.asmStepBadgeAct);
   });
-  regSingle(QStringLiteral("run_to_cursor"), [&](QToolBar*) { showAndAddWa(m_runToCursorTbAct); });
+  regSingle(QStringLiteral("run_to_cursor"), [&](QToolBar*) { showAndAddWa(m_state->chrome.runToCursorTbAct); });
   regSingle(QStringLiteral("pause"), [&](QToolBar* tb) {
-    showAndAddWa(m_pauseTbAct);
-    if (m_pauseAllTbAct) tb->addAction(m_pauseAllTbAct);
+    showAndAddWa(m_state->chrome.pauseTbAct);
+    if (m_state->chrome.pauseAllTbAct) tb->addAction(m_state->chrome.pauseAllTbAct);
   });
-  regSingle(QStringLiteral("stop"), [&](QToolBar*) { showAndAddWa(m_stopTbAct); });
+  regSingle(QStringLiteral("stop"), [&](QToolBar*) { showAndAddWa(m_state->chrome.stopTbAct); });
   regSingle(QStringLiteral("record"), [&](QToolBar* tb) {
-    showAndAddWa(m_recordHistoryAct);
-    if (m_stepBackTbAct) tb->addAction(m_stepBackTbAct);
-    if (m_revContinueTbAct) tb->addAction(m_revContinueTbAct);
+    showAndAddWa(m_state->chrome.recordHistoryAct);
+    if (m_state->chrome.stepBackTbAct) tb->addAction(m_state->chrome.stepBackTbAct);
+    if (m_state->chrome.revContinueTbAct) tb->addAction(m_state->chrome.revContinueTbAct);
   });
   regSingle(QStringLiteral("address_nav"), [&](QToolBar* tb) {
-    if (m_navBackTbAct) tb->addAction(m_navBackTbAct);
-    if (m_navForwardTbAct) tb->addAction(m_navForwardTbAct);
-    if (m_seekBarTbAct) tb->addAction(m_seekBarTbAct);
+    if (m_state->chrome.navBackTbAct) tb->addAction(m_state->chrome.navBackTbAct);
+    if (m_state->chrome.navForwardTbAct) tb->addAction(m_state->chrome.navForwardTbAct);
+    if (m_state->chrome.seekBarTbAct) tb->addAction(m_state->chrome.seekBarTbAct);
     hasAddressNavInLayout = true;
   });
-  regSingle(QStringLiteral("search_everywhere"), [&](QToolBar*) { showAndAddWa(m_searchEverywhereAct); });
+  regSingle(QStringLiteral("search_everywhere"), [&](QToolBar*) { showAndAddWa(m_state->chrome.searchEverywhereAct); });
   regSingle(QStringLiteral("perspectives"), [&](QToolBar*) {
-    for (QAction* pa : m_perspActs) showAndAddWa(pa);
+    for (QAction* pa : m_state->chrome.perspActs) showAndAddWa(pa);
   });
   regSingle(QStringLiteral("open_workspace"), [&](QToolBar* tb) {
     if (auto* openWsAct = findChild<QAction*>(QStringLiteral("file.open_workspace"))) tb->addAction(openWsAct);
   });
 
-  if (m_toolsPluginsMenu) {
+  if (m_state->chrome.toolsPluginsMenu) {
     auto registerMenuPluginActions = [&](const auto& self, QMenu* menu) -> void {
       if (!menu) return;
       for (QAction* act : menu->actions()) {
@@ -468,7 +469,7 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
         }
       }
     };
-    registerMenuPluginActions(registerMenuPluginActions, m_toolsPluginsMenu);
+    registerMenuPluginActions(registerMenuPluginActions, m_state->chrome.toolsPluginsMenu);
   }
 
   const QStringList effective =
@@ -477,21 +478,21 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   for (int i = 0; i < effective.size(); ++i) {
     const QString tok = canonicalToolbarItemId(effective.at(i));
     if (tok == QStringLiteral("separator")) {
-      m_dynamicToolbarActions.append(toolbar->addSeparator());
+      m_state->chrome.dynamicToolbarActions.append(toolbar->addSeparator());
     } else if (tok == QStringLiteral("spacer")) {
       auto* sp = new QWidget(toolbar);
       sp->setObjectName(QStringLiteral("toolbarFixedSpacer"));
       sp->setFixedSize(24, 26);
       sp->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
       sp->setStyleSheet(QStringLiteral("background: transparent; border: none;"));
-      m_dynamicToolbarActions.append(toolbar->addWidget(sp));
+      m_state->chrome.dynamicToolbarActions.append(toolbar->addWidget(sp));
       sp->show();
-      m_dynamicToolbarWidgets.append(sp);
+      m_state->chrome.dynamicToolbarWidgets.append(sp);
     } else if (tok == QStringLiteral("flex_spacer")) {
       bool hasVisibleControlAfter = false;
       for (int j = i + 1; j < effective.size(); ++j) {
         const QString nxt = canonicalToolbarItemId(effective.at(j));
-        if (registry.contains(nxt) && (nxt != QStringLiteral("perspectives") || !m_perspActs.isEmpty())) {
+        if (registry.contains(nxt) && (nxt != QStringLiteral("perspectives") || !m_state->chrome.perspActs.isEmpty())) {
           hasVisibleControlAfter = true;
           break;
         }
@@ -501,9 +502,9 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
         sp->setObjectName(QStringLiteral("toolbarFlexSpacer"));
         sp->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         sp->setStyleSheet(QStringLiteral("background: transparent; border: none;"));
-        m_dynamicToolbarActions.append(toolbar->addWidget(sp));
+        m_state->chrome.dynamicToolbarActions.append(toolbar->addWidget(sp));
         sp->show();
-        m_dynamicToolbarWidgets.append(sp);
+        m_state->chrome.dynamicToolbarWidgets.append(sp);
       }
     } else if (registry.contains(tok)) {
       const auto& entry = registry[tok];
@@ -519,11 +520,11 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
     tbLay->activate();
   }
 
-  if (auto* runBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_runAction))) {
+  if (auto* runBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_state->chrome.runAction))) {
     runBtn->setObjectName(QStringLiteral("toolbarRunTargetBtn"));
     runBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   }
-  if (auto* contBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_continueAction))) {
+  if (auto* contBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_state->chrome.continueAction))) {
     contBtn->setObjectName(QStringLiteral("toolbarContinueBtn"));
   }
   const int tbFixedH = (std::max)(26, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 10);
@@ -541,8 +542,8 @@ void MainWindow::rebuildToolbarFromLayout(const QStringList& layout) {
   syncExecutionScopeUi();
   applyExecutionToolbarStyle();
   const bool isBin = hasAddressNavInLayout &&
-                     (m_workspacePerspective == WorkspacePerspective::Binary);
-  for (QAction* binAct : {m_navBackTbAct, m_navForwardTbAct, m_seekBarTbAct}) {
+                     (m_state->zen.workspacePerspective == WorkspacePerspective::Binary);
+  for (QAction* binAct : {m_state->chrome.navBackTbAct, m_state->chrome.navForwardTbAct, m_state->chrome.seekBarTbAct}) {
     if (!binAct) continue;
     binAct->setVisible(isBin);
     if (auto* wa = qobject_cast<QWidgetAction*>(binAct); wa && wa->defaultWidget()) {

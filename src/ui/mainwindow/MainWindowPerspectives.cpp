@@ -8,6 +8,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/utils/WorkspaceGitBranchProbe.hpp"
 
@@ -108,13 +109,13 @@ void MainWindow::setWorkspacePerspective(const QString& perspective) {
 }
 
 void MainWindow::recordCurrentSplitRatio() {
-  if (m_editorViewMode != EditorViewMode::SplitSourceAsm && !m_disassemblySplitPinned) return;
+  if (m_state->zen.editorViewMode != EditorViewMode::SplitSourceAsm && !m_state->zen.disassemblySplitPinned) return;
   auto* sp = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
-  if (!sp || !m_editorTabManager || !m_disassemblyView) return;
-  if (m_editorTabManager->isHidden() || m_disassemblyView->isHidden()) return;
+  if (!sp || !m_state->chrome.editorTabManager || !m_state->chrome.disassemblyView) return;
+  if (m_state->chrome.editorTabManager->isHidden() || m_state->chrome.disassemblyView->isHidden()) return;
   const QList<int> sz = sp->sizes();
   if (sz.size() == 2 && sz[0] > 40 && sz[1] > 40) {
-    m_savedSplitSourceRatio =
+    m_state->zen.savedSplitSourceRatio =
         std::clamp(static_cast<double>(sz[0]) / static_cast<double>(sz[0] + sz[1]), 0.15, 0.85);
   }
 }
@@ -126,9 +127,9 @@ void MainWindow::syncViewModeControls() {
     b->setChecked(on);
     b->blockSignals(prev);
   };
-  setBtn(m_perspSourceBtn, m_workspacePerspective == WorkspacePerspective::Source);
-  setBtn(m_perspDebugBtn, m_workspacePerspective == WorkspacePerspective::Debug);
-  setBtn(m_perspBinaryBtn, m_workspacePerspective == WorkspacePerspective::Binary);
+  setBtn(m_state->chrome.perspSourceBtn, m_state->zen.workspacePerspective == WorkspacePerspective::Source);
+  setBtn(m_state->chrome.perspDebugBtn, m_state->zen.workspacePerspective == WorkspacePerspective::Debug);
+  setBtn(m_state->chrome.perspBinaryBtn, m_state->zen.workspacePerspective == WorkspacePerspective::Binary);
 
   auto setAct = [this](const QString& obj, bool on) {
     if (auto* a = findChild<QAction*>(obj)) {
@@ -137,45 +138,45 @@ void MainWindow::syncViewModeControls() {
       a->blockSignals(prev);
     }
   };
-  setAct(QStringLiteral("actionViewModeSource"), m_editorViewMode == EditorViewMode::SourceOnly);
-  setAct(QStringLiteral("actionViewModeSplit"), m_editorViewMode == EditorViewMode::SplitSourceAsm);
-  setAct(QStringLiteral("actionViewModeAsmCfg"), m_editorViewMode == EditorViewMode::AsmCfgOnly);
-  setAct(QStringLiteral("actionViewModeDecompiler"), m_editorViewMode == EditorViewMode::DecompilerOnly);
-  setAct(QStringLiteral("actionViewModeBinary"), m_editorViewMode == EditorViewMode::BinaryHex);
+  setAct(QStringLiteral("actionViewModeSource"), m_state->zen.editorViewMode == EditorViewMode::SourceOnly);
+  setAct(QStringLiteral("actionViewModeSplit"), m_state->zen.editorViewMode == EditorViewMode::SplitSourceAsm);
+  setAct(QStringLiteral("actionViewModeAsmCfg"), m_state->zen.editorViewMode == EditorViewMode::AsmCfgOnly);
+  setAct(QStringLiteral("actionViewModeDecompiler"), m_state->zen.editorViewMode == EditorViewMode::DecompilerOnly);
+  setAct(QStringLiteral("actionViewModeBinary"), m_state->zen.editorViewMode == EditorViewMode::BinaryHex);
 }
 
 void MainWindow::setEditorViewMode(EditorViewMode mode) {
-  m_preAutoAsmViewMode.reset();
+  m_state->zen.preAutoAsmViewMode.reset();
   applyEditorViewModeInternal(mode, false);
 }
 
 void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveAutoAsmBackup) {
-  if (m_zenModeActive && mode != EditorViewMode::SourceOnly) {
+  if (m_state->zen.zenModeActive && mode != EditorViewMode::SourceOnly) {
     // Keep pure SourceOnly layout while ZEN Editing Mode is active;
     // update the saved view mode so exiting ZEN restores the requested layout.
-    m_zenSavedEditorViewMode = mode;
+    m_state->zen.zenSavedEditorViewMode = mode;
     return;
   }
-  if (!preserveAutoAsmBackup) m_preAutoAsmViewMode.reset();
+  if (!preserveAutoAsmBackup) m_state->zen.preAutoAsmViewMode.reset();
   recordCurrentSplitRatio();
 
   auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
   auto* navTb = findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"));
   auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
-  m_editorViewMode = mode;
+  m_state->zen.editorViewMode = mode;
 
   if (mode == EditorViewMode::SourceOnly) {
-    m_disassemblySplitPinned = false;
-    m_disassemblySplitOrientationOverride.reset();
-    if (m_toggleDisassemblySplitAction) {
-      const bool prev = m_toggleDisassemblySplitAction->blockSignals(true);
-      m_toggleDisassemblySplitAction->setChecked(false);
-      m_toggleDisassemblySplitAction->blockSignals(prev);
+    m_state->zen.disassemblySplitPinned = false;
+    m_state->zen.disassemblySplitOrientationOverride.reset();
+    if (m_state->chrome.toggleDisassemblySplitAction) {
+      const bool prev = m_state->chrome.toggleDisassemblySplitAction->blockSignals(true);
+      m_state->chrome.toggleDisassemblySplitAction->setChecked(false);
+      m_state->chrome.toggleDisassemblySplitAction->blockSignals(prev);
     }
     setWorkspacePerspective(WorkspacePerspective::Source);
-    if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
-    if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(0); m_disassemblyView->hide(); }
-    if (m_disassemblyPlaceholder) { m_disassemblyPlaceholder->setMinimumWidth(0); m_disassemblyPlaceholder->hide(); }
+    if (m_state->chrome.editorTabManager) { m_state->chrome.editorTabManager->setMinimumWidth(120); m_state->chrome.editorTabManager->setVisible(true); }
+    if (m_state->chrome.disassemblyView) { m_state->chrome.disassemblyView->setMinimumWidth(0); m_state->chrome.disassemblyView->hide(); }
+    if (m_state->zen.disassemblyPlaceholder) { m_state->zen.disassemblyPlaceholder->setMinimumWidth(0); m_state->zen.disassemblyPlaceholder->hide(); }
     if (masterSplitter) {
       masterSplitter->setOrientation(Qt::Horizontal);
       masterSplitter->setSizes({(std::max)(masterSplitter->width(), 800), 0});
@@ -186,7 +187,7 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
   }
 
   if (mode == EditorViewMode::SplitSourceAsm) {
-    m_disassemblySplitPinned = false;
+    m_state->zen.disassemblySplitPinned = false;
     setWorkspacePerspective(WorkspacePerspective::Debug, /*forceCodeMode=*/true);
     syncViewModeControls();
     syncViewMenuCheckStates();
@@ -194,8 +195,8 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
   }
 
   // Binary-only modes: AsmCfgOnly, DecompilerOnly, BinaryHex
-  m_disassemblySplitPinned = false;
-  m_workspacePerspective = WorkspacePerspective::Binary;
+  m_state->zen.disassemblySplitPinned = false;
+  m_state->zen.workspacePerspective = WorkspacePerspective::Binary;
   ensureTwoZoneRightDocks(false);
   auto* varsDock = findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
   auto* regsDock = findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"));
@@ -226,7 +227,7 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
       if (auto* wa = qobject_cast<QWidgetAction*>(a); wa && wa->defaultWidget()) wa->defaultWidget()->setVisible(onToolbar);
     }
   }
-  if (m_editorTabManager) m_editorTabManager->hide();
+  if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->hide();
   if (DisassemblyView* dv = ensureDisassemblyView()) {
     dv->setMinimumWidth(120);
     dv->setVisible(true);
@@ -247,36 +248,36 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
 }
 
 void MainWindow::autoSurfaceAssemblyInspectionDocks() {
-  if (m_customLayoutLocked) return;
+  if (m_state->zen.customLayoutLocked) return;
   if (auto* regsDock = findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"))) {
     if (!isDockFloating(regsDock)) regsDock->setVisible(true);
     regsDock->raise();
   }
   if (RegisterView* rv = ensureRegisterView()) {
-    if (m_elfInspector && m_elfInspector->isValid() &&
+    if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid() &&
         rv->detectedArchitecture() == core::hpc::CpuArch::Unknown) {
-      rv->setTargetElfMachine(m_elfInspector->elfMachine());
+      rv->setTargetElfMachine(m_state->debug.elfInspector->elfMachine());
     }
     rv->expandPrimaryCpuGroups();
   }
   if (MemView* mv = ensureMemView()) {
     activateBottomTab(mv);
-    if (!m_initialAsmMemSyncDone && !mv->hasPinnedWatchAddress()) {
+    if (!m_state->zen.initialAsmMemSyncDone && !mv->hasPinnedWatchAddress()) {
       bool spOk = false;
-      const uint64_t spVal = m_registerView ? m_registerView->stackPointerValue(&spOk) : 0ULL;
-      core::hpc::CpuArch arch = m_registerView ? m_registerView->effectiveArchitecture()
+      const uint64_t spVal = m_state->chrome.registerView ? m_state->chrome.registerView->stackPointerValue(&spOk) : 0ULL;
+      core::hpc::CpuArch arch = m_state->chrome.registerView ? m_state->chrome.registerView->effectiveArchitecture()
                                                : core::hpc::CpuArch::Unknown;
-      if (arch == core::hpc::CpuArch::Unknown && m_elfInspector && m_elfInspector->isValid()) {
-        arch = core::hpc::RegisterCatalog::architectureFromElfMachine(m_elfInspector->elfMachine());
+      if (arch == core::hpc::CpuArch::Unknown && m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+        arch = core::hpc::RegisterCatalog::architectureFromElfMachine(m_state->debug.elfInspector->elfMachine());
       }
       const QString spExpr = core::hpc::RegisterCatalog::stackPointerRegisterName(arch);
       if (spOk && spVal != 0ULL) {
         if (mv->syncStackPointerIfUnpinned(spVal, spExpr)) {
-          m_initialAsmMemSyncDone = true;
+          m_state->zen.initialAsmMemSyncDone = true;
         }
-      } else if (m_debugSessionActive) {
+      } else if (m_state->debug.debugSessionActive) {
         if (mv->syncStackPointerIfUnpinned(0ULL, spExpr)) {
-          m_initialAsmMemSyncDone = true;
+          m_state->zen.initialAsmMemSyncDone = true;
         }
       }
     }
@@ -285,29 +286,29 @@ void MainWindow::autoSurfaceAssemblyInspectionDocks() {
 
 void MainWindow::handleStoppedFrameViewMode(bool asmStep, int rankId, uint64_t pcVal, const QString& funcName) {
   if (asmStep) {
-    if (m_customLayoutLocked) return;
-    if (!m_preAutoAsmViewMode.has_value()) {
-      m_preAutoAsmViewMode = m_editorViewMode;
+    if (m_state->zen.customLayoutLocked) return;
+    if (!m_state->zen.preAutoAsmViewMode.has_value()) {
+      m_state->zen.preAutoAsmViewMode = m_state->zen.editorViewMode;
     }
-    if (m_stepModeController.isAssemblySourceFrame()) {
-      if (m_editorViewMode == EditorViewMode::SourceOnly) {
+    if (m_state->debug.stepModeController.isAssemblySourceFrame()) {
+      if (m_state->zen.editorViewMode == EditorViewMode::SourceOnly) {
         applyEditorViewModeInternal(EditorViewMode::SplitSourceAsm, true);
       }
-    } else if (m_editorViewMode == EditorViewMode::SourceOnly && !m_disassemblySplitPinned) {
+    } else if (m_state->zen.editorViewMode == EditorViewMode::SourceOnly && !m_state->zen.disassemblySplitPinned) {
       applyEditorViewModeInternal(EditorViewMode::AsmCfgOnly, true);
     }
     if (pcVal != 0ULL) focusDisassemblyFallbackForStop(rankId, pcVal, funcName);
     autoSurfaceAssemblyInspectionDocks();
-  } else if (m_preAutoAsmViewMode.has_value() && !m_customLayoutLocked) {
-    const EditorViewMode saved = *m_preAutoAsmViewMode;
-    m_preAutoAsmViewMode.reset();
+  } else if (m_state->zen.preAutoAsmViewMode.has_value() && !m_state->zen.customLayoutLocked) {
+    const EditorViewMode saved = *m_state->zen.preAutoAsmViewMode;
+    m_state->zen.preAutoAsmViewMode.reset();
     applyEditorViewModeInternal(saved, false);
   }
 }
 
 /** @brief Switches workstation between Source, Debug, Binary, and MPI without force-redocking floating panels. */
 void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool forceCodeMode) {
-  if (m_zenModeActive) return;
+  if (m_state->zen.zenModeActive) return;
   recordCurrentSplitRatio();
   auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
   auto* mainVertSplitter = findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
@@ -318,24 +319,24 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
   auto* symbolsDock = findChild<QDockWidget*>(QStringLiteral("SymbolsDock"));
   auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
   auto* bpDock = findChild<QDockWidget*>(QStringLiteral("BreakpointsDock"));
-  if (m_disassemblyView) m_disassemblyView->setMinimumWidth(120);
+  if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->setMinimumWidth(120);
 
-  const bool wasBin = (m_workspacePerspective == WorkspacePerspective::Binary);
-  const bool perspChanged = (m_workspacePerspective != perspective);
-  m_workspacePerspective = perspective;
+  const bool wasBin = (m_state->zen.workspacePerspective == WorkspacePerspective::Binary);
+  const bool perspChanged = (m_state->zen.workspacePerspective != perspective);
+  m_state->zen.workspacePerspective = perspective;
   if (perspChanged) markSessionDirty();
   ensureTwoZoneRightDocks(false);
 
-  if (m_projectExplorerWidget) {
-    m_projectExplorerWidget->setBinaryTabsVisible(false);
-    if (QWidget* hdr = m_projectExplorerWidget->titleBarWidget()) {
+  if (m_state->chrome.projectExplorerWidget) {
+    m_state->chrome.projectExplorerWidget->setBinaryTabsVisible(false);
+    if (QWidget* hdr = m_state->chrome.projectExplorerWidget->titleBarWidget()) {
       if (auto* titleLbl = hdr->findChild<QLabel*>()) {
         titleLbl->setText(QStringLiteral("PROJECT / FILES"));
       }
     }
   }
 
-  const bool hideIdleRight = (m_workspacePerspective == WorkspacePerspective::Source && !m_debugSessionActive);
+  const bool hideIdleRight = (m_state->zen.workspacePerspective == WorkspacePerspective::Source && !m_state->debug.debugSessionActive);
   for (QDockWidget* d : {varsDock, regsDock, watchDock, symbolsDock, cstackDock, bpDock}) {
     if (d && !isDockFloating(d)) d->setVisible(!hideIdleRight);
   }
@@ -350,7 +351,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
 
   const bool wideViewport = (width() >= 1600);
   const bool showDis =
-      m_disassemblySplitPinned ||
+      m_state->zen.disassemblySplitPinned ||
       (perspective == WorkspacePerspective::Binary) ||
       (perspective == WorkspacePerspective::Debug && (forceCodeMode || wideViewport)) ||
       forceCodeMode;
@@ -372,30 +373,30 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
     const QList<int> cur = mainVertSplitter->sizes();
     if (cur.size() < 2 || cur[0] <= 0 || cur[1] <= 0) {
       mainVertSplitter->setSizes({600, 260});
-      m_bottomConsoleMaximized = false;
+      m_state->zen.bottomConsoleMaximized = false;
     }
   };
   switch (perspective) {
     case WorkspacePerspective::Binary:
-      if (m_disassemblySplitPinned) {
-        m_editorViewMode = EditorViewMode::SplitSourceAsm;
+      if (m_state->zen.disassemblySplitPinned) {
+        m_state->zen.editorViewMode = EditorViewMode::SplitSourceAsm;
         syncDisassemblySplitLayout();
       } else {
-        m_editorViewMode = EditorViewMode::BinaryHex;
-        if (m_editorTabManager) m_editorTabManager->setVisible(false);
+        m_state->zen.editorViewMode = EditorViewMode::BinaryHex;
+        if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->setVisible(false);
         if (DisassemblyView* dv = ensureDisassemblyView()) { dv->setMinimumWidth(120); dv->setVisible(true); dv->setSplitGraphDecompilerMode(true); }
         if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({0, (std::max)(width() - 360, 640)}); }
         if (MemView* mv = ensureMemView()) activateBottomTab(mv);
       }
       break;
     case WorkspacePerspective::Debug:
-      if (m_disassemblySplitPinned) {
-        m_editorViewMode = EditorViewMode::SplitSourceAsm;
+      if (m_state->zen.disassemblySplitPinned) {
+        m_state->zen.editorViewMode = EditorViewMode::SplitSourceAsm;
         syncDisassemblySplitLayout();
       } else {
-        m_editorViewMode = showDis ? EditorViewMode::SplitSourceAsm : EditorViewMode::SourceOnly;
-        if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
-        DisassemblyView* dv = showDis ? ensureDisassemblyView() : m_disassemblyView;
+        m_state->zen.editorViewMode = showDis ? EditorViewMode::SplitSourceAsm : EditorViewMode::SourceOnly;
+        if (m_state->chrome.editorTabManager) { m_state->chrome.editorTabManager->setMinimumWidth(120); m_state->chrome.editorTabManager->setVisible(true); }
+        DisassemblyView* dv = showDis ? ensureDisassemblyView() : m_state->chrome.disassemblyView;
         if (dv) {
           dv->setMinimumWidth(showDis ? 120 : 0);
           dv->setVisible(showDis);
@@ -407,7 +408,7 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
         if (masterSplitter) {
           masterSplitter->setOrientation(Qt::Horizontal);
           const int total = (std::max)(masterSplitter->width(), (std::max)(800, width() - 340));
-          const int leftW = (std::max)(140, static_cast<int>(std::round(total * m_savedSplitSourceRatio)));
+          const int leftW = (std::max)(140, static_cast<int>(std::round(total * m_state->zen.savedSplitSourceRatio)));
           const int rightW = (std::max)(140, total - leftW);
           masterSplitter->setSizes(showDis ? QList<int>{leftW, rightW} : QList<int>{total, 0});
         }
@@ -415,14 +416,14 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
       ensureMainVertInitialized();
       break;
     case WorkspacePerspective::Source:
-      if (m_disassemblySplitPinned) {
-        m_editorViewMode = EditorViewMode::SplitSourceAsm;
+      if (m_state->zen.disassemblySplitPinned) {
+        m_state->zen.editorViewMode = EditorViewMode::SplitSourceAsm;
         syncDisassemblySplitLayout();
       } else {
-        m_editorViewMode = EditorViewMode::SourceOnly;
-        if (m_editorTabManager) { m_editorTabManager->setMinimumWidth(120); m_editorTabManager->setVisible(true); }
-        if (m_disassemblyView) { m_disassemblyView->setMinimumWidth(0); m_disassemblyView->setVisible(false); }
-        if (m_disassemblyPlaceholder) { m_disassemblyPlaceholder->setMinimumWidth(0); m_disassemblyPlaceholder->setVisible(false); }
+        m_state->zen.editorViewMode = EditorViewMode::SourceOnly;
+        if (m_state->chrome.editorTabManager) { m_state->chrome.editorTabManager->setMinimumWidth(120); m_state->chrome.editorTabManager->setVisible(true); }
+        if (m_state->chrome.disassemblyView) { m_state->chrome.disassemblyView->setMinimumWidth(0); m_state->chrome.disassemblyView->setVisible(false); }
+        if (m_state->zen.disassemblyPlaceholder) { m_state->zen.disassemblyPlaceholder->setMinimumWidth(0); m_state->zen.disassemblyPlaceholder->setVisible(false); }
         if (masterSplitter) { masterSplitter->setOrientation(Qt::Horizontal); masterSplitter->setSizes({(std::max)(masterSplitter->width(), 1020), 0}); }
       }
       ensureMainVertInitialized();
@@ -431,12 +432,12 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
 
   syncViewModeControls();
   syncRankCountChrome();
-  syncDisassemblyDecompilerVisibility((perspective == WorkspacePerspective::Binary && !m_disassemblySplitPinned) || wasBin);
+  syncDisassemblyDecompilerVisibility((perspective == WorkspacePerspective::Binary && !m_state->zen.disassemblySplitPinned) || wasBin);
   syncDockHeaderVisibility();
   syncViewMenuCheckStates();
 
-  if (showDis && m_disassemblyView && !m_disassemblyView->isHidden()) {
-    if (const auto it = m_latestStates.find(m_focusedRank); it != m_latestStates.end()) {
+  if (showDis && m_state->chrome.disassemblyView && !m_state->chrome.disassemblyView->isHidden()) {
+    if (const auto it = m_state->debug.latestStates.find(m_state->debug.focusedRank); it != m_state->debug.latestStates.end()) {
       const RankState& focusedState = it->second;
       if (!focusedState.isRunning()) {
         const QString pcToken = focusedState.registers.value(16).section(QLatin1Char(' '), 0, 0).trimmed();
@@ -444,18 +445,18 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
         const uint64_t pcVal =
             pcToken.mid(pcToken.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&pcOk, 16);
         if (pcOk && pcVal != 0ULL) {
-          if (m_disassemblyView->toPlainText().trimmed().isEmpty() || m_disassemblyView->lineForAddress(pcVal) < 0) {
-            if (m_elfInspector && m_elfInspector->isValid()) {
-              const QString disasm = m_elfInspector->disassembleRange(pcVal, 512, focusedState.currentFunction);
-              if (!disasm.isEmpty() && m_disassemblyView->toPlainText() != disasm) {
-                m_disassemblyView->updateDisassembly(disasm, m_elfInspector->lastDecodedInstructions());
+          if (m_state->chrome.disassemblyView->toPlainText().trimmed().isEmpty() || m_state->chrome.disassemblyView->lineForAddress(pcVal) < 0) {
+            if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+              const QString disasm = m_state->debug.elfInspector->disassembleRange(pcVal, 512, focusedState.currentFunction);
+              if (!disasm.isEmpty() && m_state->chrome.disassemblyView->toPlainText() != disasm) {
+                m_state->chrome.disassemblyView->updateDisassembly(disasm, m_state->debug.elfInspector->lastDecodedInstructions());
               }
             } else if (!focusedState.disassemblyText.isEmpty()) {
-              m_disassemblyView->updateDisassembly(focusedState.disassemblyText);
+              m_state->chrome.disassemblyView->updateDisassembly(focusedState.disassemblyText);
             }
           }
-          m_disassemblyView->setCurrentAddress(pcVal);
-          m_disassemblyView->setActiveSteppingRank(m_focusedRank, pcVal);
+          m_state->chrome.disassemblyView->setCurrentAddress(pcVal);
+          m_state->chrome.disassemblyView->setActiveSteppingRank(m_state->debug.focusedRank, pcVal);
         }
       }
     }
@@ -466,9 +467,9 @@ void MainWindow::setWorkspacePerspective(WorkspacePerspective perspective, bool 
 void MainWindow::toggleMaximizeBottomConsole() {
   auto* mainVertSplitter = findChild<QSplitter*>(QStringLiteral("MainVerticalSplitter"));
   if (!mainVertSplitter) return;
-  m_bottomConsoleMaximized = !m_bottomConsoleMaximized;
+  m_state->zen.bottomConsoleMaximized = !m_state->zen.bottomConsoleMaximized;
   const int totalH = (std::max)(mainVertSplitter->height(), 760);
-  mainVertSplitter->setSizes(m_bottomConsoleMaximized ? QList<int>{totalH * 32 / 100, totalH * 68 / 100}
+  mainVertSplitter->setSizes(m_state->zen.bottomConsoleMaximized ? QList<int>{totalH * 32 / 100, totalH * 68 / 100}
                                                       : QList<int>{600, 260});
 }
 
@@ -484,70 +485,70 @@ void MainWindow::applyTypographySettings(const QString& uiFamily, int uiSize,
 
   gridlock::core::managers::ThemeManager::instance().applyThemeAndFonts();
   propagateThemeToAllWidgets();
-  if (m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
-  if (m_disassemblyView) m_disassemblyView->reloadStyle();
-  if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
-  if (m_symbolsDockWidget) m_symbolsDockWidget->reloadStyle();
+  if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->rehighlightAllTabs();
+  if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->reloadStyle();
+  if (m_state->chrome.projectExplorerWidget) m_state->chrome.projectExplorerWidget->reloadStyle();
+  if (m_state->chrome.symbolsDockWidget) m_state->chrome.symbolsDockWidget->reloadStyle();
 }
 
 /** @brief Updates the status bar telemetry banner with active rank, PC, and status. */
 void MainWindow::updateStatusTelemetry(const QString& pcOrSeek, const QString& targetState) {
-  if (!pcOrSeek.isEmpty()) m_currentSeekOrPc = pcOrSeek;
-  if (!targetState.isEmpty()) m_currentTargetState = targetState;
-  if (m_statusTelemetryLabel) {
+  if (!pcOrSeek.isEmpty()) m_state->debug.currentSeekOrPc = pcOrSeek;
+  if (!targetState.isEmpty()) m_state->debug.currentTargetState = targetState;
+  if (m_state->chrome.statusTelemetryLabel) {
     QString fullText;
-    if (m_debugSessionActive) {
+    if (m_state->debug.debugSessionActive) {
       const int rank = activeSteppingRank();
       const QString role = (rank == 0) ? QStringLiteral("COORDINATOR") : QStringLiteral("WORKER");
       fullText = QStringLiteral("ARCH: x86_64 | [STEPPING: RANK %1] | RANK %1 [%2] | sym.main @ %3 | STATUS: %4")
-                     .arg(rank).arg(role).arg(m_currentSeekOrPc).arg(m_currentTargetState);
+                     .arg(rank).arg(role).arg(m_state->debug.currentSeekOrPc).arg(m_state->debug.currentTargetState);
     } else {
       fullText = QStringLiteral("ARCH: x86_64 | MPI RANK: %1 | PC/SEEK: %2 | STATUS: %3")
-                     .arg(m_focusedRank).arg(m_currentSeekOrPc).arg(m_currentTargetState);
+                     .arg(m_state->debug.focusedRank).arg(m_state->debug.currentSeekOrPc).arg(m_state->debug.currentTargetState);
     }
-    m_statusTelemetryLabel->setText(fullText);
-    m_statusTelemetryLabel->setToolTip(fullText);
-    m_statusTelemetryLabel->setProperty(
+    m_state->chrome.statusTelemetryLabel->setText(fullText);
+    m_state->chrome.statusTelemetryLabel->setToolTip(fullText);
+    m_state->chrome.statusTelemetryLabel->setProperty(
         "gl_elided_text",
-        m_statusTelemetryLabel->fontMetrics().elidedText(
-            fullText, Qt::ElideRight, (std::max)(0, m_statusTelemetryLabel->contentsRect().width())));
+        m_state->chrome.statusTelemetryLabel->fontMetrics().elidedText(
+            fullText, Qt::ElideRight, (std::max)(0, m_state->chrome.statusTelemetryLabel->contentsRect().width())));
   }
 }
 
 void MainWindow::updateGitBranchStatusBadge(const QString& branchDisplay, bool inGitRepo) {
-  if (!m_statusGitBranchLabel) return;
-  const QString badgeText = m_gitBranchProbe ? m_gitBranchProbe->currentStatusBadgeText()
+  if (!m_state->chrome.statusGitBranchLabel) return;
+  const QString badgeText = m_state->chrome.gitBranchProbe ? m_state->chrome.gitBranchProbe->currentStatusBadgeText()
                                              : (branchDisplay.trimmed().isEmpty()
                                                     ? QString()
                                                     : QStringLiteral("GIT: %1").arg(branchDisplay.trimmed()));
   if (!inGitRepo || badgeText.isEmpty()) {
-    m_statusGitBranchLabel->clear();
-    m_statusGitBranchLabel->setVisible(false);
+    m_state->chrome.statusGitBranchLabel->clear();
+    m_state->chrome.statusGitBranchLabel->setVisible(false);
     return;
   }
-  m_statusGitBranchLabel->setText(badgeText);
-  m_statusGitBranchLabel->setToolTip(tr("Active workspace VCS: %1").arg(badgeText));
-  m_statusGitBranchLabel->setVisible(true);
+  m_state->chrome.statusGitBranchLabel->setText(badgeText);
+  m_state->chrome.statusGitBranchLabel->setToolTip(tr("Active workspace VCS: %1").arg(badgeText));
+  m_state->chrome.statusGitBranchLabel->setVisible(true);
 }
 
 void MainWindow::syncVcsStatusConfig() {
-  if (!m_gitBranchProbe) return;
+  if (!m_state->chrome.gitBranchProbe) return;
   const auto& cfg = gridlock::core::ConfigManager::instance();
-  m_gitBranchProbe->setVcsExecutablePath(cfg.vcsExecutablePath());
-  m_gitBranchProbe->setEnabled(cfg.showVcsStatusBadge());
+  m_state->chrome.gitBranchProbe->setVcsExecutablePath(cfg.vcsExecutablePath());
+  m_state->chrome.gitBranchProbe->setEnabled(cfg.showVcsStatusBadge());
 }
 
 /** @brief Synchronizes ServerRackDock and multi-rank selector visibility for single vs multi-rank runs. */
 void MainWindow::syncRankCountChrome(int rankCount) {
-  const int liveCoordRanks = (m_coordinator && m_coordinator->processCount() > 0) ? m_coordinator->processCount() : 0;
-  const int trackedRanks = static_cast<int>(m_latestStates.size());
+  const int liveCoordRanks = (m_state->debug.coordinator && m_state->debug.coordinator->processCount() > 0) ? m_state->debug.coordinator->processCount() : 0;
+  const int trackedRanks = static_cast<int>(m_state->debug.latestStates.size());
   const int ranks = (rankCount > 0) ? rankCount
-                    : (((m_debugSessionActive || m_remoteAttachSession) && (liveCoordRanks > 0 || trackedRanks > 0))
+                    : (((m_state->debug.debugSessionActive || m_state->debug.remoteAttachSession) && (liveCoordRanks > 0 || trackedRanks > 0))
                            ? (std::max)(liveCoordRanks, trackedRanks)
-                           : (m_rankCountSpin ? m_rankCountSpin->value() : 1));
+                           : (m_state->chrome.rankCountSpin ? m_state->chrome.rankCountSpin->value() : 1));
   const bool multi = (ranks > 1);
-  const bool showMpiChrome = multi || m_remoteAttachSession;
-  const bool hideRight = (m_workspacePerspective == WorkspacePerspective::Source && !m_debugSessionActive && !m_remoteAttachSession);
+  const bool showMpiChrome = multi || m_state->debug.remoteAttachSession;
+  const bool hideRight = (m_state->zen.workspacePerspective == WorkspacePerspective::Source && !m_state->debug.debugSessionActive && !m_state->debug.remoteAttachSession);
   auto* varsDock = findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
   auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
   auto* rackDock = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
@@ -567,12 +568,12 @@ void MainWindow::syncRankCountChrome(int rankCount) {
                             QStringLiteral("evaluatorRankCombo"), QStringLiteral("memProfileRankCombo")}) {
     if (QWidget* w = findChild<QWidget*>(id)) w->setVisible(showMpiChrome);
   }
-  if (m_programOutputRankFilter) m_programOutputRankFilter->setVisible(showMpiChrome);
-  const bool active = m_debugSessionActive || (m_coordinator && m_coordinator->processCount() > 0);
-  const bool showTbMulti = (active && multi) || (multi && m_workspacePerspective == WorkspacePerspective::Debug);
-  if (m_executionScopeAction) m_executionScopeAction->setVisible(showTbMulti);
+  if (m_state->chrome.programOutputRankFilter) m_state->chrome.programOutputRankFilter->setVisible(showMpiChrome);
+  const bool active = m_state->debug.debugSessionActive || (m_state->debug.coordinator && m_state->debug.coordinator->processCount() > 0);
+  const bool showTbMulti = (active && multi) || (multi && m_state->zen.workspacePerspective == WorkspacePerspective::Debug);
+  if (m_state->chrome.executionScopeAction) m_state->chrome.executionScopeAction->setVisible(showTbMulti);
   if (auto* paTbAct = findChild<QAction*>(QStringLiteral("actionToolbarPauseAllRanks"))) paTbAct->setVisible(showTbMulti);
-  if (m_expressionEvaluatorWidget) m_expressionEvaluatorWidget->setAvailableRankCount(ranks);
+  if (m_state->chrome.expressionEvaluatorWidget) m_state->chrome.expressionEvaluatorWidget->setAvailableRankCount(ranks);
   syncDockHeaderVisibility();
 }
 

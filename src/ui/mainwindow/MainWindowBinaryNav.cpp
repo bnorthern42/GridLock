@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -37,25 +38,25 @@ namespace gridlock::ui {
  * @return True if target resolved and views updated.
  */
 bool MainWindow::seekToAddressOrExpression(const QString& expr) {
-    if (m_inSeek) return false;
+    if (m_state->debug.inSeek) return false;
     struct ReentrancyGuard {
         bool& flag;
         ~ReentrancyGuard() { flag = false; }
-    } guard{m_inSeek};
-    m_inSeek = true;
+    } guard{m_state->debug.inSeek};
+    m_state->debug.inSeek = true;
 
     const QString cleaned = expr.trimmed();
     if (cleaned.isEmpty()) return false;
 
     // Check exact symbol/string table lookups BEFORE coercing bare hex-letter tokens (e.g., "add", "dead").
     // Release m_inSeek prior to delegating so symbolAddressSelected -> seekToAddressOrExpression("0x...") succeeds.
-    if (!cleaned.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) && (m_symbolsDockWidget || m_projectExplorerWidget)) {
-        m_inSeek = false;
-        if (m_symbolsDockWidget && m_symbolsDockWidget->activateSymbol(cleaned)) return true;
-        if (m_symbolsDockWidget && m_symbolsDockWidget->activateString(cleaned)) return true;
-        if (m_projectExplorerWidget && m_projectExplorerWidget->activateSymbol(cleaned)) return true;
-        if (m_projectExplorerWidget && m_projectExplorerWidget->activateString(cleaned)) return true;
-        m_inSeek = true;
+    if (!cleaned.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) && (m_state->chrome.symbolsDockWidget || m_state->chrome.projectExplorerWidget)) {
+        m_state->debug.inSeek = false;
+        if (m_state->chrome.symbolsDockWidget && m_state->chrome.symbolsDockWidget->activateSymbol(cleaned)) return true;
+        if (m_state->chrome.symbolsDockWidget && m_state->chrome.symbolsDockWidget->activateString(cleaned)) return true;
+        if (m_state->chrome.projectExplorerWidget && m_state->chrome.projectExplorerWidget->activateSymbol(cleaned)) return true;
+        if (m_state->chrome.projectExplorerWidget && m_state->chrome.projectExplorerWidget->activateString(cleaned)) return true;
+        m_state->debug.inSeek = true;
     }
 
     // Auto-prefix hexadecimal values missing the "0x" notation.
@@ -73,98 +74,98 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
     if (hexPart.startsWith("0x", Qt::CaseInsensitive)) hexPart = hexPart.mid(2);
     const uint64_t parsedAddr = hexPart.toULongLong(&hexOk, 16);
 
-    if (m_seekBar && m_seekBar->text() != normalized) m_seekBar->setText(normalized);
+    if (m_state->chrome.seekBar && m_state->chrome.seekBar->text() != normalized) m_state->chrome.seekBar->setText(normalized);
 
     updateStatusTelemetry(normalized);
     refreshStatusBarMemoryTelemetry();
 
-    if (m_addressNavBar && hexOk && parsedAddr != 0ULL) {
-        m_addressNavBar->setProperty("currentAddress", QVariant::fromValue<qulonglong>(parsedAddr));
-        m_addressNavBar->update();
+    if (m_state->chrome.addressNavBar && hexOk && parsedAddr != 0ULL) {
+        m_state->chrome.addressNavBar->setProperty("currentAddress", QVariant::fromValue<qulonglong>(parsedAddr));
+        m_state->chrome.addressNavBar->update();
     }
 
     // Synchronize Hexdump memory viewport.
-    if (m_memView) {
+    if (m_state->chrome.memView) {
         if (hexOk && parsedAddr != 0ULL) {
             QByteArray rawBytes;
-            if (m_elfInspector && m_elfInspector->isValid()) rawBytes = m_elfInspector->readVirtualMemory(parsedAddr, 256);
-            if (rawBytes.isEmpty() && m_previewFixtureOnly) rawBytes = synthesizeMemoryWindow(parsedAddr, 256);
-            if (rawBytes.isEmpty() && !m_debugSessionActive && !m_previewFixtureOnly) m_memView->clear();
-            const bool blocked = m_memView->blockSignals(true);
-            m_memView->seekToAddress(parsedAddr);
-            m_memView->blockSignals(blocked);
+            if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) rawBytes = m_state->debug.elfInspector->readVirtualMemory(parsedAddr, 256);
+            if (rawBytes.isEmpty() && m_state->debug.previewFixtureOnly) rawBytes = synthesizeMemoryWindow(parsedAddr, 256);
+            if (rawBytes.isEmpty() && !m_state->debug.debugSessionActive && !m_state->debug.previewFixtureOnly) m_state->chrome.memView->clear();
+            const bool blocked = m_state->chrome.memView->blockSignals(true);
+            m_state->chrome.memView->seekToAddress(parsedAddr);
+            m_state->chrome.memView->blockSignals(blocked);
             if (!rawBytes.isEmpty()) {
-                m_memView->setMemoryData(normalized, rawBytes);
-                if (!m_previewFixtureOnly && !m_debugSessionActive && m_elfInspector && m_elfInspector->isValid()) {
-                    m_memView->setSourceModeLabel(QStringLiteral("STATIC ELF (READ-ONLY)"));
+                m_state->chrome.memView->setMemoryData(normalized, rawBytes);
+                if (!m_state->debug.previewFixtureOnly && !m_state->debug.debugSessionActive && m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+                    m_state->chrome.memView->setSourceModeLabel(QStringLiteral("STATIC ELF (READ-ONLY)"));
                 }
             }
         }
-        if (auto* addrEdit = m_memView->findChild<QLineEdit*>()) addrEdit->setText(normalized);
-        if (m_coordinator && m_currentTargetState != QStringLiteral("IDLE")) {
-            m_coordinator->readMemory(m_focusedRank, normalized, 256);
+        if (auto* addrEdit = m_state->chrome.memView->findChild<QLineEdit*>()) addrEdit->setText(normalized);
+        if (m_state->debug.coordinator && m_state->debug.currentTargetState != QStringLiteral("IDLE")) {
+            m_state->debug.coordinator->readMemory(m_state->debug.focusedRank, normalized, 256);
         }
     }
 
     // Synchronize Disassembly and Decompiler graph/linear viewports (deferring heavy CFG/decompiler layout when hidden).
-    if (m_disassemblyView) {
+    if (m_state->chrome.disassemblyView) {
         if (hexOk && parsedAddr != 0ULL) {
-            const bool disasmVisible = !m_disassemblyView->isHidden() || m_forceDecompilerFallback ||
-                                       m_workspacePerspective == WorkspacePerspective::Binary;
-            if (m_elfInspector && m_elfInspector->isValid() &&
-                (m_disassemblyView->toPlainText().isEmpty() || m_disassemblyView->lineForAddress(parsedAddr) < 0)) {
-                const QString disasm = m_elfInspector->disassembleRange(parsedAddr, disasmVisible ? 512 : 128);
-                if (!disasm.isEmpty() && m_disassemblyView->toPlainText() != disasm) {
-                    m_disassemblyView->updateDisassembly(disasm, m_elfInspector->lastDecodedInstructions());
+            const bool disasmVisible = !m_state->chrome.disassemblyView->isHidden() || m_state->debug.forceDecompilerFallback ||
+                                       m_state->zen.workspacePerspective == WorkspacePerspective::Binary;
+            if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid() &&
+                (m_state->chrome.disassemblyView->toPlainText().isEmpty() || m_state->chrome.disassemblyView->lineForAddress(parsedAddr) < 0)) {
+                const QString disasm = m_state->debug.elfInspector->disassembleRange(parsedAddr, disasmVisible ? 512 : 128);
+                if (!disasm.isEmpty() && m_state->chrome.disassemblyView->toPlainText() != disasm) {
+                    m_state->chrome.disassemblyView->updateDisassembly(disasm, m_state->debug.elfInspector->lastDecodedInstructions());
                 }
             }
             const bool hasSourceMapping =
                 ((parsedAddr >= 0x00401120ULL && parsedAddr <= 0x004011ffULL) ||
-                 m_dwarfAddressToLine.contains(parsedAddr) || m_dynamicAddressToLine.contains(parsedAddr) ||
-                 (m_elfInspector && m_elfInspector->isValid() &&
-                  m_elfInspector->addressToSourceLocation(parsedAddr).isValid())) &&
-                !m_forceDecompilerFallback;
-            m_disassemblyView->seekToAddress(parsedAddr);
+                 m_state->debug.dwarfAddressToLine.contains(parsedAddr) || m_state->debug.dynamicAddressToLine.contains(parsedAddr) ||
+                 (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid() &&
+                  m_state->debug.elfInspector->addressToSourceLocation(parsedAddr).isValid())) &&
+                !m_state->debug.forceDecompilerFallback;
+            m_state->chrome.disassemblyView->seekToAddress(parsedAddr);
             const bool sourceEditorOpen =
-                m_editorTabManager && !m_editorTabManager->isHidden() && m_editorTabManager->count() > 0 &&
-                (m_workspacePerspective != WorkspacePerspective::Binary || m_disassemblySplitPinned);
+                m_state->chrome.editorTabManager && !m_state->chrome.editorTabManager->isHidden() && m_state->chrome.editorTabManager->count() > 0 &&
+                (m_state->zen.workspacePerspective != WorkspacePerspective::Binary || m_state->zen.disassemblySplitPinned);
             const bool allowDecompiler =
                 !sourceEditorOpen || gridlock::core::ConfigManager::instance().showDecompilerWithSource() ||
-                m_forceDecompilerFallback;
+                m_state->debug.forceDecompilerFallback;
             if (!hasSourceMapping) {
-                m_showingDecompilerFallback = true;
+                m_state->debug.showingDecompilerFallback = true;
                 if (disasmVisible) {
-                    if (allowDecompiler) m_disassemblyView->setSplitGraphDecompilerMode(true);
-                    else m_disassemblyView->setDecompilerPaneVisible(false, DisassemblyView::DecompilerModePolicy::PreserveMode);
+                    if (allowDecompiler) m_state->chrome.disassemblyView->setSplitGraphDecompilerMode(true);
+                    else m_state->chrome.disassemblyView->setDecompilerPaneVisible(false, DisassemblyView::DecompilerModePolicy::PreserveMode);
                 }
-            } else if (m_showingDecompilerFallback) {
-                m_showingDecompilerFallback = false;
+            } else if (m_state->debug.showingDecompilerFallback) {
+                m_state->debug.showingDecompilerFallback = false;
                 if (disasmVisible) {
-                    m_disassemblyView->setSplitGraphDecompilerMode(false);
-                    m_disassemblyView->setGraphMode(false);
+                    m_state->chrome.disassemblyView->setSplitGraphDecompilerMode(false);
+                    m_state->chrome.disassemblyView->setGraphMode(false);
                 }
-            } else if (disasmVisible && !allowDecompiler && m_disassemblyView->isDecompilerVisible()) {
+            } else if (disasmVisible && !allowDecompiler && m_state->chrome.disassemblyView->isDecompilerVisible()) {
                 syncDisassemblyDecompilerVisibility(false);
             }
-        } else if (!m_disassemblyView->toPlainText().isEmpty()) {
-            if (QTextDocument* doc = m_disassemblyView->document()) {
+        } else if (!m_state->chrome.disassemblyView->toPlainText().isEmpty()) {
+            if (QTextDocument* doc = m_state->chrome.disassemblyView->document()) {
                 QTextCursor found = doc->find(normalized);
                 if (!found.isNull()) {
-                    m_disassemblyView->setTextCursor(found);
-                    m_disassemblyView->centerCursor();
+                    m_state->chrome.disassemblyView->setTextCursor(found);
+                    m_state->chrome.disassemblyView->centerCursor();
                 }
             }
         }
     }
 
     // Push address to navigation history stack if not navigating history.
-    if (!m_isNavigatingHistory) {
-        if (m_seekHistoryIndex >= 0 && m_seekHistoryIndex + 1 < m_seekHistory.size()) {
-            m_seekHistory.resize(m_seekHistoryIndex + 1);
+    if (!m_state->debug.isNavigatingHistory) {
+        if (m_state->debug.seekHistoryIndex >= 0 && m_state->debug.seekHistoryIndex + 1 < m_state->debug.seekHistory.size()) {
+            m_state->debug.seekHistory.resize(m_state->debug.seekHistoryIndex + 1);
         }
-        if (m_seekHistory.isEmpty() || m_seekHistory.last().compare(normalized, Qt::CaseInsensitive) != 0) {
-            m_seekHistory.append(normalized);
-            m_seekHistoryIndex = m_seekHistory.size() - 1;
+        if (m_state->debug.seekHistory.isEmpty() || m_state->debug.seekHistory.last().compare(normalized, Qt::CaseInsensitive) != 0) {
+            m_state->debug.seekHistory.append(normalized);
+            m_state->debug.seekHistoryIndex = m_state->debug.seekHistory.size() - 1;
         }
         updateNavigationButtons();
     }
@@ -174,22 +175,22 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
 
 /** @brief Toggles forced split CFG + decompiler fallback mode in DisassemblyView. */
 void MainWindow::enableDecompilerFallback(bool enabled) {
-    m_forceDecompilerFallback = enabled;
-    m_showingDecompilerFallback = enabled;
+    m_state->debug.forceDecompilerFallback = enabled;
+    m_state->debug.showingDecompilerFallback = enabled;
     if (enabled) (void)ensureDisassemblyView();
-    if (m_disassemblyView) m_disassemblyView->setSplitGraphDecompilerMode(enabled);
+    if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->setSplitGraphDecompilerMode(enabled);
 }
 
 /** @brief Resolves effective MasterHorizontalSplitter orientation respecting editor splits and window width. */
 Qt::Orientation MainWindow::effectiveDisassemblySplitOrientation() const {
-    if (m_disassemblySplitOrientationOverride.has_value()) {
-        return *m_disassemblySplitOrientationOverride;
+    if (m_state->zen.disassemblySplitOrientationOverride.has_value()) {
+        return *m_state->zen.disassemblySplitOrientationOverride;
     }
-    if (m_editorTabManager && m_editorTabManager->isSplitActive()) {
-        if (m_editorTabManager->splitOrientation() == Qt::Horizontal && width() < 1320) {
+    if (m_state->chrome.editorTabManager && m_state->chrome.editorTabManager->isSplitActive()) {
+        if (m_state->chrome.editorTabManager->splitOrientation() == Qt::Horizontal && width() < 1320) {
             return Qt::Vertical;
         }
-        if (m_editorTabManager->splitOrientation() == Qt::Vertical) {
+        if (m_state->chrome.editorTabManager->splitOrientation() == Qt::Vertical) {
             return Qt::Horizontal;
         }
     }
@@ -201,15 +202,15 @@ void MainWindow::syncDisassemblySplitLayout() {
     auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
     auto* navTb = findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"));
     auto* mainTb = findChild<QToolBar*>(QStringLiteral("MainToolbar"));
-    if (m_toggleDisassemblySplitAction && m_toggleDisassemblySplitAction->isChecked() != m_disassemblySplitPinned) {
-        const bool blocked = m_toggleDisassemblySplitAction->blockSignals(true);
-        m_toggleDisassemblySplitAction->setChecked(m_disassemblySplitPinned);
-        m_toggleDisassemblySplitAction->blockSignals(blocked);
+    if (m_state->chrome.toggleDisassemblySplitAction && m_state->chrome.toggleDisassemblySplitAction->isChecked() != m_state->zen.disassemblySplitPinned) {
+        const bool blocked = m_state->chrome.toggleDisassemblySplitAction->blockSignals(true);
+        m_state->chrome.toggleDisassemblySplitAction->setChecked(m_state->zen.disassemblySplitPinned);
+        m_state->chrome.toggleDisassemblySplitAction->blockSignals(blocked);
     }
-    if (!m_disassemblySplitPinned) return;
+    if (!m_state->zen.disassemblySplitPinned) return;
 
     const Qt::Orientation ori = effectiveDisassemblySplitOrientation();
-    if (m_editorTabManager) m_editorTabManager->setVisible(true);
+    if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->setVisible(true);
     if (DisassemblyView* dv = ensureDisassemblyView()) {
         dv->setMinimumWidth(120);
         dv->setMinimumHeight(120);
@@ -244,74 +245,74 @@ void MainWindow::syncDisassemblySplitLayout() {
 
 /** @brief Pins or unpins simultaneous side-by-side Source + Disassembly viewing with optional orientation override. */
 void MainWindow::setDisassemblySplitVisible(bool visible, std::optional<Qt::Orientation> orientation) {
-    m_disassemblySplitPinned = visible;
+    m_state->zen.disassemblySplitPinned = visible;
     if (visible) {
-        m_disassemblySplitOrientationOverride = orientation;
+        m_state->zen.disassemblySplitOrientationOverride = orientation;
         syncDisassemblySplitLayout();
     } else {
-        m_disassemblySplitOrientationOverride.reset();
+        m_state->zen.disassemblySplitOrientationOverride.reset();
         if (auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"))) {
             masterSplitter->setOrientation(Qt::Horizontal);
         }
-        if (m_toggleDisassemblySplitAction && m_toggleDisassemblySplitAction->isChecked()) {
-            const bool blocked = m_toggleDisassemblySplitAction->blockSignals(true);
-            m_toggleDisassemblySplitAction->setChecked(false);
-            m_toggleDisassemblySplitAction->blockSignals(blocked);
+        if (m_state->chrome.toggleDisassemblySplitAction && m_state->chrome.toggleDisassemblySplitAction->isChecked()) {
+            const bool blocked = m_state->chrome.toggleDisassemblySplitAction->blockSignals(true);
+            m_state->chrome.toggleDisassemblySplitAction->setChecked(false);
+            m_state->chrome.toggleDisassemblySplitAction->blockSignals(blocked);
         }
-        setWorkspacePerspective(m_workspacePerspective);
+        setWorkspacePerspective(m_state->zen.workspacePerspective);
     }
 }
 
 /** @brief Toggles the pinned Source + Disassembly split view (`Ctrl+Alt+D`). */
 void MainWindow::toggleDisassemblySplit() {
-    setDisassemblySplitVisible(!m_disassemblySplitPinned);
+    setDisassemblySplitVisible(!m_state->zen.disassemblySplitPinned);
 }
 
 /** @brief Registers binary patch management actions (e.g. Revert All Patches) in `#menuEdit`. */
 void MainWindow::registerEditMenuBinaryPatchActions(QMenu* editMenu) {
     if (!editMenu) return;
     editMenu->addSeparator();
-    m_revertAllPatchesAction = editMenu->addAction(tr("Revert All Binary Patches"), this, &MainWindow::revertAllBinaryPatches);
-    m_revertAllPatchesAction->setObjectName(QStringLiteral("edit.revert_all_patches"));
-    m_revertAllPatchesAction->setToolTip(tr("Restore all patched disassembly instructions to original machine code"));
-    m_revertAllPatchesAction->setEnabled(m_disassemblyView && m_disassemblyView->hasActivePatches());
+    m_state->chrome.revertAllPatchesAction = editMenu->addAction(tr("Revert All Binary Patches"), this, &MainWindow::revertAllBinaryPatches);
+    m_state->chrome.revertAllPatchesAction->setObjectName(QStringLiteral("edit.revert_all_patches"));
+    m_state->chrome.revertAllPatchesAction->setToolTip(tr("Restore all patched disassembly instructions to original machine code"));
+    m_state->chrome.revertAllPatchesAction->setEnabled(m_state->chrome.disassemblyView && m_state->chrome.disassemblyView->hasActivePatches());
 }
 
 /** @brief Reverts all active disassembly instruction patches across ELF inspector and live ranks. */
 void MainWindow::revertAllBinaryPatches() {
-    if (m_disassemblyView) m_disassemblyView->revertAllPatches();
-    if (m_revertAllPatchesAction) {
-        m_revertAllPatchesAction->setEnabled(m_disassemblyView && m_disassemblyView->hasActivePatches());
+    if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->revertAllPatches();
+    if (m_state->chrome.revertAllPatchesAction) {
+        m_state->chrome.revertAllPatchesAction->setEnabled(m_state->chrome.disassemblyView && m_state->chrome.disassemblyView->hasActivePatches());
     }
 }
 
 /** @brief Synchronizes DisassemblyView and decompiler visibility across Source, Debug, Binary, and MPI perspectives. */
 void MainWindow::syncDisassemblyDecompilerVisibility(bool applyDefaultMode) {
-    if (!m_disassemblyView) return;
-    const bool isBin = (m_workspacePerspective == WorkspacePerspective::Binary);
-    const bool sourceVisible = m_editorTabManager && !m_editorTabManager->isHidden() && (!isBin || m_disassemblySplitPinned);
-    m_disassemblyView->setSourceEditorActive(sourceVisible);
+    if (!m_state->chrome.disassemblyView) return;
+    const bool isBin = (m_state->zen.workspacePerspective == WorkspacePerspective::Binary);
+    const bool sourceVisible = m_state->chrome.editorTabManager && !m_state->chrome.editorTabManager->isHidden() && (!isBin || m_state->zen.disassemblySplitPinned);
+    m_state->chrome.disassemblyView->setSourceEditorActive(sourceVisible);
     if (!sourceVisible) {
-        m_disassemblyView->setVisible(true);
-        if (m_editorViewMode == EditorViewMode::BinaryHex && !m_disassemblyView->isDecompilerVisible()) {
-            m_disassemblyView->setSplitGraphDecompilerMode(true);
+        m_state->chrome.disassemblyView->setVisible(true);
+        if (m_state->zen.editorViewMode == EditorViewMode::BinaryHex && !m_state->chrome.disassemblyView->isDecompilerVisible()) {
+            m_state->chrome.disassemblyView->setSplitGraphDecompilerMode(true);
         }
         return;
     }
     const auto& cfg = gridlock::core::ConfigManager::instance();
-    if (m_workspacePerspective == WorkspacePerspective::Debug && cfg.showDecompilerWithSource()) {
-        m_disassemblyView->setVisible(true);
+    if (m_state->zen.workspacePerspective == WorkspacePerspective::Debug && cfg.showDecompilerWithSource()) {
+        m_state->chrome.disassemblyView->setVisible(true);
     }
     if (!cfg.showDecompilerWithSource()) {
-        m_showingDecompilerFallback = false;
-        m_forceDecompilerFallback = false;
+        m_state->debug.showingDecompilerFallback = false;
+        m_state->debug.forceDecompilerFallback = false;
         const auto policy = applyDefaultMode ? DisassemblyView::DecompilerModePolicy::ApplyDefaultMode
                                              : DisassemblyView::DecompilerModePolicy::PreserveMode;
-        if (!m_disassemblyView->isHidden()) m_disassemblyView->setDecompilerPaneVisible(false, policy);
-        else if (m_disassemblyView->isDecompilerVisible())
-            m_disassemblyView->setDecompilerPaneVisible(false, DisassemblyView::DecompilerModePolicy::PreserveMode);
-    } else if (!m_disassemblyView->isHidden() && (applyDefaultMode || !m_disassemblyView->isDecompilerVisible())) {
-        m_disassemblyView->setDecompilerPaneVisible(true, DisassemblyView::DecompilerModePolicy::ApplyDefaultMode);
+        if (!m_state->chrome.disassemblyView->isHidden()) m_state->chrome.disassemblyView->setDecompilerPaneVisible(false, policy);
+        else if (m_state->chrome.disassemblyView->isDecompilerVisible())
+            m_state->chrome.disassemblyView->setDecompilerPaneVisible(false, DisassemblyView::DecompilerModePolicy::PreserveMode);
+    } else if (!m_state->chrome.disassemblyView->isHidden() && (applyDefaultMode || !m_state->chrome.disassemblyView->isDecompilerVisible())) {
+        m_state->chrome.disassemblyView->setDecompilerPaneVisible(true, DisassemblyView::DecompilerModePolicy::ApplyDefaultMode);
     }
 }
 
@@ -403,13 +404,13 @@ QByteArray MainWindow::synthesizeMemoryWindow(uint64_t addr, int length) const {
 
 void MainWindow::onDisassemblyAddressBreakpointToggled(uint64_t address, bool isSet) {
     if (address == 0ULL) return;
-    if (isSet) m_addressBreakpoints.insert(address);
-    else m_addressBreakpoints.remove(address);
-    if (m_disassemblyView) m_disassemblyView->setBreakpointAddress(address, isSet);
-    if (m_coordinator) m_coordinator->setAddressBreakpoint(address, isSet);
+    if (isSet) m_state->debug.addressBreakpoints.insert(address);
+    else m_state->debug.addressBreakpoints.remove(address);
+    if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->setBreakpointAddress(address, isSet);
+    if (m_state->debug.coordinator) m_state->debug.coordinator->setAddressBreakpoint(address, isSet);
 
-    if (m_elfInspector && m_elfInspector->isValid()) {
-        const auto loc = m_elfInspector->addressToSourceLocation(address);
+    if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+        const auto loc = m_state->debug.elfInspector->addressToSourceLocation(address);
         if (loc.isValid()) {
             const QString base = QFileInfo(loc.filePath).fileName();
             auto syncView = [&](SourceCodeView* v) {
@@ -420,16 +421,16 @@ void MainWindow::onDisassemblyAddressBreakpointToggled(uint64_t address, bool is
                     (void)v->setBreakpointQuietly(loc.line, isSet, false);
                     const QString locKey = QStringLiteral("%1:%2").arg(vAbs).arg(loc.line);
                     if (isSet) {
-                        m_persistentBreakpoints[vAbs].insert(loc.line);
-                        m_resolvedBpAddrByLoc.insert(locKey, address);
+                        m_state->debug.persistentBreakpoints[vAbs].insert(loc.line);
+                        m_state->debug.resolvedBpAddrByLoc.insert(locKey, address);
                     } else {
-                        m_persistentBreakpoints[vAbs].remove(loc.line);
-                        m_resolvedBpAddrByLoc.remove(locKey);
+                        m_state->debug.persistentBreakpoints[vAbs].remove(loc.line);
+                        m_state->debug.resolvedBpAddrByLoc.remove(locKey);
                     }
                 }
             };
-            if (m_editorTabManager) {
-                for (SourceCodeView* v : m_editorTabManager->openViews()) syncView(v);
+            if (m_state->chrome.editorTabManager) {
+                for (SourceCodeView* v : m_state->chrome.editorTabManager->openViews()) syncView(v);
             } else {
                 syncView(sourceCodeView());
             }
@@ -439,7 +440,7 @@ void MainWindow::onDisassemblyAddressBreakpointToggled(uint64_t address, bool is
 }
 
 void MainWindow::onBackendBreakpointResolved(const ResolvedBreakpointInfo& info) {
-    if (m_isClosing || m_isShuttingDown) return;
+    if (m_state->debug.isClosing || m_state->debug.isShuttingDown) return;
 
     const QString targetFile = !info.resolvedFile.isEmpty() ? info.resolvedFile : info.requestedFile;
     const QString targetBase = QFileInfo(targetFile).fileName();
@@ -447,18 +448,18 @@ void MainWindow::onBackendBreakpointResolved(const ResolvedBreakpointInfo& info)
                            info.requestedLine != info.resolvedLine);
 
     if (info.resolvedAddress != 0ULL) {
-        if (m_disassemblyView) {
+        if (m_state->chrome.disassemblyView) {
             if (lineSlid && !targetFile.isEmpty()) {
                 const QString oldKey = QStringLiteral("%1:%2")
                                            .arg(QFileInfo(targetFile).absoluteFilePath())
                                            .arg(info.requestedLine);
-                if (const uint64_t staleAddr = m_resolvedBpAddrByLoc.take(oldKey);
+                if (const uint64_t staleAddr = m_state->debug.resolvedBpAddrByLoc.take(oldKey);
                     staleAddr != 0ULL && staleAddr != info.resolvedAddress &&
-                    !m_addressBreakpoints.contains(staleAddr)) {
-                    m_disassemblyView->setBreakpointAddress(staleAddr, false);
+                    !m_state->debug.addressBreakpoints.contains(staleAddr)) {
+                    m_state->chrome.disassemblyView->setBreakpointAddress(staleAddr, false);
                 }
             }
-            m_disassemblyView->setBreakpointAddress(info.resolvedAddress, true);
+            m_state->chrome.disassemblyView->setBreakpointAddress(info.resolvedAddress, true);
         }
     }
 
@@ -466,7 +467,7 @@ void MainWindow::onBackendBreakpointResolved(const ResolvedBreakpointInfo& info)
 
     const QString resolvedAbs = QFileInfo(targetFile).absoluteFilePath();
     if (info.resolvedAddress != 0ULL) {
-        m_resolvedBpAddrByLoc.insert(QStringLiteral("%1:%2").arg(resolvedAbs).arg(info.resolvedLine),
+        m_state->debug.resolvedBpAddrByLoc.insert(QStringLiteral("%1:%2").arg(resolvedAbs).arg(info.resolvedLine),
                                      info.resolvedAddress);
     }
 
@@ -481,24 +482,24 @@ void MainWindow::onBackendBreakpointResolved(const ResolvedBreakpointInfo& info)
                                     QFileInfo(vAbs).fileName().compare(targetBase, Qt::CaseInsensitive) == 0);
             if (!fileMatch) return;
             if (v->relocateBreakpointQuietly(info.requestedLine, info.resolvedLine, true)) {
-                m_persistentBreakpoints[vAbs].remove(info.requestedLine);
-                m_persistentBreakpoints[vAbs].insert(info.resolvedLine);
-                if (m_breakpointRankMeta[vAbs].contains(info.requestedLine)) {
-                    const auto meta = m_breakpointRankMeta[vAbs].take(info.requestedLine);
-                    m_breakpointRankMeta[vAbs].insert(info.resolvedLine, meta);
+                m_state->debug.persistentBreakpoints[vAbs].remove(info.requestedLine);
+                m_state->debug.persistentBreakpoints[vAbs].insert(info.resolvedLine);
+                if (m_state->debug.breakpointRankMeta[vAbs].contains(info.requestedLine)) {
+                    const auto meta = m_state->debug.breakpointRankMeta[vAbs].take(info.requestedLine);
+                    m_state->debug.breakpointRankMeta[vAbs].insert(info.resolvedLine, meta);
                 }
                 if (info.resolvedAddress != 0ULL) {
-                    m_resolvedBpAddrByLoc.insert(QStringLiteral("%1:%2").arg(vAbs).arg(info.resolvedLine),
+                    m_state->debug.resolvedBpAddrByLoc.insert(QStringLiteral("%1:%2").arg(vAbs).arg(info.resolvedLine),
                                                  info.resolvedAddress);
                 }
             }
         };
-        if (m_editorTabManager) {
-            for (SourceCodeView* v : m_editorTabManager->openViews()) relocateInView(v);
+        if (m_state->chrome.editorTabManager) {
+            for (SourceCodeView* v : m_state->chrome.editorTabManager->openViews()) relocateInView(v);
         } else {
             relocateInView(sourceCodeView());
         }
-        gridlock::core::ConfigManager::instance().saveBreakpoints(m_persistentBreakpoints);
+        gridlock::core::ConfigManager::instance().saveBreakpoints(m_state->debug.persistentBreakpoints);
         persistBreakpointMetadataToConfig();
         refreshBreakpointsDock();
     } else if (info.isAddressBreakpoint) {
@@ -510,8 +511,8 @@ void MainWindow::onBackendBreakpointResolved(const ResolvedBreakpointInfo& info)
                 (void)v->setBreakpointQuietly(info.resolvedLine, true, false);
             }
         };
-        if (m_editorTabManager) {
-            for (SourceCodeView* v : m_editorTabManager->openViews()) syncAddrView(v);
+        if (m_state->chrome.editorTabManager) {
+            for (SourceCodeView* v : m_state->chrome.editorTabManager->openViews()) syncAddrView(v);
         } else {
             syncAddrView(sourceCodeView());
         }

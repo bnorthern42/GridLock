@@ -9,6 +9,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
@@ -66,11 +67,11 @@ bool validateTargetExecutableForLaunch(const QString& targetPath, bool wasJustCo
 
 /** @brief Synchronizes `m_coordinator` with `ConfigManager::instance().debuggerEngine()` when idle. */
 void MainWindow::syncCoordinatorWithConfig() {
-    if (m_debugSessionActive) return;
+    if (m_state->debug.debugSessionActive) return;
     auto& cfg = gridlock::core::ConfigManager::instance();
     const QString desired = (cfg.debuggerEngine().trimmed().toLower() == QStringLiteral("lldb-dap")) ? QStringLiteral("lldb-dap") : QStringLiteral("gdb");
     auto pushExecutionContext = [&]() {
-        if (!m_coordinator) return;
+        if (!m_state->debug.coordinator) return;
         const auto ps = cfg.loadProjectSettings();
         const QString targetBin = activeTargetBinaryPath();
         QString args = cfg.programArgs(targetBin);
@@ -78,20 +79,20 @@ void MainWindow::syncCoordinatorWithConfig() {
             args = !ps.targetArguments.isEmpty() ? ps.targetArguments : QString::fromStdString(ps.programArguments);
         }
         const QString wd = QString::fromStdString(ps.workingDirectory).trimmed();
-        m_coordinator->setTargetExecutionContext(args, wd.isEmpty() ? m_activeWorkspaceDir : wd);
+        m_state->debug.coordinator->setTargetExecutionContext(args, wd.isEmpty() ? m_state->debug.activeWorkspaceDir : wd);
     };
-    if (m_coordinator && m_coordinator->activeEngineName() == desired) { pushExecutionContext(); syncMcpServerFromSettings(); return; }
+    if (m_state->debug.coordinator && m_state->debug.coordinator->activeEngineName() == desired) { pushExecutionContext(); syncMcpServerFromSettings(); return; }
     setCoordinator(nullptr);
-    if (m_ownedCoordinator) { m_ownedCoordinator->terminateSession(); delete m_ownedCoordinator; m_ownedCoordinator = nullptr; }
-    m_ownedCoordinator = (desired == QStringLiteral("lldb-dap")) ? static_cast<IBackendCoordinator*>(new DapCoordinator(this))
+    if (m_state->debug.ownedCoordinator) { m_state->debug.ownedCoordinator->terminateSession(); delete m_state->debug.ownedCoordinator; m_state->debug.ownedCoordinator = nullptr; }
+    m_state->debug.ownedCoordinator = (desired == QStringLiteral("lldb-dap")) ? static_cast<IBackendCoordinator*>(new DapCoordinator(this))
                                                                  : static_cast<IBackendCoordinator*>(new gridlock::GdbRankCoordinator(this));
-    setCoordinator(m_ownedCoordinator);
+    setCoordinator(m_state->debug.ownedCoordinator);
     pushExecutionContext();
     syncMcpServerFromSettings();
 }
 
 bool MainWindow::isAllRanksExecutionScope() const {
-    const int ranks = (m_coordinator && m_coordinator->processCount() > 0) ? m_coordinator->processCount() : (m_rankCountSpin ? m_rankCountSpin->value() : 1);
+    const int ranks = (m_state->debug.coordinator && m_state->debug.coordinator->processCount() > 0) ? m_state->debug.coordinator->processCount() : (m_state->chrome.rankCountSpin ? m_state->chrome.rankCountSpin->value() : 1);
     return ranks > 1 && activeExecutionSubGroupKind() == gridlock::core::hpc::RankSubGroupKind::AllRanks;
 }
 
@@ -99,8 +100,8 @@ int MainWindow::executionTargetRank() const { return isAllRanksExecutionScope() 
 
 gridlock::core::hpc::RankSubGroupKind MainWindow::activeExecutionSubGroupKind() const {
     using SubGrp = gridlock::core::hpc::RankSubGroupKind;
-    if (!m_executionScopeCombo || m_executionScopeCombo->currentIndex() < 0) return SubGrp::AllRanks;
-    const int data = m_executionScopeCombo->currentData().toInt();
+    if (!m_state->chrome.executionScopeCombo || m_state->chrome.executionScopeCombo->currentIndex() < 0) return SubGrp::AllRanks;
+    const int data = m_state->chrome.executionScopeCombo->currentData().toInt();
     if (data == static_cast<int>(SubGrp::AllRanks)) return SubGrp::AllRanks;
     if (data == static_cast<int>(SubGrp::Root)) return SubGrp::Root;
     if (data == static_cast<int>(SubGrp::Workers)) return SubGrp::Workers;
@@ -111,24 +112,24 @@ gridlock::core::hpc::RankSubGroupKind MainWindow::activeExecutionSubGroupKind() 
 }
 
 QSet<int> MainWindow::activeExecutionSubGroupRanks() const {
-    const int ranks = (m_coordinator && m_coordinator->processCount() > 0)
-                          ? m_coordinator->processCount()
-                          : (m_rankCountSpin ? m_rankCountSpin->value() : 1);
+    const int ranks = (m_state->debug.coordinator && m_state->debug.coordinator->processCount() > 0)
+                          ? m_state->debug.coordinator->processCount()
+                          : (m_state->chrome.rankCountSpin ? m_state->chrome.rankCountSpin->value() : 1);
     return gridlock::core::hpc::RankSubGroupResolver::resolveRanks(
-        activeExecutionSubGroupKind(), ranks, activeSteppingRank(), m_latestStates, m_customRankSubsetSpec);
+        activeExecutionSubGroupKind(), ranks, activeSteppingRank(), m_state->debug.latestStates, m_state->debug.customRankSubsetSpec);
 }
 
 void MainWindow::setExecutionRankSubGroup(gridlock::core::hpc::RankSubGroupKind kind, const QString& customSpec) {
     using SubGrp = gridlock::core::hpc::RankSubGroupKind;
     if (kind == SubGrp::Custom && !customSpec.trimmed().isEmpty()) {
-        m_customRankSubsetSpec = customSpec.trimmed();
+        m_state->debug.customRankSubsetSpec = customSpec.trimmed();
     }
-    if (m_executionScopeCombo) {
-        QSignalBlocker sb(m_executionScopeCombo);
+    if (m_state->chrome.executionScopeCombo) {
+        QSignalBlocker sb(m_state->chrome.executionScopeCombo);
         const int targetVal = (kind == SubGrp::FocusedRank) ? activeSteppingRank() : static_cast<int>(kind);
-        for (int i = 0; i < m_executionScopeCombo->count(); ++i) {
-            if ((kind == SubGrp::FocusedRank && i == 1) || m_executionScopeCombo->itemData(i).toInt() == targetVal) {
-                m_executionScopeCombo->setCurrentIndex(i);
+        for (int i = 0; i < m_state->chrome.executionScopeCombo->count(); ++i) {
+            if ((kind == SubGrp::FocusedRank && i == 1) || m_state->chrome.executionScopeCombo->itemData(i).toInt() == targetVal) {
+                m_state->chrome.executionScopeCombo->setCurrentIndex(i);
                 break;
             }
         }
@@ -137,192 +138,192 @@ void MainWindow::setExecutionRankSubGroup(gridlock::core::hpc::RankSubGroupKind 
 }
 
 void MainWindow::handleExecutionScopeComboChanged(int index) {
-    if (m_syncingScopeUi || !m_executionScopeCombo || index < 0) return;
-    if (m_executionScopeCombo->itemData(index).toInt() == static_cast<int>(gridlock::core::hpc::RankSubGroupKind::Custom)) {
+    if (m_state->debug.syncingScopeUi || !m_state->chrome.executionScopeCombo || index < 0) return;
+    if (m_state->chrome.executionScopeCombo->itemData(index).toInt() == static_cast<int>(gridlock::core::hpc::RankSubGroupKind::Custom)) {
         bool ok = false;
         const QString spec = QInputDialog::getText(
             this, QStringLiteral("Custom Rank Sub-Group"),
             QStringLiteral("Enter rank indices or ranges (e.g. 0, 2-5, 7):"),
-            QLineEdit::Normal, m_customRankSubsetSpec.isEmpty() ? QStringLiteral("0,1") : m_customRankSubsetSpec, &ok).trimmed();
+            QLineEdit::Normal, m_state->debug.customRankSubsetSpec.isEmpty() ? QStringLiteral("0,1") : m_state->debug.customRankSubsetSpec, &ok).trimmed();
         if (ok && !spec.isEmpty()) {
-            m_customRankSubsetSpec = spec;
-        } else if (m_customRankSubsetSpec.isEmpty()) {
-            QSignalBlocker sb(m_executionScopeCombo);
-            m_executionScopeCombo->setCurrentIndex(0);
+            m_state->debug.customRankSubsetSpec = spec;
+        } else if (m_state->debug.customRankSubsetSpec.isEmpty()) {
+            QSignalBlocker sb(m_state->chrome.executionScopeCombo);
+            m_state->chrome.executionScopeCombo->setCurrentIndex(0);
         }
     }
     syncExecutionScopeUi();
 }
 
 void MainWindow::setExecutionScopeAllRanks(bool allRanks) {
-    if (m_executionScopeCombo) m_executionScopeCombo->setCurrentIndex(allRanks ? 0 : 1);
+    if (m_state->chrome.executionScopeCombo) m_state->chrome.executionScopeCombo->setCurrentIndex(allRanks ? 0 : 1);
     syncExecutionScopeUi(); markSessionDirty();
 }
 
 void MainWindow::syncExecutionScopeUi() {
-    if (m_syncingScopeUi) return;
-    m_syncingScopeUi = true;
-    const int ranks = (m_coordinator && m_coordinator->processCount() > 0) ? m_coordinator->processCount() : (m_rankCountSpin ? m_rankCountSpin->value() : 1);
+    if (m_state->debug.syncingScopeUi) return;
+    m_state->debug.syncingScopeUi = true;
+    const int ranks = (m_state->debug.coordinator && m_state->debug.coordinator->processCount() > 0) ? m_state->debug.coordinator->processCount() : (m_state->chrome.rankCountSpin ? m_state->chrome.rankCountSpin->value() : 1);
     const int focused = activeSteppingRank();
-    if (m_executionScopeCombo && m_executionScopeCombo->count() >= 2) {
-        QSignalBlocker sb(m_executionScopeCombo);
-        m_executionScopeCombo->setItemText(1, QStringLiteral("Rank %1").arg(focused));
-        m_executionScopeCombo->setItemData(1, focused);
-        if (m_executionScopeCombo->count() >= 7) {
-            m_executionScopeCombo->setItemText(6, gridlock::core::hpc::RankSubGroupResolver::displayLabel(
-                                                      gridlock::core::hpc::RankSubGroupKind::Custom, focused, m_customRankSubsetSpec));
+    if (m_state->chrome.executionScopeCombo && m_state->chrome.executionScopeCombo->count() >= 2) {
+        QSignalBlocker sb(m_state->chrome.executionScopeCombo);
+        m_state->chrome.executionScopeCombo->setItemText(1, QStringLiteral("Rank %1").arg(focused));
+        m_state->chrome.executionScopeCombo->setItemData(1, focused);
+        if (m_state->chrome.executionScopeCombo->count() >= 7) {
+            m_state->chrome.executionScopeCombo->setItemText(6, gridlock::core::hpc::RankSubGroupResolver::displayLabel(
+                                                      gridlock::core::hpc::RankSubGroupKind::Custom, focused, m_state->debug.customRankSubsetSpec));
         }
     }
-    const bool active = m_debugSessionActive || (m_coordinator && m_coordinator->processCount() > 0);
+    const bool active = m_state->debug.debugSessionActive || (m_state->debug.coordinator && m_state->debug.coordinator->processCount() > 0);
     const bool showMultiRankControls = active && ranks > 1;
-    if (m_executionScopeAction) m_executionScopeAction->setVisible(showMultiRankControls);
+    if (m_state->chrome.executionScopeAction) m_state->chrome.executionScopeAction->setVisible(showMultiRankControls);
     if (auto* paTbAct = findChild<QAction*>(QStringLiteral("actionToolbarPauseAllRanks"))) paTbAct->setVisible(showMultiRankControls);
     const auto subKind = activeExecutionSubGroupKind();
     const bool allRanks = (subKind == gridlock::core::hpc::RankSubGroupKind::AllRanks && ranks > 1);
-    const QString scope = gridlock::core::hpc::RankSubGroupResolver::displayLabel(subKind, focused, m_customRankSubsetSpec);
-    if (m_executionScopeCombo) m_executionScopeCombo->setToolTip(tr("Execution Scope (%1) - governs Continue, Pause, Step Over, Step Into, and Step Out").arg(scope));
-    if (m_coordinator) m_coordinator->setProperty("gl_scoped_continue_rank", allRanks ? -1 : focused);
-    if (m_serverRackView) {
+    const QString scope = gridlock::core::hpc::RankSubGroupResolver::displayLabel(subKind, focused, m_state->debug.customRankSubsetSpec);
+    if (m_state->chrome.executionScopeCombo) m_state->chrome.executionScopeCombo->setToolTip(tr("Execution Scope (%1) - governs Continue, Pause, Step Over, Step Into, and Step Out").arg(scope));
+    if (m_state->debug.coordinator) m_state->debug.coordinator->setProperty("gl_scoped_continue_rank", allRanks ? -1 : focused);
+    if (m_state->chrome.serverRackView) {
         if (subKind == gridlock::core::hpc::RankSubGroupKind::AllRanks || subKind == gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
-            m_serverRackView->clearRankSubsetFilter();
+            m_state->chrome.serverRackView->clearRankSubsetFilter();
         } else {
-            m_serverRackView->setRankSubsetFilter(activeExecutionSubGroupRanks());
+            m_state->chrome.serverRackView->setRankSubsetFilter(activeExecutionSubGroupRanks());
         }
     }
-    if (m_pauseAllAction) m_pauseAllAction->setEnabled(active);
+    if (m_state->chrome.pauseAllAction) m_state->chrome.pauseAllAction->setEnabled(active);
     syncExecutionToolbarTooltips();
-    m_syncingScopeUi = false;
+    m_state->debug.syncingScopeUi = false;
 }
 
 /** @brief Dispatches a scoped source-level step-over (`-exec-next` / DAP `next`). */
 bool MainWindow::stepOverWorkflow() {
-    if (m_previewFixtureOnly) return stepInstructionWorkflow();
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
-    m_focusedRank = activeSteppingRank();
+    if (m_state->debug.previewFixtureOnly) return stepInstructionWorkflow();
+    if (!m_state->debug.coordinator || (!m_state->debug.debugSessionActive && m_state->debug.coordinator->processCount() <= 0)) return false;
+    m_state->debug.focusedRank = activeSteppingRank();
     const auto kind = activeExecutionSubGroupKind();
     if (kind == gridlock::core::hpc::RankSubGroupKind::AllRanks || kind == gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
         const int target = executionTargetRank();
-        updateStatusTelemetry(m_currentSeekOrPc, target < 0 ? QStringLiteral("STEPPING ALL") : QStringLiteral("STEPPING"));
-        if (m_stepModeController.isAssemblyStepMode()) m_coordinator->nextInstruction(target); else m_coordinator->stepOver(target < 0 ? -1 : (target + 1));
+        updateStatusTelemetry(m_state->debug.currentSeekOrPc, target < 0 ? QStringLiteral("STEPPING ALL") : QStringLiteral("STEPPING"));
+        if (m_state->debug.stepModeController.isAssemblyStepMode()) m_state->debug.coordinator->nextInstruction(target); else m_state->debug.coordinator->stepOver(target < 0 ? -1 : (target + 1));
         return true;
     }
     const QSet<int> targets = activeExecutionSubGroupRanks();
     if (targets.isEmpty()) return false;
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("STEPPING GROUP (%1)").arg(targets.size()));
-    for (int r : targets) { if (m_stepModeController.isAssemblyStepMode()) m_coordinator->nextInstruction(r); else m_coordinator->stepOver(r + 1); }
+    updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("STEPPING GROUP (%1)").arg(targets.size()));
+    for (int r : targets) { if (m_state->debug.stepModeController.isAssemblyStepMode()) m_state->debug.coordinator->nextInstruction(r); else m_state->debug.coordinator->stepOver(r + 1); }
     return true;
 }
 
 /** @brief Dispatches a scoped source-level step-into (`-exec-step` / DAP `stepIn`), or `stepi` in Auto-Assembly Step Mode. */
 bool MainWindow::stepIntoWorkflow() {
-    if (m_previewFixtureOnly) return stepInstructionWorkflow();
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
-    m_focusedRank = activeSteppingRank();
+    if (m_state->debug.previewFixtureOnly) return stepInstructionWorkflow();
+    if (!m_state->debug.coordinator || (!m_state->debug.debugSessionActive && m_state->debug.coordinator->processCount() <= 0)) return false;
+    m_state->debug.focusedRank = activeSteppingRank();
     const auto kind = activeExecutionSubGroupKind();
     if (kind == gridlock::core::hpc::RankSubGroupKind::AllRanks || kind == gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
         const int target = executionTargetRank();
-        updateStatusTelemetry(m_currentSeekOrPc, target < 0 ? QStringLiteral("STEPPING ALL") : QStringLiteral("STEPPING"));
-        if (m_stepModeController.isAssemblyStepMode()) m_coordinator->stepInstruction(target < 0 ? -1 : (target + 1)); else m_coordinator->stepInto(target < 0 ? -1 : (target + 1));
+        updateStatusTelemetry(m_state->debug.currentSeekOrPc, target < 0 ? QStringLiteral("STEPPING ALL") : QStringLiteral("STEPPING"));
+        if (m_state->debug.stepModeController.isAssemblyStepMode()) m_state->debug.coordinator->stepInstruction(target < 0 ? -1 : (target + 1)); else m_state->debug.coordinator->stepInto(target < 0 ? -1 : (target + 1));
         return true;
     }
     const QSet<int> targets = activeExecutionSubGroupRanks();
     if (targets.isEmpty()) return false;
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("STEPPING GROUP (%1)").arg(targets.size()));
-    for (int r : targets) { if (m_stepModeController.isAssemblyStepMode()) m_coordinator->stepInstruction(r + 1); else m_coordinator->stepInto(r + 1); }
+    updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("STEPPING GROUP (%1)").arg(targets.size()));
+    for (int r : targets) { if (m_state->debug.stepModeController.isAssemblyStepMode()) m_state->debug.coordinator->stepInstruction(r + 1); else m_state->debug.coordinator->stepInto(r + 1); }
     return true;
 }
 
 /** @brief Dispatches a scoped source-level step-out (`-exec-finish` / DAP `stepOut`). */
 bool MainWindow::stepOutWorkflow() {
-    if (m_previewFixtureOnly) return stepInstructionWorkflow();
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
-    m_focusedRank = activeSteppingRank();
+    if (m_state->debug.previewFixtureOnly) return stepInstructionWorkflow();
+    if (!m_state->debug.coordinator || (!m_state->debug.debugSessionActive && m_state->debug.coordinator->processCount() <= 0)) return false;
+    m_state->debug.focusedRank = activeSteppingRank();
     const auto kind = activeExecutionSubGroupKind();
     if (kind == gridlock::core::hpc::RankSubGroupKind::AllRanks || kind == gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
         const int target = executionTargetRank();
-        updateStatusTelemetry(m_currentSeekOrPc, target < 0 ? QStringLiteral("STEPPING OUT ALL") : QStringLiteral("STEPPING OUT"));
-        m_coordinator->stepOut(target < 0 ? -1 : (target + 1));
+        updateStatusTelemetry(m_state->debug.currentSeekOrPc, target < 0 ? QStringLiteral("STEPPING OUT ALL") : QStringLiteral("STEPPING OUT"));
+        m_state->debug.coordinator->stepOut(target < 0 ? -1 : (target + 1));
         return true;
     }
     const QSet<int> targets = activeExecutionSubGroupRanks();
     if (targets.isEmpty()) return false;
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("STEPPING OUT GROUP (%1)").arg(targets.size()));
-    for (int r : targets) m_coordinator->stepOut(r + 1);
+    updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("STEPPING OUT GROUP (%1)").arg(targets.size()));
+    for (int r : targets) m_state->debug.coordinator->stepOut(r + 1);
     return true;
 }
 
 /** @brief Interrupts execution on the active scope (`All Ranks`, focused `Rank k`, or dynamic sub-group). */
 bool MainWindow::pauseRankWorkflow() {
-    if (!m_coordinator) return false;
-    m_focusedRank = activeSteppingRank();
+    if (!m_state->debug.coordinator) return false;
+    m_state->debug.focusedRank = activeSteppingRank();
     const auto kind = activeExecutionSubGroupKind();
     if (kind == gridlock::core::hpc::RankSubGroupKind::AllRanks || kind == gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
         const int target = executionTargetRank();
-        updateStatusTelemetry(m_currentSeekOrPc, target < 0 ? QStringLiteral("PAUSED ALL") : QStringLiteral("PAUSED"));
-        m_coordinator->pauseRank(target);
+        updateStatusTelemetry(m_state->debug.currentSeekOrPc, target < 0 ? QStringLiteral("PAUSED ALL") : QStringLiteral("PAUSED"));
+        m_state->debug.coordinator->pauseRank(target);
         return true;
     }
     const QSet<int> targets = activeExecutionSubGroupRanks();
     if (targets.isEmpty()) return false;
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("PAUSED GROUP (%1)").arg(targets.size()));
-    for (int r : targets) m_coordinator->pauseRank(r);
+    updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("PAUSED GROUP (%1)").arg(targets.size()));
+    for (int r : targets) m_state->debug.coordinator->pauseRank(r);
     return true;
 }
 
 /** @brief Interrupts execution across all active ranks (`F6` -> `m_coordinator->haltAll()`). */
 bool MainWindow::pauseAllRanksWorkflow() {
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("PAUSED ALL"));
-    m_coordinator->haltAll(); return true;
+    if (!m_state->debug.coordinator || (!m_state->debug.debugSessionActive && m_state->debug.coordinator->processCount() <= 0)) return false;
+    updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("PAUSED ALL"));
+    m_state->debug.coordinator->haltAll(); return true;
 }
 
 /** @brief Steps backward over the previous source statement (`-exec-next --reverse` / DAP `stepBack`). */
 bool MainWindow::reverseStepOverWorkflow() {
-    if (!m_debugSessionActive || !m_coordinator) return false;
-    m_focusedRank = activeSteppingRank(); updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("STEPPING BACK"));
-    m_coordinator->reverseStepOver(m_focusedRank); return true;
+    if (!m_state->debug.debugSessionActive || !m_state->debug.coordinator) return false;
+    m_state->debug.focusedRank = activeSteppingRank(); updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("STEPPING BACK"));
+    m_state->debug.coordinator->reverseStepOver(m_state->debug.focusedRank); return true;
 }
 
 /** @brief Runs backward in recorded execution history (`-exec-continue --reverse` / DAP `reverseContinue`). */
 bool MainWindow::reverseContinueWorkflow() {
-    if (!m_debugSessionActive || !m_coordinator) return false;
-    m_focusedRank = activeSteppingRank(); updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("REVERSE RUNNING"));
-    m_coordinator->reverseContinue(m_focusedRank); return true;
+    if (!m_state->debug.debugSessionActive || !m_state->debug.coordinator) return false;
+    m_state->debug.focusedRank = activeSteppingRank(); updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("REVERSE RUNNING"));
+    m_state->debug.coordinator->reverseContinue(m_state->debug.focusedRank); return true;
 }
 
 /** @brief Steps over a single machine instruction (`nexti` / `-exec-next-instruction`) on the focused MPI rank. */
 bool MainWindow::nextInstructionWorkflow() {
-    if (m_previewFixtureOnly) return stepInstructionWorkflow();
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
-    m_focusedRank = activeSteppingRank(); updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("STEPPING (NEXTI)"));
-    m_coordinator->nextInstruction(m_focusedRank); return true;
+    if (m_state->debug.previewFixtureOnly) return stepInstructionWorkflow();
+    if (!m_state->debug.coordinator || (!m_state->debug.debugSessionActive && m_state->debug.coordinator->processCount() <= 0)) return false;
+    m_state->debug.focusedRank = activeSteppingRank(); updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("STEPPING (NEXTI)"));
+    m_state->debug.coordinator->nextInstruction(m_state->debug.focusedRank); return true;
 }
 
 /** @brief Runs execution until `filePath:lineOneBased` (or active editor/disassembly cursor) is reached (`Ctrl+F10`). */
 bool MainWindow::runToCursorWorkflow(const QString& filePath, int lineOneBased) {
-    if (filePath.trimmed().isEmpty() && lineOneBased <= 0 && m_disassemblyView) {
-        if (QWidget* fw = QApplication::focusWidget(); fw && (fw == m_disassemblyView || m_disassemblyView->isAncestorOf(fw))) {
-            if (const uint64_t addr = m_disassemblyView->selectedInstructionAddress(); addr != 0ULL) return runToAddressWorkflow(addr);
+    if (filePath.trimmed().isEmpty() && lineOneBased <= 0 && m_state->chrome.disassemblyView) {
+        if (QWidget* fw = QApplication::focusWidget(); fw && (fw == m_state->chrome.disassemblyView || m_state->chrome.disassemblyView->isAncestorOf(fw))) {
+            if (const uint64_t addr = m_state->chrome.disassemblyView->selectedInstructionAddress(); addr != 0ULL) return runToAddressWorkflow(addr);
         }
     }
     SourceCodeView* sv = sourceCodeView();
     const QString targetFile = !filePath.trimmed().isEmpty() ? filePath.trimmed() : (sv && !sv->currentFile().isEmpty() ? sv->currentFile() : activeTargetSourcePath());
     const int targetLine = (lineOneBased > 0) ? lineOneBased : (sv ? sv->currentLineNumber() : -1);
     if (targetFile.isEmpty() || targetLine <= 0) return false;
-    if (m_previewFixtureOnly) { if (sv) sv->highlightExecutionLine(targetLine); return true; }
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
-    m_focusedRank = activeSteppingRank(); updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("RUNNING TO CURSOR"));
-    m_coordinator->runToCursor(targetFile, targetLine, m_focusedRank); return true;
+    if (m_state->debug.previewFixtureOnly) { if (sv) sv->highlightExecutionLine(targetLine); return true; }
+    if (!m_state->debug.coordinator || (!m_state->debug.debugSessionActive && m_state->debug.coordinator->processCount() <= 0)) return false;
+    m_state->debug.focusedRank = activeSteppingRank(); updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("RUNNING TO CURSOR"));
+    m_state->debug.coordinator->runToCursor(targetFile, targetLine, m_state->debug.focusedRank); return true;
 }
 
 /** @brief Runs execution until instruction address `*0x<hex>` is reached (`-exec-until *0x...`). */
 bool MainWindow::runToAddressWorkflow(uint64_t address) {
     if (address == 0ULL) return false;
-    if (m_previewFixtureOnly) { if (m_disassemblyView) m_disassemblyView->seekToAddress(address); return true; }
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
-    m_focusedRank = activeSteppingRank();
+    if (m_state->debug.previewFixtureOnly) { if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->seekToAddress(address); return true; }
+    if (!m_state->debug.coordinator || (!m_state->debug.debugSessionActive && m_state->debug.coordinator->processCount() <= 0)) return false;
+    m_state->debug.focusedRank = activeSteppingRank();
     updateStatusTelemetry(QStringLiteral("0x%1").arg(address, 0, 16), QStringLiteral("RUNNING TO ADDR"));
-    m_coordinator->runToAddress(address, m_focusedRank);
+    m_state->debug.coordinator->runToAddress(address, m_state->debug.focusedRank);
     return true;
 }
 
@@ -332,10 +333,10 @@ bool MainWindow::jumpToLocationWorkflow(const QString& filePath, int lineOneBase
     const QString targetFile = !filePath.trimmed().isEmpty() ? filePath.trimmed() : (sv && !sv->currentFile().isEmpty() ? sv->currentFile() : activeTargetSourcePath());
     if (targetFile.isEmpty() || lineOneBased <= 0) return false;
     const int activeRank = activeSteppingRank();
-    const auto stIt = m_latestStates.find(activeRank);
-    const QString curFunc = (stIt != m_latestStates.end()) ? stIt->second.currentFunction : QString();
+    const auto stIt = m_state->debug.latestStates.find(activeRank);
+    const QString curFunc = (stIt != m_state->debug.latestStates.end()) ? stIt->second.currentFunction : QString();
     int curLine = sv ? sv->executionLine() : -1;
-    if (curLine <= 0 && stIt != m_latestStates.end()) curLine = stIt->second.currentLine;
+    if (curLine <= 0 && stIt != m_state->debug.latestStates.end()) curLine = stIt->second.currentLine;
     QString srcText = sv ? sv->toPlainText() : QString();
     if (srcText.isEmpty() && QFileInfo::exists(targetFile)) {
         QFile f(targetFile); if (f.open(QIODevice::ReadOnly | QIODevice::Text)) srcText = QString::fromUtf8(f.readAll());
@@ -345,9 +346,9 @@ bool MainWindow::jumpToLocationWorkflow(const QString& filePath, int lineOneBase
             !h.isEmpty() && QMessageBox::warning(this, tr("Set Next Statement / Jump Hazard"), h + tr("\n\nProceed with jump anyway?"),
                                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return false;
     }
-    if (m_previewFixtureOnly) { if (sv) sv->highlightExecutionLine(lineOneBased); return true; }
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
-    m_focusedRank = activeRank; m_coordinator->jumpToLocation(targetFile, lineOneBased, activeRank); return true;
+    if (m_state->debug.previewFixtureOnly) { if (sv) sv->highlightExecutionLine(lineOneBased); return true; }
+    if (!m_state->debug.coordinator || (!m_state->debug.debugSessionActive && m_state->debug.coordinator->processCount() <= 0)) return false;
+    m_state->debug.focusedRank = activeRank; m_state->debug.coordinator->jumpToLocation(targetFile, lineOneBased, activeRank); return true;
 }
 
 /** @brief Relocates execution PC to machine instruction @p address (`-exec-jump *0x...`) with safety confirmation. */
@@ -362,18 +363,18 @@ bool MainWindow::jumpToAddressWorkflow(uint64_t address, bool skipPrompt) {
             }
         }
     }
-    if (m_previewFixtureOnly) { if (m_disassemblyView) m_disassemblyView->seekToAddress(address); return true; }
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
-    m_focusedRank = activeSteppingRank(); m_coordinator->jumpToAddress(address, m_focusedRank); return true;
+    if (m_state->debug.previewFixtureOnly) { if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->seekToAddress(address); return true; }
+    if (!m_state->debug.coordinator || (!m_state->debug.debugSessionActive && m_state->debug.coordinator->processCount() <= 0)) return false;
+    m_state->debug.focusedRank = activeSteppingRank(); m_state->debug.coordinator->jumpToAddress(address, m_state->debug.focusedRank); return true;
 }
 
 /** @brief Forces an immediate return from the active/selected frame (`-exec-return [expr]`) on the focused MPI rank. */
 bool MainWindow::forceEarlyReturnWorkflow(const QString& explicitExpr, bool promptIfEmpty) {
-    if (!m_coordinator || (!m_debugSessionActive && m_coordinator->processCount() <= 0)) return false;
+    if (!m_state->debug.coordinator || (!m_state->debug.debugSessionActive && m_state->debug.coordinator->processCount() <= 0)) return false;
     const int rank = activeSteppingRank();
-    const int frameLvl = m_callStackDockWidget ? m_callStackDockWidget->activeFrameLevel() : m_selectedFrameLevel.value(rank, 0);
-    const QString funcName = (m_callStackDockWidget && !m_callStackDockWidget->activeFrameFunction().isEmpty())
-                                 ? m_callStackDockWidget->activeFrameFunction() : QStringLiteral("current frame");
+    const int frameLvl = m_state->chrome.callStackDockWidget ? m_state->chrome.callStackDockWidget->activeFrameLevel() : m_state->debug.selectedFrameLevel.value(rank, 0);
+    const QString funcName = (m_state->chrome.callStackDockWidget && !m_state->chrome.callStackDockWidget->activeFrameFunction().isEmpty())
+                                 ? m_state->chrome.callStackDockWidget->activeFrameFunction() : QStringLiteral("current frame");
     QString expr = explicitExpr.trimmed();
     if (promptIfEmpty) {
         bool ok = false;
@@ -386,9 +387,9 @@ bool MainWindow::forceEarlyReturnWorkflow(const QString& explicitExpr, bool prom
                 tr("Force immediate return from Frame #%1 (%2) on Rank %3?\n\nRemaining instructions and local destructors in the unwound frame(s) will be skipped.")
                     .arg(frameLvl).arg(funcName).arg(rank), QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) return false;
     }
-    m_focusedRank = rank;
-    if (m_callStackDockWidget) m_coordinator->selectStackFrame(rank, m_callStackDockWidget->activeThreadId(), frameLvl);
-    m_coordinator->forceEarlyReturn(expr, rank); return true;
+    m_state->debug.focusedRank = rank;
+    if (m_state->chrome.callStackDockWidget) m_state->debug.coordinator->selectStackFrame(rank, m_state->chrome.callStackDockWidget->activeThreadId(), frameLvl);
+    m_state->debug.coordinator->forceEarlyReturn(expr, rank); return true;
 }
 
 /** @brief Installs function-symbol regex breakpoints via GDB `rbreak <pattern>`. */
@@ -400,8 +401,8 @@ bool MainWindow::insertRegexBreakpointWorkflow(const QString& explicitPattern, b
                                     tr("Function regex pattern (e.g. MPI_.*|Solver::step.*):"), QLineEdit::Normal, QString(), &ok).trimmed();
         if (!ok) return false;
     }
-    if (pat.isEmpty() || !m_coordinator) return false;
-    m_coordinator->insertRegexBreakpoint(pat); return true;
+    if (pat.isEmpty() || !m_state->debug.coordinator) return false;
+    m_state->debug.coordinator->insertRegexBreakpoint(pat); return true;
 }
 
 }  // namespace gridlock::ui

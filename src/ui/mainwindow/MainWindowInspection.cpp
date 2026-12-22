@@ -8,6 +8,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/hpc/memory/NativeMemoryReader.hpp"
@@ -69,36 +70,36 @@ namespace gridlock::ui {
 /** @brief Evaluates @p expr on the target chosen in `#evaluatorRankCombo` (broadcasting across ranks when `All Ranks`). */
 void MainWindow::evaluateExpressionFromWidget(const QString& expr) {
     const QString trimmed = expr.trimmed();
-    if (!m_coordinator || trimmed.isEmpty()) return;
-    const int target = m_expressionEvaluatorWidget ? m_expressionEvaluatorWidget->selectedTargetRank() : m_focusedRank;
-    if (target >= 0) { m_coordinator->evaluateExpression(target, trimmed); return; }
-    const int count = (std::max)(1, m_coordinator->processCount());
+    if (!m_state->debug.coordinator || trimmed.isEmpty()) return;
+    const int target = m_state->chrome.expressionEvaluatorWidget ? m_state->chrome.expressionEvaluatorWidget->selectedTargetRank() : m_state->debug.focusedRank;
+    if (target >= 0) { m_state->debug.coordinator->evaluateExpression(target, trimmed); return; }
+    const int count = (std::max)(1, m_state->debug.coordinator->processCount());
     QVector<int> ranks;
     ranks.reserve(count);
     for (int r = 0; r < count; ++r) {
-        const auto it = m_latestStates.find(r);
-        if (it == m_latestStates.end() ||
+        const auto it = m_state->debug.latestStates.find(r);
+        if (it == m_state->debug.latestStates.end() ||
             (!it->second.isRunning() && !it->second.isExited())) {
             ranks.append(r);
         }
     }
     if (ranks.isEmpty()) for (int r = 0; r < count; ++r) ranks.append(r);
-    if (m_expressionEvaluatorWidget) m_expressionEvaluatorWidget->beginMultiRankEvaluation(trimmed, ranks);
-    for (int r : ranks) m_coordinator->evaluateExpression(r, trimmed);
+    if (m_state->chrome.expressionEvaluatorWidget) m_state->chrome.expressionEvaluatorWidget->beginMultiRankEvaluation(trimmed, ranks);
+    for (int r : ranks) m_state->debug.coordinator->evaluateExpression(r, trimmed);
 }
 
 /** @brief Connects `CallStackDockWidget`, inline variable previews, and `m_coordinator` stack/thread signals. */
 void MainWindow::bindCallStackCoordinatorRoutes() {
-    if (m_variablesDockWidget && !m_variablesDockWidget->property("gl_inline_var_bound").toBool()) {
-        m_variablesDockWidget->setProperty("gl_inline_var_bound", true);
-        auto* tree = m_variablesDockWidget->findChild<QTreeView*>();
+    if (m_state->chrome.variablesDockWidget && !m_state->chrome.variablesDockWidget->property("gl_inline_var_bound").toBool()) {
+        m_state->chrome.variablesDockWidget->setProperty("gl_inline_var_bound", true);
+        auto* tree = m_state->chrome.variablesDockWidget->findChild<QTreeView*>();
         if (auto* proxy = tree ? qobject_cast<QAbstractProxyModel*>(tree->model()) : nullptr) {
-            QPointer<EditorTabManager> etmPtr(m_editorTabManager);
-            auto* evalTimer = new QTimer(m_variablesDockWidget);
+            QPointer<EditorTabManager> etmPtr(m_state->chrome.editorTabManager);
+            auto* evalTimer = new QTimer(m_state->chrome.variablesDockWidget);
             evalTimer->setSingleShot(true);
             evalTimer->setInterval(120);
             auto syncVars = [this, proxy, etmPtr, evalTimer]() {
-                if (!m_variablesDockWidget || m_variablesDockWidget->focusedRank() != m_focusedRank) return;
+                if (!m_state->chrome.variablesDockWidget || m_state->chrome.variablesDockWidget->focusedRank() != m_state->debug.focusedRank) return;
                 QAbstractItemModel* src = proxy ? proxy->sourceModel() : nullptr;
                 if (!src || !etmPtr) return;
                 QHash<QString, QString> varMap;
@@ -117,10 +118,10 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                 evalTimer->start();
             };
             connect(evalTimer, &QTimer::timeout, this, [this, proxy, etmPtr]() {
-                if (!m_variablesDockWidget || m_variablesDockWidget->focusedRank() != m_focusedRank) return;
+                if (!m_state->chrome.variablesDockWidget || m_state->chrome.variablesDockWidget->focusedRank() != m_state->debug.focusedRank) return;
                 QAbstractItemModel* src = proxy ? proxy->sourceModel() : nullptr;
                 auto* sv = etmPtr ? etmPtr->currentSourceCodeView() : nullptr;
-                if (!src || !sv || !m_coordinator || sv->executionLine() <= 0 || src->rowCount() == 0) return;
+                if (!src || !sv || !m_state->debug.coordinator || sv->executionLine() <= 0 || src->rowCount() == 0) return;
                 QSet<QString> roots, q;
                 for (int r = 0; r < src->rowCount(); ++r) roots.insert(src->data(src->index(r, 0)).toString().trimmed());
                 static const QRegularExpression kChainRe(QStringLiteral("\\b([A-Za-z_][A-Za-z0-9_]*(?:(?:\\.|->)[A-Za-z_][A-Za-z0-9_]*)+)\\b"));
@@ -133,7 +134,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                         if (!q.contains(ex) && roots.contains(root)) {
                             q.insert(ex);
                             ++sent;
-                            m_coordinator->evaluateExpression(m_focusedRank, ex);
+                            m_state->debug.coordinator->evaluateExpression(m_state->debug.focusedRank, ex);
                         }
                     }
                 }
@@ -142,107 +143,107 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
             connect(proxy, &QAbstractItemModel::rowsInserted, this, [syncVars](const QModelIndex&, int, int) { syncVars(); });
         }
     }
-    if (m_registerView && !m_registerView->property("gl_reg_edit_bound").toBool()) {
-        m_registerView->setProperty("gl_reg_edit_bound", true);
-        m_registerView->setFocusedRank(m_focusedRank);
-        connect(m_registerView, &RegisterView::registerEditRequested, this, [this](int rankId, const QString& regName, const QString& newVal) {
-            if (m_coordinator) m_coordinator->writeRegisterValue(rankId >= 0 ? rankId : m_focusedRank, regName, newVal);
+    if (m_state->chrome.registerView && !m_state->chrome.registerView->property("gl_reg_edit_bound").toBool()) {
+        m_state->chrome.registerView->setProperty("gl_reg_edit_bound", true);
+        m_state->chrome.registerView->setFocusedRank(m_state->debug.focusedRank);
+        connect(m_state->chrome.registerView, &RegisterView::registerEditRequested, this, [this](int rankId, const QString& regName, const QString& newVal) {
+            if (m_state->debug.coordinator) m_state->debug.coordinator->writeRegisterValue(rankId >= 0 ? rankId : m_state->debug.focusedRank, regName, newVal);
         });
     }
-    if (m_coordinator && !m_coordinator->property("gl_inline_eval_bound").toBool()) {
-        m_coordinator->setProperty("gl_inline_eval_bound", true);
-        QPointer<EditorTabManager> etmPtr(m_editorTabManager);
-        connect(m_coordinator, &IBackendCoordinator::expressionEvaluated, this, [this, etmPtr](int rank, const QString& expr, const QString& val) {
-            if (rank == m_focusedRank && etmPtr && (expr.contains(QLatin1Char('.')) || expr.contains(QStringLiteral("->"))) && !val.startsWith(QStringLiteral("Error:"))) {
+    if (m_state->debug.coordinator && !m_state->debug.coordinator->property("gl_inline_eval_bound").toBool()) {
+        m_state->debug.coordinator->setProperty("gl_inline_eval_bound", true);
+        QPointer<EditorTabManager> etmPtr(m_state->chrome.editorTabManager);
+        connect(m_state->debug.coordinator, &IBackendCoordinator::expressionEvaluated, this, [this, etmPtr](int rank, const QString& expr, const QString& val) {
+            if (rank == m_state->debug.focusedRank && etmPtr && (expr.contains(QLatin1Char('.')) || expr.contains(QStringLiteral("->"))) && !val.startsWith(QStringLiteral("Error:"))) {
                 etmPtr->mergeInlineVariableValue(expr, val);
             }
         });
     }
-    if (m_pointerGraphDialog) { m_pointerGraphDialog->setCoordinator(m_coordinator); m_pointerGraphDialog->setFocusedRank(m_focusedRank); }
-    if (m_callStackDockWidget && !m_callStackDockWidget->property("gl_callstack_bound").toBool()) {
-        m_callStackDockWidget->setProperty("gl_callstack_bound", true);
-        connect(m_callStackDockWidget, &CallStackDockWidget::threadSelected, this, [this](int threadId) {
-            m_selectedFrameLevel[m_focusedRank] = 0;
-            const auto stIt = m_latestStates.find(m_focusedRank);
-            if (m_coordinator && stIt != m_latestStates.end() && stIt->second.isStopped()) {
-                m_coordinator->selectStackFrame(m_focusedRank, threadId, 0);
+    if (m_state->dialogs.pointerGraphDialog) { m_state->dialogs.pointerGraphDialog->setCoordinator(m_state->debug.coordinator); m_state->dialogs.pointerGraphDialog->setFocusedRank(m_state->debug.focusedRank); }
+    if (m_state->chrome.callStackDockWidget && !m_state->chrome.callStackDockWidget->property("gl_callstack_bound").toBool()) {
+        m_state->chrome.callStackDockWidget->setProperty("gl_callstack_bound", true);
+        connect(m_state->chrome.callStackDockWidget, &CallStackDockWidget::threadSelected, this, [this](int threadId) {
+            m_state->debug.selectedFrameLevel[m_state->debug.focusedRank] = 0;
+            const auto stIt = m_state->debug.latestStates.find(m_state->debug.focusedRank);
+            if (m_state->debug.coordinator && stIt != m_state->debug.latestStates.end() && stIt->second.isStopped()) {
+                m_state->debug.coordinator->selectStackFrame(m_state->debug.focusedRank, threadId, 0);
             }
         });
-        connect(m_callStackDockWidget, &CallStackDockWidget::frameActivated, this,
+        connect(m_state->chrome.callStackDockWidget, &CallStackDockWidget::frameActivated, this,
                 [this](int threadId, int frameLevel, const QString& file, int line, quint64 address) {
-                    m_selectedFrameLevel[m_focusedRank] = frameLevel;
+                    m_state->debug.selectedFrameLevel[m_state->debug.focusedRank] = frameLevel;
                     if (!file.isEmpty() && QFileInfo::exists(file) && line > 0) {
-                        SourceCodeView* view = m_editorTabManager ? m_editorTabManager->openFile(file) : getSourceCodeView();
+                        SourceCodeView* view = m_state->chrome.editorTabManager ? m_state->chrome.editorTabManager->openFile(file) : getSourceCodeView();
                         if (view) { view->highlightCurrentLine(line); view->highlightExecutionLine(line); }
-                        if (m_editorTabManager) {
-                            for (SourceCodeView* sv : m_editorTabManager->viewsForFile(file)) {
+                        if (m_state->chrome.editorTabManager) {
+                            for (SourceCodeView* sv : m_state->chrome.editorTabManager->viewsForFile(file)) {
                                 if (sv && sv != view) sv->setExecutionLineOnly(line);
                             }
                         }
                     }
-                    if (m_disassemblyView && address != 0ULL) { m_disassemblyView->setCurrentAddress(address); m_disassemblyView->setActiveSteppingRank(m_focusedRank, address); }
-                    const auto stIt = m_latestStates.find(m_focusedRank);
-                    if (m_coordinator && stIt != m_latestStates.end() && stIt->second.isStopped()) {
-                        m_coordinator->selectStackFrame(m_focusedRank, threadId, frameLevel);
+                    if (m_state->chrome.disassemblyView && address != 0ULL) { m_state->chrome.disassemblyView->setCurrentAddress(address); m_state->chrome.disassemblyView->setActiveSteppingRank(m_state->debug.focusedRank, address); }
+                    const auto stIt = m_state->debug.latestStates.find(m_state->debug.focusedRank);
+                    if (m_state->debug.coordinator && stIt != m_state->debug.latestStates.end() && stIt->second.isStopped()) {
+                        m_state->debug.coordinator->selectStackFrame(m_state->debug.focusedRank, threadId, frameLevel);
                     }
                 });
-        connect(m_callStackDockWidget, &CallStackDockWidget::mergedFrameActivated, this,
+        connect(m_state->chrome.callStackDockWidget, &CallStackDockWidget::mergedFrameActivated, this,
                 [this](int repRank, int frameLevel, const QString& file, int line, quint64 address) {
-                    if (repRank >= 0 && repRank != m_focusedRank) setFocusedRank(repRank);
-                    m_selectedFrameLevel[m_focusedRank] = frameLevel;
+                    if (repRank >= 0 && repRank != m_state->debug.focusedRank) setFocusedRank(repRank);
+                    m_state->debug.selectedFrameLevel[m_state->debug.focusedRank] = frameLevel;
                     if (!file.isEmpty() && QFileInfo::exists(file) && line > 0) {
-                        SourceCodeView* view = m_editorTabManager ? m_editorTabManager->openFile(file) : getSourceCodeView();
+                        SourceCodeView* view = m_state->chrome.editorTabManager ? m_state->chrome.editorTabManager->openFile(file) : getSourceCodeView();
                         if (view) { view->highlightCurrentLine(line); view->highlightExecutionLine(line); }
                     }
-                    if (m_disassemblyView && address != 0ULL) {
-                        m_disassemblyView->setCurrentAddress(address);
-                        m_disassemblyView->setActiveSteppingRank(m_focusedRank, address);
+                    if (m_state->chrome.disassemblyView && address != 0ULL) {
+                        m_state->chrome.disassemblyView->setCurrentAddress(address);
+                        m_state->chrome.disassemblyView->setActiveSteppingRank(m_state->debug.focusedRank, address);
                     }
                 });
     }
-    if (!m_coordinator) return;
+    if (!m_state->debug.coordinator) return;
 
-    connect(m_coordinator, &IBackendCoordinator::stackTraceUpdated, this, [this](int rank, const QVector<StackFrameEntry>& frames) {
-        if (frames.isEmpty() && m_coordinator && m_coordinator->processCount() == 0) {
-            m_cachedStackFrames.clear(); m_cachedThreads.clear(); m_selectedFrameLevel.clear();
-            if (m_callStackDockWidget) m_callStackDockWidget->clearFrames();
+    connect(m_state->debug.coordinator, &IBackendCoordinator::stackTraceUpdated, this, [this](int rank, const QVector<StackFrameEntry>& frames) {
+        if (frames.isEmpty() && m_state->debug.coordinator && m_state->debug.coordinator->processCount() == 0) {
+            m_state->debug.cachedStackFrames.clear(); m_state->debug.cachedThreads.clear(); m_state->debug.selectedFrameLevel.clear();
+            if (m_state->chrome.callStackDockWidget) m_state->chrome.callStackDockWidget->clearFrames();
             return;
         }
-        m_cachedStackFrames[rank] = frames;
-        if (m_callStackDockWidget) {
-            m_callStackDockWidget->updateParallelRankStack(rank, frames);
-            if (rank == m_focusedRank) m_callStackDockWidget->setStackFrames(frames, m_selectedFrameLevel.value(rank, 0));
+        m_state->debug.cachedStackFrames[rank] = frames;
+        if (m_state->chrome.callStackDockWidget) {
+            m_state->chrome.callStackDockWidget->updateParallelRankStack(rank, frames);
+            if (rank == m_state->debug.focusedRank) m_state->chrome.callStackDockWidget->setStackFrames(frames, m_state->debug.selectedFrameLevel.value(rank, 0));
         }
-        if (rank == m_focusedRank && m_memView && m_coordinator && m_memView->isMemoryMapMode() && (m_memView->isVisible() || m_memView->isPoppedOut())) {
-            m_memView->notifyRankStoppedOrSelected(rank, m_coordinator->pidForRank(rank), (std::max)(1, m_coordinator->processCount()));
+        if (rank == m_state->debug.focusedRank && m_state->chrome.memView && m_state->debug.coordinator && m_state->chrome.memView->isMemoryMapMode() && (m_state->chrome.memView->isVisible() || m_state->chrome.memView->isPoppedOut())) {
+            m_state->chrome.memView->notifyRankStoppedOrSelected(rank, m_state->debug.coordinator->pidForRank(rank), (std::max)(1, m_state->debug.coordinator->processCount()));
         }
-        if (!frames.isEmpty() && m_mpiDiagnosticsWidget) {
+        if (!frames.isEmpty() && m_state->chrome.mpiDiagnosticsWidget) {
             const StackFrameEntry* mpiFrame = &frames.first();
             for (int i = 0; i < std::min<int>(frames.size(), 8); ++i) {
                 if (frames[i].function.startsWith(QStringLiteral("MPI_")) || frames[i].function.startsWith(QStringLiteral("PMPI_")) ||
                     frames[i].function.contains(QStringLiteral("barrierWait"))) { mpiFrame = &frames[i]; break; }
             }
-            const qint64 livePid = m_coordinator ? m_coordinator->pidForRank(rank) : 0;
+            const qint64 livePid = m_state->debug.coordinator ? m_state->debug.coordinator->pidForRank(rank) : 0;
             const QString locStr = (!mpiFrame->file.isEmpty() && mpiFrame->line > 0)
                 ? QStringLiteral("%1:%2 (0x%3)").arg(QFileInfo(mpiFrame->file).fileName()).arg(mpiFrame->line).arg(mpiFrame->address, 8, 16, QChar('0'))
                 : QStringLiteral("0x%1").arg(mpiFrame->address, 8, 16, QChar('0'));
-            m_mpiDiagnosticsWidget->updateLiveRankRow(rank, livePid, QStringLiteral("PAUSED"),
+            m_state->chrome.mpiDiagnosticsWidget->updateLiveRankRow(rank, livePid, QStringLiteral("PAUSED"),
                 mpiFrame->function.isEmpty() ? QStringLiteral("main") : mpiFrame->function,
-                QStringLiteral("LIVE"), locStr, m_coordinator ? (std::max)(1, m_coordinator->processCount()) : 1);
+                QStringLiteral("LIVE"), locStr, m_state->debug.coordinator ? (std::max)(1, m_state->debug.coordinator->processCount()) : 1);
         }
     });
-    connect(m_coordinator, &IBackendCoordinator::threadsUpdated, this, [this](int rank, const QVector<ThreadEntry>& threads) {
-        if (threads.isEmpty() && m_coordinator && m_coordinator->processCount() == 0) return;
-        m_cachedThreads[rank] = threads;
-        if (rank == m_focusedRank && m_callStackDockWidget) m_callStackDockWidget->setThreads(threads);
-        if (rank == m_focusedRank && m_openMpInspectorWidget) {
+    connect(m_state->debug.coordinator, &IBackendCoordinator::threadsUpdated, this, [this](int rank, const QVector<ThreadEntry>& threads) {
+        if (threads.isEmpty() && m_state->debug.coordinator && m_state->debug.coordinator->processCount() == 0) return;
+        m_state->debug.cachedThreads[rank] = threads;
+        if (rank == m_state->debug.focusedRank && m_state->chrome.callStackDockWidget) m_state->chrome.callStackDockWidget->setThreads(threads);
+        if (rank == m_state->debug.focusedRank && m_state->chrome.openMpInspectorWidget) {
             QHash<int, QVector<StackFrameEntry>> stacksByTid;
-            const auto& focusedFrames = m_cachedStackFrames.value(rank);
+            const auto& focusedFrames = m_state->debug.cachedStackFrames.value(rank);
             for (const auto& th : threads) {
                 if (th.isCurrent && !focusedFrames.isEmpty()) stacksByTid.insert(th.threadId, focusedFrames);
             }
-            const qint64 livePid = m_coordinator ? m_coordinator->pidForRank(rank) : 0;
-            const QString binPath = m_coordinator ? m_coordinator->currentBinaryPath() : QString();
+            const qint64 livePid = m_state->debug.coordinator ? m_state->debug.coordinator->pidForRank(rank) : 0;
+            const QString binPath = m_state->debug.coordinator ? m_state->debug.coordinator->currentBinaryPath() : QString();
             static QHash<QString, bool> s_ompRuntimeCache;
             const QString ompKey = QStringLiteral("%1|%2").arg(binPath).arg(livePid);
             bool hasOmpRuntime = false;
@@ -253,15 +254,15 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                 hasOmpRuntime = gridlock::core::hpc::OmpdInspector::detectOpenMpRuntimeForTarget(binPath, livePid);
                 s_ompRuntimeCache.insert(ompKey, hasOmpRuntime);
             }
-            m_openMpInspectorWidget->setTargetProcessId(hasOmpRuntime ? livePid : 0);
-            m_openMpInspectorWidget->updateFromDebuggerThreads(threads, stacksByTid, hasOmpRuntime);
+            m_state->chrome.openMpInspectorWidget->setTargetProcessId(hasOmpRuntime ? livePid : 0);
+            m_state->chrome.openMpInspectorWidget->updateFromDebuggerThreads(threads, stacksByTid, hasOmpRuntime);
         }
-        if (m_osThreadsView) {
-            if (auto* gdbCoord = dynamic_cast<GdbRankCoordinator*>(m_coordinator)) {
+        if (m_state->chrome.osThreadsView) {
+            if (auto* gdbCoord = dynamic_cast<GdbRankCoordinator*>(m_state->debug.coordinator)) {
                 const QString tf = gdbCoord->activePthreadTraceFile();
-                if (!tf.isEmpty()) m_osThreadsView->setTraceFilePath(tf);
+                if (!tf.isEmpty()) m_state->chrome.osThreadsView->setTraceFilePath(tf);
             }
-            m_osThreadsView->updateFromDebuggerThreads(rank, threads);
+            m_state->chrome.osThreadsView->updateFromDebuggerThreads(rank, threads);
         }
     });
 }
@@ -284,7 +285,7 @@ void MainWindow::togglePthreadTracing() {
     auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
     ps.enablePthreadTracing = !ps.enablePthreadTracing;
     gridlock::core::ConfigManager::instance().saveProjectSettings(ps);
-    if (m_osThreadsView) m_osThreadsView->setTracingEnabled(ps.enablePthreadTracing);
+    if (m_state->chrome.osThreadsView) m_state->chrome.osThreadsView->setTracingEnabled(ps.enablePthreadTracing);
     if (statusBar()) {
         statusBar()->showMessage(
             ps.enablePthreadTracing
@@ -298,8 +299,8 @@ void MainWindow::openCaliperReport(const QString& filePath) {
     QString targetPath = filePath.trimmed();
     if (targetPath.isEmpty()) {
         if (QGuiApplication::platformName() != QLatin1String("offscreen")) {
-            const QString startDir = !m_activeWorkspaceDir.isEmpty()
-                                         ? m_activeWorkspaceDir
+            const QString startDir = !m_state->debug.activeWorkspaceDir.isEmpty()
+                                         ? m_state->debug.activeWorkspaceDir
                                          : gridlock::core::ConfigManager::instance().workspacePath();
             targetPath = QFileDialog::getOpenFileName(
                 this, tr("Open Caliper Report (.cali)"), startDir,
@@ -347,10 +348,10 @@ void MainWindow::runCaliQueryInTerminal(const QString& filePath) {
 
 /** @brief Binds `GdbConsoleWidget` REPL dispatch, hardware data watchpoint triggers, and `WATCH` dock controls. */
 void MainWindow::bindConsoleAndWatchpointRoutes() {
-    if (m_gdbConsoleWidget && !m_gdbConsoleWidget->property("gl_repl_bound").toBool()) {
-        m_gdbConsoleWidget->setProperty("gl_repl_bound", true);
-        connect(m_gdbConsoleWidget, &GdbConsoleWidget::commandEntered, this,
-                [this](int rank, const QString& cmd) { if (m_coordinator) m_coordinator->sendDebuggerCommand(rank, cmd); });
+    if (m_state->chrome.gdbConsoleWidget && !m_state->chrome.gdbConsoleWidget->property("gl_repl_bound").toBool()) {
+        m_state->chrome.gdbConsoleWidget->setProperty("gl_repl_bound", true);
+        connect(m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::commandEntered, this,
+                [this](int rank, const QString& cmd) { if (m_state->debug.coordinator) m_state->debug.coordinator->sendDebuggerCommand(rank, cmd); });
     }
     if (auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
         watchDock && !watchDock->property("gl_wp_controls_bound").toBool()) {
@@ -375,8 +376,8 @@ void MainWindow::bindConsoleAndWatchpointRoutes() {
                 connect(wpBtn, &QPushButton::clicked, this, [this, watchInput, modeCombo]() {
                     const QString expr = watchInput->text().trimmed();
                     if (expr.isEmpty()) return;
-                    if (m_coordinator) m_coordinator->setDataWatchpoint(expr, static_cast<WatchpointAccessMode>(modeCombo->currentData().toInt()), -1);
-                    if (m_differentialGrid) m_differentialGrid->addVariableColumn(expr);
+                    if (m_state->debug.coordinator) m_state->debug.coordinator->setDataWatchpoint(expr, static_cast<WatchpointAccessMode>(modeCombo->currentData().toInt()), -1);
+                    if (m_state->chrome.differentialGrid) m_state->chrome.differentialGrid->addVariableColumn(expr);
                     watchInput->clear();
                 });
                 controlsRow->addWidget(modeCombo);
@@ -385,23 +386,23 @@ void MainWindow::bindConsoleAndWatchpointRoutes() {
             }
         }
     }
-    if (!m_coordinator) return;
-    if (m_gdbConsoleWidget) {
-        connect(m_coordinator, &IBackendCoordinator::debuggerConsoleOutput, m_gdbConsoleWidget, &GdbConsoleWidget::appendDebuggerConsoleOutput, Qt::UniqueConnection);
+    if (!m_state->debug.coordinator) return;
+    if (m_state->chrome.gdbConsoleWidget) {
+        connect(m_state->debug.coordinator, &IBackendCoordinator::debuggerConsoleOutput, m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::appendDebuggerConsoleOutput, Qt::UniqueConnection);
     }
-    connect(m_coordinator, &IBackendCoordinator::watchpointHit, this,
+    connect(m_state->debug.coordinator, &IBackendCoordinator::watchpointHit, this,
             [this](int rank, const QString& expr, const QString& oldVal, const QString& newVal) {
                 const QString summary = QStringLiteral("Hardware watchpoint '%1' hit: %2 -> %3").arg(expr, oldVal, newVal);
-                if (m_gdbConsoleWidget) m_gdbConsoleWidget->appendDebuggerConsoleOutput(rank, summary, false);
+                if (m_state->chrome.gdbConsoleWidget) m_state->chrome.gdbConsoleWidget->appendDebuggerConsoleOutput(rank, summary, false);
                 if (networkLog()) networkLog()->appendText(QStringLiteral("WATCHPOINT"), summary + QLatin1Char('\n'));
                 onRankSelected(rank);
-                updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("WATCHPOINT (%1: %2 -> %3)").arg(expr, oldVal, newVal));
+                updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("WATCHPOINT (%1: %2 -> %3)").arg(expr, oldVal, newVal));
             });
 }
 
 /** @brief Binds `MemView` live rank address evaluation and `process_vm_readv` + debugger fallback callbacks. */
 void MainWindow::bindLiveMemViewHandlers() {
-    if (!m_memView) return;
+    if (!m_state->chrome.memView) return;
     auto resolver = [this](int rank, const QString& rawExpr, bool* okOut) -> uint64_t {
         if (okOut) *okOut = false;
         const QString expr = rawExpr.trimmed();
@@ -411,48 +412,48 @@ void MainWindow::bindLiveMemViewHandlers() {
             bool hexOk = false;
             if (const uint64_t val = clean.toULongLong(&hexOk, 16); hexOk && val != 0ULL) { if (okOut) *okOut = true; return val; }
         }
-        if (expr.startsWith(QLatin1Char('$')) && m_latestStates.count(rank)) {
+        if (expr.startsWith(QLatin1Char('$')) && m_state->debug.latestStates.count(rank)) {
             static const QHash<QString, int> kRegSlots = {
                 {QStringLiteral("rax"), 0}, {QStringLiteral("rbx"), 1}, {QStringLiteral("rcx"), 2}, {QStringLiteral("rdx"), 3},
                 {QStringLiteral("rsi"), 4}, {QStringLiteral("rdi"), 5}, {QStringLiteral("rbp"), 6}, {QStringLiteral("fp"), 6},
                 {QStringLiteral("rsp"), 7}, {QStringLiteral("sp"), 7},  {QStringLiteral("rip"), 16}, {QStringLiteral("pc"), 16}};
             if (const int slot = kRegSlots.value(expr.mid(1).toLower(), -1); slot >= 0) {
-                const QString tok = m_latestStates[rank].registers.value(slot).section(QLatin1Char(' '), 0, 0);
+                const QString tok = m_state->debug.latestStates[rank].registers.value(slot).section(QLatin1Char(' '), 0, 0);
                 bool regOk = false;
                 const uint64_t rv = tok.mid(tok.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&regOk, 16);
                 if (regOk && rv != 0ULL) { if (okOut) *okOut = true; return rv; }
             }
         }
-        const auto stIt = m_latestStates.find(rank);
-        if (m_debugSessionActive && m_coordinator && stIt != m_latestStates.end() && stIt->second.isStopped()) {
-            const quint64 reqToken = ++m_memInspectRequestSeq;
+        const auto stIt = m_state->debug.latestStates.find(rank);
+        if (m_state->debug.debugSessionActive && m_state->debug.coordinator && stIt != m_state->debug.latestStates.end() && stIt->second.isStopped()) {
+            const quint64 reqToken = ++m_state->debug.memInspectRequestSeq;
             const QPointer<MainWindow> self(this);
             auto connPtr = std::make_shared<QMetaObject::Connection>();
             *connPtr = QObject::connect(
-                m_coordinator, &IBackendCoordinator::expressionEvaluated, this,
+                m_state->debug.coordinator, &IBackendCoordinator::expressionEvaluated, this,
                 [self, reqToken, rank, expr, connPtr](int rId, const QString& evalExpr, const QString& result) {
                     if (rId != rank || (!evalExpr.trimmed().isEmpty() && evalExpr.trimmed() != expr)) return;
                     QObject::disconnect(*connPtr);
-                    if (!self || self->m_isClosing || self->m_isShuttingDown ||
-                        reqToken != self->m_memInspectRequestSeq || !self->m_memView) {
+                    if (!self || self->m_state->debug.isClosing || self->m_state->debug.isShuttingDown ||
+                        reqToken != self->m_state->debug.memInspectRequestSeq || !self->m_state->chrome.memView) {
                         return;
                     }
                     static const QRegularExpression hexRe(QStringLiteral("0x([0-9a-fA-F]+)"));
                     bool evalOk = false;
                     if (const auto m = hexRe.match(result); m.hasMatch()) {
                         const uint64_t evalAddr = m.captured(1).toULongLong(&evalOk, 16);
-                        if (evalOk && evalAddr != 0ULL) self->m_memView->seekToAddress(evalAddr);
+                        if (evalOk && evalAddr != 0ULL) self->m_state->chrome.memView->seekToAddress(evalAddr);
                     }
                 });
             QTimer::singleShot(1200, this, [connPtr]() { QObject::disconnect(*connPtr); });
-            m_coordinator->evaluateExpression(rank, expr);
+            m_state->debug.coordinator->evaluateExpression(rank, expr);
         }
         return 0ULL;
     };
 
     auto fetcher = [this](int rank, uint64_t addr, int length) -> QByteArray {
-        if (!m_debugSessionActive || !m_coordinator || addr == 0ULL || length <= 0) return {};
-        if (const qint64 pid = m_coordinator->pidForRank(rank); pid > 0) {
+        if (!m_state->debug.debugSessionActive || !m_state->debug.coordinator || addr == 0ULL || length <= 0) return {};
+        if (const qint64 pid = m_state->debug.coordinator->pidForRank(rank); pid > 0) {
             try {
                 const std::vector<uint8_t> raw = NativeMemoryReader::readBytes(
                     static_cast<pid_t>(pid), static_cast<uintptr_t>(addr), static_cast<size_t>(length));
@@ -462,39 +463,39 @@ void MainWindow::bindLiveMemViewHandlers() {
                 }
             } catch (...) {}
         }
-        const auto stIt = m_latestStates.find(rank);
-        if (stIt == m_latestStates.end() || !stIt->second.isStopped()) return {};
-        const quint64 reqToken = ++m_memInspectRequestSeq;
+        const auto stIt = m_state->debug.latestStates.find(rank);
+        if (stIt == m_state->debug.latestStates.end() || !stIt->second.isStopped()) return {};
+        const quint64 reqToken = ++m_state->debug.memInspectRequestSeq;
         const QPointer<MainWindow> self(this);
         auto connPtr = std::make_shared<QMetaObject::Connection>();
         *connPtr = QObject::connect(
-            m_coordinator, &IBackendCoordinator::memoryRead, this,
+            m_state->debug.coordinator, &IBackendCoordinator::memoryRead, this,
             [self, reqToken, rank, addr, length, connPtr](int rId, const QString&, const QByteArray& data) {
                 if (rId != rank) return;
                 QObject::disconnect(*connPtr);
-                if (!self || self->m_isClosing || self->m_isShuttingDown ||
-                    reqToken != self->m_memInspectRequestSeq || !self->m_memView) {
+                if (!self || self->m_state->debug.isClosing || self->m_state->debug.isShuttingDown ||
+                    reqToken != self->m_state->debug.memInspectRequestSeq || !self->m_state->chrome.memView) {
                     return;
                 }
                 QByteArray bytes = data;
                 if (bytes.size() > length) bytes.truncate(length);
                 if (!bytes.isEmpty()) {
-                    self->m_memView->setMemoryData(static_cast<qint64>(addr), QString::fromLatin1(bytes.toHex()));
+                    self->m_state->chrome.memView->setMemoryData(static_cast<qint64>(addr), QString::fromLatin1(bytes.toHex()));
                 }
             });
         QTimer::singleShot(1500, this, [connPtr]() { QObject::disconnect(*connPtr); });
-        m_coordinator->readMemory(rank, QStringLiteral("0x%1").arg(addr, 0, 16), length);
+        m_state->debug.coordinator->readMemory(rank, QStringLiteral("0x%1").arg(addr, 0, 16), length);
         return {};
     };
 
-    m_memView->setLiveMemoryCallbacks(resolver, fetcher, [this](int rank) -> qint64 {
-        return (m_debugSessionActive && m_coordinator) ? m_coordinator->pidForRank(rank) : 0LL;
+    m_state->chrome.memView->setLiveMemoryCallbacks(resolver, fetcher, [this](int rank) -> qint64 {
+        return (m_state->debug.debugSessionActive && m_state->debug.coordinator) ? m_state->debug.coordinator->pidForRank(rank) : 0LL;
     });
-    if (m_variablesDockWidget) {
-        m_variablesDockWidget->setMemoryReader([this](int rank, uint64_t addr, int length) -> QByteArray {
+    if (m_state->chrome.variablesDockWidget) {
+        m_state->chrome.variablesDockWidget->setMemoryReader([this](int rank, uint64_t addr, int length) -> QByteArray {
             if (addr == 0ULL || length <= 0) return {};
-            if (m_debugSessionActive && m_coordinator) {
-                if (const qint64 pid = m_coordinator->pidForRank(rank); pid > 0) {
+            if (m_state->debug.debugSessionActive && m_state->debug.coordinator) {
+                if (const qint64 pid = m_state->debug.coordinator->pidForRank(rank); pid > 0) {
                     try {
                         const std::vector<double> words = NativeMemoryReader::readDoubles(
                             static_cast<pid_t>(pid), static_cast<uintptr_t>(addr),
@@ -507,8 +508,8 @@ void MainWindow::bindLiveMemViewHandlers() {
                     } catch (...) {}
                 }
             }
-            if (m_elfInspector && m_elfInspector->isValid()) {
-                return m_elfInspector->readVirtualMemory(addr, static_cast<size_t>(length));
+            if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+                return m_state->debug.elfInspector->readVirtualMemory(addr, static_cast<size_t>(length));
             }
             return {};
         });
@@ -650,61 +651,61 @@ void bindSourceViewGraphSignals(MainWindow* mw, SourceCodeView* sv) {
 
 /** @brief Opens the modeless Pointer & Struct Graph Visualizer and optionally graphs @p exprPath. */
 void MainWindow::openPointerGraphVisualizer(const QString& exprPath, const QString& varValue, const QString& varType) {
-    if (!m_pointerGraphDialog) m_pointerGraphDialog = new PointerGraphDialog(m_coordinator, this);
-    m_pointerGraphDialog->setCoordinator(m_coordinator);
-    m_pointerGraphDialog->setFocusedRank(m_focusedRank);
+    if (!m_state->dialogs.pointerGraphDialog) m_state->dialogs.pointerGraphDialog = new PointerGraphDialog(m_state->debug.coordinator, this);
+    m_state->dialogs.pointerGraphDialog->setCoordinator(m_state->debug.coordinator);
+    m_state->dialogs.pointerGraphDialog->setFocusedRank(m_state->debug.focusedRank);
     refreshDialogCompleters(this);
-    if (!exprPath.trimmed().isEmpty()) m_pointerGraphDialog->addAndEvaluateRootExpression(exprPath.trimmed(), varType, varValue);
-    m_pointerGraphDialog->show(); m_pointerGraphDialog->raise(); m_pointerGraphDialog->activateWindow();
+    if (!exprPath.trimmed().isEmpty()) m_state->dialogs.pointerGraphDialog->addAndEvaluateRootExpression(exprPath.trimmed(), varType, varValue);
+    m_state->dialogs.pointerGraphDialog->show(); m_state->dialogs.pointerGraphDialog->raise(); m_state->dialogs.pointerGraphDialog->activateWindow();
 }
 
 /** @brief Opens or raises the live 1D/2D Array & Field Plotter dialog and optionally plots @p exprPath. */
 void MainWindow::openArrayPlotter(const QString& exprPath, const QString& typeHint) {
-    if (!m_arrayPlotDialog) {
-        m_arrayPlotDialog = new ArrayPlotDialog(m_coordinator, this);
-        connect(m_arrayPlotDialog, &ArrayPlotDialog::multiRankPlotRequested, this,
+    if (!m_state->dialogs.arrayPlotDialog) {
+        m_state->dialogs.arrayPlotDialog = new ArrayPlotDialog(m_state->debug.coordinator, this);
+        connect(m_state->dialogs.arrayPlotDialog, &ArrayPlotDialog::multiRankPlotRequested, this,
                 [this](const QString& baseExpr, int byteCount, ArrayPlotDialog::ElementType, int, int) {
-                    if (!m_coordinator || !m_arrayPlotDialog || baseExpr.isEmpty() || byteCount <= 0) return;
+                    if (!m_state->debug.coordinator || !m_state->dialogs.arrayPlotDialog || baseExpr.isEmpty() || byteCount <= 0) return;
                     const QString addr = (baseExpr.startsWith(QLatin1Char('&')) || baseExpr.startsWith(QStringLiteral("0x")))
                                              ? baseExpr : QStringLiteral("&(%1)[0]").arg(baseExpr);
-                    for (int r : m_arrayPlotDialog->selectedOverlayRanks(m_coordinator->processCount())) {
-                        m_arrayPlotDialog->expectOverlayReadForRank(r);
-                        m_coordinator->readMemory(r, addr, byteCount);
+                    for (int r : m_state->dialogs.arrayPlotDialog->selectedOverlayRanks(m_state->debug.coordinator->processCount())) {
+                        m_state->dialogs.arrayPlotDialog->expectOverlayReadForRank(r);
+                        m_state->debug.coordinator->readMemory(r, addr, byteCount);
                     }
                 });
-        if (auto* rc = m_arrayPlotDialog->findChild<QComboBox*>(QStringLiteral("arrayPlotRankCombo"))) {
+        if (auto* rc = m_state->dialogs.arrayPlotDialog->findChild<QComboBox*>(QStringLiteral("arrayPlotRankCombo"))) {
             connect(rc, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
                     [this, rc](int idx) { if (idx >= 0) setFocusedRank(rc->itemData(idx).toInt()); });
         }
     }
-    m_arrayPlotDialog->setCoordinator(m_coordinator);
-    m_arrayPlotDialog->setFocusedRank(m_focusedRank);
+    m_state->dialogs.arrayPlotDialog->setCoordinator(m_state->debug.coordinator);
+    m_state->dialogs.arrayPlotDialog->setFocusedRank(m_state->debug.focusedRank);
     refreshDialogCompleters(this);
-    if (!typeHint.trimmed().isEmpty()) m_arrayPlotDialog->setElementTypeFromString(typeHint);
-    if (!exprPath.trimmed().isEmpty()) { m_arrayPlotDialog->setExpression(exprPath.trimmed()); m_arrayPlotDialog->refreshPlot(); }
-    m_arrayPlotDialog->show(); m_arrayPlotDialog->raise(); m_arrayPlotDialog->activateWindow();
+    if (!typeHint.trimmed().isEmpty()) m_state->dialogs.arrayPlotDialog->setElementTypeFromString(typeHint);
+    if (!exprPath.trimmed().isEmpty()) { m_state->dialogs.arrayPlotDialog->setExpression(exprPath.trimmed()); m_state->dialogs.arrayPlotDialog->refreshPlot(); }
+    m_state->dialogs.arrayPlotDialog->show(); m_state->dialogs.arrayPlotDialog->raise(); m_state->dialogs.arrayPlotDialog->activateWindow();
 }
 
 /** @brief Opens or raises the Signal Disposition Matrix & Catchpoints manager dialog (Ctrl+Alt+S). */
 void MainWindow::openSignalsAndCatchpoints() {
-    if (!m_signalCatchpointDialog) m_signalCatchpointDialog = new SignalCatchpointDialog(m_coordinator, this);
-    m_signalCatchpointDialog->setCoordinator(m_coordinator);
-    m_signalCatchpointDialog->reloadStyle();
-    m_signalCatchpointDialog->show(); m_signalCatchpointDialog->raise(); m_signalCatchpointDialog->activateWindow();
+    if (!m_state->dialogs.signalCatchpointDialog) m_state->dialogs.signalCatchpointDialog = new SignalCatchpointDialog(m_state->debug.coordinator, this);
+    m_state->dialogs.signalCatchpointDialog->setCoordinator(m_state->debug.coordinator);
+    m_state->dialogs.signalCatchpointDialog->reloadStyle();
+    m_state->dialogs.signalCatchpointDialog->show(); m_state->dialogs.signalCatchpointDialog->raise(); m_state->dialogs.signalCatchpointDialog->activateWindow();
 }
 
 /** @brief Opens or raises the Copy-on-Write Process Checkpoints manager dialog (Ctrl+Alt+K). */
 void MainWindow::openProcessCheckpoints() {
-    if (!m_checkpointDialog) {
-        m_checkpointDialog = new CheckpointDialog(m_coordinator, this);
-        if (auto* rs = m_checkpointDialog->findChild<QSpinBox*>(QStringLiteral("checkpointRankSpin"))) {
+    if (!m_state->dialogs.checkpointDialog) {
+        m_state->dialogs.checkpointDialog = new CheckpointDialog(m_state->debug.coordinator, this);
+        if (auto* rs = m_state->dialogs.checkpointDialog->findChild<QSpinBox*>(QStringLiteral("checkpointRankSpin"))) {
             connect(rs, QOverload<int>::of(&QSpinBox::valueChanged), this, &MainWindow::setFocusedRank);
         }
     }
-    m_checkpointDialog->setCoordinator(m_coordinator);
-    m_checkpointDialog->setFocusedRank(m_focusedRank);
-    m_checkpointDialog->reloadStyle();
-    m_checkpointDialog->show(); m_checkpointDialog->raise(); m_checkpointDialog->activateWindow();
+    m_state->dialogs.checkpointDialog->setCoordinator(m_state->debug.coordinator);
+    m_state->dialogs.checkpointDialog->setFocusedRank(m_state->debug.focusedRank);
+    m_state->dialogs.checkpointDialog->reloadStyle();
+    m_state->dialogs.checkpointDialog->show(); m_state->dialogs.checkpointDialog->raise(); m_state->dialogs.checkpointDialog->activateWindow();
 }
 
 }  // namespace gridlock::ui

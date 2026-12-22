@@ -5,6 +5,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include "../../core/hpc/IBackendCoordinator.hpp"
 #include "../../core/managers/ConfigManager.hpp"
@@ -94,10 +95,10 @@ bool MainWindow::isDockTrulyVisible(const QDockWidget* dock) const {
 }
 
 bool MainWindow::isDisassemblyPanelTrulyVisible() const {
-  if (m_editorViewMode == EditorViewMode::SourceOnly && !m_disassemblySplitPinned) {
+  if (m_state->zen.editorViewMode == EditorViewMode::SourceOnly && !m_state->zen.disassemblySplitPinned) {
     return false;
   }
-  if (!m_disassemblyView || m_disassemblyView->isHidden() || !m_disassemblyView->isVisibleTo(this)) {
+  if (!m_state->chrome.disassemblyView || m_state->chrome.disassemblyView->isHidden() || !m_state->chrome.disassemblyView->isVisibleTo(this)) {
     return false;
   }
   if (const auto* masterSplitter = findChild<const QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
@@ -111,16 +112,16 @@ bool MainWindow::isDisassemblyPanelTrulyVisible() const {
 }
 
 void MainWindow::syncBottomRailVisibility() {
-  if (!m_bottomTabs || m_bottomRailButtons.isEmpty()) return;
-  for (auto it = m_bottomRailButtons.cbegin(); it != m_bottomRailButtons.cend(); ++it) {
+  if (!m_state->chrome.bottomTabs || m_state->chrome.bottomRailButtons.isEmpty()) return;
+  for (auto it = m_state->chrome.bottomRailButtons.cbegin(); it != m_state->chrome.bottomRailButtons.cend(); ++it) {
     const QString& groupId = it.key();
     QToolButton* btn = it.value();
     if (!btn) continue;
     bool hasEnabledTab = false;
-    for (int i = 0; i < m_bottomTabs->count(); ++i) {
-      const QString objName = effectiveTabObjectName(m_bottomTabs->widget(i));
+    for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
+      const QString objName = effectiveTabObjectName(m_state->chrome.bottomTabs->widget(i));
       if (bottomToolGroupForTabIndex(i) == groupId && !objName.isEmpty() &&
-          !m_hiddenBottomTabs.contains(objName)) {
+          !m_state->zen.hiddenBottomTabs.contains(objName)) {
         hasEnabledTab = true;
         break;
       }
@@ -130,17 +131,17 @@ void MainWindow::syncBottomRailVisibility() {
 }
 
 void MainWindow::selectBottomToolGroup(const QString& groupName) {
-  if (!m_bottomTabs || m_syncingBottomToolGroup) return;
+  if (!m_state->chrome.bottomTabs || m_state->zen.syncingBottomToolGroup) return;
   QString resolvedGroup;
   for (const QString& g : bottomToolGroups()) {
     if (g.compare(groupName.trimmed(), Qt::CaseInsensitive) == 0) { resolvedGroup = g; break; }
   }
   if (resolvedGroup.isEmpty()) return;
 
-  m_syncingBottomToolGroup = true;
-  m_activeBottomToolGroup = resolvedGroup;
+  m_state->zen.syncingBottomToolGroup = true;
+  m_state->zen.activeBottomToolGroup = resolvedGroup;
 
-  for (auto it = m_bottomRailButtons.cbegin(); it != m_bottomRailButtons.cend(); ++it) {
+  for (auto it = m_state->chrome.bottomRailButtons.cbegin(); it != m_state->chrome.bottomRailButtons.cend(); ++it) {
     if (it.value()) {
       QSignalBlocker blocker(it.value());
       it.value()->setChecked(it.key() == resolvedGroup);
@@ -148,28 +149,28 @@ void MainWindow::selectBottomToolGroup(const QString& groupName) {
   }
 
   int firstTabInGroup = -1;
-  for (int i = 0; i < m_bottomTabs->count(); ++i) {
-    const QString objName = effectiveTabObjectName(m_bottomTabs->widget(i));
+  for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
+    const QString objName = effectiveTabObjectName(m_state->chrome.bottomTabs->widget(i));
     const bool match = (bottomToolGroupForTabIndex(i) == resolvedGroup) &&
-                       !m_hiddenBottomTabs.contains(objName);
-    m_bottomTabs->setTabVisible(i, match);
+                       !m_state->zen.hiddenBottomTabs.contains(objName);
+    m_state->chrome.bottomTabs->setTabVisible(i, match);
     if (match && firstTabInGroup < 0) firstTabInGroup = i;
   }
-  const int curIdx = m_bottomTabs->currentIndex();
+  const int curIdx = m_state->chrome.bottomTabs->currentIndex();
   if (firstTabInGroup >= 0 &&
-      (bottomToolGroupForTabIndex(curIdx) != resolvedGroup || !m_bottomTabs->isTabVisible(curIdx))) {
-    m_bottomTabs->setCurrentIndex(firstTabInGroup);
+      (bottomToolGroupForTabIndex(curIdx) != resolvedGroup || !m_state->chrome.bottomTabs->isTabVisible(curIdx))) {
+    m_state->chrome.bottomTabs->setCurrentIndex(firstTabInGroup);
   }
-  m_syncingBottomToolGroup = false;
+  m_state->zen.syncingBottomToolGroup = false;
 }
 
 void MainWindow::activateBottomTab(QWidget* page) {
-  if (!m_bottomTabs || !page) return;
-  int idx = m_bottomTabs->indexOf(page);
+  if (!m_state->chrome.bottomTabs || !page) return;
+  int idx = m_state->chrome.bottomTabs->indexOf(page);
   if (idx < 0) return;
   page = materializeBottomTabAt(idx);
   if (!page) return;
-  idx = m_bottomTabs->indexOf(page);
+  idx = m_state->chrome.bottomTabs->indexOf(page);
   if (idx < 0) return;
   if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
     bottomContainer->show();
@@ -186,11 +187,11 @@ void MainWindow::activateBottomTab(QWidget* page) {
     }
   }
   const QString targetObj = effectiveTabObjectName(page);
-  if (!targetObj.isEmpty()) m_hiddenBottomTabs.remove(targetObj);
+  if (!targetObj.isEmpty()) m_state->zen.hiddenBottomTabs.remove(targetObj);
   const QString grp = bottomToolGroupForTabIndex(idx);
   if (!grp.isEmpty()) selectBottomToolGroup(grp);
-  m_bottomTabs->setTabVisible(idx, true);
-  m_bottomTabs->setCurrentWidget(page);
+  m_state->chrome.bottomTabs->setTabVisible(idx, true);
+  m_state->chrome.bottomTabs->setCurrentWidget(page);
   syncBottomRailVisibility();
   syncViewMenuCheckStates();
 }
@@ -205,7 +206,7 @@ void MainWindow::setOpenMpInspectorDockVisible(bool visible) {
 
 bool MainWindow::isBottomTabCurrentlyShown(const QString& targetObjName) const {
   const auto* bottomContainer = findChild<const QWidget*>(QStringLiteral("bottomDockContainer"));
-  if (targetObjName.isEmpty() || !m_bottomTabs || !bottomContainer ||
+  if (targetObjName.isEmpty() || !m_state->chrome.bottomTabs || !bottomContainer ||
       bottomContainer->isHidden() || !bottomContainer->isVisibleTo(this)) {
     return false;
   }
@@ -216,13 +217,13 @@ bool MainWindow::isBottomTabCurrentlyShown(const QString& targetObjName) const {
       return false;
     }
   }
-  if (m_hiddenBottomTabs.contains(targetObjName)) {
+  if (m_state->zen.hiddenBottomTabs.contains(targetObjName)) {
     return false;
   }
-  for (int i = 0; i < m_bottomTabs->count(); ++i) {
-    if (effectiveTabObjectName(m_bottomTabs->widget(i)) == targetObjName) {
+  for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
+    if (effectiveTabObjectName(m_state->chrome.bottomTabs->widget(i)) == targetObjName) {
       const QString grp = bottomToolGroupForTabIndex(i);
-      if (!grp.isEmpty() && grp == m_activeBottomToolGroup && !m_bottomTabs->isTabVisible(i)) {
+      if (!grp.isEmpty() && grp == m_state->zen.activeBottomToolGroup && !m_state->chrome.bottomTabs->isTabVisible(i)) {
         return false;
       }
       return true;
@@ -235,15 +236,15 @@ void MainWindow::setBottomTabVisibleByName(const QString& targetObjName,
                                            const QString& group,
                                            bool visible) {
   auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
-  if (targetObjName.isEmpty() || !m_bottomTabs) return;
+  if (targetObjName.isEmpty() || !m_state->chrome.bottomTabs) return;
 
   if (visible) {
-    m_hiddenBottomTabs.remove(targetObjName);
+    m_state->zen.hiddenBottomTabs.remove(targetObjName);
     QWidget* page = materializeBottomTabByName(targetObjName);
     if (!page) {
-      for (int i = 0; i < m_bottomTabs->count(); ++i) {
-        if (effectiveTabObjectName(m_bottomTabs->widget(i)) == targetObjName) {
-          page = m_bottomTabs->widget(i);
+      for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
+        if (effectiveTabObjectName(m_state->chrome.bottomTabs->widget(i)) == targetObjName) {
+          page = m_state->chrome.bottomTabs->widget(i);
           break;
         }
       }
@@ -259,12 +260,12 @@ void MainWindow::setBottomTabVisibleByName(const QString& targetObjName,
   }
 
   // Hide ONLY this single bottom tab; keep bottom workspace open while any other tab remains open.
-  m_hiddenBottomTabs.insert(targetObjName);
+  m_state->zen.hiddenBottomTabs.insert(targetObjName);
   int hiddenIdx = -1;
-  for (int i = 0; i < m_bottomTabs->count(); ++i) {
-    if (effectiveTabObjectName(m_bottomTabs->widget(i)) == targetObjName) {
+  for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
+    if (effectiveTabObjectName(m_state->chrome.bottomTabs->widget(i)) == targetObjName) {
       hiddenIdx = i;
-      m_bottomTabs->setTabVisible(i, false);
+      m_state->chrome.bottomTabs->setTabVisible(i, false);
       break;
     }
   }
@@ -272,26 +273,26 @@ void MainWindow::setBottomTabVisibleByName(const QString& targetObjName,
 
   // 1. Prefer an adjacent already-visible tab in the current bottom rail group.
   int fallbackIdx = -1;
-  for (int i = 0; i < m_bottomTabs->count(); ++i) {
-    if (i != hiddenIdx && m_bottomTabs->isTabVisible(i)) {
+  for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
+    if (i != hiddenIdx && m_state->chrome.bottomTabs->isTabVisible(i)) {
       fallbackIdx = i;
       break;
     }
   }
   if (fallbackIdx >= 0) {
-    m_bottomTabs->setCurrentIndex(fallbackIdx);
+    m_state->chrome.bottomTabs->setCurrentIndex(fallbackIdx);
     syncViewMenuCheckStates();
     return;
   }
 
   // 2. Otherwise switch to any remaining non-hidden tab in another rail group.
-  for (int i = 0; i < m_bottomTabs->count(); ++i) {
-    const QString obj = effectiveTabObjectName(m_bottomTabs->widget(i));
-    if (!obj.isEmpty() && !m_hiddenBottomTabs.contains(obj)) {
+  for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
+    const QString obj = effectiveTabObjectName(m_state->chrome.bottomTabs->widget(i));
+    if (!obj.isEmpty() && !m_state->zen.hiddenBottomTabs.contains(obj)) {
       const QString otherGrp = bottomToolGroupForTabIndex(i);
       if (!otherGrp.isEmpty()) selectBottomToolGroup(otherGrp);
-      m_bottomTabs->setTabVisible(i, true);
-      m_bottomTabs->setCurrentIndex(i);
+      m_state->chrome.bottomTabs->setTabVisible(i, true);
+      m_state->chrome.bottomTabs->setCurrentIndex(i);
       syncBottomRailVisibility();
       syncViewMenuCheckStates();
       return;
@@ -304,8 +305,8 @@ void MainWindow::setBottomTabVisibleByName(const QString& targetObjName,
 }
 
 void MainWindow::showActiveSessionPanels() {
-  m_hiddenBottomTabs.clear();
-  const bool multiRank = (m_coordinator && m_coordinator->processCount() > 1) ||
+  m_state->zen.hiddenBottomTabs.clear();
+  const bool multiRank = (m_state->debug.coordinator && m_state->debug.coordinator->processCount() > 1) ||
                          (configuredRankCount() > 1);
   if (auto* varsDock = findChild<QDockWidget*>(QStringLiteral("VariablesDock"))) {
     varsDock->setVisible(true);
@@ -342,24 +343,24 @@ void MainWindow::persistWindowLayoutState() const {
   settings.setValue(QStringLiteral("MainWindow/Geometry_v9"), saveGeometry());
   settings.setValue(QStringLiteral("MainWindow/State_v9"), saveState());
   settings.setValue(QStringLiteral("MainWindow/Perspective_v9"),
-                    workspacePerspectiveToString(m_workspacePerspective));
-  settings.setValue(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), m_disassemblySplitPinned);
-  const int disOri = !m_disassemblySplitOrientationOverride.has_value()
+                    workspacePerspectiveToString(m_state->zen.workspacePerspective));
+  settings.setValue(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), m_state->zen.disassemblySplitPinned);
+  const int disOri = !m_state->zen.disassemblySplitOrientationOverride.has_value()
                          ? 0
-                         : (*m_disassemblySplitOrientationOverride == Qt::Horizontal ? 1 : 2);
+                         : (*m_state->zen.disassemblySplitOrientationOverride == Qt::Horizontal ? 1 : 2);
   settings.setValue(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), disOri);
-  settings.setValue(QStringLiteral("MainWindow/BottomRailGroup_v9"), m_activeBottomToolGroup);
+  settings.setValue(QStringLiteral("MainWindow/BottomRailGroup_v9"), m_state->zen.activeBottomToolGroup);
   const auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
   QString activeBottomTabObj;
-  if (m_bottomTabs && m_bottomTabs->currentWidget() &&
+  if (m_state->chrome.bottomTabs && m_state->chrome.bottomTabs->currentWidget() &&
       (!bottomContainer || !bottomContainer->isHidden())) {
-    const QString candidate = effectiveTabObjectName(m_bottomTabs->currentWidget());
-    if (!m_hiddenBottomTabs.contains(candidate)) {
+    const QString candidate = effectiveTabObjectName(m_state->chrome.bottomTabs->currentWidget());
+    if (!m_state->zen.hiddenBottomTabs.contains(candidate)) {
       activeBottomTabObj = candidate;
     }
   }
   settings.setValue(QStringLiteral("MainWindow/BottomActiveTab_v9"), activeBottomTabObj);
-  QStringList hiddenTabs(m_hiddenBottomTabs.cbegin(), m_hiddenBottomTabs.cend());
+  QStringList hiddenTabs(m_state->zen.hiddenBottomTabs.cbegin(), m_state->zen.hiddenBottomTabs.cend());
   hiddenTabs.sort();
   settings.setValue(QStringLiteral("MainWindow/HiddenBottomTabs_v9"), hiddenTabs);
 
@@ -388,37 +389,37 @@ void MainWindow::persistWindowLayoutState() const {
 }
 
 void MainWindow::setZenMode(bool enabled) {
-  if (enabled == m_zenModeActive) return;
+  if (enabled == m_state->zen.zenModeActive) return;
 
   if (enabled) {
     // 1. Snapshot complete pre-ZEN layout, view mode, and chrome state before modifying anything.
-    m_zenSavedWindowState = saveState();
-    m_zenSavedEditorViewMode = m_editorViewMode;
-    m_zenSavedMenuBarVisible = (menuBar() != nullptr) ? !menuBar()->isHidden() : true;
-    m_zenSavedStatusBarVisible = (statusBar() != nullptr) ? !statusBar()->isHidden() : true;
-    m_zenSavedStatusWidgetVisibility.clear();
+    m_state->zen.zenSavedWindowState = saveState();
+    m_state->zen.zenSavedEditorViewMode = m_state->zen.editorViewMode;
+    m_state->zen.zenSavedMenuBarVisible = (menuBar() != nullptr) ? !menuBar()->isHidden() : true;
+    m_state->zen.zenSavedStatusBarVisible = (statusBar() != nullptr) ? !statusBar()->isHidden() : true;
+    m_state->zen.zenSavedStatusWidgetVisibility.clear();
     if (QStatusBar* sb = statusBar()) {
       for (QObject* child : sb->children()) {
         auto* w = qobject_cast<QWidget*>(child);
-        if (!w || w == m_statusVimModeLabel || w == m_statusVimPendingLabel || w->inherits("QSizeGrip")) continue;
-        m_zenSavedStatusWidgetVisibility.append({QPointer<QWidget>(w), !w->isHidden()});
+        if (!w || w == m_state->chrome.statusVimModeLabel || w == m_state->chrome.statusVimPendingLabel || w->inherits("QSizeGrip")) continue;
+        m_state->zen.zenSavedStatusWidgetVisibility.append({QPointer<QWidget>(w), !w->isHidden()});
       }
     }
-    m_zenSavedToolbarVisibility.clear();
+    m_state->zen.zenSavedToolbarVisibility.clear();
     const QList<QToolBar*> toolbars = findChildren<QToolBar*>();
     for (QToolBar* tb : toolbars) {
       if (!tb) continue;
       const QString key = tb->objectName().isEmpty()
                               ? QStringLiteral("toolbar_%1").arg(reinterpret_cast<quintptr>(tb), 0, 16)
                               : tb->objectName();
-      m_zenSavedToolbarVisibility.insert(key, !tb->isHidden());
+      m_state->zen.zenSavedToolbarVisibility.insert(key, !tb->isHidden());
     }
     QWidget* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
-    m_zenSavedBottomContainerVisible = bottomContainer ? !bottomContainer->isHidden() : true;
+    m_state->zen.zenSavedBottomContainerVisible = bottomContainer ? !bottomContainer->isHidden() : true;
     if (auto* vertSplit = qobject_cast<QSplitter*>(centralWidget())) {
-      m_zenSavedVerticalSplitterSizes = vertSplit->sizes();
+      m_state->zen.zenSavedVerticalSplitterSizes = vertSplit->sizes();
     } else {
-      m_zenSavedVerticalSplitterSizes.clear();
+      m_state->zen.zenSavedVerticalSplitterSizes.clear();
     }
 
     // 2. Enforce pure SourceOnly editor layout so DISASM / CFG / Decompiler / Hex panes are hidden.
@@ -433,34 +434,34 @@ void MainWindow::setZenMode(bool enabled) {
       if (dock) dock->setVisible(false);
     }
     if (bottomContainer) bottomContainer->setVisible(false);
-    if (m_bottomToolRail) m_bottomToolRail->setVisible(false);
+    if (m_state->chrome.bottomToolRail) m_state->chrome.bottomToolRail->setVisible(false);
     if (auto* vertSplit = qobject_cast<QSplitter*>(centralWidget())) {
       vertSplit->setSizes({(std::max)(vertSplit->height(), 600), 0});
     }
     if (menuBar()) menuBar()->setVisible(false);
 
-    m_zenModeActive = true;
+    m_state->zen.zenModeActive = true;
     syncZenStatusBarVisibility();
     updateVimStatusIndicator();
     const bool hideInlayInZen = gridlock::core::ConfigManager::instance().hideInlayHintsInZenMode();
-    if (m_editorTabManager) {
-      for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+    if (m_state->chrome.editorTabManager) {
+      for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) {
         if (sv && sv->editorViewport()) sv->editorViewport()->set_inlay_hints_zen_suppressed(hideInlayInZen);
       }
     } else if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
       sv->editorViewport()->set_inlay_hints_zen_suppressed(hideInlayInZen);
     }
-    if (m_zenModeAction) {
-      const QSignalBlocker blocker(m_zenModeAction);
-      m_zenModeAction->setChecked(true);
+    if (m_state->chrome.zenModeAction) {
+      const QSignalBlocker blocker(m_state->chrome.zenModeAction);
+      m_state->chrome.zenModeAction->setChecked(true);
     }
     if (SourceCodeView* sv = getSourceCodeView()) {
       sv->setFocus(Qt::OtherFocusReason);
     }
   } else {
-    m_zenModeActive = false;
-    if (m_editorTabManager) {
-      for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+    m_state->zen.zenModeActive = false;
+    if (m_state->chrome.editorTabManager) {
+      for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) {
         if (sv && sv->editorViewport()) sv->editorViewport()->set_inlay_hints_zen_suppressed(false);
       }
     } else if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
@@ -468,30 +469,30 @@ void MainWindow::setZenMode(bool enabled) {
     }
 
     // 1. Restore pre-ZEN editor view mode (e.g. SplitSourceAsm, AsmCfgOnly, BinaryHex).
-    setEditorViewMode(m_zenSavedEditorViewMode);
+    setEditorViewMode(m_state->zen.zenSavedEditorViewMode);
 
     // 2. Restore bottom workspace container, rail, and vertical splitter proportions.
     if (QWidget* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {
-      bottomContainer->setVisible(m_zenSavedBottomContainerVisible);
+      bottomContainer->setVisible(m_state->zen.zenSavedBottomContainerVisible);
     }
-    if (m_bottomToolRail) {
-      m_bottomToolRail->setVisible(m_zenSavedBottomContainerVisible);
+    if (m_state->chrome.bottomToolRail) {
+      m_state->chrome.bottomToolRail->setVisible(m_state->zen.zenSavedBottomContainerVisible);
     }
     if (auto* vertSplit = qobject_cast<QSplitter*>(centralWidget());
-        vertSplit && !m_zenSavedVerticalSplitterSizes.isEmpty()) {
-      vertSplit->setSizes(m_zenSavedVerticalSplitterSizes);
+        vertSplit && !m_state->zen.zenSavedVerticalSplitterSizes.isEmpty()) {
+      vertSplit->setSizes(m_state->zen.zenSavedVerticalSplitterSizes);
     }
 
     // 3. Restore menu bar, status bar, docks, and toolbars.
-    if (menuBar()) menuBar()->setVisible(m_zenSavedMenuBarVisible);
-    for (const auto& entry : m_zenSavedStatusWidgetVisibility) {
+    if (menuBar()) menuBar()->setVisible(m_state->zen.zenSavedMenuBarVisible);
+    for (const auto& entry : m_state->zen.zenSavedStatusWidgetVisibility) {
       if (entry.first) entry.first->setVisible(entry.second);
     }
-    m_zenSavedStatusWidgetVisibility.clear();
-    if (statusBar()) statusBar()->setVisible(m_zenSavedStatusBarVisible);
+    m_state->zen.zenSavedStatusWidgetVisibility.clear();
+    if (statusBar()) statusBar()->setVisible(m_state->zen.zenSavedStatusBarVisible);
     updateVimStatusIndicator();
-    if (!m_zenSavedWindowState.isEmpty()) {
-      (void)restoreState(m_zenSavedWindowState);
+    if (!m_state->zen.zenSavedWindowState.isEmpty()) {
+      (void)restoreState(m_state->zen.zenSavedWindowState);
     }
     const QList<QToolBar*> toolbars = findChildren<QToolBar*>();
     for (QToolBar* tb : toolbars) {
@@ -499,16 +500,16 @@ void MainWindow::setZenMode(bool enabled) {
       const QString key = tb->objectName().isEmpty()
                               ? QStringLiteral("toolbar_%1").arg(reinterpret_cast<quintptr>(tb), 0, 16)
                               : tb->objectName();
-      if (m_zenSavedToolbarVisibility.contains(key)) {
-        tb->setVisible(m_zenSavedToolbarVisibility.value(key));
+      if (m_state->zen.zenSavedToolbarVisibility.contains(key)) {
+        tb->setVisible(m_state->zen.zenSavedToolbarVisibility.value(key));
       }
     }
-    m_zenSavedWindowState.clear();
-    m_zenSavedToolbarVisibility.clear();
-    m_zenSavedVerticalSplitterSizes.clear();
-    if (m_zenModeAction) {
-      const QSignalBlocker blocker(m_zenModeAction);
-      m_zenModeAction->setChecked(false);
+    m_state->zen.zenSavedWindowState.clear();
+    m_state->zen.zenSavedToolbarVisibility.clear();
+    m_state->zen.zenSavedVerticalSplitterSizes.clear();
+    if (m_state->chrome.zenModeAction) {
+      const QSignalBlocker blocker(m_state->chrome.zenModeAction);
+      m_state->chrome.zenModeAction->setChecked(false);
     }
     syncViewMenuCheckStates();
     if (QWidget* fw = QApplication::focusWidget(); !fw || fw->isHidden()) {
@@ -522,11 +523,11 @@ void MainWindow::setZenMode(bool enabled) {
 }
 
 void MainWindow::toggleZenMode() {
-  setZenMode(!m_zenModeActive);
+  setZenMode(!m_state->zen.zenModeActive);
 }
 
 bool MainWindow::shouldEscapeExitZenMode() const {
-  if (!m_zenModeActive) return false;
+  if (!m_state->zen.zenModeActive) return false;
   if (QApplication::activePopupWidget() != nullptr ||
       QApplication::activeModalWidget() != nullptr) {
     return false;
@@ -553,7 +554,7 @@ bool MainWindow::shouldEscapeExitZenMode() const {
 }
 
 void MainWindow::syncZenStatusBarVisibility() {
-  if (!m_zenModeActive) return;
+  if (!m_state->zen.zenModeActive) return;
   QStatusBar* sb = statusBar();
   if (!sb) return;
   SourceCodeView* sv = getSourceCodeView();
@@ -562,7 +563,7 @@ void MainWindow::syncZenStatusBarVisibility() {
   if (vimEnabled) {
     for (QObject* child : sb->children()) {
       auto* w = qobject_cast<QWidget*>(child);
-      if (!w || w == m_statusVimModeLabel || w == m_statusVimPendingLabel || w->inherits("QSizeGrip")) continue;
+      if (!w || w == m_state->chrome.statusVimModeLabel || w == m_state->chrome.statusVimPendingLabel || w->inherits("QSizeGrip")) continue;
       w->setVisible(false);
     }
     sb->setVisible(true);

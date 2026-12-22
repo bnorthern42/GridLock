@@ -8,6 +8,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
@@ -237,7 +238,7 @@ void discoverWorkspaceTargets(const QString& rootDir, QStringList* outElfs, QStr
 
 /** @brief Returns the resolved source file path for the currently active target. */
 QString MainWindow::activeTargetSourcePath() const {
-    const QString trimmedCur = m_currentFile.trimmed();
+    const QString trimmedCur = m_state->debug.currentFile.trimmed();
     const bool isVirtualOrScript = trimmedCur.startsWith(QStringLiteral("playground://")) ||
                                    trimmedCur.startsWith(QStringLiteral("gridlock://")) ||
                                    trimmedCur.endsWith(QStringLiteral(".lua"), Qt::CaseInsensitive);
@@ -245,37 +246,37 @@ QString MainWindow::activeTargetSourcePath() const {
         const QString resolvedCur = resolveWorkspacePath(trimmedCur), sib = findSiblingSourceFile(resolvedCur);
         return !sib.isEmpty() ? sib : resolvedCur;
     }
-    if (m_targetSelector) {
-        if (const QString selData = m_targetSelector->currentData().toString(); !selData.isEmpty() && selData != QStringLiteral("__open_binary__")) {
+    if (m_state->chrome.targetSelector) {
+        if (const QString selData = m_state->chrome.targetSelector->currentData().toString(); !selData.isEmpty() && selData != QStringLiteral("__open_binary__")) {
             const QString resolvedSel = resolveWorkspacePath(selData);
             if (const QString sib = findSiblingSourceFile(resolvedSel); !sib.isEmpty()) return sib;
             if (!isRunnableElfExecutable(resolvedSel)) return resolvedSel;
         }
     }
-    return !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : resolveWorkspacePath(QStringLiteral("tutorial/inspection_demo.cpp"));
+    return !m_state->debug.activeWorkspaceDir.isEmpty() ? m_state->debug.activeWorkspaceDir : resolveWorkspacePath(QStringLiteral("tutorial/inspection_demo.cpp"));
 }
 
 /** @brief Returns the resolved output executable binary path for the currently active target. */
 QString MainWindow::activeTargetBinaryPath() const {
-    if (m_targetSelector)
-        if (const QString selData = m_targetSelector->currentData().toString(); !selData.isEmpty() && selData != QStringLiteral("__open_binary__"))
+    if (m_state->chrome.targetSelector)
+        if (const QString selData = m_state->chrome.targetSelector->currentData().toString(); !selData.isEmpty() && selData != QStringLiteral("__open_binary__"))
             if (const QString resolvedSel = resolveWorkspacePath(selData); isRunnableElfExecutable(resolvedSel)) return resolvedSel;
     const QString srcPath = activeTargetSourcePath();
-    if (srcPath.isEmpty()) return m_loadedBinaryPath;
+    if (srcPath.isEmpty()) return m_state->debug.loadedBinaryPath;
     const QFileInfo srcInfo(srcPath);
-    if (srcInfo.isDir()) return !m_loadedBinaryPath.isEmpty() ? m_loadedBinaryPath : srcInfo.absoluteFilePath();
+    if (srcInfo.isDir()) return !m_state->debug.loadedBinaryPath.isEmpty() ? m_state->debug.loadedBinaryPath : srcInfo.absoluteFilePath();
     return isCompilableCxxSource(srcInfo.suffix().toLower()) ? ensureWritableTutorialBinaryPath(srcInfo.absoluteFilePath()) : srcInfo.absoluteFilePath();
 }
 
 /** @brief Saves all modified primary and split editor tabs to disk prior to compilation. */
 bool MainWindow::flushModifiedEditorsBeforeBuild() {
-    if (!m_editorTabManager || !m_editorTabManager->hasModifiedDiskTabs()) return true;
-    (void)m_editorTabManager->saveAllModifiedTabs();
-    if (!m_editorTabManager->hasModifiedDiskTabs()) return true;
+    if (!m_state->chrome.editorTabManager || !m_state->chrome.editorTabManager->hasModifiedDiskTabs()) return true;
+    (void)m_state->chrome.editorTabManager->saveAllModifiedTabs();
+    if (!m_state->chrome.editorTabManager->hasModifiedDiskTabs()) return true;
     const QString msg = QStringLiteral("[Build Aborted] Failed to save modified editor buffer(s) before compilation (untitled or read-only).");
     appendProgramOutput(-1, msg, true); flushProgramOutputBatch();
-    if (m_gdbConsoleWidget) m_gdbConsoleWidget->appendDebuggerConsoleOutput(-1, msg, true);
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILD ABORTED"));
+    if (m_state->chrome.gdbConsoleWidget) m_state->chrome.gdbConsoleWidget->appendDebuggerConsoleOutput(-1, msg, true);
+    updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("BUILD ABORTED"));
     return false;
 }
 
@@ -283,32 +284,32 @@ bool MainWindow::flushModifiedEditorsBeforeBuild() {
 void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onComplete) {
     auto finish = [cb = std::move(onComplete)](bool ok) { if (cb) cb(ok); };
     if (!flushModifiedEditorsBeforeBuild()) { finish(false); return; }
-    m_previewFixtureOnly = false; m_useRealBinaryTarget = true;
+    m_state->debug.previewFixtureOnly = false; m_state->debug.useRealBinaryTarget = true;
     QString srcPath = activeTargetSourcePath(), binPath = activeTargetBinaryPath();
     const QString binSibling = findSiblingSourceFile(binPath);
     if (!binSibling.isEmpty()) srcPath = binSibling;
     auto abortLaunch = [this](const QString& msg, const QString& badge) {
         appendProgramOutput(-1, msg, true); flushProgramOutputBatch();
-        if (m_gdbConsoleWidget) m_gdbConsoleWidget->appendDebuggerConsoleOutput(-1, msg, true);
+        if (m_state->chrome.gdbConsoleWidget) m_state->chrome.gdbConsoleWidget->appendDebuggerConsoleOutput(-1, msg, true);
         if (auto* po = findChild<QWidget*>(QStringLiteral("ProgramOutputDock"))) activateBottomTab(po);
-        updateStatusTelemetry(m_currentSeekOrPc, badge); updateDebugToolbarState();
+        updateStatusTelemetry(m_state->debug.currentSeekOrPc, badge); updateDebugToolbarState();
     };
     auto abortBuild = [this](const QString& msg, const QString& badge) {
         appendProgramOutput(-1, msg, true); flushProgramOutputBatch();
-        if (m_gdbConsoleWidget) m_gdbConsoleWidget->appendDebuggerConsoleOutput(-1, msg, true);
-        if (m_buildDiagnosticsDock) activateBottomTab(m_buildDiagnosticsDock);
-        updateStatusTelemetry(m_currentSeekOrPc, badge); updateDebugToolbarState();
+        if (m_state->chrome.gdbConsoleWidget) m_state->chrome.gdbConsoleWidget->appendDebuggerConsoleOutput(-1, msg, true);
+        if (m_state->chrome.buildDiagnosticsDock) activateBottomTab(m_state->chrome.buildDiagnosticsDock);
+        updateStatusTelemetry(m_state->debug.currentSeekOrPc, badge); updateDebugToolbarState();
     };
     auto finalizeTarget = [this, binPath, abortLaunch](bool compiled) -> bool {
         if (QString execErr; !validateTargetExecutableForLaunch(binPath, compiled, &execErr)) {
             abortLaunch(QStringLiteral("[Launch Aborted] %1").arg(execErr), QStringLiteral("LAUNCH FAILED"));
             return false;
         }
-        const QString absBinPath = QFileInfo(binPath).absoluteFilePath(), stamp = makeBinaryStamp(binPath, m_currentFile);
-        if (compiled || !m_elfInspector || !m_elfInspector->isValid() || m_loadedBinaryPath != absBinPath || property("gl_bin_stamp").toString() != stamp) {
+        const QString absBinPath = QFileInfo(binPath).absoluteFilePath(), stamp = makeBinaryStamp(binPath, m_state->debug.currentFile);
+        if (compiled || !m_state->debug.elfInspector || !m_state->debug.elfInspector->isValid() || m_state->debug.loadedBinaryPath != absBinPath || property("gl_bin_stamp").toString() != stamp) {
             if (!loadBinaryTarget(binPath)) return false;
             setProperty("gl_bin_stamp", stamp); rebuildDynamicSourceLineMap();
-        } else if (m_dynamicLineToAddress.empty() && !m_currentFile.isEmpty()) {
+        } else if (m_state->debug.dynamicLineToAddress.empty() && !m_state->debug.currentFile.isEmpty()) {
             rebuildDynamicSourceLineMap();
         }
         return true;
@@ -316,12 +317,12 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
     if (binPath.isEmpty()) { abortLaunch(QStringLiteral("[Launch Aborted] No runnable target binary is selected."), QStringLiteral("LAUNCH FAILED")); finish(false); return; }
     const QFileInfo srcInfo(srcPath), binInfo(binPath);
     const QString srcExt = srcInfo.suffix().toLower();
-    const bool directElfSelected = binSibling.isEmpty() && m_targetSelector && resolveWorkspacePath(m_targetSelector->currentData().toString()) == binInfo.absoluteFilePath() && isRunnableElfExecutable(binPath);
+    const bool directElfSelected = binSibling.isEmpty() && m_state->chrome.targetSelector && resolveWorkspacePath(m_state->chrome.targetSelector->currentData().toString()) == binInfo.absoluteFilePath() && isRunnableElfExecutable(binPath);
     const bool compilableSrc = !directElfSelected && !srcPath.isEmpty() && srcInfo.exists() && srcInfo.isFile() && !isNonCodeDataExtension(srcExt) && isCompilableCxxSource(srcExt);
 
     // Check if an active Meson/CMake/Make project build should run before launching (missing or stale binary).
-    const QString wsRoot = !m_activeWorkspaceDir.trimmed().isEmpty()
-                               ? m_activeWorkspaceDir
+    const QString wsRoot = !m_state->debug.activeWorkspaceDir.trimmed().isEmpty()
+                               ? m_state->debug.activeWorkspaceDir
                                : gridlock::core::ConfigManager::instance().workspacePath();
     const auto projSettings = gridlock::core::ConfigManager::instance().loadProjectSettings();
     const QString buildProbe = !srcPath.isEmpty() ? srcPath : binPath;
@@ -377,12 +378,12 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
     if (!needProjectBuild && !needCompile) { finish(finalizeTarget(false)); return; }
     if (binInfo.exists() && binInfo.isDir()) { abortLaunch(QStringLiteral("[Launch Aborted] Target is a directory: %1").arg(binInfo.absoluteFilePath()), QStringLiteral("LAUNCH FAILED")); finish(false); return; }
 
-    if (!m_buildDiagnosticsDock) {
+    if (!m_state->chrome.buildDiagnosticsDock) {
         abortBuild(QStringLiteral("[Build Failed] Build diagnostics runner is unavailable."), QStringLiteral("BUILD FAILED"));
         finish(false);
         return;
     }
-    if (m_buildDiagnosticsDock->isBuildRunning()) {
+    if (m_state->chrome.buildDiagnosticsDock->isBuildRunning()) {
         abortBuild(QStringLiteral("[Build Busy] A target compilation is already in progress."), QStringLiteral("COMPILING..."));
         finish(false);
         return;
@@ -393,9 +394,9 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
     QString compiler = QStringLiteral("build");
     int timeoutMs = 15000;
     if (needProjectBuild) {
-        const QString profName = m_buildDiagnosticsDock->selectedProfile().isEmpty()
+        const QString profName = m_state->chrome.buildDiagnosticsDock->selectedProfile().isEmpty()
                                      ? projSettings.buildProfile
-                                     : m_buildDiagnosticsDock->selectedProfile();
+                                     : m_state->chrome.buildDiagnosticsDock->selectedProfile();
         const auto prof = gridlock::core::BuildProfileManager::profileFromString(profName);
         spec = gridlock::core::BuildProfileManager::buildCommand(buildProbe, wsClean, prof, projSettings.buildDirectory);
         if (spec.program.isEmpty() && spec.shellCommand.isEmpty()) {
@@ -420,7 +421,7 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
                                            : (isFort ? QStringLiteral("mpifort/gfortran")
                                                      : (isCFile ? QStringLiteral("mpicc/gcc") : QStringLiteral("mpicxx/g++")));
             const QString errMsg = QStringLiteral("[Build Failed] No compiler (%1) found in PATH.").arg(expectedCc);
-            if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->showStatusDiagnostic(QStringLiteral("Compiler Missing"), errMsg, srcPath);
+            if (m_state->chrome.buildDiagnosticsDock) m_state->chrome.buildDiagnosticsDock->showStatusDiagnostic(QStringLiteral("Compiler Missing"), errMsg, srcPath);
             abortBuild(errMsg, QStringLiteral("BUILD FAILED"));
             finish(false);
             return;
@@ -457,10 +458,10 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
         if (*connPtr) QObject::disconnect(*connPtr);
         timeoutTimer->stop();
         timeoutTimer->deleteLater();
-        if (!self || self->m_isShuttingDown || self->m_isClosing) { finish(false); return; }
+        if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) { finish(false); return; }
         if (*timedOut || !ok) {
             const int code = *timedOut ? -1 : exitCode;
-            const QString diag = self->m_buildDiagnosticsDock ? self->m_buildDiagnosticsDock->rawLogText().trimmed() : QString();
+            const QString diag = self->m_state->chrome.buildDiagnosticsDock ? self->m_state->chrome.buildDiagnosticsDock->rawLogText().trimmed() : QString();
             const QString detail = *timedOut ? QStringLiteral("Build timed out.") : diag;
             abortBuild(QStringLiteral("[Build Failed (exit %1)] %2 \"%3\" -> \"%4\"\n%5").arg(code).arg(compiler, srcPath, binPath, detail), QStringLiteral("BUILD FAILED"));
             finish(false);
@@ -472,26 +473,26 @@ void MainWindow::ensureTargetBinaryCompiledAsync(std::function<void(bool)> onCom
         finish(finalizeTarget(true));
     };
 
-    *connPtr = connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildFinished, this,
+    *connPtr = connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildFinished, this,
                        [settle](bool ok, int exitCode, const gridlock::core::BuildCommandSpec&) mutable {
                            settle(ok, exitCode);
                        });
     connect(timeoutTimer, &QTimer::timeout, this, [self, timedOut, settle]() mutable {
         *timedOut = true;
-        if (self && self->m_buildDiagnosticsDock) self->m_buildDiagnosticsDock->cancelBuild();
+        if (self && self->m_state->chrome.buildDiagnosticsDock) self->m_state->chrome.buildDiagnosticsDock->cancelBuild();
         settle(false, -1);
     });
 
-    activateBottomTab(m_buildDiagnosticsDock);
-    updateStatusTelemetry(m_currentSeekOrPc, buildLabel);
+    activateBottomTab(m_state->chrome.buildDiagnosticsDock);
+    updateStatusTelemetry(m_state->debug.currentSeekOrPc, buildLabel);
     timeoutTimer->start();
-    m_buildDiagnosticsDock->startBuildCommand(spec, buildLabel);
+    m_state->chrome.buildDiagnosticsDock->startBuildCommand(spec, buildLabel);
     updateDebugToolbarState();
 }
 
 /** @brief Compiles the active C/C++ MPI target on-demand while keeping the Qt event loop responsive. */
 bool MainWindow::ensureTargetBinaryCompiled() {
-    if (m_buildDiagnosticsDock && m_buildDiagnosticsDock->isBuildRunning()) return false;
+    if (m_state->chrome.buildDiagnosticsDock && m_state->chrome.buildDiagnosticsDock->isBuildRunning()) return false;
     struct SyncCompileState {
         bool finished = false;
         bool result = false;
@@ -504,23 +505,23 @@ bool MainWindow::ensureTargetBinaryCompiled() {
     QMetaObject::Connection quitConn =
         qApp ? connect(qApp, &QCoreApplication::aboutToQuit, &loop, &QEventLoop::quit) : QMetaObject::Connection{};
     const QPointer<MainWindow> self(this);
-    m_activeCompileLoop = &loop;
+    m_state->debug.activeCompileLoop = &loop;
     ensureTargetBinaryCompiledAsync([state](bool ok) {
         state->result = ok;
         state->finished = true;
         if (state->loop && state->loop->isRunning()) state->loop->quit();
     });
     if (!state->finished) loop.exec();
-    if (self && self->m_activeCompileLoop == &loop) self->m_activeCompileLoop.clear();
-    if (self && !self->m_isShuttingDown && !self->m_isClosing) self->updateDebugToolbarState();
+    if (self && self->m_state->debug.activeCompileLoop == &loop) self->m_state->debug.activeCompileLoop.clear();
+    if (self && !self->m_state->debug.isShuttingDown && !self->m_state->debug.isClosing) self->updateDebugToolbarState();
     disconnect(destroyConn);
     if (quitConn) disconnect(quitConn);
-    if (!self || self->m_isShuttingDown || self->m_isClosing) {
-        if (self && !state->finished && self->m_buildDiagnosticsDock) self->m_buildDiagnosticsDock->cancelBuild();
+    if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) {
+        if (self && !state->finished && self->m_state->chrome.buildDiagnosticsDock) self->m_state->chrome.buildDiagnosticsDock->cancelBuild();
         return false;
     }
-    if (!state->finished && self->m_buildDiagnosticsDock) {
-        self->m_buildDiagnosticsDock->cancelBuild();
+    if (!state->finished && self->m_state->chrome.buildDiagnosticsDock) {
+        self->m_state->chrome.buildDiagnosticsDock->cancelBuild();
         return false;
     }
     return state->result;
@@ -528,64 +529,64 @@ bool MainWindow::ensureTargetBinaryCompiled() {
 
 /** @brief Selects an active target in `#toolbarTargetSelector` by name or path and loads its real ELF + DWARF info. */
 bool MainWindow::selectTargetByName(const QString& targetName) {
-    m_previewFixtureOnly = false; const QString query = targetName.trimmed();
-    if (query.isEmpty() || !m_targetSelector) return false;
+    m_state->debug.previewFixtureOnly = false; const QString query = targetName.trimmed();
+    if (query.isEmpty() || !m_state->chrome.targetSelector) return false;
     int matchedIdx = -1;
-    for (int i = 0; i < m_targetSelector->count(); ++i) {
-        const QString data = m_targetSelector->itemData(i).toString();
+    for (int i = 0; i < m_state->chrome.targetSelector->count(); ++i) {
+        const QString data = m_state->chrome.targetSelector->itemData(i).toString();
         if (data == QStringLiteral("__open_binary__")) continue;
-        if (data == query || m_targetSelector->itemText(i).compare(query, Qt::CaseInsensitive) == 0 ||
+        if (data == query || m_state->chrome.targetSelector->itemText(i).compare(query, Qt::CaseInsensitive) == 0 ||
             QFileInfo(data).fileName().compare(query, Qt::CaseInsensitive) == 0) {
             matchedIdx = i;
             break;
         }
     }
     if (matchedIdx < 0) {
-        for (int i = 0; i < m_targetSelector->count(); ++i) {
-            if (const QString data = m_targetSelector->itemData(i).toString();
+        for (int i = 0; i < m_state->chrome.targetSelector->count(); ++i) {
+            if (const QString data = m_state->chrome.targetSelector->itemData(i).toString();
                 data != QStringLiteral("__open_binary__") &&
-                (m_targetSelector->itemText(i).contains(query, Qt::CaseInsensitive) || data.contains(query, Qt::CaseInsensitive))) {
+                (m_state->chrome.targetSelector->itemText(i).contains(query, Qt::CaseInsensitive) || data.contains(query, Qt::CaseInsensitive))) {
                 matchedIdx = i;
                 break;
             }
         }
     }
     if (matchedIdx < 0) return false;
-    if (m_targetSelector->currentIndex() != matchedIdx) { m_targetSelector->blockSignals(true); m_targetSelector->setCurrentIndex(matchedIdx); m_targetSelector->blockSignals(false); }
-    m_targetSelector->setProperty("gl_confirmed_idx", matchedIdx);
-    const QString resolvedPath = resolveWorkspacePath(m_targetSelector->itemData(matchedIdx).toString());
-    m_targetSelector->setToolTip(tr("Active Target: %1\nPath: %2").arg(m_targetSelector->itemText(matchedIdx), resolvedPath));
-    if (QFileInfo(resolvedPath).isDir()) { m_currentFile.clear(); m_loadedBinaryPath.clear(); setProperty("gl_bin_stamp", QVariant()); if (m_debugSessionActive) stopTargetWorkflow(); return true; }
-    if (m_disassemblyView) for (uint64_t oldBp : m_disassemblyView->bookmarkedAddresses()) m_disassemblyView->toggleBookmark(oldBp);
+    if (m_state->chrome.targetSelector->currentIndex() != matchedIdx) { m_state->chrome.targetSelector->blockSignals(true); m_state->chrome.targetSelector->setCurrentIndex(matchedIdx); m_state->chrome.targetSelector->blockSignals(false); }
+    m_state->chrome.targetSelector->setProperty("gl_confirmed_idx", matchedIdx);
+    const QString resolvedPath = resolveWorkspacePath(m_state->chrome.targetSelector->itemData(matchedIdx).toString());
+    m_state->chrome.targetSelector->setToolTip(tr("Active Target: %1\nPath: %2").arg(m_state->chrome.targetSelector->itemText(matchedIdx), resolvedPath));
+    if (QFileInfo(resolvedPath).isDir()) { m_state->debug.currentFile.clear(); m_state->debug.loadedBinaryPath.clear(); setProperty("gl_bin_stamp", QVariant()); if (m_state->debug.debugSessionActive) stopTargetWorkflow(); return true; }
+    if (m_state->chrome.disassemblyView) for (uint64_t oldBp : m_state->chrome.disassemblyView->bookmarkedAddresses()) m_state->chrome.disassemblyView->toggleBookmark(oldBp);
     const QPointer<MainWindow> selfGuard(this);
     if (const QString sib = findSiblingSourceFile(resolvedPath); !sib.isEmpty()) {
-        m_currentFile = sib; loadSourceFile(sib); ensureTargetBinaryCompiled();
-        if (!selfGuard || selfGuard->m_isShuttingDown || selfGuard->m_isClosing) return false;
+        m_state->debug.currentFile = sib; loadSourceFile(sib); ensureTargetBinaryCompiled();
+        if (!selfGuard || selfGuard->m_state->debug.isShuttingDown || selfGuard->m_state->debug.isClosing) return false;
     } else if (isRunnableElfExecutable(resolvedPath)) {
-        m_useRealBinaryTarget = true;
-        const QString absResolved = QFileInfo(resolvedPath).absoluteFilePath(), stamp = makeBinaryStamp(resolvedPath, m_currentFile);
-        if (!m_elfInspector || !m_elfInspector->isValid() || m_loadedBinaryPath != absResolved || property("gl_bin_stamp").toString() != stamp)
+        m_state->debug.useRealBinaryTarget = true;
+        const QString absResolved = QFileInfo(resolvedPath).absoluteFilePath(), stamp = makeBinaryStamp(resolvedPath, m_state->debug.currentFile);
+        if (!m_state->debug.elfInspector || !m_state->debug.elfInspector->isValid() || m_state->debug.loadedBinaryPath != absResolved || property("gl_bin_stamp").toString() != stamp)
             if (loadBinaryTarget(resolvedPath)) setProperty("gl_bin_stamp", stamp);
     } else {
-        m_currentFile = resolvedPath;
+        m_state->debug.currentFile = resolvedPath;
         QFile probe(resolvedPath);
         if (!(probe.open(QIODevice::ReadOnly) && probe.read(4) == QByteArrayLiteral("\x7f""ELF")) && QFileInfo(resolvedPath).isFile()) loadSourceFile(resolvedPath);
         static const QStringList kCompilableExts = {QStringLiteral("c"), QStringLiteral("cc"), QStringLiteral("cpp"), QStringLiteral("cxx"), QStringLiteral("cu"), QStringLiteral("f"), QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("s"), QStringLiteral("asm")};
         if (kCompilableExts.contains(QFileInfo(resolvedPath).suffix().toLower())) {
             ensureTargetBinaryCompiled();
-            if (!selfGuard || selfGuard->m_isShuttingDown || selfGuard->m_isClosing) return false;
+            if (!selfGuard || selfGuard->m_state->debug.isShuttingDown || selfGuard->m_state->debug.isClosing) return false;
         }
     }
     if (SourceCodeView* sv = sourceCodeView())
         for (int bpLine : sv->breakpoints())
-            if (const uint64_t addr = sourceLineToAddress(bpLine); m_disassemblyView && addr != 0ULL && !m_disassemblyView->isBookmarked(addr)) m_disassemblyView->toggleBookmark(addr);
-    if (m_debugSessionActive) stopTargetWorkflow();
+            if (const uint64_t addr = sourceLineToAddress(bpLine); m_state->chrome.disassemblyView && addr != 0ULL && !m_state->chrome.disassemblyView->isBookmarked(addr)) m_state->chrome.disassemblyView->toggleBookmark(addr);
+    if (m_state->debug.debugSessionActive) stopTargetWorkflow();
     return true;
 }
 
 /** @brief Atomically switches the active workspace directory, re-roots `ProjectExplorerWidget`, and discovers targets. */
 bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
-    if (m_switchingWorkspace || dirPath.trimmed().isEmpty()) return false;
+    if (m_state->debug.switchingWorkspace || dirPath.trimmed().isEmpty()) return false;
     const QFileInfo rawInfo(dirPath.trimmed());
     QDir dir = rawInfo.exists() ? (rawInfo.isDir() ? QDir(rawInfo.absoluteFilePath()) : rawInfo.dir())
                                 : (rawInfo.fileName().endsWith(QStringLiteral(".toml"), Qt::CaseInsensitive) ? rawInfo.dir() : QDir(rawInfo.absoluteFilePath()));
@@ -593,106 +594,106 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (!dir.exists()) return false;
     const QFileInfo dirInfo(dir.absolutePath());
     const QString resolvedDir = !dirInfo.canonicalFilePath().isEmpty() ? dirInfo.canonicalFilePath() : QDir::cleanPath(dirInfo.absoluteFilePath());
-    if (m_editorTabManager && !m_editorTabManager->confirmCloseAllModifiedTabs()) return false;
-    struct ReentrancyGuard { bool& flag; ~ReentrancyGuard() { flag = false; } } guard{m_switchingWorkspace};
-    m_switchingWorkspace = true; m_sessionRestoredEmptyBps = false;
-    if (!m_activeWorkspaceDir.isEmpty()) {
-        const QString outSession = !m_activeSessionFilePath.isEmpty()
-                                       ? m_activeSessionFilePath
-                                       : QDir(m_activeWorkspaceDir).filePath(QStringLiteral(".gridlock/workspace.toml"));
+    if (m_state->chrome.editorTabManager && !m_state->chrome.editorTabManager->confirmCloseAllModifiedTabs()) return false;
+    struct ReentrancyGuard { bool& flag; ~ReentrancyGuard() { flag = false; } } guard{m_state->debug.switchingWorkspace};
+    m_state->debug.switchingWorkspace = true; m_state->debug.sessionRestoredEmptyBps = false;
+    if (!m_state->debug.activeWorkspaceDir.isEmpty()) {
+        const QString outSession = !m_state->debug.activeSessionFilePath.isEmpty()
+                                       ? m_state->debug.activeSessionFilePath
+                                       : QDir(m_state->debug.activeWorkspaceDir).filePath(QStringLiteral(".gridlock/workspace.toml"));
         const QFileInfo outInfo(outSession);
         if (!outInfo.exists() || outInfo.isWritable()) saveSession(false);
     }
-    if (m_debugSessionActive) stopTargetWorkflow();
-    if (m_editorTabManager) m_editorTabManager->clearInlineVariableValues();
-    clearAllInspectionDocks(m_variablesDockWidget, m_registerView, m_callStackDockWidget, m_mpiDiagnosticsWidget, networkLog(), m_memView, m_differentialGrid);
-    m_cachedStackFrames.clear(); m_cachedThreads.clear(); m_selectedFrameLevel.clear();
-    m_previewFixtureOnly = false; m_useRealBinaryTarget = false; setElfInspector(nullptr); m_loadedBinaryPath.clear(); setProperty("gl_bin_stamp", QVariant());
-    if (m_differentialGrid) m_differentialGrid->clearWatches();
-    if (m_editorTabManager && (m_currentFile.isEmpty() || !m_currentFile.startsWith(resolvedDir + QLatin1Char('/')))) { m_editorTabManager->clearAllTabs(); m_currentFile.clear(); }
-    m_activeWorkspaceDir = resolvedDir; m_activeSessionFilePath = QDir(resolvedDir).filePath(QStringLiteral(".gridlock/workspace.toml"));
+    if (m_state->debug.debugSessionActive) stopTargetWorkflow();
+    if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->clearInlineVariableValues();
+    clearAllInspectionDocks(m_state->chrome.variablesDockWidget, m_state->chrome.registerView, m_state->chrome.callStackDockWidget, m_state->chrome.mpiDiagnosticsWidget, networkLog(), m_state->chrome.memView, m_state->chrome.differentialGrid);
+    m_state->debug.cachedStackFrames.clear(); m_state->debug.cachedThreads.clear(); m_state->debug.selectedFrameLevel.clear();
+    m_state->debug.previewFixtureOnly = false; m_state->debug.useRealBinaryTarget = false; setElfInspector(nullptr); m_state->debug.loadedBinaryPath.clear(); setProperty("gl_bin_stamp", QVariant());
+    if (m_state->chrome.differentialGrid) m_state->chrome.differentialGrid->clearWatches();
+    if (m_state->chrome.editorTabManager && (m_state->debug.currentFile.isEmpty() || !m_state->debug.currentFile.startsWith(resolvedDir + QLatin1Char('/')))) { m_state->chrome.editorTabManager->clearAllTabs(); m_state->debug.currentFile.clear(); }
+    m_state->debug.activeWorkspaceDir = resolvedDir; m_state->debug.activeSessionFilePath = QDir(resolvedDir).filePath(QStringLiteral(".gridlock/workspace.toml"));
     syncVcsStatusConfig();
-    if (m_gitBranchProbe) m_gitBranchProbe->setWorkspaceRoot(m_activeWorkspaceDir);
-    if (m_findInFilesDock) m_findInFilesDock->setWorkspaceRoot(resolvedDir);
-    if (m_gitDockWidget) m_gitDockWidget->setRepositoryRoot(resolvedDir);
+    if (m_state->chrome.gitBranchProbe) m_state->chrome.gitBranchProbe->setWorkspaceRoot(m_state->debug.activeWorkspaceDir);
+    if (m_state->chrome.findInFilesDock) m_state->chrome.findInFilesDock->setWorkspaceRoot(resolvedDir);
+    if (m_state->chrome.gitDockWidget) m_state->chrome.gitDockWidget->setRepositoryRoot(resolvedDir);
     refreshVcsMenuActionStates();
     gridlock::core::ClangdLspClient::instance().setWorkspaceRoot(resolvedDir);
     gridlock::core::FortlsLspClient::instance().setWorkspaceRoot(resolvedDir);
-    if (m_projectExplorerWidget && (m_projectExplorerWidget->rootPath() != resolvedDir || m_projectExplorerWidget->isSymbolsMode() || m_projectExplorerWidget->isStringsMode()))
-        m_projectExplorerWidget->setRootPath(resolvedDir);
+    if (m_state->chrome.projectExplorerWidget && (m_state->chrome.projectExplorerWidget->rootPath() != resolvedDir || m_state->chrome.projectExplorerWidget->isSymbolsMode() || m_state->chrome.projectExplorerWidget->isStringsMode()))
+        m_state->chrome.projectExplorerWidget->setRootPath(resolvedDir);
     auto& cfg = gridlock::core::ConfigManager::instance();
     cfg.setWorkspace(resolvedDir); cfg.setLastOpenDir(resolvedDir); loadBreakpointMetadataFromConfig();
-    if (m_pluginManager != nullptr) { m_pluginManager->discoverAndLoad(); rebuildToolsPluginsMenu(); }
+    if (m_state->debug.pluginManager != nullptr) { m_state->debug.pluginManager->discoverAndLoad(); rebuildToolsPluginsMenu(); }
     const auto loadedPs = cfg.loadProjectSettings();
-    for (const auto& w : loadedPs.watchExpressions) if (m_differentialGrid) m_differentialGrid->addVariableColumn(QString::fromStdString(w));
-    if (m_terminalDock) { const QString psWd = QString::fromStdString(loadedPs.workingDirectory); m_terminalDock->setWorkingDirectory((!psWd.isEmpty() && QDir(psWd).exists()) ? psWd : resolvedDir); }
+    for (const auto& w : loadedPs.watchExpressions) if (m_state->chrome.differentialGrid) m_state->chrome.differentialGrid->addVariableColumn(QString::fromStdString(w));
+    if (m_state->chrome.terminalDock) { const QString psWd = QString::fromStdString(loadedPs.workingDirectory); m_state->chrome.terminalDock->setWorkingDirectory((!psWd.isEmpty() && QDir(psWd).exists()) ? psWd : resolvedDir); }
     const QString folderName = QFileInfo(resolvedDir).fileName();
     setWindowTitle(tr("GridLock - %1").arg(folderName.isEmpty() ? resolvedDir : folderName));
     QStringList elfTargets, mainSources; discoverWorkspaceTargets(resolvedDir, &elfTargets, &mainSources);
-    if (m_targetSelector) {
-        m_targetSelector->blockSignals(true); m_targetSelector->clear();
+    if (m_state->chrome.targetSelector) {
+        m_state->chrome.targetSelector->blockSignals(true); m_state->chrome.targetSelector->clear();
         for (const QString& elfPath : elfTargets) {
             const QString relDir = QDir(resolvedDir).relativeFilePath(QFileInfo(elfPath).absolutePath());
-            m_targetSelector->addItem((relDir.isEmpty() || relDir == QStringLiteral(".")) ? QStringLiteral("%1 (ELF)").arg(QFileInfo(elfPath).fileName()) : QStringLiteral("%1 (%2)").arg(QFileInfo(elfPath).fileName(), relDir), elfPath);
+            m_state->chrome.targetSelector->addItem((relDir.isEmpty() || relDir == QStringLiteral(".")) ? QStringLiteral("%1 (ELF)").arg(QFileInfo(elfPath).fileName()) : QStringLiteral("%1 (%2)").arg(QFileInfo(elfPath).fileName(), relDir), elfPath);
         }
         for (const QString& srcPath : mainSources)
-            m_targetSelector->addItem(elfTargets.isEmpty() ? QFileInfo(srcPath).fileName() : QStringLiteral("%1 (Source)").arg(QDir(resolvedDir).relativeFilePath(srcPath)), srcPath);
-        if (m_targetSelector->count() == 0) m_targetSelector->addItem(QStringLiteral("%1 (Workspace)").arg(folderName.isEmpty() ? QStringLiteral("Workspace") : folderName), resolvedDir);
-        m_targetSelector->addItem(QStringLiteral("Open ELF / Binary..."), QStringLiteral("__open_binary__"));
-        m_targetSelector->setCurrentIndex(0); m_targetSelector->setProperty("gl_confirmed_idx", 0); m_targetSelector->blockSignals(false);
+            m_state->chrome.targetSelector->addItem(elfTargets.isEmpty() ? QFileInfo(srcPath).fileName() : QStringLiteral("%1 (Source)").arg(QDir(resolvedDir).relativeFilePath(srcPath)), srcPath);
+        if (m_state->chrome.targetSelector->count() == 0) m_state->chrome.targetSelector->addItem(QStringLiteral("%1 (Workspace)").arg(folderName.isEmpty() ? QStringLiteral("Workspace") : folderName), resolvedDir);
+        m_state->chrome.targetSelector->addItem(QStringLiteral("Open ELF / Binary..."), QStringLiteral("__open_binary__"));
+        m_state->chrome.targetSelector->setCurrentIndex(0); m_state->chrome.targetSelector->setProperty("gl_confirmed_idx", 0); m_state->chrome.targetSelector->blockSignals(false);
     }
-    if (!mainSources.isEmpty() && m_currentFile.isEmpty()) loadSourceFile(mainSources.first());
+    if (!mainSources.isEmpty() && m_state->debug.currentFile.isEmpty()) loadSourceFile(mainSources.first());
     if (!elfTargets.isEmpty()) {
-        m_previewFixtureOnly = false; m_useRealBinaryTarget = true;
-        if (loadBinaryTarget(elfTargets.first())) setProperty("gl_bin_stamp", makeBinaryStamp(elfTargets.first(), m_currentFile));
-        if (!mainSources.isEmpty() && m_elfInspector && m_elfInspector->isValid() && m_dwarfLineToAddress.empty()) {
-            m_elfInspector->disassembleSymbol(QStringLiteral("main"), QFileInfo(mainSources.first()).fileName(), &m_dwarfLineToAddress, &m_dwarfAddressToLine);
+        m_state->debug.previewFixtureOnly = false; m_state->debug.useRealBinaryTarget = true;
+        if (loadBinaryTarget(elfTargets.first())) setProperty("gl_bin_stamp", makeBinaryStamp(elfTargets.first(), m_state->debug.currentFile));
+        if (!mainSources.isEmpty() && m_state->debug.elfInspector && m_state->debug.elfInspector->isValid() && m_state->debug.dwarfLineToAddress.empty()) {
+            m_state->debug.elfInspector->disassembleSymbol(QStringLiteral("main"), QFileInfo(mainSources.first()).fileName(), &m_state->debug.dwarfLineToAddress, &m_state->debug.dwarfAddressToLine);
             rebuildDynamicSourceLineMap();
         }
     } else {
-        if (m_symbolsDockWidget) { m_symbolsDockWidget->setSymbols({}); m_symbolsDockWidget->setStrings({}); }
-        if (m_projectExplorerWidget) { m_projectExplorerWidget->setSymbols({}); m_projectExplorerWidget->setStrings({}); }
-        if (m_disassemblyView) m_disassemblyView->clear();
-        if (auto* rf = DynamicAddressRibbonFilter::fromNavBar(m_addressNavBar)) rf->updateFromBinaryAndSession(nullptr, false);
+        if (m_state->chrome.symbolsDockWidget) { m_state->chrome.symbolsDockWidget->setSymbols({}); m_state->chrome.symbolsDockWidget->setStrings({}); }
+        if (m_state->chrome.projectExplorerWidget) { m_state->chrome.projectExplorerWidget->setSymbols({}); m_state->chrome.projectExplorerWidget->setStrings({}); }
+        if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->clear();
+        if (auto* rf = DynamicAddressRibbonFilter::fromNavBar(m_state->chrome.addressNavBar)) rf->updateFromBinaryAndSession(nullptr, false);
     }
-    if (!m_debugSessionActive && m_serverRackView) m_serverRackView->setSessionIdle(m_rankCountSpin ? m_rankCountSpin->value() : 8);
-    if (m_projectExplorerWidget) m_projectExplorerWidget->setSymbolsMode(false);
+    if (!m_state->debug.debugSessionActive && m_state->chrome.serverRackView) m_state->chrome.serverRackView->setSessionIdle(m_state->chrome.rankCountSpin ? m_state->chrome.rankCountSpin->value() : 8);
+    if (m_state->chrome.projectExplorerWidget) m_state->chrome.projectExplorerWidget->setSymbolsMode(false);
     refreshLaunchConfigSelector();
-    if (m_buildDiagnosticsDock) {
-        m_buildDiagnosticsDock->setSelectedProfile(loadedPs.buildProfile);
-        m_buildDiagnosticsDock->setWorkspaceContext(resolvedDir, loadedPs.buildDirectory);
+    if (m_state->chrome.buildDiagnosticsDock) {
+        m_state->chrome.buildDiagnosticsDock->setSelectedProfile(loadedPs.buildProfile);
+        m_state->chrome.buildDiagnosticsDock->setWorkspaceContext(resolvedDir, loadedPs.buildDirectory);
     }
-    recordRecentWorkspace(resolvedDir); syncDisassemblyDecompilerVisibility(true); m_sessionDirty = false; return true;
+    recordRecentWorkspace(resolvedDir); syncDisassemblyDecompilerVisibility(true); m_state->debug.sessionDirty = false; return true;
 }
 
 /** @brief Detects the build system ("Meson", "CMake", "Make", or "SingleFileMPI") for @p targetPath. */
 QString MainWindow::detectBuildSystem(const QString& targetPath) const {
-    const QString root = !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : QDir::currentPath();
+    const QString root = !m_state->debug.activeWorkspaceDir.isEmpty() ? m_state->debug.activeWorkspaceDir : QDir::currentPath();
     const QString resolved = targetPath.trimmed().isEmpty() ? root : resolveWorkspacePath(targetPath);
     return gridlock::core::BuildProfileManager::buildSystemName(
-        gridlock::core::BuildProfileManager::detectBuildSystem(resolved, m_activeWorkspaceDir));
+        gridlock::core::BuildProfileManager::detectBuildSystem(resolved, m_state->debug.activeWorkspaceDir));
 }
 
 /** @brief Constructs the shell build command for a project directory or standalone source file. */
 QString MainWindow::buildCommandForPath(const QString& targetPath) const {
     const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
     const auto prof = gridlock::core::BuildProfileManager::profileFromString(ps.buildProfile);
-    const QString root = !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : QDir::currentPath();
+    const QString root = !m_state->debug.activeWorkspaceDir.isEmpty() ? m_state->debug.activeWorkspaceDir : QDir::currentPath();
     const QString resolved = targetPath.trimmed().isEmpty() ? root : resolveWorkspacePath(targetPath);
-    return gridlock::core::BuildProfileManager::buildCommand(resolved, m_activeWorkspaceDir, prof, ps.buildDirectory).shellCommand;
+    return gridlock::core::BuildProfileManager::buildCommand(resolved, m_state->debug.activeWorkspaceDir, prof, ps.buildDirectory).shellCommand;
 }
 
 /** @brief Constructs the shell clean command for a project directory or standalone source file. */
 QString MainWindow::cleanCommandForPath(const QString& targetPath) const {
     const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
-    const QString root = !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : QDir::currentPath();
+    const QString root = !m_state->debug.activeWorkspaceDir.isEmpty() ? m_state->debug.activeWorkspaceDir : QDir::currentPath();
     const QString resolved = targetPath.trimmed().isEmpty() ? root : resolveWorkspacePath(targetPath);
-    return gridlock::core::BuildProfileManager::cleanCommand(resolved, m_activeWorkspaceDir, ps.buildDirectory).shellCommand;
+    return gridlock::core::BuildProfileManager::cleanCommand(resolved, m_state->debug.activeWorkspaceDir, ps.buildDirectory).shellCommand;
 }
 
 void MainWindow::pushBuildDiagnosticsToEditors(const QVector<gridlock::core::CompilerDiagnostic>& diagnostics) {
-    if (!m_editorTabManager) return;
-    for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+    if (!m_state->chrome.editorTabManager) return;
+    for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) {
         if (!sv || sv->currentFile().isEmpty()) continue;
         const QString curCanon = QFileInfo::exists(sv->currentFile()) ? QFileInfo(sv->currentFile()).canonicalFilePath() : QFileInfo(sv->currentFile()).absoluteFilePath();
         QVector<gridlock::core::utils::LspDiagnostic> mapped;
@@ -714,75 +715,75 @@ void MainWindow::pushBuildDiagnosticsToEditors(const QVector<gridlock::core::Com
 
 /** @brief Switches BottomConsoleTabs to Build and dispatches the detected build command asynchronously. */
 bool MainWindow::buildTargetWorkflow() {
-    if (!m_buildDiagnosticsDock || !flushModifiedEditorsBeforeBuild()) return false;
+    if (!m_state->chrome.buildDiagnosticsDock || !flushModifiedEditorsBeforeBuild()) return false;
     const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
-    const auto prof = gridlock::core::BuildProfileManager::profileFromString(m_buildDiagnosticsDock->selectedProfile().isEmpty() ? ps.buildProfile : m_buildDiagnosticsDock->selectedProfile());
+    const auto prof = gridlock::core::BuildProfileManager::profileFromString(m_state->chrome.buildDiagnosticsDock->selectedProfile().isEmpty() ? ps.buildProfile : m_state->chrome.buildDiagnosticsDock->selectedProfile());
     const QString resolved = resolveWorkspacePath(activeTargetSourcePath());
-    const auto spec = gridlock::core::BuildProfileManager::buildCommand(resolved, m_activeWorkspaceDir, prof, ps.buildDirectory);
+    const auto spec = gridlock::core::BuildProfileManager::buildCommand(resolved, m_state->debug.activeWorkspaceDir, prof, ps.buildDirectory);
     if (spec.shellCommand.isEmpty() && spec.program.isEmpty()) return false;
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem);
-    activateBottomTab(m_buildDiagnosticsDock);
-    m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("BUILDING [%1]").arg(sysName));
+    activateBottomTab(m_state->chrome.buildDiagnosticsDock);
+    m_state->chrome.buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("BUILDING [%1]").arg(sysName));
     updateDebugToolbarState();
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
+    updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
     return true;
 }
 
 /** @brief Switches BottomConsoleTabs to Build and dispatches the detected clean command asynchronously. */
 bool MainWindow::cleanTargetWorkflow() {
-    if (!m_buildDiagnosticsDock) return false;
+    if (!m_state->chrome.buildDiagnosticsDock) return false;
     const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
     const QString resolved = resolveWorkspacePath(activeTargetSourcePath());
-    const auto spec = gridlock::core::BuildProfileManager::cleanCommand(resolved, m_activeWorkspaceDir, ps.buildDirectory);
+    const auto spec = gridlock::core::BuildProfileManager::cleanCommand(resolved, m_state->debug.activeWorkspaceDir, ps.buildDirectory);
     if (spec.shellCommand.isEmpty() && spec.program.isEmpty()) return false;
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem);
-    activateBottomTab(m_buildDiagnosticsDock);
-    m_buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("CLEANING [%1]").arg(sysName));
+    activateBottomTab(m_state->chrome.buildDiagnosticsDock);
+    m_state->chrome.buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("CLEANING [%1]").arg(sysName));
     updateDebugToolbarState();
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("CLEANING [%1]").arg(sysName));
+    updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("CLEANING [%1]").arg(sysName));
     return true;
 }
 
 /** @brief Switches BottomConsoleTabs to Build and dispatches a chained clean && build command asynchronously. */
 bool MainWindow::rebuildTargetWorkflow() {
-    if (!m_buildDiagnosticsDock || !flushModifiedEditorsBeforeBuild()) return false;
+    if (!m_state->chrome.buildDiagnosticsDock || !flushModifiedEditorsBeforeBuild()) return false;
     const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
-    const auto prof = gridlock::core::BuildProfileManager::profileFromString(m_buildDiagnosticsDock->selectedProfile().isEmpty() ? ps.buildProfile : m_buildDiagnosticsDock->selectedProfile());
+    const auto prof = gridlock::core::BuildProfileManager::profileFromString(m_state->chrome.buildDiagnosticsDock->selectedProfile().isEmpty() ? ps.buildProfile : m_state->chrome.buildDiagnosticsDock->selectedProfile());
     const QString resolved = resolveWorkspacePath(activeTargetSourcePath());
-    const auto cleanSpec = gridlock::core::BuildProfileManager::cleanCommand(resolved, m_activeWorkspaceDir, ps.buildDirectory);
-    const auto buildSpec = gridlock::core::BuildProfileManager::buildCommand(resolved, m_activeWorkspaceDir, prof, ps.buildDirectory);
+    const auto cleanSpec = gridlock::core::BuildProfileManager::cleanCommand(resolved, m_state->debug.activeWorkspaceDir, ps.buildDirectory);
+    const auto buildSpec = gridlock::core::BuildProfileManager::buildCommand(resolved, m_state->debug.activeWorkspaceDir, prof, ps.buildDirectory);
     if (cleanSpec.shellCommand.isEmpty() || buildSpec.shellCommand.isEmpty()) return false;
     gridlock::core::BuildCommandSpec chained = buildSpec;
     chained.program = QStringLiteral("/bin/sh");
     chained.shellCommand = QStringLiteral("%1 && %2").arg(cleanSpec.shellCommand, buildSpec.shellCommand);
     chained.arguments = {QStringLiteral("-c"), chained.shellCommand};
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(buildSpec.buildSystem);
-    activateBottomTab(m_buildDiagnosticsDock);
-    m_buildDiagnosticsDock->startBuildCommand(chained, QStringLiteral("REBUILDING [%1]").arg(sysName));
+    activateBottomTab(m_state->chrome.buildDiagnosticsDock);
+    m_state->chrome.buildDiagnosticsDock->startBuildCommand(chained, QStringLiteral("REBUILDING [%1]").arg(sysName));
     updateDebugToolbarState();
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
+    updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
     return true;
 }
 
 /** @brief Reconfigures (or initially sets up) the active Meson/CMake build directory using the selected build profile. */
 bool MainWindow::reconfigureTargetWorkflow() {
-    if (!m_buildDiagnosticsDock || !flushModifiedEditorsBeforeBuild()) return false;
+    if (!m_state->chrome.buildDiagnosticsDock || !flushModifiedEditorsBeforeBuild()) return false;
     auto& cfg = gridlock::core::ConfigManager::instance();
-    const QString wsRoot = !m_activeWorkspaceDir.trimmed().isEmpty()
-                               ? m_activeWorkspaceDir
+    const QString wsRoot = !m_state->debug.activeWorkspaceDir.trimmed().isEmpty()
+                               ? m_state->debug.activeWorkspaceDir
                                : (!cfg.workspacePath().trimmed().isEmpty() ? cfg.workspacePath() : QDir::currentPath());
     const auto ps = cfg.loadProjectSettings();
-    if (m_buildDiagnosticsDock->selectedProfile().isEmpty() && !ps.buildProfile.isEmpty()) {
-        m_buildDiagnosticsDock->setSelectedProfile(ps.buildProfile);
+    if (m_state->chrome.buildDiagnosticsDock->selectedProfile().isEmpty() && !ps.buildProfile.isEmpty()) {
+        m_state->chrome.buildDiagnosticsDock->setSelectedProfile(ps.buildProfile);
     }
-    m_buildDiagnosticsDock->setWorkspaceContext(wsRoot, ps.buildDirectory);
-    activateBottomTab(m_buildDiagnosticsDock);
-    const QString probe = (!m_currentFile.trimmed().isEmpty()) ? resolveWorkspacePath(m_currentFile) : wsRoot;
+    m_state->chrome.buildDiagnosticsDock->setWorkspaceContext(wsRoot, ps.buildDirectory);
+    activateBottomTab(m_state->chrome.buildDiagnosticsDock);
+    const QString probe = (!m_state->debug.currentFile.trimmed().isEmpty()) ? resolveWorkspacePath(m_state->debug.currentFile) : wsRoot;
     const auto kind = gridlock::core::BuildProfileManager::detectBuildSystem(probe, wsRoot);
     const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(kind);
-    const bool ok = m_buildDiagnosticsDock->reconfigureProject(probe);
+    const bool ok = m_state->chrome.buildDiagnosticsDock->reconfigureProject(probe);
     if (ok) updateDebugToolbarState();
-    updateStatusTelemetry(m_currentSeekOrPc,
+    updateStatusTelemetry(m_state->debug.currentSeekOrPc,
                           ok ? QStringLiteral("RECONFIGURING [%1]").arg(sysName)
                              : QStringLiteral("RECONFIGURE UNAVAILABLE"));
     return ok;
@@ -810,26 +811,26 @@ void MainWindow::loadRemoteTargetDialogState() {
     s.endArray();
     st.initialized = true;
     s.endGroup();
-    m_remoteDialogState = st;
+    m_state->dialogs.remoteDialogState = st;
 }
 
 void MainWindow::saveRemoteTargetDialogState(const RemoteTargetDialogState& state) {
-    m_remoteDialogState = state;
-    m_remoteDialogState.initialized = true;
+    m_state->dialogs.remoteDialogState = state;
+    m_state->dialogs.remoteDialogState.initialized = true;
     QSettings s(QStringLiteral("gridlock"), QStringLiteral("debugger"));
     s.beginGroup(QStringLiteral("RemoteTarget"));
-    s.setValue(QStringLiteral("target_name"), m_remoteDialogState.targetName);
-    s.setValue(QStringLiteral("endpoints"), m_remoteDialogState.endpoints);
-    s.setValue(QStringLiteral("symbol_binary"), m_remoteDialogState.localSymbolBinary);
-    s.setValue(QStringLiteral("gdb_binary"), m_remoteDialogState.gdbBinary);
-    s.setValue(QStringLiteral("protocol_mode"), m_remoteDialogState.extendedRemote ? QStringLiteral("extended-remote") : QStringLiteral("remote"));
-    s.setValue(QStringLiteral("auto_connect"), m_remoteDialogState.autoConnect);
-    s.setValue(QStringLiteral("remote_tab_active"), m_remoteDialogState.remoteTabActive);
-    s.beginWriteArray(QStringLiteral("path_substitutions"), static_cast<int>(m_remoteDialogState.pathSubstitutions.size()));
-    for (int i = 0; i < m_remoteDialogState.pathSubstitutions.size(); ++i) {
+    s.setValue(QStringLiteral("target_name"), m_state->dialogs.remoteDialogState.targetName);
+    s.setValue(QStringLiteral("endpoints"), m_state->dialogs.remoteDialogState.endpoints);
+    s.setValue(QStringLiteral("symbol_binary"), m_state->dialogs.remoteDialogState.localSymbolBinary);
+    s.setValue(QStringLiteral("gdb_binary"), m_state->dialogs.remoteDialogState.gdbBinary);
+    s.setValue(QStringLiteral("protocol_mode"), m_state->dialogs.remoteDialogState.extendedRemote ? QStringLiteral("extended-remote") : QStringLiteral("remote"));
+    s.setValue(QStringLiteral("auto_connect"), m_state->dialogs.remoteDialogState.autoConnect);
+    s.setValue(QStringLiteral("remote_tab_active"), m_state->dialogs.remoteDialogState.remoteTabActive);
+    s.beginWriteArray(QStringLiteral("path_substitutions"), static_cast<int>(m_state->dialogs.remoteDialogState.pathSubstitutions.size()));
+    for (int i = 0; i < m_state->dialogs.remoteDialogState.pathSubstitutions.size(); ++i) {
         s.setArrayIndex(i);
-        s.setValue(QStringLiteral("from"), m_remoteDialogState.pathSubstitutions[i].first);
-        s.setValue(QStringLiteral("to"), m_remoteDialogState.pathSubstitutions[i].second);
+        s.setValue(QStringLiteral("from"), m_state->dialogs.remoteDialogState.pathSubstitutions[i].first);
+        s.setValue(QStringLiteral("to"), m_state->dialogs.remoteDialogState.pathSubstitutions[i].second);
     }
     s.endArray();
     s.endGroup();

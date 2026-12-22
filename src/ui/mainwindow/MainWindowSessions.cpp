@@ -8,6 +8,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -59,77 +60,77 @@ void MainWindow::saveSessionAs() {
     if (filePath.isEmpty()) return;
 
     gridlock::core::managers::SessionState state;
-    if (m_differentialGrid) {
-        for (const auto& w : m_differentialGrid->getWatchExpressions()) {
+    if (m_state->chrome.differentialGrid) {
+        for (const auto& w : m_state->chrome.differentialGrid->getWatchExpressions()) {
             state.watchedVariables.push_back(QString::fromStdString(w));
         }
     }
-    for (auto it = m_persistentBreakpoints.constBegin(); it != m_persistentBreakpoints.constEnd(); ++it) {
+    for (auto it = m_state->debug.persistentBreakpoints.constBegin(); it != m_state->debug.persistentBreakpoints.constEnd(); ++it) {
         for (int line : *it) {
             state.activeBreakpoints.push_back(QString("%1:%2").arg(it.key()).arg(line));
         }
     }
-    state.selectedRanks.push_back(m_focusedRank);
+    state.selectedRanks.push_back(m_state->debug.focusedRank);
     if (!gridlock::core::managers::SessionManager::instance().saveSession(filePath, state)) {
         if (statusBar()) {
             statusBar()->showMessage(tr("Failed to save session to '%1'.").arg(filePath), 5000);
         }
         return;
     }
-    m_sessionDirty = false;
+    m_state->debug.sessionDirty = false;
     if (statusBar()) {
         statusBar()->showMessage(tr("Saved session to '%1'.").arg(filePath), 3000);
     }
 }
 
 void MainWindow::setupSessionAutoSaveTimer() {
-    if (m_sessionAutoSaveTimer) return;
-    m_sessionAutoSaveTimer = new QTimer(this);
-    m_sessionAutoSaveTimer->setObjectName(QStringLiteral("sessionAutoSaveTimer"));
-    m_sessionAutoSaveTimer->setInterval(5 * 60 * 1000);
-    connect(m_sessionAutoSaveTimer, &QTimer::timeout, this, &MainWindow::runSessionAutoSaveTick);
+    if (m_state->debug.sessionAutoSaveTimer) return;
+    m_state->debug.sessionAutoSaveTimer = new QTimer(this);
+    m_state->debug.sessionAutoSaveTimer->setObjectName(QStringLiteral("sessionAutoSaveTimer"));
+    m_state->debug.sessionAutoSaveTimer->setInterval(5 * 60 * 1000);
+    connect(m_state->debug.sessionAutoSaveTimer, &QTimer::timeout, this, &MainWindow::runSessionAutoSaveTick);
 
-    if (m_editorTabManager) {
-        connect(m_editorTabManager, &EditorTabManager::currentChanged, this, [this](int) { markSessionDirty(); });
-        connect(m_editorTabManager, &EditorTabManager::sourceViewCreated, this, [this](SourceCodeView*) { markSessionDirty(); });
-        connect(m_editorTabManager, &EditorTabManager::splitStateChanged, this, [this](bool, Qt::Orientation) { markSessionDirty(); });
-        connect(m_editorTabManager, &EditorTabManager::breakpointToggled, this, [this](const QString&, int, bool, const QString&) { markSessionDirty(); });
-        for (QTabBar* tb : m_editorTabManager->findChildren<QTabBar*>()) {
+    if (m_state->chrome.editorTabManager) {
+        connect(m_state->chrome.editorTabManager, &EditorTabManager::currentChanged, this, [this](int) { markSessionDirty(); });
+        connect(m_state->chrome.editorTabManager, &EditorTabManager::sourceViewCreated, this, [this](SourceCodeView*) { markSessionDirty(); });
+        connect(m_state->chrome.editorTabManager, &EditorTabManager::splitStateChanged, this, [this](bool, Qt::Orientation) { markSessionDirty(); });
+        connect(m_state->chrome.editorTabManager, &EditorTabManager::breakpointToggled, this, [this](const QString&, int, bool, const QString&) { markSessionDirty(); });
+        for (QTabBar* tb : m_state->chrome.editorTabManager->findChildren<QTabBar*>()) {
             if (!tb) continue;
             connect(tb, &QTabBar::tabMoved, this, [this](int, int) { markSessionDirty(); });
             connect(tb, &QTabBar::tabCloseRequested, this, [this](int) { markSessionDirty(); });
         }
     }
-    if (m_differentialGrid) {
-        connect(m_differentialGrid, &DifferentialGrid::watchVariableAdded, this, [this](const QString&) { markSessionDirty(); });
-        connect(m_differentialGrid, &DifferentialGrid::watchVariableRemoved, this, [this](const QString&) { markSessionDirty(); });
+    if (m_state->chrome.differentialGrid) {
+        connect(m_state->chrome.differentialGrid, &DifferentialGrid::watchVariableAdded, this, [this](const QString&) { markSessionDirty(); });
+        connect(m_state->chrome.differentialGrid, &DifferentialGrid::watchVariableRemoved, this, [this](const QString&) { markSessionDirty(); });
     }
     connect(&gridlock::core::execution::EventPointRegistry::instance(),
             &gridlock::core::execution::EventPointRegistry::registryChanged, this, [this]() { markSessionDirty(); });
     connect(&gridlock::core::BreakpointManager::instance(),
             &gridlock::core::BreakpointManager::breakpointsChanged, this, [this]() { markSessionDirty(); });
-    if (m_executionScopeCombo) {
-        connect(m_executionScopeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) { markSessionDirty(); });
+    if (m_state->chrome.executionScopeCombo) {
+        connect(m_state->chrome.executionScopeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) { markSessionDirty(); });
     }
-    m_sessionDirty = false;
-    m_sessionAutoSaveTimer->start();
+    m_state->debug.sessionDirty = false;
+    m_state->debug.sessionAutoSaveTimer->start();
 }
 
 void MainWindow::markSessionDirty() {
-    if (m_isShuttingDown || m_isClosing || m_switchingWorkspace ||
-        m_restoringEventPoints || m_restoringSessionState) {
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing || m_state->debug.switchingWorkspace ||
+        m_state->debug.restoringEventPoints || m_state->debug.restoringSessionState) {
         return;
     }
-    m_sessionDirty = true;
+    m_state->debug.sessionDirty = true;
 }
 
 bool MainWindow::runSessionAutoSaveTick() {
-    if (!m_sessionDirty || m_activeWorkspaceDir.trimmed().isEmpty() ||
-        m_isShuttingDown || m_isClosing || m_switchingWorkspace) {
+    if (!m_state->debug.sessionDirty || m_state->debug.activeWorkspaceDir.trimmed().isEmpty() ||
+        m_state->debug.isShuttingDown || m_state->debug.isClosing || m_state->debug.switchingWorkspace) {
         return false;
     }
     if (saveSession(false)) {
-        m_sessionDirty = false;
+        m_state->debug.sessionDirty = false;
         return true;
     }
     return false;
@@ -143,33 +144,33 @@ void MainWindow::loadSession() {
 
     const auto optState = gridlock::core::managers::SessionManager::instance().loadSession(filePath);
     if (!optState) return;
-    QScopedValueRollback<bool> restoreGuard(m_restoringSessionState, true);
+    QScopedValueRollback<bool> restoreGuard(m_state->debug.restoringSessionState, true);
     const auto& state = *optState;
 
-    if (m_differentialGrid) {
-        m_differentialGrid->clearWatches();
+    if (m_state->chrome.differentialGrid) {
+        m_state->chrome.differentialGrid->clearWatches();
         for (const auto& w : state.watchedVariables) {
-            m_differentialGrid->addVariableColumn(w);
+            m_state->chrome.differentialGrid->addVariableColumn(w);
         }
     }
 
-    m_persistentBreakpoints.clear();
-    m_breakpointRankMeta.clear();
-    if (m_coordinator) m_coordinator->clearBreakpoints();
+    m_state->debug.persistentBreakpoints.clear();
+    m_state->debug.breakpointRankMeta.clear();
+    if (m_state->debug.coordinator) m_state->debug.coordinator->clearBreakpoints();
     for (const auto& bp : state.activeBreakpoints) {
         QString file;
         int line = 0;
         if (parseSessionBreakpointSpec(bp, &file, &line)) {
             const QString absFile = QFileInfo(file).absoluteFilePath();
-            m_persistentBreakpoints[absFile].insert(line);
-            if (m_coordinator) m_coordinator->setBreakpoint(absFile, line, QString(), -1);
+            m_state->debug.persistentBreakpoints[absFile].insert(line);
+            if (m_state->debug.coordinator) m_state->debug.coordinator->setBreakpoint(absFile, line, QString(), -1);
         }
     }
-    if (m_editorTabManager) {
-        for (SourceCodeView* view : m_editorTabManager->openViews()) {
+    if (m_state->chrome.editorTabManager) {
+        for (SourceCodeView* view : m_state->chrome.editorTabManager->openViews()) {
             if (!view || view->currentFile().isEmpty()) continue;
             const QString absPath = QFileInfo(view->currentFile()).absoluteFilePath();
-            view->setBreakpoints(m_persistentBreakpoints.value(absPath));
+            view->setBreakpoints(m_state->debug.persistentBreakpoints.value(absPath));
             syncTabBreakpointMetadata(view);
         }
     }
@@ -178,7 +179,7 @@ void MainWindow::loadSession() {
     if (!state.selectedRanks.empty()) {
         setFocusedRank(state.selectedRanks.front());
     }
-    m_sessionDirty = false;
+    m_state->debug.sessionDirty = false;
 }
 
 /** @brief Records a workspace or TOML session path into recent-session history and refreshes File -> Recent Sessions. */
@@ -192,8 +193,8 @@ void MainWindow::recordRecentWorkspace(const QString& path) {
 
 /** @brief Rebuilds the File -> Recent Sessions submenu from ConfigManager and SessionManager history. */
 void MainWindow::rebuildRecentSessionsMenu() {
-    if (!m_recentSessionsMenu) return;
-    m_recentSessionsMenu->clear();
+    if (!m_state->chrome.recentSessionsMenu) return;
+    m_state->chrome.recentSessionsMenu->clear();
     QStringList entries = gridlock::core::ConfigManager::instance().recentSessions();
     for (const QString& p : gridlock::core::managers::SessionManager::instance().recentSessions()) {
         if (QFileInfo::exists(p) && !entries.contains(p) && entries.size() < 10) entries.append(p);
@@ -203,7 +204,7 @@ void MainWindow::rebuildRecentSessionsMenu() {
         QString label = fi.isDir() ? QDir(path).dirName() : fi.completeBaseName();
         label.replace(QLatin1Char('_'), QLatin1Char(' '));
         if (label.trimmed().isEmpty()) label = QStringLiteral("Workspace Session");
-        QAction* act = m_recentSessionsMenu->addAction(label);
+        QAction* act = m_state->chrome.recentSessionsMenu->addAction(label);
         act->setData(path);
         act->setToolTip(path);
         connect(act, &QAction::triggered, this, [this, path]() {
@@ -221,22 +222,22 @@ void MainWindow::rebuildRecentSessionsMenu() {
                 if (!fiPath.isDir()) switchWorkspaceDirectory(path);
                 return;
             }
-            if (m_differentialGrid) {
-                m_differentialGrid->clearWatches();
-                for (const auto& w : opt->watchedVariables) m_differentialGrid->addVariableColumn(w);
+            if (m_state->chrome.differentialGrid) {
+                m_state->chrome.differentialGrid->clearWatches();
+                for (const auto& w : opt->watchedVariables) m_state->chrome.differentialGrid->addVariableColumn(w);
             }
-            m_persistentBreakpoints.clear();
-            m_breakpointRankMeta.clear();
+            m_state->debug.persistentBreakpoints.clear();
+            m_state->debug.breakpointRankMeta.clear();
             for (const auto& bp : opt->activeBreakpoints) {
                 QString file;
                 int line = 0;
                 if (!parseSessionBreakpointSpec(bp, &file, &line)) continue;
-                m_persistentBreakpoints[QFileInfo(file).absoluteFilePath()].insert(line);
+                m_state->debug.persistentBreakpoints[QFileInfo(file).absoluteFilePath()].insert(line);
             }
-            if (m_editorTabManager) {
-                for (SourceCodeView* v : m_editorTabManager->openViews()) {
+            if (m_state->chrome.editorTabManager) {
+                for (SourceCodeView* v : m_state->chrome.editorTabManager->openViews()) {
                     if (!v || v->currentFile().isEmpty()) continue;
-                    v->setBreakpoints(m_persistentBreakpoints.value(QFileInfo(v->currentFile()).absoluteFilePath()));
+                    v->setBreakpoints(m_state->debug.persistentBreakpoints.value(QFileInfo(v->currentFile()).absoluteFilePath()));
                     syncTabBreakpointMetadata(v);
                 }
             }
@@ -244,11 +245,11 @@ void MainWindow::rebuildRecentSessionsMenu() {
         });
     }
     if (entries.isEmpty()) {
-        m_recentSessionsMenu->addAction(tr("(No Recent Sessions)"))->setEnabled(false);
+        m_state->chrome.recentSessionsMenu->addAction(tr("(No Recent Sessions)"))->setEnabled(false);
         return;
     }
-    m_recentSessionsMenu->addSeparator();
-    connect(m_recentSessionsMenu->addAction(tr("Clear Recent Sessions")), &QAction::triggered, this, [this]() {
+    m_state->chrome.recentSessionsMenu->addSeparator();
+    connect(m_state->chrome.recentSessionsMenu->addAction(tr("Clear Recent Sessions")), &QAction::triggered, this, [this]() {
         gridlock::core::ConfigManager::instance().clearRecentSessions();
         gridlock::core::managers::SessionManager::instance().clearRecentSessions();
         rebuildRecentSessionsMenu();
@@ -257,19 +258,19 @@ void MainWindow::rebuildRecentSessionsMenu() {
 
 bool MainWindow::saveNamedSessionSnapshot(const QString& name, bool showStatusMessage) {
     if (!gridlock::core::managers::SessionManager::isValidSnapshotName(name)) return false;
-    const QString wsRoot = !m_activeWorkspaceDir.isEmpty()
-                               ? m_activeWorkspaceDir
-                               : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QDir::currentPath());
+    const QString wsRoot = !m_state->debug.activeWorkspaceDir.isEmpty()
+                               ? m_state->debug.activeWorkspaceDir
+                               : (m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->rootPath() : QDir::currentPath());
     gridlock::core::managers::SessionState state;
-    if (m_differentialGrid) {
-        for (const auto& w : m_differentialGrid->getWatchExpressions()) state.watchedVariables.push_back(QString::fromStdString(w));
+    if (m_state->chrome.differentialGrid) {
+        for (const auto& w : m_state->chrome.differentialGrid->getWatchExpressions()) state.watchedVariables.push_back(QString::fromStdString(w));
     }
-    for (auto it = m_persistentBreakpoints.constBegin(); it != m_persistentBreakpoints.constEnd(); ++it) {
+    for (auto it = m_state->debug.persistentBreakpoints.constBegin(); it != m_state->debug.persistentBreakpoints.constEnd(); ++it) {
         const QFileInfo fi(it.key());
         const QString absPath = fi.absoluteFilePath();
         const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
-        const auto metaMap = m_breakpointRankMeta.contains(absPath) ? m_breakpointRankMeta.value(absPath)
-                                                                    : m_breakpointRankMeta.value(canonPath);
+        const auto metaMap = m_state->debug.breakpointRankMeta.contains(absPath) ? m_state->debug.breakpointRankMeta.value(absPath)
+                                                                    : m_state->debug.breakpointRankMeta.value(canonPath);
         for (int line : *it) {
             state.activeBreakpoints.push_back(QStringLiteral("%1:%2").arg(absPath).arg(line));
             const auto m = metaMap.value(line);
@@ -284,14 +285,14 @@ bool MainWindow::saveNamedSessionSnapshot(const QString& name, bool showStatusMe
             state.breakpoints.push_back(std::move(bp));
         }
     }
-    if (m_pointerGraphDialog) {
-        for (const QString& root : m_pointerGraphDialog->pinnedRootExpressions()) state.pinnedGraphRoots.push_back(root);
+    if (m_state->dialogs.pointerGraphDialog) {
+        for (const QString& root : m_state->dialogs.pointerGraphDialog->pinnedRootExpressions()) state.pinnedGraphRoots.push_back(root);
     }
-    state.selectedRanks.push_back(m_focusedRank);
+    state.selectedRanks.push_back(m_state->debug.focusedRank);
     const auto proj = gridlock::core::ConfigManager::instance().projectSettings();
     state.targetBinary = QString::fromStdString(proj.targetBinary);
     state.workingDirectory = QString::fromStdString(proj.workingDirectory);
-    state.rankCount = m_rankCountSpin ? m_rankCountSpin->value() : (std::max)(1, proj.mpiRanks);
+    state.rankCount = m_state->chrome.rankCountSpin ? m_state->chrome.rankCountSpin->value() : (std::max)(1, proj.mpiRanks);
     const bool ok = gridlock::core::managers::SessionManager::instance().saveNamedSnapshot(wsRoot, name, state);
     if (ok && showStatusMessage && statusBar()) {
         statusBar()->showMessage(QStringLiteral("Saved session snapshot '%1'").arg(name), 3000);
@@ -300,32 +301,32 @@ bool MainWindow::saveNamedSessionSnapshot(const QString& name, bool showStatusMe
 }
 
 bool MainWindow::loadNamedSessionSnapshot(const QString& name, bool showStatusMessage) {
-    const QString wsRoot = !m_activeWorkspaceDir.isEmpty()
-                               ? m_activeWorkspaceDir
-                               : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QDir::currentPath());
+    const QString wsRoot = !m_state->debug.activeWorkspaceDir.isEmpty()
+                               ? m_state->debug.activeWorkspaceDir
+                               : (m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->rootPath() : QDir::currentPath());
     const auto opt = gridlock::core::managers::SessionManager::instance().loadNamedSnapshot(wsRoot, name);
     if (!opt) return false;
     const auto& state = *opt;
-    if (m_differentialGrid) {
-        m_differentialGrid->clearWatches();
-        for (const auto& w : state.watchedVariables) m_differentialGrid->addVariableColumn(w);
+    if (m_state->chrome.differentialGrid) {
+        m_state->chrome.differentialGrid->clearWatches();
+        for (const auto& w : state.watchedVariables) m_state->chrome.differentialGrid->addVariableColumn(w);
     }
-    m_persistentBreakpoints.clear();
-    m_breakpointRankMeta.clear();
-    if (m_coordinator) m_coordinator->clearBreakpoints();
+    m_state->debug.persistentBreakpoints.clear();
+    m_state->debug.breakpointRankMeta.clear();
+    if (m_state->debug.coordinator) m_state->debug.coordinator->clearBreakpoints();
     if (!state.breakpoints.empty()) {
         for (const auto& bp : state.breakpoints) {
             if (!bp.file.isEmpty() && bp.line > 0) {
                 const QFileInfo fi(bp.file);
                 const QString absPath = fi.absoluteFilePath();
                 const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
-                m_persistentBreakpoints[absPath].insert(bp.line);
+                m_state->debug.persistentBreakpoints[absPath].insert(bp.line);
                 const int targetRank = bp.rankFilter.empty() ? -1 : bp.rankFilter.front();
                 const BreakpointRankMeta meta{bp.condition, bp.logMessage, targetRank, bp.ignoreCount, bp.enabled};
-                m_breakpointRankMeta[absPath][bp.line] = meta;
-                if (canonPath != absPath) m_breakpointRankMeta[canonPath][bp.line] = meta;
-                if (m_coordinator && bp.enabled) {
-                    m_coordinator->setBreakpoint(absPath, bp.line, bp.condition, targetRank);
+                m_state->debug.breakpointRankMeta[absPath][bp.line] = meta;
+                if (canonPath != absPath) m_state->debug.breakpointRankMeta[canonPath][bp.line] = meta;
+                if (m_state->debug.coordinator && bp.enabled) {
+                    m_state->debug.coordinator->setBreakpoint(absPath, bp.line, bp.condition, targetRank);
                 }
             }
         }
@@ -335,24 +336,24 @@ bool MainWindow::loadNamedSessionSnapshot(const QString& name, bool showStatusMe
             int line = 0;
             if (parseSessionBreakpointSpec(bp, &file, &line)) {
                 const QString absPath = QFileInfo(file).absoluteFilePath();
-                m_persistentBreakpoints[absPath].insert(line);
-                if (m_coordinator) m_coordinator->setBreakpoint(absPath, line, QString(), -1);
+                m_state->debug.persistentBreakpoints[absPath].insert(line);
+                if (m_state->debug.coordinator) m_state->debug.coordinator->setBreakpoint(absPath, line, QString(), -1);
             }
         }
     }
-    if (m_editorTabManager) {
-        for (SourceCodeView* v : m_editorTabManager->openViews()) {
+    if (m_state->chrome.editorTabManager) {
+        for (SourceCodeView* v : m_state->chrome.editorTabManager->openViews()) {
             if (!v || v->currentFile().isEmpty()) continue;
             const QString absPath = QFileInfo(v->currentFile()).absoluteFilePath();
-            v->setBreakpoints(m_persistentBreakpoints.value(absPath));
+            v->setBreakpoints(m_state->debug.persistentBreakpoints.value(absPath));
             syncTabBreakpointMetadata(v);
         }
     }
     refreshBreakpointsDock();
-    if (m_pointerGraphDialog) {
-        for (const QString& root : state.pinnedGraphRoots) m_pointerGraphDialog->pinRootExpression(root);
+    if (m_state->dialogs.pointerGraphDialog) {
+        for (const QString& root : state.pinnedGraphRoots) m_state->dialogs.pointerGraphDialog->pinRootExpression(root);
     }
-    if (state.rankCount >= 1 && m_rankCountSpin) m_rankCountSpin->setValue((std::min)(state.rankCount, m_rankCountSpin->maximum()));
+    if (state.rankCount >= 1 && m_state->chrome.rankCountSpin) m_state->chrome.rankCountSpin->setValue((std::min)(state.rankCount, m_state->chrome.rankCountSpin->maximum()));
     if (!state.selectedRanks.empty()) {
         setFocusedRank(state.selectedRanks.front());
     }
@@ -363,9 +364,9 @@ bool MainWindow::loadNamedSessionSnapshot(const QString& name, bool showStatusMe
 }
 
 void MainWindow::rebuildSessionSnapshotsMenu() {
-    if (!m_sessionSnapshotsMenu) return;
-    m_sessionSnapshotsMenu->clear();
-    QAction* saveSnapAct = m_sessionSnapshotsMenu->addAction(tr("Save Named Snapshot..."));
+    if (!m_state->chrome.sessionSnapshotsMenu) return;
+    m_state->chrome.sessionSnapshotsMenu->clear();
+    QAction* saveSnapAct = m_state->chrome.sessionSnapshotsMenu->addAction(tr("Save Named Snapshot..."));
     connect(saveSnapAct, &QAction::triggered, this, [this]() {
         bool ok = false;
         const QString name = QInputDialog::getText(
@@ -374,16 +375,16 @@ void MainWindow::rebuildSessionSnapshotsMenu() {
             QLineEdit::Normal, QStringLiteral("default"), &ok).trimmed();
         if (ok && !name.isEmpty()) saveNamedSessionSnapshot(name, true);
     });
-    m_sessionSnapshotsMenu->addSeparator();
-    const QString wsRoot = !m_activeWorkspaceDir.isEmpty()
-                               ? m_activeWorkspaceDir
-                               : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QDir::currentPath());
+    m_state->chrome.sessionSnapshotsMenu->addSeparator();
+    const QString wsRoot = !m_state->debug.activeWorkspaceDir.isEmpty()
+                               ? m_state->debug.activeWorkspaceDir
+                               : (m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->rootPath() : QDir::currentPath());
     const QStringList names = gridlock::core::managers::SessionManager::instance().listNamedSnapshots(wsRoot);
     if (names.isEmpty()) {
-        m_sessionSnapshotsMenu->addAction(tr("(No Named Snapshots)"))->setEnabled(false);
+        m_state->chrome.sessionSnapshotsMenu->addAction(tr("(No Named Snapshots)"))->setEnabled(false);
     } else {
         for (const QString& n : names) {
-            connect(m_sessionSnapshotsMenu->addAction(n), &QAction::triggered, this,
+            connect(m_state->chrome.sessionSnapshotsMenu->addAction(n), &QAction::triggered, this,
                     [this, n]() { loadNamedSessionSnapshot(n, true); });
         }
     }
@@ -391,8 +392,8 @@ void MainWindow::rebuildSessionSnapshotsMenu() {
 
 void MainWindow::applyCliAutomationOptions(int ranks, qint64 attachPid, const QString& remoteEndpoint,
                                            const QString& coreFilePath, const QString& sessionName) {
-    if (ranks >= 1 && m_rankCountSpin) {
-        m_rankCountSpin->setValue((std::min)(ranks, m_rankCountSpin->maximum()));
+    if (ranks >= 1 && m_state->chrome.rankCountSpin) {
+        m_state->chrome.rankCountSpin->setValue((std::min)(ranks, m_state->chrome.rankCountSpin->maximum()));
     }
     if (!sessionName.isEmpty()) {
         (void)loadNamedSessionSnapshot(sessionName, true);

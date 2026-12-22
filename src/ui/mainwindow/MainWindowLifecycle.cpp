@@ -8,6 +8,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/ExecutionControlDock.hpp"
 #include "../../core/analyzers/FloatingPointDiagnostics.hpp"
@@ -108,9 +109,9 @@ namespace gridlock::ui {
  * program counter registers across the .text segment.
  */
 void MainWindow::loadPreviewFixture() {
-    m_previewFixtureOnly = true;
-    m_useRealBinaryTarget = false;
-    if (m_workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(QStringLiteral("Code"));
+    m_state->debug.previewFixtureOnly = true;
+    m_state->debug.useRealBinaryTarget = false;
+    if (m_state->zen.workspacePerspective == WorkspacePerspective::Source) setWorkspacePerspective(QStringLiteral("Code"));
     syncRankCountChrome(8);
     if (SymbolsDockWidget* symDock = ensureSymbolsDockWidget()) {
         symDock->seedDefaultSymbols();
@@ -134,18 +135,18 @@ void MainWindow::loadPreviewFixture() {
                                     : (i == 1 ? QStringLiteral("0x00401155") : QStringLiteral("0x00401157"));
         st.totalRuntimeMs = 12 + i * 3;
         fixtureRanks.append(st);
-        m_latestStates[i] = st;
+        m_state->debug.latestStates[i] = st;
     }
     if (ServerRackView* rack = ensureServerRackView()) {
         rack->updateRanks(fixtureRanks);
-    } else if (m_disassemblyView) {
+    } else if (m_state->chrome.disassemblyView) {
         QHash<int, uint64_t> pcs{{0, 0x00401120ULL}, {1, 0x00401155ULL}};
         for (int i = 2; i < 8; ++i) pcs.insert(i, 0x00401157ULL);
-        m_disassemblyView->setRankAddresses(pcs);
+        m_state->chrome.disassemblyView->setRankAddresses(pcs);
     }
     // Seed stack-frame local variables into VariableTreeModel when empty so Variables tab displays 10+ rows.
-    if (m_variablesDockWidget) {
-        if (auto* varModel = m_variablesDockWidget->findChild<gridlock::VariableTreeModel*>()) {
+    if (m_state->chrome.variablesDockWidget) {
+        if (auto* varModel = m_state->chrome.variablesDockWidget->findChild<gridlock::VariableTreeModel*>()) {
             if (varModel->rowCount() == 0) {
                 auto mkVar = [](const char* n, const char* v, const char* t) {
                     return QJsonObject{{QStringLiteral("name"), QLatin1String(n)},
@@ -173,73 +174,73 @@ void MainWindow::executeCommand(std::unique_ptr<gridlock::core::commands::IDebug
 
 /** @brief Attaches a backend coordinator (GDB or DAP) and establishes signal routes. */
 void MainWindow::setCoordinator(IBackendCoordinator* coord) {
-    if (m_coordinator == coord) {
-        if (m_coordinator) {
-            if (m_coordinator->processCount() > 0) {
-                m_debugSessionActive = true;
-                if (m_expressionEvaluatorWidget) {
-                    m_expressionEvaluatorWidget->setAvailableRankCount(m_coordinator->processCount());
+    if (m_state->debug.coordinator == coord) {
+        if (m_state->debug.coordinator) {
+            if (m_state->debug.coordinator->processCount() > 0) {
+                m_state->debug.debugSessionActive = true;
+                if (m_state->chrome.expressionEvaluatorWidget) {
+                    m_state->chrome.expressionEvaluatorWidget->setAvailableRankCount(m_state->debug.coordinator->processCount());
                 }
             }
-            if (!m_isShuttingDown && !m_isClosing) {
+            if (!m_state->debug.isShuttingDown && !m_state->debug.isClosing) {
                 updateDebugToolbarState();
                 syncExecutionScopeUi();
             }
-            if (m_arrayPlotDialog) m_arrayPlotDialog->setCoordinator(m_coordinator);
-            if (m_pointerGraphDialog) m_pointerGraphDialog->setCoordinator(m_coordinator);
-            if (m_signalCatchpointDialog) m_signalCatchpointDialog->setCoordinator(m_coordinator);
-            if (m_checkpointDialog) m_checkpointDialog->setCoordinator(m_coordinator);
+            if (m_state->dialogs.arrayPlotDialog) m_state->dialogs.arrayPlotDialog->setCoordinator(m_state->debug.coordinator);
+            if (m_state->dialogs.pointerGraphDialog) m_state->dialogs.pointerGraphDialog->setCoordinator(m_state->debug.coordinator);
+            if (m_state->dialogs.signalCatchpointDialog) m_state->dialogs.signalCatchpointDialog->setCoordinator(m_state->debug.coordinator);
+            if (m_state->dialogs.checkpointDialog) m_state->dialogs.checkpointDialog->setCoordinator(m_state->debug.coordinator);
         }
         return;
     }
-    if (m_deadlockAnalyzer) { delete m_deadlockAnalyzer; m_deadlockAnalyzer = nullptr; }
-    if (m_collectiveAnalyzer) { delete m_collectiveAnalyzer; m_collectiveAnalyzer = nullptr; }
+    if (m_state->debug.deadlockAnalyzer) { delete m_state->debug.deadlockAnalyzer; m_state->debug.deadlockAnalyzer = nullptr; }
+    if (m_state->debug.collectiveAnalyzer) { delete m_state->debug.collectiveAnalyzer; m_state->debug.collectiveAnalyzer = nullptr; }
     teardownMpiQueueRoutes();
-    if (m_pluginManager && m_pluginManager->hostBridge()) m_pluginManager->hostBridge()->setCollectiveAnalyzer(nullptr);
-    if (m_coordinator) {
-        for (QObject* child : {static_cast<QObject*>(this), static_cast<QObject*>(m_variablesDockWidget), static_cast<QObject*>(m_callStackDockWidget),
-                               static_cast<QObject*>(m_disassemblyView), static_cast<QObject*>(m_memView), static_cast<QObject*>(m_registerView),
-                               static_cast<QObject*>(m_differentialGrid), static_cast<QObject*>(m_arrayPlotDialog), static_cast<QObject*>(m_pointerGraphDialog),
-                               static_cast<QObject*>(m_gdbConsoleWidget), static_cast<QObject*>(m_expressionEvaluatorWidget),
-                               static_cast<QObject*>(m_signalCatchpointDialog), static_cast<QObject*>(m_checkpointDialog),
-                               static_cast<QObject*>(m_executionControlDock)}) {
+    if (m_state->debug.pluginManager && m_state->debug.pluginManager->hostBridge()) m_state->debug.pluginManager->hostBridge()->setCollectiveAnalyzer(nullptr);
+    if (m_state->debug.coordinator) {
+        for (QObject* child : {static_cast<QObject*>(this), static_cast<QObject*>(m_state->chrome.variablesDockWidget), static_cast<QObject*>(m_state->chrome.callStackDockWidget),
+                               static_cast<QObject*>(m_state->chrome.disassemblyView), static_cast<QObject*>(m_state->chrome.memView), static_cast<QObject*>(m_state->chrome.registerView),
+                               static_cast<QObject*>(m_state->chrome.differentialGrid), static_cast<QObject*>(m_state->dialogs.arrayPlotDialog), static_cast<QObject*>(m_state->dialogs.pointerGraphDialog),
+                               static_cast<QObject*>(m_state->chrome.gdbConsoleWidget), static_cast<QObject*>(m_state->chrome.expressionEvaluatorWidget),
+                               static_cast<QObject*>(m_state->dialogs.signalCatchpointDialog), static_cast<QObject*>(m_state->dialogs.checkpointDialog),
+                               static_cast<QObject*>(m_state->chrome.executionControlDock)}) {
             if (child) {
-                QObject::disconnect(m_coordinator, nullptr, child, nullptr);
-                QObject::disconnect(child, nullptr, m_coordinator, nullptr);
+                QObject::disconnect(m_state->debug.coordinator, nullptr, child, nullptr);
+                QObject::disconnect(child, nullptr, m_state->debug.coordinator, nullptr);
             }
         }
     }
-    m_coordinator = coord;
-    if (m_coordinator) {
-        connect(m_coordinator, &QObject::destroyed, this, [this, coord](QObject*) {
-            if (m_coordinator == coord) m_coordinator = nullptr;
+    m_state->debug.coordinator = coord;
+    if (m_state->debug.coordinator) {
+        connect(m_state->debug.coordinator, &QObject::destroyed, this, [this, coord](QObject*) {
+            if (m_state->debug.coordinator == coord) m_state->debug.coordinator = nullptr;
         });
     }
-    if (!m_coordinator) m_debugSessionActive = false;
-    else if (m_coordinator->processCount() > 0) m_debugSessionActive = true;
-    if (!m_isShuttingDown && !m_isClosing) { updateDebugToolbarState(); syncExecutionScopeUi(); }
+    if (!m_state->debug.coordinator) m_state->debug.debugSessionActive = false;
+    else if (m_state->debug.coordinator->processCount() > 0) m_state->debug.debugSessionActive = true;
+    if (!m_state->debug.isShuttingDown && !m_state->debug.isClosing) { updateDebugToolbarState(); syncExecutionScopeUi(); }
     const QPointer<MainWindow> self(this);
 
-    if (auto* dapCoord = dynamic_cast<DapCoordinator*>(m_coordinator)) {
+    if (auto* dapCoord = dynamic_cast<DapCoordinator*>(m_state->debug.coordinator)) {
         const QPointer<DapCoordinator> dapGuard(dapCoord);
         connect(dapCoord, &DapCoordinator::stateChanged, this, [self, dapGuard](SessionState state) {
-            if (!self || self->m_isShuttingDown || self->m_isClosing || !dapGuard) return;
+            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing || !dapGuard) return;
             if (state == SessionState::Disconnected) {
-                self->m_debugSessionActive = false; self->updateDebugToolbarState();
+                self->m_state->debug.debugSessionActive = false; self->updateDebugToolbarState();
                 self->updateStatusTelemetry(QString(), QStringLiteral("IDLE"));
             } else if (state == SessionState::Launching) { self->updateStatusTelemetry(QString(), QStringLiteral("LAUNCHING"));
             } else if (state == SessionState::Queued) { self->updateStatusTelemetry(QString(), QStringLiteral("QUEUED"));
             } else if (state == SessionState::Running) {
                 self->updateStatusTelemetry(QString(), QStringLiteral("RUNNING"));
                 for (int i = 0; i < dapGuard->processCount(); ++i) {
-                    RankState rs = self->m_latestStates.contains(i) ? self->m_latestStates[i] : RankState{};
+                    RankState rs = self->m_state->debug.latestStates.contains(i) ? self->m_state->debug.latestStates[i] : RankState{};
                     rs.rankId = i; rs.currentState = gridlock::RankExecutionState::Running; rs.executionTimer.start(); self->onRankStateChanged(i, rs);
                 }
             } else if (state == SessionState::Paused) { self->updateStatusTelemetry(QString(), QStringLiteral("PAUSED")); }
         });
         connect(dapCoord, &DapCoordinator::executionStopped, this, [self](int rankId, const QString&) {
-            if (!self || self->m_isShuttingDown || self->m_isClosing) return;
-            RankState rs = self->m_latestStates.contains(rankId) ? self->m_latestStates[rankId] : RankState{};
+            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+            RankState rs = self->m_state->debug.latestStates.contains(rankId) ? self->m_state->debug.latestStates[rankId] : RankState{};
             rs.rankId = rankId; rs.currentState = gridlock::RankExecutionState::Stopped;
             rs.totalRuntimeMs += rs.executionTimer.isValid() ? rs.executionTimer.elapsed() : 0;
             self->onRankStateChanged(rankId, rs);
@@ -247,77 +248,77 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
     }
 
     // Forward the new coordinator (or nullptr) to all persistent docks and modeless inspection dialogs.
-    if (m_variablesDockWidget) m_variablesDockWidget->setCoordinator(m_coordinator);
-    if (m_arrayPlotDialog) m_arrayPlotDialog->setCoordinator(m_coordinator);
-    if (m_pointerGraphDialog) m_pointerGraphDialog->setCoordinator(m_coordinator);
-    if (m_signalCatchpointDialog) m_signalCatchpointDialog->setCoordinator(m_coordinator);
-    if (m_checkpointDialog) m_checkpointDialog->setCoordinator(m_coordinator);
-    if (m_executionControlDock) m_executionControlDock->setCoordinator(m_coordinator);
-    if (m_expressionEvaluatorWidget && m_coordinator && m_coordinator->processCount() > 0)
-        m_expressionEvaluatorWidget->setAvailableRankCount(m_coordinator->processCount());
-    if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
+    if (m_state->chrome.variablesDockWidget) m_state->chrome.variablesDockWidget->setCoordinator(m_state->debug.coordinator);
+    if (m_state->dialogs.arrayPlotDialog) m_state->dialogs.arrayPlotDialog->setCoordinator(m_state->debug.coordinator);
+    if (m_state->dialogs.pointerGraphDialog) m_state->dialogs.pointerGraphDialog->setCoordinator(m_state->debug.coordinator);
+    if (m_state->dialogs.signalCatchpointDialog) m_state->dialogs.signalCatchpointDialog->setCoordinator(m_state->debug.coordinator);
+    if (m_state->dialogs.checkpointDialog) m_state->dialogs.checkpointDialog->setCoordinator(m_state->debug.coordinator);
+    if (m_state->chrome.executionControlDock) m_state->chrome.executionControlDock->setCoordinator(m_state->debug.coordinator);
+    if (m_state->chrome.expressionEvaluatorWidget && m_state->debug.coordinator && m_state->debug.coordinator->processCount() > 0)
+        m_state->chrome.expressionEvaluatorWidget->setAvailableRankCount(m_state->debug.coordinator->processCount());
+    if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
         connect(gdbCoord, &gridlock::GdbRankCoordinator::rankStateChanged, this, [self](int rankId, const RankState& st) {
-            if (self && !self->m_isShuttingDown && !self->m_isClosing) self->onRankStateChanged(rankId, st);
+            if (self && !self->m_state->debug.isShuttingDown && !self->m_state->debug.isClosing) self->onRankStateChanged(rankId, st);
         });
         connect(gdbCoord, &gridlock::GdbRankCoordinator::localsUpdated, this, [self](int rankId, const QJsonArray& locals) {
-            if (!self || self->m_isShuttingDown || self->m_isClosing) return;
-            if (rankId == self->m_focusedRank && self->m_variablesDockWidget) self->m_variablesDockWidget->applyLocalsForRank(rankId, locals);
+            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+            if (rankId == self->m_state->debug.focusedRank && self->m_state->chrome.variablesDockWidget) self->m_state->chrome.variablesDockWidget->applyLocalsForRank(rankId, locals);
         });
     }
 
     // Bind coordinator execution, call-stack, console REPL, watchpoints, and deadlock routes.
-    if (m_coordinator) {
-        if (m_expressionEvaluatorWidget)
-            connect(m_coordinator, &IBackendCoordinator::expressionEvaluated, m_expressionEvaluatorWidget, &ExpressionEvaluatorWidget::appendResult, Qt::UniqueConnection);
-        connect(m_coordinator, &IBackendCoordinator::sessionErrorOccurred, this, [self](const QString& errMsg) {
-            if (!self || self->m_isShuttingDown || self->m_isClosing) return;
-            if (self->m_debugSessionActive) self->stopTargetWorkflow();
+    if (m_state->debug.coordinator) {
+        if (m_state->chrome.expressionEvaluatorWidget)
+            connect(m_state->debug.coordinator, &IBackendCoordinator::expressionEvaluated, m_state->chrome.expressionEvaluatorWidget, &ExpressionEvaluatorWidget::appendResult, Qt::UniqueConnection);
+        connect(m_state->debug.coordinator, &IBackendCoordinator::sessionErrorOccurred, this, [self](const QString& errMsg) {
+            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+            if (self->m_state->debug.debugSessionActive) self->stopTargetWorkflow();
             self->appendProgramOutput(-1, QStringLiteral("[Session Error] %1").arg(errMsg), true); self->flushProgramOutputBatch();
             self->updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("ATTACH / LAUNCH FAILED"));
         });
-        if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
+        if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
             connect(gdbCoord, &gridlock::GdbRankCoordinator::rankProcessCrashed, this,
                     [self](int rankId, const QString& reason) {
-                        if (!self || self->m_isShuttingDown || self->m_isClosing) return;
-                        if (self->m_mpiDiagnosticsWidget) self->m_mpiDiagnosticsWidget->onRankProcessCrashed(rankId, reason);
+                        if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+                        if (self->m_state->chrome.mpiDiagnosticsWidget) self->m_state->chrome.mpiDiagnosticsWidget->onRankProcessCrashed(rankId, reason);
                         self->appendProgramOutput(rankId, QStringLiteral("[GDB Crash] %1").arg(reason), true);
                         self->flushProgramOutputBatch();
                     });
         }
         bindCallStackCoordinatorRoutes();
         bindConsoleAndWatchpointRoutes();
-        connect(m_coordinator, &IBackendCoordinator::breakpointResolved,
+        connect(m_state->debug.coordinator, &IBackendCoordinator::breakpointResolved,
                 this, &MainWindow::onBackendBreakpointResolved, Qt::UniqueConnection);
-        m_deadlockAnalyzer = new gridlock::core::DeadlockAnalyzer(m_coordinator, this);
-        m_collectiveAnalyzer = new gridlock::core::MpiCollectiveAnalyzer(m_coordinator, this);
+        m_state->debug.deadlockAnalyzer = new gridlock::core::DeadlockAnalyzer(m_state->debug.coordinator, this);
+        m_state->debug.collectiveAnalyzer = new gridlock::core::MpiCollectiveAnalyzer(m_state->debug.coordinator, this);
         bindMpiQueueRoutes();
-        if (m_mcpServerHost && m_mcpServerHost->isSseRunning()) {
-            m_mcpServerHost->setCoordinator(m_coordinator);
-            m_mcpServerHost->setAnalyzers(m_deadlockAnalyzer, m_collectiveAnalyzer, m_queueAnalyzer);
+        if (m_state->debug.mcpServerHost && m_state->debug.mcpServerHost->isSseRunning()) {
+            m_state->debug.mcpServerHost->setCoordinator(m_state->debug.coordinator);
+            m_state->debug.mcpServerHost->setAnalyzers(m_state->debug.deadlockAnalyzer, m_state->debug.collectiveAnalyzer, m_state->debug.queueAnalyzer);
         }
-        if (m_pluginManager && m_pluginManager->hostBridge()) {
-            m_pluginManager->hostBridge()->setCollectiveAnalyzer(m_collectiveAnalyzer);
+        if (m_state->debug.pluginManager && m_state->debug.pluginManager->hostBridge()) {
+            m_state->debug.pluginManager->hostBridge()->setCollectiveAnalyzer(m_state->debug.collectiveAnalyzer);
         }
-        connect(m_collectiveAnalyzer, &gridlock::core::MpiCollectiveAnalyzer::collectiveAlignmentUpdated,
+        connect(m_state->debug.collectiveAnalyzer, &gridlock::core::MpiCollectiveAnalyzer::collectiveAlignmentUpdated,
                 this, [self]() {
-                    if (!self || self->m_isShuttingDown || self->m_isClosing || !self->m_collectiveAnalyzer) return;
-                    const auto states = self->m_collectiveAnalyzer->rankStates();
-                    if (self->m_serverRackView) {
+                    if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing || !self->m_state->debug.collectiveAnalyzer) return;
+                    const auto states = self->m_state->debug.collectiveAnalyzer->rankStates();
+                    if (self->m_state->chrome.serverRackView) {
                         for (const auto& cs : states) {
-                            self->m_serverRackView->setRankCollectiveState(cs.rank, cs);
+                            self->m_state->chrome.serverRackView->setRankCollectiveState(cs.rank, cs);
                         }
                     }
-                    const auto groups = self->m_collectiveAnalyzer->alignmentGroups();
-                    const bool mismatch = self->m_collectiveAnalyzer->hasCollectiveMismatch();
-                    if (self->m_mpiDiagnosticsWidget && self->m_mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
-                        self->m_mpiDiagnosticsWidget->collectiveAlignmentWidget()->updateGroups(groups, mismatch);
+                    const auto groups = self->m_state->debug.collectiveAnalyzer->alignmentGroups();
+                    const bool mismatch = self->m_state->debug.collectiveAnalyzer->hasCollectiveMismatch();
+                    if (self->m_state->chrome.mpiDiagnosticsWidget && self->m_state->chrome.mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
+                        self->m_state->chrome.mpiDiagnosticsWidget->collectiveAlignmentWidget()->updateGroups(groups, mismatch);
                     }
-                    if (self->m_rackCollectiveWidget) {
-                        self->m_rackCollectiveWidget->updateGroups(groups, mismatch);
-                        self->m_rackCollectiveWidget->setVisible(
+                    if (self->m_state->chrome.rackCollectiveWidget) {
+                        self->m_state->chrome.rackCollectiveWidget->updateGroups(groups, mismatch);
+                        self->m_state->chrome.rackCollectiveWidget->setVisible(
                             !groups.isEmpty() ||
-                            self->m_rackCollectiveWidget->semanticFindingCount() > 0 ||
-                            self->m_rackCollectiveWidget->lateRankId() >= 0);
+                            self->m_state->chrome.rackCollectiveWidget->semanticFindingCount() > 0 ||
+                            self->m_state->chrome.rackCollectiveWidget->lateRankId() >= 0);
                     }
                     if (mismatch) {
                         if (auto* rackDock = self->findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
@@ -326,27 +327,27 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                         }
                     }
                 });
-        if (m_mpiDiagnosticsWidget) {
-            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onDeadlockDetected, Qt::UniqueConnection);
-            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankCleared, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankCleared, Qt::UniqueConnection);
-            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, m_mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankFinalizing, Qt::UniqueConnection);
+        if (m_state->chrome.mpiDiagnosticsWidget) {
+            connect(m_state->debug.deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, m_state->chrome.mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onDeadlockDetected, Qt::UniqueConnection);
+            connect(m_state->debug.deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankCleared, m_state->chrome.mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankCleared, Qt::UniqueConnection);
+            connect(m_state->debug.deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, m_state->chrome.mpiDiagnosticsWidget, &MpiDiagnosticsWidget::onRankFinalizing, Qt::UniqueConnection);
         } else {
-            connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, this, [self](const gridlock::core::DeadlockInfo& info) {
-                if (!self || self->m_isShuttingDown || self->m_isClosing || self->m_mpiDiagnosticsWidget) return;
+            connect(m_state->debug.deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, this, [self](const gridlock::core::DeadlockInfo& info) {
+                if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing || self->m_state->chrome.mpiDiagnosticsWidget) return;
                 if (MpiDiagnosticsWidget* mpi = self->ensureMpiDiagnosticsWidget()) mpi->onDeadlockDetected(info);
             });
         }
-        connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, this,
+        connect(m_state->debug.deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, this,
                 [self](int rankId, const QString& primitive, const QString& file, int line) {
-                    if (!self || self->m_isShuttingDown || self->m_isClosing) return;
-                    RankState rs = self->m_latestStates.contains(rankId) ? self->m_latestStates[rankId] : RankState{};
+                    if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+                    RankState rs = self->m_state->debug.latestStates.contains(rankId) ? self->m_state->debug.latestStates[rankId] : RankState{};
                     if (rs.isExited()) return;
                     rs.rankId = rankId;
                     rs.setExecutionState(RankExecutionState::Finalizing);
                     rs.currentFunction = primitive.isEmpty() ? QStringLiteral("MPI_Finalize") : primitive;
                     if (!file.isEmpty() && line > 0) { rs.currentFile = file; rs.currentLine = line; }
-                    if (self->m_deadlockAnalyzer) {
-                        if (const auto anchor = self->m_deadlockAnalyzer->finalizingAnchorFrame(rankId); anchor.has_value()) {
+                    if (self->m_state->debug.deadlockAnalyzer) {
+                        if (const auto anchor = self->m_state->debug.deadlockAnalyzer->finalizingAnchorFrame(rankId); anchor.has_value()) {
                             rs.userAnchorFile = anchor->file;
                             rs.userAnchorLine = anchor->line;
                             rs.userAnchorFunction = anchor->function;
@@ -357,56 +358,56 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                         rs.userAnchorFile = file;
                         rs.userAnchorLine = line;
                     }
-                    if (rs.userAnchorAddress == 0ULL && self->m_elfInspector && self->m_elfInspector->isValid() &&
+                    if (rs.userAnchorAddress == 0ULL && self->m_state->debug.elfInspector && self->m_state->debug.elfInspector->isValid() &&
                         !rs.userAnchorFile.isEmpty() && rs.userAnchorLine > 0) {
-                        rs.userAnchorAddress = self->m_elfInspector->sourceLocationToAddress(rs.userAnchorFile, rs.userAnchorLine);
+                        rs.userAnchorAddress = self->m_state->debug.elfInspector->sourceLocationToAddress(rs.userAnchorFile, rs.userAnchorLine);
                     }
-                    self->m_latestStates[rankId] = rs;
-                    if (self->m_serverRackView) self->m_serverRackView->updateRankState(rankId, rs);
-                    if (self->m_pluginManager && self->m_pluginManager->hostBridge()) {
-                        self->m_pluginManager->hostBridge()->autocmdDispatcher()->dispatchFinalizeDetected(
+                    self->m_state->debug.latestStates[rankId] = rs;
+                    if (self->m_state->chrome.serverRackView) self->m_state->chrome.serverRackView->updateRankState(rankId, rs);
+                    if (self->m_state->debug.pluginManager && self->m_state->debug.pluginManager->hostBridge()) {
+                        self->m_state->debug.pluginManager->hostBridge()->autocmdDispatcher()->dispatchFinalizeDetected(
                             static_cast<int32_t>(rankId), rs.currentFile,
                             static_cast<uint32_t>((std::max)(1, rs.currentLine)), rs.currentFunction);
                     }
                 });
-        connect(m_deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, this, [self](const gridlock::core::DeadlockInfo& info) {
-            if (!self || self->m_isShuttingDown || self->m_isClosing) return;
-            RankState rs = self->m_latestStates.contains(info.rankId) ? self->m_latestStates[info.rankId] : RankState{};
+        connect(m_state->debug.deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::deadlockDetected, this, [self](const gridlock::core::DeadlockInfo& info) {
+            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+            RankState rs = self->m_state->debug.latestStates.contains(info.rankId) ? self->m_state->debug.latestStates[info.rankId] : RankState{};
             rs.rankId = info.rankId; rs.currentState = gridlock::RankExecutionState::Deadlock; rs.currentFunction = info.blockedFunction;
-            self->m_latestStates[info.rankId] = rs;
-            if (self->m_serverRackView) self->m_serverRackView->updateRankState(info.rankId, rs);
+            self->m_state->debug.latestStates[info.rankId] = rs;
+            if (self->m_state->chrome.serverRackView) self->m_state->chrome.serverRackView->updateRankState(info.rankId, rs);
             if (auto* rackDock = self->findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
                 rackDock && !rackDock->isHidden() && !self->isDockFloating(rackDock)) {
                 rackDock->raise();
             }
         });
         // Route execution location updates (file:line) without hijacking user-focused secondary tabs.
-        connect(m_coordinator, &IBackendCoordinator::locationChanged, this, [self](int rankId, const QString& file, int line) {
-            if (!self || self->m_isShuttingDown || self->m_isClosing) return;
-            const QString prevFile = self->m_latestStates.contains(rankId) ? self->m_latestStates[rankId].currentFile : QString();
-            const int prevLine = self->m_latestStates.contains(rankId) ? self->m_latestStates[rankId].currentLine : -1;
-            const bool sameLoc = (prevFile == file && prevLine == line && self->m_latestStates[rankId].isStopped());
-            self->m_latestStates[rankId].currentFile = file; self->m_latestStates[rankId].currentLine = line;
-            if (rankId != self->m_focusedRank || line <= 0) return;
-            if (self->m_suppressExecutionTabSwitch || sameLoc) {
-                if (self->m_editorTabManager && !file.isEmpty()) {
-                    for (SourceCodeView* sv : self->m_editorTabManager->viewsForFile(file)) {
+        connect(m_state->debug.coordinator, &IBackendCoordinator::locationChanged, this, [self](int rankId, const QString& file, int line) {
+            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+            const QString prevFile = self->m_state->debug.latestStates.contains(rankId) ? self->m_state->debug.latestStates[rankId].currentFile : QString();
+            const int prevLine = self->m_state->debug.latestStates.contains(rankId) ? self->m_state->debug.latestStates[rankId].currentLine : -1;
+            const bool sameLoc = (prevFile == file && prevLine == line && self->m_state->debug.latestStates[rankId].isStopped());
+            self->m_state->debug.latestStates[rankId].currentFile = file; self->m_state->debug.latestStates[rankId].currentLine = line;
+            if (rankId != self->m_state->debug.focusedRank || line <= 0) return;
+            if (self->m_state->debug.suppressExecutionTabSwitch || sameLoc) {
+                if (self->m_state->chrome.editorTabManager && !file.isEmpty()) {
+                    for (SourceCodeView* sv : self->m_state->chrome.editorTabManager->viewsForFile(file)) {
                         if (sv) sv->setExecutionLineOnly(line);
                     }
                 }
                 return;
             }
-            SourceCodeView* view = (!file.isEmpty() && QFileInfo::exists(file) && self->m_editorTabManager) ? self->m_editorTabManager->openFile(file) : self->getSourceCodeView();
+            SourceCodeView* view = (!file.isEmpty() && QFileInfo::exists(file) && self->m_state->chrome.editorTabManager) ? self->m_state->chrome.editorTabManager->openFile(file) : self->getSourceCodeView();
             if (view) { self->syncTabBreakpointMetadata(view); view->highlightExecutionLine(line); }
-            if (self->m_editorTabManager && !file.isEmpty()) {
-                for (SourceCodeView* sv : self->m_editorTabManager->viewsForFile(file)) {
+            if (self->m_state->chrome.editorTabManager && !file.isEmpty()) {
+                for (SourceCodeView* sv : self->m_state->chrome.editorTabManager->viewsForFile(file)) {
                     if (sv && sv != view) { self->syncTabBreakpointMetadata(sv); sv->setExecutionLineOnly(line); }
                 }
             }
         });
-        connect(m_coordinator, &IBackendCoordinator::rankStopped, this,
+        connect(m_state->debug.coordinator, &IBackendCoordinator::rankStopped, this,
                 [self](int rankId, int threadId, const QString& reason, const QString& file, int line, const QString& func, uint64_t pc) {
-                    if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+                    if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
                     if (self->handleNonGdbTimepointStop(rankId, file, line)) return;
                     const QString rLow = reason.toLower();
                     if (rLow.contains(QStringLiteral("watchpoint")) || rLow.contains(QStringLiteral("catchpoint")) ||
@@ -426,47 +427,47 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                             (void)gridlock::core::execution::HitHistoryStore::instance().append(std::move(rec));
                             hitAny = true;
                         }
-                        if (hitAny && self->m_executionControlDock && self->m_executionControlDock->isUiBuilt()) {
-                            self->m_executionControlDock->refreshFromRegistry();
+                        if (hitAny && self->m_state->chrome.executionControlDock && self->m_state->chrome.executionControlDock->isUiBuilt()) {
+                            self->m_state->chrome.executionControlDock->refreshFromRegistry();
                         }
                     }
-                    if (rankId == self->m_focusedRank && pc != 0ULL) {
+                    if (rankId == self->m_state->debug.focusedRank && pc != 0ULL) {
                         if (gridlock::mi::isMissingSourceFile(file)) {
                             self->focusDisassemblyFallbackForStop(rankId, pc, func);
-                        } else if (self->m_disassemblyView && !self->m_disassemblyView->isHidden()) {
-                            if (self->m_elfInspector && self->m_elfInspector->isValid() &&
-                                (self->m_disassemblyView->toPlainText().isEmpty() ||
-                                 self->m_disassemblyView->lineForAddress(pc) < 0)) {
-                                const QString disasm = self->m_elfInspector->disassembleRange(pc, 512, func);
-                                if (!disasm.isEmpty() && self->m_disassemblyView->toPlainText() != disasm) {
-                                    self->m_disassemblyView->updateDisassembly(disasm, self->m_elfInspector->lastDecodedInstructions());
+                        } else if (self->m_state->chrome.disassemblyView && !self->m_state->chrome.disassemblyView->isHidden()) {
+                            if (self->m_state->debug.elfInspector && self->m_state->debug.elfInspector->isValid() &&
+                                (self->m_state->chrome.disassemblyView->toPlainText().isEmpty() ||
+                                 self->m_state->chrome.disassemblyView->lineForAddress(pc) < 0)) {
+                                const QString disasm = self->m_state->debug.elfInspector->disassembleRange(pc, 512, func);
+                                if (!disasm.isEmpty() && self->m_state->chrome.disassemblyView->toPlainText() != disasm) {
+                                    self->m_state->chrome.disassemblyView->updateDisassembly(disasm, self->m_state->debug.elfInspector->lastDecodedInstructions());
                                 }
                             }
-                            self->m_disassemblyView->setCurrentAddress(pc);
-                            self->m_disassemblyView->setActiveSteppingRank(rankId, pc);
+                            self->m_state->chrome.disassemblyView->setCurrentAddress(pc);
+                            self->m_state->chrome.disassemblyView->setActiveSteppingRank(rankId, pc);
                         }
                     }
                 });
 
         // Wire GDB-specific hover, raw MI stream, and SIGFPE handlers when using GDB.
-        if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
+        if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
             connect(gdbCoord, &gridlock::GdbRankCoordinator::hoverEvaluationComplete, this, [self](const QString& varName, const QString& result, QPoint globalPos) {
-                if (self && !self->m_isShuttingDown && !self->m_isClosing && self->getSourceCodeView() && self->m_plainJaneTooltip)
-                    showPlainJaneTooltip(self->m_plainJaneTooltip, globalPos,
+                if (self && !self->m_state->debug.isShuttingDown && !self->m_state->debug.isClosing && self->getSourceCodeView() && self->m_state->dialogs.plainJaneTooltip)
+                    showPlainJaneTooltip(self->m_state->dialogs.plainJaneTooltip, globalPos,
                                          QStringLiteral("<b>%1</b>: %2").arg(varName.toHtmlEscaped(), result.toHtmlEscaped()));
             });
-            if (m_gdbConsoleWidget) {
-                connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived, m_gdbConsoleWidget, &GdbConsoleWidget::appendGdbOutput, Qt::UniqueConnection);
-                connect(gdbCoord, &gridlock::GdbRankCoordinator::commandSentToGdb, m_gdbConsoleWidget, &GdbConsoleWidget::appendGdbInput, Qt::UniqueConnection);
-                connect(m_gdbConsoleWidget, &GdbConsoleWidget::completionRequested, gdbCoord, &gridlock::GdbRankCoordinator::requestConsoleCompletions, Qt::UniqueConnection);
-                connect(gdbCoord, &IBackendCoordinator::consoleCompletionsReady, m_gdbConsoleWidget, &GdbConsoleWidget::onConsoleCompletionsReady, Qt::UniqueConnection);
+            if (m_state->chrome.gdbConsoleWidget) {
+                connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived, m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::appendGdbOutput, Qt::UniqueConnection);
+                connect(gdbCoord, &gridlock::GdbRankCoordinator::commandSentToGdb, m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::appendGdbInput, Qt::UniqueConnection);
+                connect(m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::completionRequested, gdbCoord, &gridlock::GdbRankCoordinator::requestConsoleCompletions, Qt::UniqueConnection);
+                connect(gdbCoord, &IBackendCoordinator::consoleCompletionsReady, m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::onConsoleCompletionsReady, Qt::UniqueConnection);
             }
             connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived, this, [self](int rankId, const QString& output) {
-                if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+                if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
                 if (output.contains("reason=\"signal-received\"") && output.contains("signal-name=\"SIGFPE\"")) {
                     self->setFocusedRank(rankId);
-                    const auto arch = self->m_registerView ? self->m_registerView->effectiveArchitecture() : core::hpc::CpuArch::X86_64;
-                    const auto ordered = self->m_registerView ? self->m_registerView->orderedRegisters() : QList<std::pair<QString, QString>>{};
+                    const auto arch = self->m_state->chrome.registerView ? self->m_state->chrome.registerView->effectiveArchitecture() : core::hpc::CpuArch::X86_64;
+                    const auto ordered = self->m_state->chrome.registerView ? self->m_state->chrome.registerView->orderedRegisters() : QList<std::pair<QString, QString>>{};
                     std::optional<uint64_t> statusVal = std::nullopt;
                     for (const auto& [rn, rv] : ordered) {
                         const QString low = rn.trimmed().toLower();
@@ -480,8 +481,8 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                     if (!report.filePath.isEmpty() && report.lineNumber > 0) {
                         (void)self->openFileAtLine(report.filePath, report.lineNumber);
                     }
-                    if (report.faultingLane.has_value() && self->m_registerView) {
-                        self->m_registerView->highlightFaultingSimdLane(
+                    if (report.faultingLane.has_value() && self->m_state->chrome.registerView) {
+                        self->m_state->chrome.registerView->highlightFaultingSimdLane(
                             report.faultingLane->registerName, report.faultingLane->laneIndex, report.exceptionSummary);
                     }
                     if (self->networkLog()) {
@@ -493,57 +494,57 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                 }
             });
             connect(gdbCoord, &gridlock::GdbRankCoordinator::memoryDataReady, this, [self](int rankId, qint64 beginAddress, const QString& hexContents) {
-                if (!self || self->m_isShuttingDown || self->m_isClosing) return;
-                if (!self->m_suppressMemViewBroadcast && self->m_memView && rankId == self->m_memView->focusedRank()) {
-                    self->m_memView->setMemoryData(beginAddress, hexContents);
-                    self->m_memView->setSourceModeLabel(QStringLiteral("LIVE RANK %1 (PID %2)").arg(rankId).arg(self->m_coordinator ? self->m_coordinator->pidForRank(rankId) : 0LL));
+                if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+                if (!self->m_state->debug.suppressMemViewBroadcast && self->m_state->chrome.memView && rankId == self->m_state->chrome.memView->focusedRank()) {
+                    self->m_state->chrome.memView->setMemoryData(beginAddress, hexContents);
+                    self->m_state->chrome.memView->setSourceModeLabel(QStringLiteral("LIVE RANK %1 (PID %2)").arg(rankId).arg(self->m_state->debug.coordinator ? self->m_state->debug.coordinator->pidForRank(rankId) : 0LL));
                 }
             });
         }
-        connect(m_coordinator, &IBackendCoordinator::programOutputReceived, this, [self](int rank, const QString& text, bool isErr) {
-            if (self && !self->m_isShuttingDown && !self->m_isClosing) self->appendProgramOutput(rank, text, isErr);
+        connect(m_state->debug.coordinator, &IBackendCoordinator::programOutputReceived, this, [self](int rank, const QString& text, bool isErr) {
+            if (self && !self->m_state->debug.isShuttingDown && !self->m_state->debug.isClosing) self->appendProgramOutput(rank, text, isErr);
         });
         if (networkLog()) {
-            connect(m_coordinator, &IBackendCoordinator::targetOutputReceived, this, [self](const QString& category, const QString& output) {
-                if (self && !self->m_isShuttingDown && !self->m_isClosing && self->networkLog()) self->networkLog()->appendText(category, output);
+            connect(m_state->debug.coordinator, &IBackendCoordinator::targetOutputReceived, this, [self](const QString& category, const QString& output) {
+                if (self && !self->m_state->debug.isShuttingDown && !self->m_state->debug.isClosing && self->networkLog()) self->networkLog()->appendText(category, output);
             });
         }
-        connect(m_coordinator, &IBackendCoordinator::memoryRead, this, [self](int rankId, const QString& address, const QByteArray& data) {
-            if (!self || self->m_isShuttingDown || self->m_isClosing) return;
-            if (!self->m_suppressMemViewBroadcast && self->m_memView && rankId == self->m_memView->focusedRank()) {
-                self->m_memView->setMemoryData(address, data);
-                self->m_memView->setSourceModeLabel(QStringLiteral("LIVE RANK %1 (PID %2)").arg(rankId).arg(self->m_coordinator ? self->m_coordinator->pidForRank(rankId) : 0LL));
+        connect(m_state->debug.coordinator, &IBackendCoordinator::memoryRead, this, [self](int rankId, const QString& address, const QByteArray& data) {
+            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+            if (!self->m_state->debug.suppressMemViewBroadcast && self->m_state->chrome.memView && rankId == self->m_state->chrome.memView->focusedRank()) {
+                self->m_state->chrome.memView->setMemoryData(address, data);
+                self->m_state->chrome.memView->setSourceModeLabel(QStringLiteral("LIVE RANK %1 (PID %2)").arg(rankId).arg(self->m_state->debug.coordinator ? self->m_state->debug.coordinator->pidForRank(rankId) : 0LL));
             }
         });
-        connect(m_coordinator, &IBackendCoordinator::registersUpdated, this, [self](int rankId, const QJsonArray& registers) {
-            if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+        connect(m_state->debug.coordinator, &IBackendCoordinator::registersUpdated, this, [self](int rankId, const QJsonArray& registers) {
+            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
             for (const QJsonValue& rv : registers) {
                 const QJsonObject ro = rv.toObject();
                 const QString rn = ro.value(QStringLiteral("name")).toString().toLower(), rval = ro.value(QStringLiteral("value")).toString();
-                if (rn == QStringLiteral("rip") || rn == QStringLiteral("pc")) self->m_latestStates[rankId].registers[16] = rval;
-                else if (rn == QStringLiteral("rsp") || rn == QStringLiteral("sp")) self->m_latestStates[rankId].registers[7] = rval;
-                else if ((rn == QStringLiteral("mxcsr") || rn == QStringLiteral("fpcr")) && self->m_registerView) {
+                if (rn == QStringLiteral("rip") || rn == QStringLiteral("pc")) self->m_state->debug.latestStates[rankId].registers[16] = rval;
+                else if (rn == QStringLiteral("rsp") || rn == QStringLiteral("sp")) self->m_state->debug.latestStates[rankId].registers[7] = rval;
+                else if ((rn == QStringLiteral("mxcsr") || rn == QStringLiteral("fpcr")) && self->m_state->chrome.registerView) {
                     uint64_t regNum = 0ULL;
                     if (core::hpc::RegisterCatalog::parseScalarValue(rval, &regNum)) {
                         const auto stArch = (rn == QStringLiteral("fpcr")) ? core::hpc::CpuArch::AArch64 : core::hpc::CpuArch::X86_64;
-                        self->m_registerView->recordFtzDazSample(rankId, QStringLiteral("Rank %1").arg(rankId), regNum, stArch);
+                        self->m_state->chrome.registerView->recordFtzDazSample(rankId, QStringLiteral("Rank %1").arg(rankId), regNum, stArch);
                     }
                 }
             }
-            if (rankId == self->m_focusedRank) {
-                if (self->m_registerView) self->m_registerView->updateRegisters(registers);
-                const QString pcToken = self->m_latestStates[rankId].registers.value(16).section(QLatin1Char(' '), 0, 0);
+            if (rankId == self->m_state->debug.focusedRank) {
+                if (self->m_state->chrome.registerView) self->m_state->chrome.registerView->updateRegisters(registers);
+                const QString pcToken = self->m_state->debug.latestStates[rankId].registers.value(16).section(QLatin1Char(' '), 0, 0);
                 bool ok = false;
                 const uint64_t pcVal = pcToken.mid(pcToken.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&ok, 16);
-                if (ok && pcVal != 0ULL && self->m_disassemblyView) {
-                    if (!self->m_disassemblyView->isHidden() && self->m_elfInspector && self->m_elfInspector->isValid() &&
-                        (self->m_disassemblyView->toPlainText().isEmpty() || self->m_disassemblyView->lineForAddress(pcVal) < 0)) {
-                        const QString disasm = self->m_elfInspector->disassembleRange(pcVal, 512);
-                        if (!disasm.isEmpty() && self->m_disassemblyView->toPlainText() != disasm) {
-                            self->m_disassemblyView->updateDisassembly(disasm, self->m_elfInspector->lastDecodedInstructions());
+                if (ok && pcVal != 0ULL && self->m_state->chrome.disassemblyView) {
+                    if (!self->m_state->chrome.disassemblyView->isHidden() && self->m_state->debug.elfInspector && self->m_state->debug.elfInspector->isValid() &&
+                        (self->m_state->chrome.disassemblyView->toPlainText().isEmpty() || self->m_state->chrome.disassemblyView->lineForAddress(pcVal) < 0)) {
+                        const QString disasm = self->m_state->debug.elfInspector->disassembleRange(pcVal, 512);
+                        if (!disasm.isEmpty() && self->m_state->chrome.disassemblyView->toPlainText() != disasm) {
+                            self->m_state->chrome.disassemblyView->updateDisassembly(disasm, self->m_state->debug.elfInspector->lastDecodedInstructions());
                         }
                     }
-                    self->m_disassemblyView->setCurrentAddress(pcVal); self->m_disassemblyView->setActiveSteppingRank(rankId, pcVal);
+                    self->m_state->chrome.disassemblyView->setCurrentAddress(pcVal); self->m_state->chrome.disassemblyView->setActiveSteppingRank(rankId, pcVal);
                 }
             }
         });
@@ -552,11 +553,11 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
 
 /** @brief Appends live per-rank Stack/Heap and host RAM/CPU telemetry to the bottom status bar label. */
 void MainWindow::refreshStatusBarMemoryTelemetry() {
-    if (m_isShuttingDown || m_isClosing || !m_statusTelemetryLabel) return;
-    const qint64 rankPid = (m_debugSessionActive && m_coordinator) ? m_coordinator->pidForRank(m_focusedRank) : 0;
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing || !m_state->chrome.statusTelemetryLabel) return;
+    const qint64 rankPid = (m_state->debug.debugSessionActive && m_state->debug.coordinator) ? m_state->debug.coordinator->pidForRank(m_state->debug.focusedRank) : 0;
     quint64 currentRsp = 0, stackTop = 0;
-    if (rankPid > 0 && m_latestStates.count(m_focusedRank)) {
-        const QString rspStr = m_latestStates[m_focusedRank].registers.value(7).section(QLatin1Char(' '), 0, 0);
+    if (rankPid > 0 && m_state->debug.latestStates.count(m_state->debug.focusedRank)) {
+        const QString rspStr = m_state->debug.latestStates[m_state->debug.focusedRank].registers.value(7).section(QLatin1Char(' '), 0, 0);
         bool ok = false;
         currentRsp = rspStr.trimmed().mid(rspStr.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&ok, 16);
         if (ok && currentRsp > 0) {
@@ -567,12 +568,12 @@ void MainWindow::refreshStatusBarMemoryTelemetry() {
     const auto mem = gridlock::core::ElfBinaryInspector::queryProcessMemory(rankPid, currentRsp, stackTop);
     const QString summary = gridlock::core::ElfBinaryInspector::formatStatusBarSummary(
         mem, gridlock::core::ConfigManager::instance().telemetryDisplayFormat());
-    QString base = m_statusTelemetryLabel->text();
+    QString base = m_state->chrome.statusTelemetryLabel->text();
     int cutIdx = base.indexOf(QStringLiteral(" | STACK:"));
     const int idleIdx = base.indexOf(QStringLiteral(" | TARGET: IDLE"));
     if (idleIdx >= 0 && (cutIdx < 0 || idleIdx < cutIdx)) cutIdx = idleIdx;
     if (cutIdx >= 0) base = base.left(cutIdx);
-    m_statusTelemetryLabel->setText(base + QStringLiteral(" | ") + summary); m_statusTelemetryLabel->setToolTip(m_statusTelemetryLabel->text());
+    m_state->chrome.statusTelemetryLabel->setText(base + QStringLiteral(" | ") + summary); m_state->chrome.statusTelemetryLabel->setToolTip(m_state->chrome.statusTelemetryLabel->text());
 }
 
 bool MainWindow::confirmExitApplication() {
@@ -597,9 +598,9 @@ bool MainWindow::confirmExitApplication() {
 
 /** @brief Handles application termination, cleans up sessions, and persists layout. */
 void MainWindow::closeEvent(QCloseEvent* event) {
-    if (m_zenModeActive) setZenMode(false);
-    const bool hadModified = m_editorTabManager && m_editorTabManager->hasModifiedTabs();
-    if (m_editorTabManager && !m_editorTabManager->confirmCloseAllModifiedTabs()) {
+    if (m_state->zen.zenModeActive) setZenMode(false);
+    const bool hadModified = m_state->chrome.editorTabManager && m_state->chrome.editorTabManager->hasModifiedTabs();
+    if (m_state->chrome.editorTabManager && !m_state->chrome.editorTabManager->confirmCloseAllModifiedTabs()) {
         if (event) event->ignore();
         return;
     }
@@ -610,28 +611,28 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         return;
     }
     // Begin guarded teardown: set shutdown flags immediately, remove event filter, and stop all timers.
-    m_isShuttingDown = true;
-    m_isClosing = true;
+    m_state->debug.isShuttingDown = true;
+    m_state->debug.isClosing = true;
     if (qApp) qApp->removeEventFilter(this);
-    if (m_telemetryTimer) m_telemetryTimer->stop();
-    if (m_activeCompileLoop && m_activeCompileLoop->isRunning()) m_activeCompileLoop->quit();
-    if (m_tutorialCompileProcess) {
-        m_tutorialCompileProcess->disconnect(this);
-        if (m_tutorialCompileProcess->state() != QProcess::NotRunning) { m_tutorialCompileProcess->kill(); m_tutorialCompileProcess->waitForFinished(500); }
-        m_tutorialCompileProcess->deleteLater(); m_tutorialCompileProcess.clear();
+    if (m_state->chrome.telemetryTimer) m_state->chrome.telemetryTimer->stop();
+    if (m_state->debug.activeCompileLoop && m_state->debug.activeCompileLoop->isRunning()) m_state->debug.activeCompileLoop->quit();
+    if (m_state->debug.tutorialCompileProcess) {
+        m_state->debug.tutorialCompileProcess->disconnect(this);
+        if (m_state->debug.tutorialCompileProcess->state() != QProcess::NotRunning) { m_state->debug.tutorialCompileProcess->kill(); m_state->debug.tutorialCompileProcess->waitForFinished(500); }
+        m_state->debug.tutorialCompileProcess->deleteLater(); m_state->debug.tutorialCompileProcess.clear();
     }
-    if (m_buildDiagnosticsDock) m_buildDiagnosticsDock->cancelBuild();
+    if (m_state->chrome.buildDiagnosticsDock) m_state->chrome.buildDiagnosticsDock->cancelBuild();
     for (auto* t : findChildren<QTimer*>()) if (t) t->stop();
-    if (m_memView && m_memView->isPoppedOut()) m_memView->setPoppedOut(false);
-    if (!m_activeWorkspaceDir.isEmpty()) {
+    if (m_state->chrome.memView && m_state->chrome.memView->isPoppedOut()) m_state->chrome.memView->setPoppedOut(false);
+    if (!m_state->debug.activeWorkspaceDir.isEmpty()) {
         saveSession(false);
-        if (m_differentialGrid) {
+        if (m_state->chrome.differentialGrid) {
             auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
-            ps.watchExpressions = m_differentialGrid->getWatchExpressions();
+            ps.watchExpressions = m_state->chrome.differentialGrid->getWatchExpressions();
             gridlock::core::ConfigManager::instance().saveProjectSettings(ps);
         }
-    } else if (!m_loadedBinaryPath.isEmpty()) {
-        gridlock::core::ConfigManager::instance().recordRecentSession(m_loadedBinaryPath);
+    } else if (!m_state->debug.loadedBinaryPath.isEmpty()) {
+        gridlock::core::ConfigManager::instance().recordRecentSession(m_state->debug.loadedBinaryPath);
     }
     gridlock::core::ThemeManager::instance().savePersistedTheme();
     const bool persistLayout = interactive || property("gl_persist_window_state").toBool() ||
@@ -641,8 +642,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     }
     if (interactive) { gridlock::core::utils::BufferRecoveryJournal journal; journal.markCleanShutdown(); }
     shutdownActiveSessionSync();
-    if (m_terminalDock) m_terminalDock->shutdownTerminalSession();
-    if (m_editorTabManager) QObject::disconnect(m_editorTabManager, nullptr, this, nullptr);
+    if (m_state->chrome.terminalDock) m_state->chrome.terminalDock->shutdownTerminalSession();
+    if (m_state->chrome.editorTabManager) QObject::disconnect(m_state->chrome.editorTabManager, nullptr, this, nullptr);
     QObject::disconnect(&gridlock::core::ClangdLspClient::instance(), nullptr, this, nullptr);
     gridlock::core::ClangdLspClient::instance().shutdown();
     QObject::disconnect(&gridlock::core::FortlsLspClient::instance(), nullptr, this, nullptr);
@@ -665,9 +666,9 @@ void MainWindow::applyInitLuaStartupReport() {
             }
         }
     }
-    if (m_keyChordDispatcher) m_keyChordDispatcher->reloadBindings();
+    if (m_state->chrome.keyChordDispatcher) m_state->chrome.keyChordDispatcher->reloadBindings();
     if (!report.registeredSnippetPaths.isEmpty()) {
-        gridlock::core::editor::SnippetRegistry::instance().reloadAndWatch(m_activeWorkspaceDir);
+        gridlock::core::editor::SnippetRegistry::instance().reloadAndWatch(m_state->debug.activeWorkspaceDir);
     }
 
     // Load explicit distro-local plugin paths declared by init.lua.
@@ -680,10 +681,10 @@ void MainWindow::applyInitLuaStartupReport() {
     }
     if (hasPathPlugin) {
         initializePluginSubsystem();
-        if (m_pluginManager) {
+        if (m_state->debug.pluginManager) {
             for (const auto& req : report.pluginRequests) {
                 if (req.isPath && req.enabled && QFileInfo::exists(req.resolvedPath)) {
-                    (void)m_pluginManager->loadPluginFromPath(req.resolvedPath);
+                    (void)m_state->debug.pluginManager->loadPluginFromPath(req.resolvedPath);
                 }
             }
             rebuildToolsPluginsMenu();
@@ -691,13 +692,13 @@ void MainWindow::applyInitLuaStartupReport() {
     }
 
     for (const QString& line : report.logs) {
-        if (m_spackManager) m_spackManager->appendMessage(QStringLiteral("[init.lua] %1").arg(line), false);
+        if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(QStringLiteral("[init.lua] %1").arg(line), false);
     }
     for (const QString& warn : report.warnings) {
-        if (m_spackManager) m_spackManager->appendMessage(QStringLiteral("[init.lua] Warning: %1").arg(warn), false);
+        if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(QStringLiteral("[init.lua] Warning: %1").arg(warn), false);
     }
     if (!report.ok) {
-        if (m_spackManager) m_spackManager->appendMessage(QStringLiteral("[init.lua] Error: %1").arg(report.errorMessage), true);
+        if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(QStringLiteral("[init.lua] Error: %1").arg(report.errorMessage), true);
         if (statusBar()) {
             statusBar()->showMessage(
                 tr("init.lua error (see console log): %1").arg(report.errorMessage.section(QLatin1Char('\n'), 0, 0)),
@@ -737,30 +738,30 @@ void MainWindow::reloadInitLua() {
             return false;
         }
         initializePluginSubsystem();
-        if (!m_pluginManager) return false;
-        const bool ok = m_pluginManager->loadPluginFromPath(req.resolvedPath);
+        if (!m_state->debug.pluginManager) return false;
+        const bool ok = m_state->debug.pluginManager->loadPluginFromPath(req.resolvedPath);
         if (!ok && warnOut) *warnOut = QStringLiteral("Failed to load plugin: %1").arg(req.resolvedPath);
         rebuildToolsPluginsMenu();
         return ok;
     };
     hooks.logMessage = [this](const QString& level, const QString& msg) {
-        if (m_spackManager) {
-            m_spackManager->appendMessage(QStringLiteral("[init.lua][%1] %2").arg(level, msg),
+        if (m_state->chrome.spackManager) {
+            m_state->chrome.spackManager->appendMessage(QStringLiteral("[init.lua][%1] %2").arg(level, msg),
                                           level == QLatin1String("error"));
         }
     };
 
     const auto report = gridlock::core::config::InitLuaLoader::instance().load(hooks);
-    gridlock::core::editor::SnippetRegistry::instance().reloadAndWatch(m_activeWorkspaceDir);
-    if (m_keyChordDispatcher) m_keyChordDispatcher->reloadBindings();
-    if (m_editorTabManager) {
-        for (SourceCodeView* sv : m_editorTabManager->findChildren<SourceCodeView*>()) {
+    gridlock::core::editor::SnippetRegistry::instance().reloadAndWatch(m_state->debug.activeWorkspaceDir);
+    if (m_state->chrome.keyChordDispatcher) m_state->chrome.keyChordDispatcher->reloadBindings();
+    if (m_state->chrome.editorTabManager) {
+        for (SourceCodeView* sv : m_state->chrome.editorTabManager->findChildren<SourceCodeView*>()) {
             if (sv) sv->update();
         }
     }
 
     for (const QString& warn : report.warnings) {
-        if (m_spackManager) m_spackManager->appendMessage(QStringLiteral("[init.lua] Warning: %1").arg(warn), false);
+        if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(QStringLiteral("[init.lua] Warning: %1").arg(warn), false);
     }
 
     if (!report.found) {
@@ -770,7 +771,7 @@ void MainWindow::reloadInitLua() {
         return;
     }
     if (!report.ok) {
-        if (m_spackManager) m_spackManager->appendMessage(QStringLiteral("[init.lua] Reload error: %1").arg(report.errorMessage), true);
+        if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(QStringLiteral("[init.lua] Reload error: %1").arg(report.errorMessage), true);
         if (statusBar()) {
             statusBar()->showMessage(
                 tr("Failed to reload init.lua: %1").arg(report.errorMessage.section(QLatin1Char('\n'), 0, 0)),

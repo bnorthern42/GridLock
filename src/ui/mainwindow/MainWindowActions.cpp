@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include <QAction>
 #include <QComboBox>
@@ -46,7 +47,7 @@ bool MainWindow::exportSanitizedMiTrace(const QString& explicitPath) {
 
     QString errMsg;
     bool ok = false;
-    if (auto* gdbCoord = qobject_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
+    if (auto* gdbCoord = qobject_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
         gdbCoord->miTranscriptRecorder().setGridLockVersion(gridlock::core::Version::string());
         ok = gdbCoord->exportSanitizedMiTraceToFile(targetPath, &errMsg);
     } else {
@@ -164,8 +165,8 @@ void MainWindow::bindShortcutManagerHooks() {
     hooks.lookupDocumentation = [self]() {
         if (!self) return;
         QString candidate;
-        if (self->m_disassemblyView) {
-            const QTextCursor cursor = self->m_disassemblyView->textCursor();
+        if (self->m_state->chrome.disassemblyView) {
+            const QTextCursor cursor = self->m_state->chrome.disassemblyView->textCursor();
             candidate = cursor.selectedText().trimmed();
             if (candidate.isEmpty()) {
                 static const QRegularExpression kSymRegex(QStringLiteral("(MPI_[A-Za-z0-9_]+|<[A-Za-z0-9_@]+>)"));
@@ -173,8 +174,8 @@ void MainWindow::bindShortcutManagerHooks() {
                 if (match.hasMatch()) candidate = match.captured(1);
             }
         }
-        if (candidate.isEmpty() && self->m_seekBar && !self->m_seekBar->text().trimmed().isEmpty()) {
-            candidate = self->m_seekBar->text().trimmed();
+        if (candidate.isEmpty() && self->m_state->chrome.seekBar && !self->m_state->chrome.seekBar->text().trimmed().isEmpty()) {
+            candidate = self->m_state->chrome.seekBar->text().trimmed();
         }
         if (candidate.isEmpty()) candidate = QStringLiteral("MPI_Init");
         self->lookupSymbolDocumentation(candidate);
@@ -224,9 +225,9 @@ void MainWindow::bindShortcutManagerHooks() {
 }
 
 void MainWindow::populateDefaultShowcaseTargets() {
-    if (!m_targetSelector) return;
-    QSignalBlocker sb(m_targetSelector);
-    m_targetSelector->clear();
+    if (!m_state->chrome.targetSelector) return;
+    QSignalBlocker sb(m_state->chrome.targetSelector);
+    m_state->chrome.targetSelector->clear();
     const QList<std::pair<QString, QString>> showcaseTargets = {
         {QStringLiteral("inspection_demo (MPI)"), QStringLiteral("tutorial/inspection_demo.cpp")},
         {QStringLiteral("deadlock_demo (C MPI)"), QStringLiteral("tutorial/deadlock_demo.c")},
@@ -248,19 +249,103 @@ void MainWindow::populateDefaultShowcaseTargets() {
     for (const auto& entry : showcaseTargets) {
         const bool localExists = QFileInfo::exists(entry.second) || QFileInfo::exists(QStringLiteral("../") + entry.second);
         const QString targetData = localExists ? entry.second : resolveTutorialTarget(entry.second);
-        const int idx = m_targetSelector->count();
-        m_targetSelector->addItem(entry.first, targetData);
+        const int idx = m_state->chrome.targetSelector->count();
+        m_state->chrome.targetSelector->addItem(entry.first, targetData);
         const QString ext = QFileInfo(entry.second).suffix().toLower();
         const bool isAsmTarget = (ext == QLatin1String("s") || ext == QLatin1String("asm"));
-        m_targetSelector->setItemData(
+        m_state->chrome.targetSelector->setItemData(
             idx,
             isAsmTarget ? QStringLiteral("Assembly Showcase Target (%1)").arg(entry.second)
                         : QStringLiteral("MPI Showcase Target (%1)").arg(entry.second),
             Qt::ToolTipRole);
     }
-    m_targetSelector->addItem(tr("Open ELF / Binary..."), QStringLiteral("__open_binary__"));
-    m_targetSelector->setCurrentIndex(0);
-    m_targetSelector->setProperty("gl_confirmed_idx", 0);
+    m_state->chrome.targetSelector->addItem(tr("Open ELF / Binary..."), QStringLiteral("__open_binary__"));
+    m_state->chrome.targetSelector->setCurrentIndex(0);
+    m_state->chrome.targetSelector->setProperty("gl_confirmed_idx", 0);
 }
+
+const ServerRackView* MainWindow::serverRackView() const noexcept { return m_state->chrome.serverRackView; }
+EditorTabManager* MainWindow::editorTabManager() noexcept { return m_state->chrome.editorTabManager; }
+const EditorTabManager* MainWindow::editorTabManager() const noexcept { return m_state->chrome.editorTabManager; }
+const DisassemblyView* MainWindow::disassemblyView() const noexcept { return m_state->chrome.disassemblyView; }
+const ReferenceManualWidget* MainWindow::referenceManualWidget() const noexcept { return m_state->chrome.referenceManualWidget; }
+DifferentialGrid* MainWindow::differentialGrid() noexcept { return m_state->chrome.differentialGrid; }
+const DifferentialGrid* MainWindow::differentialGrid() const noexcept { return m_state->chrome.differentialGrid; }
+const TerminalDockWidget* MainWindow::terminalDock() const noexcept { return m_state->chrome.terminalDock; }
+const GdbConsoleWidget* MainWindow::gdbConsoleWidget() const noexcept { return m_state->chrome.gdbConsoleWidget; }
+const MemView* MainWindow::memView() const noexcept { return m_state->chrome.memView; }
+const RegisterView* MainWindow::registerView() const noexcept { return m_state->chrome.registerView; }
+ProjectExplorerWidget* MainWindow::projectExplorerWidget() noexcept { return m_state->chrome.projectExplorerWidget; }
+const ProjectExplorerWidget* MainWindow::projectExplorerWidget() const noexcept { return m_state->chrome.projectExplorerWidget; }
+const SymbolsDockWidget* MainWindow::symbolsDockWidget() const noexcept { return m_state->chrome.symbolsDockWidget; }
+gridlock::core::ElfBinaryInspector* MainWindow::elfInspector() noexcept { return m_state->debug.elfInspector.get(); }
+const gridlock::core::ElfBinaryInspector* MainWindow::elfInspector() const noexcept { return m_state->debug.elfInspector.get(); }
+gridlock::VariablesDockWidget* MainWindow::variablesDockWidget() noexcept { return m_state->chrome.variablesDockWidget; }
+const gridlock::VariablesDockWidget* MainWindow::variablesDockWidget() const noexcept { return m_state->chrome.variablesDockWidget; }
+CallStackDockWidget* MainWindow::callStackDockWidget() noexcept { return m_state->chrome.callStackDockWidget; }
+const CallStackDockWidget* MainWindow::callStackDockWidget() const noexcept { return m_state->chrome.callStackDockWidget; }
+BreakpointsDockWidget* MainWindow::breakpointsDockWidget() noexcept { return m_state->chrome.breakpointsDockWidget; }
+const BreakpointsDockWidget* MainWindow::breakpointsDockWidget() const noexcept { return m_state->chrome.breakpointsDockWidget; }
+ExecutionControlDock* MainWindow::executionControlDock() noexcept { return m_state->chrome.executionControlDock; }
+const ExecutionControlDock* MainWindow::executionControlDock() const noexcept { return m_state->chrome.executionControlDock; }
+const MpiDiagnosticsWidget* MainWindow::mpiDiagnosticsWidget() const noexcept { return m_state->chrome.mpiDiagnosticsWidget; }
+const OpenMpInspectorWidget* MainWindow::openMpInspectorWidget() const noexcept { return m_state->chrome.openMpInspectorWidget; }
+const CaliperReportWidget* MainWindow::caliperReportWidget() const noexcept { return m_state->chrome.caliperReportWidget; }
+const FindInFilesDockWidget* MainWindow::findInFilesDock() const noexcept { return m_state->chrome.findInFilesDock; }
+const ExpressionEvaluatorWidget* MainWindow::expressionEvaluatorWidget() const noexcept { return m_state->chrome.expressionEvaluatorWidget; }
+gridlock::core::mpi::MpiCommunicatorRegistry* MainWindow::mpiCommunicatorRegistry() noexcept { return m_state->debug.commRegistry; }
+const gridlock::core::mpi::MpiCommunicatorRegistry* MainWindow::mpiCommunicatorRegistry() const noexcept { return m_state->debug.commRegistry; }
+const MpiCartesianGridWidget* MainWindow::serverRackCartesianGrid() const noexcept { return m_state->chrome.serverRackCartGrid; }
+bool MainWindow::isDisassemblyMaterialized() const noexcept { return m_state->chrome.disassemblyView != nullptr; }
+ArrayPlotDialog* MainWindow::arrayPlotDialog() noexcept { return m_state->dialogs.arrayPlotDialog; }
+const ArrayPlotDialog* MainWindow::arrayPlotDialog() const noexcept { return m_state->dialogs.arrayPlotDialog; }
+CheckpointDialog* MainWindow::checkpointDialog() noexcept { return m_state->dialogs.checkpointDialog; }
+const CheckpointDialog* MainWindow::checkpointDialog() const noexcept { return m_state->dialogs.checkpointDialog; }
+PointerGraphDialog* MainWindow::pointerGraphDialog() noexcept { return m_state->dialogs.pointerGraphDialog; }
+const PointerGraphDialog* MainWindow::pointerGraphDialog() const noexcept { return m_state->dialogs.pointerGraphDialog; }
+CommandPaletteDialog* MainWindow::commandPaletteDialog() noexcept { return m_state->dialogs.commandPaletteDialog; }
+const CommandPaletteDialog* MainWindow::commandPaletteDialog() const noexcept { return m_state->dialogs.commandPaletteDialog; }
+ProgrammerCalculatorDialog* MainWindow::programmerCalculatorDialog() noexcept { return m_state->dialogs.programmerCalculatorDialog; }
+const ProgrammerCalculatorDialog* MainWindow::programmerCalculatorDialog() const noexcept { return m_state->dialogs.programmerCalculatorDialog; }
+StructLayoutDialog* MainWindow::structLayoutDialog() noexcept { return m_state->dialogs.structLayoutDialog; }
+const StructLayoutDialog* MainWindow::structLayoutDialog() const noexcept { return m_state->dialogs.structLayoutDialog; }
+PluginReportDockWidget* MainWindow::pluginReportDockWidget() noexcept { return m_state->chrome.pluginReportDock; }
+const PluginReportDockWidget* MainWindow::pluginReportDockWidget() const noexcept { return m_state->chrome.pluginReportDock; }
+const gridlock::core::plugins::PluginManager* MainWindow::pluginManager() const noexcept { return m_state->debug.pluginManager; }
+KeyChordDispatcher* MainWindow::keyChordDispatcher() noexcept { return m_state->chrome.keyChordDispatcher; }
+bool MainWindow::isPluginSubsystemInitialized() const noexcept { return m_state->debug.pluginManager != nullptr; }
+IBackendCoordinator* MainWindow::coordinator() noexcept { return m_state->debug.coordinator; }
+const IBackendCoordinator* MainWindow::coordinator() const noexcept { return m_state->debug.coordinator; }
+int MainWindow::focusedRank() const { return m_state->debug.focusedRank; }
+const std::unordered_map<int, RankState>& MainWindow::latestRankStates() const { return m_state->debug.latestStates; }
+bool MainWindow::isDebugSessionActive() const { return m_state->debug.debugSessionActive; }
+bool MainWindow::stopAtMainOnLaunch() const { return m_state->debug.stopAtMainOnLaunch; }
+bool MainWindow::isShuttingDown() const { return !m_state || m_state->debug.isShuttingDown; }
+bool MainWindow::isAssemblyStepMode() const noexcept { return m_state->debug.stepModeController.isAssemblyStepMode(); }
+bool MainWindow::isCustomLayoutLocked() const noexcept { return m_state->zen.customLayoutLocked; }
+void MainWindow::setCustomLayoutLocked(bool locked) noexcept { m_state->zen.customLayoutLocked = locked; }
+BuildDiagnosticsDockWidget* MainWindow::buildDiagnosticsDock() const { return m_state->chrome.buildDiagnosticsDock; }
+CodeDiagnosticsPanel* MainWindow::codeDiagnosticsPanel() const { return m_state->chrome.codeDiagnosticsPanel; }
+MainWindow::EditorViewMode MainWindow::editorViewMode() const noexcept { return m_state->zen.editorViewMode; }
+std::optional<MainWindow::EditorViewMode> MainWindow::preAutoAsmViewMode() const noexcept { return m_state->zen.preAutoAsmViewMode; }
+bool MainWindow::isZenModeActive() const noexcept { return m_state->zen.zenModeActive; }
+bool MainWindow::isDisassemblySplitPinned() const noexcept { return m_state->zen.disassemblySplitPinned; }
+QString MainWindow::workspacePerspective() const { return workspacePerspectiveToString(m_state->zen.workspacePerspective); }
+MainWindow::WorkspacePerspective MainWindow::workspacePerspectiveKind() const noexcept { return m_state->zen.workspacePerspective; }
+QString MainWindow::activeBottomToolGroup() const { return m_state->zen.activeBottomToolGroup; }
+QString MainWindow::appliedThemeSignature() const { return m_state->zen.appliedThemeSignature; }
+PerfHudOverlay* MainWindow::perfHudOverlay() const { return m_state->chrome.perfHud; }
+bool MainWindow::areMenuBarWindowControlsVisible() const { return m_state && m_state->chrome.menuBarWindowControlsVisible; }
+bool MainWindow::isShowingDecompilerFallback() const { return m_state->debug.showingDecompilerFallback; }
+QString MainWindow::preferredMonitorHint() const { return m_state->zen.preferredMonitorHint; }
+gridlock::core::HpcBackend* MainWindow::hpcBackend() noexcept { return m_state->debug.hpcBackend; }
+const gridlock::core::HpcBackend* MainWindow::hpcBackend() const noexcept { return m_state->debug.hpcBackend; }
+const RemoteTargetDialogState& MainWindow::remoteTargetDialogState() const { return m_state->dialogs.remoteDialogState; }
+void MainWindow::setRemoteTargetDialogState(const RemoteTargetDialogState& state) { m_state->dialogs.remoteDialogState = state; }
+QString MainWindow::activeWorkspaceDirectory() const { return m_state->debug.activeWorkspaceDir; }
+void MainWindow::setRestoringBreakpoints(bool restoring) noexcept { m_state->debug.restoringEventPoints = restoring; }
+bool MainWindow::isRestoringBreakpoints() const noexcept { return m_state->debug.restoringEventPoints; }
+bool MainWindow::isSessionDirty() const noexcept { return m_state->debug.sessionDirty; }
+QTimer* MainWindow::sessionAutoSaveTimer() const noexcept { return m_state->debug.sessionAutoSaveTimer; }
 
 }  // namespace gridlock::ui

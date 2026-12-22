@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 #include "MainWindowChromeStyles.hpp"
 #include "../widgets/DetachablePaneHost.hpp"
 #include "../../core/managers/ThemeManager.hpp"
@@ -163,7 +164,7 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
 
   // Keep redundant #customDockHeader visibility synced as docks tabify, float, hide, or relocate.
   auto triggerSync = [this]() {
-    if (!m_isClosing && !m_isShuttingDown) syncDockHeaderVisibility();
+    if (!m_state->debug.isClosing && !m_state->debug.isShuttingDown) syncDockHeaderVisibility();
   };
   connect(dock, &QDockWidget::visibilityChanged, this, [triggerSync](bool) { triggerSync(); });
   connect(dock, &QDockWidget::topLevelChanged, this, [triggerSync](bool) { triggerSync(); });
@@ -176,8 +177,8 @@ QWidget* MainWindow::setupDockTitleBar(QDockWidget* dock, const QString& titleTe
  *        to a visible >=2-tab dock group, and restores them when standalone or floating.
  */
 void MainWindow::syncDockHeaderVisibility() {
-  if (m_syncingDockHeaders || m_isClosing || m_isShuttingDown) return;
-  QScopedValueRollback<bool> guard(m_syncingDockHeaders, true);
+  if (m_state->zen.syncingDockHeaders || m_state->debug.isClosing || m_state->debug.isShuttingDown) return;
+  QScopedValueRollback<bool> guard(m_state->zen.syncingDockHeaders, true);
 
   const qreal uiPt = gridlock::core::ThemeManager::uiFont().pointSizeF();
   const int hdrBtnPx = (std::max)(18, qRound(uiPt) + 8);

@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/ExecutionControlDock.hpp"
 #include "../docks/BreakpointsDockWidget.hpp"
@@ -91,12 +92,12 @@ void MainWindow::clampGeometryToAvailableScreens() {
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
-    if (m_isShuttingDown || m_isClosing) return QMainWindow::eventFilter(watched, event);
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return QMainWindow::eventFilter(watched, event);
     if (watched == qApp && event->type() == QEvent::DynamicPropertyChange) {
         const auto* dp = static_cast<QDynamicPropertyChangeEvent*>(event);
         if (dp->propertyName() == QByteArrayLiteral("gridlock_debugger_engine")) syncCoordinatorWithConfig();
         else if (dp->propertyName() == QByteArrayLiteral("gridlock_disasm_prefs_rev")) syncDisassemblyDecompilerVisibility(true);
-        else if (dp->propertyName() == QByteArrayLiteral("gridlock_editor_highlight_rev") && m_editorTabManager) m_editorTabManager->rehighlightAllTabs();
+        else if (dp->propertyName() == QByteArrayLiteral("gridlock_editor_highlight_rev") && m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->rehighlightAllTabs();
         else if (dp->propertyName() == QByteArrayLiteral("gridlock_vim_mode_rev") ||
                  dp->propertyName() == QByteArrayLiteral("gridlock_emacs_mode_rev")) syncVimModeAcrossWorkspace();
         else if (dp->propertyName() == QByteArrayLiteral("gridlock_reduced_motion_rev")) propagateThemeToAllWidgets();
@@ -104,14 +105,14 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     if (event->type() == QEvent::Show || event->type() == QEvent::Polish) {
         if (auto* sv = qobject_cast<SourceCodeView*>(watched)) bindSourceViewGraphSignals(this, sv);
         if (auto* fd = qobject_cast<QFileDialog*>(watched))
-            FileDialogHelper::configureFileDialog(fd, !m_activeWorkspaceDir.isEmpty() ? m_activeWorkspaceDir : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString()));
+            FileDialogHelper::configureFileDialog(fd, !m_state->debug.activeWorkspaceDir.isEmpty() ? m_state->debug.activeWorkspaceDir : (m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->rootPath() : QString()));
         if (auto* psPre = qobject_cast<ProjectSettingsDialog*>(watched)) {
-            if (m_terminalDock) m_terminalDock->ensureShellStarted();
+            if (m_state->chrome.terminalDock) m_state->chrome.terminalDock->ensureShellStarted();
             if (!psPre->property("_glWd").toBool()) {
                 psPre->setProperty("_glWd", true);
                 connect(psPre, &QDialog::accepted, this, [this]() {
-                    if (m_terminalDock) m_terminalDock->setWorkingDirectory(QString::fromStdString(gridlock::core::ConfigManager::instance().projectSettings().workingDirectory));
-                    if (!m_activeWorkspaceDir.isEmpty()) saveSession(false);
+                    if (m_state->chrome.terminalDock) m_state->chrome.terminalDock->setWorkingDirectory(QString::fromStdString(gridlock::core::ConfigManager::instance().projectSettings().workingDirectory));
+                    if (!m_state->debug.activeWorkspaceDir.isEmpty()) saveSession(false);
                 });
             }
         }
@@ -129,31 +130,31 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::syncMcpServerFromSettings, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, &MainWindow::syncVcsStatusConfig, Qt::UniqueConnection);
                 connect(prefs, &PreferencesDialog::preferencesChanged, this, qOverload<>(&MainWindow::syncDisassemblyDecompilerVisibility), Qt::UniqueConnection);
-                if (m_editorTabManager) connect(prefs, &PreferencesDialog::preferencesChanged, m_editorTabManager, &EditorTabManager::rehighlightAllTabs, Qt::UniqueConnection);
+                if (m_state->chrome.editorTabManager) connect(prefs, &PreferencesDialog::preferencesChanged, m_state->chrome.editorTabManager, &EditorTabManager::rehighlightAllTabs, Qt::UniqueConnection);
             }
         }
     }
-    if (watched == m_statusTelemetryLabel && (event->type() == QEvent::Paint || event->type() == QEvent::Show) &&
-        m_statusTelemetryLabel && !m_statusTelemetryLabel->text().contains(QStringLiteral("CPU:"))) refreshStatusBarMemoryTelemetry();
+    if (watched == m_state->chrome.statusTelemetryLabel && (event->type() == QEvent::Paint || event->type() == QEvent::Show) &&
+        m_state->chrome.statusTelemetryLabel && !m_state->chrome.statusTelemetryLabel->text().contains(QStringLiteral("CPU:"))) refreshStatusBarMemoryTelemetry();
     if (handleDockHeaderEvent(watched, event)) return true;
     if (event->type() == QEvent::Resize)
         if (auto* dock = qobject_cast<QDockWidget*>(watched); dock && dock->parentWidget() == this && !dock->isFloating() && dock->width() > 155 && dock->height() > 155)
             for (QDockWidget* sib : tabifiedDockWidgets(dock)) if (sib && !sib->isFloating() && sib->size() != dock->size()) sib->resize(dock->size());
-    if (event->type() == QEvent::MouseButtonPress) { m_bareShiftArmed = false; m_lastBareShiftReleaseMs = 0; }
+    if (event->type() == QEvent::MouseButtonPress) { m_state->dialogs.bareShiftArmed = false; m_state->dialogs.lastBareShiftReleaseMs = 0; }
     if (watched && watched->isWidgetType() && event->type() == QEvent::KeyRelease) {
-        if (auto* ke = static_cast<QKeyEvent*>(event); !ke->isAutoRepeat() && ke->key() == Qt::Key_Shift && m_bareShiftArmed) {
-            m_bareShiftArmed = false; const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-            if (m_lastBareShiftReleaseMs > 0 && (nowMs - m_lastBareShiftReleaseMs) <= 350 && isVisible() &&
-                !QApplication::activeModalWidget() && (!m_commandPaletteDialog || !m_commandPaletteDialog->isVisible())) {
-                m_lastBareShiftReleaseMs = 0; openSearchEverywhere(0); return true;
+        if (auto* ke = static_cast<QKeyEvent*>(event); !ke->isAutoRepeat() && ke->key() == Qt::Key_Shift && m_state->dialogs.bareShiftArmed) {
+            m_state->dialogs.bareShiftArmed = false; const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+            if (m_state->dialogs.lastBareShiftReleaseMs > 0 && (nowMs - m_state->dialogs.lastBareShiftReleaseMs) <= 350 && isVisible() &&
+                !QApplication::activeModalWidget() && (!m_state->dialogs.commandPaletteDialog || !m_state->dialogs.commandPaletteDialog->isVisible())) {
+                m_state->dialogs.lastBareShiftReleaseMs = 0; openSearchEverywhere(0); return true;
             }
-            m_lastBareShiftReleaseMs = nowMs;
+            m_state->dialogs.lastBareShiftReleaseMs = nowMs;
         }
     }
     if (event->type() == QEvent::KeyPress) {
         auto* watchedWidget = qobject_cast<QWidget*>(watched);
         if (QApplication::activeModalWidget() != nullptr || !watchedWidget || watchedWidget->window() != this) {
-            m_bareShiftArmed = false; m_lastBareShiftReleaseMs = 0;
+            m_state->dialogs.bareShiftArmed = false; m_state->dialogs.lastBareShiftReleaseMs = 0;
             return QMainWindow::eventFilter(watched, event);
         }
         auto* ke = static_cast<QKeyEvent*>(event);
@@ -163,10 +164,10 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         }
         const auto mods = ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
         if (!ke->isAutoRepeat()) {
-            if (ke->key() == Qt::Key_Shift && (mods & ~Qt::ShiftModifier) == 0) m_bareShiftArmed = true;
-            else { m_bareShiftArmed = false; m_lastBareShiftReleaseMs = 0; }
+            if (ke->key() == Qt::Key_Shift && (mods & ~Qt::ShiftModifier) == 0) m_state->dialogs.bareShiftArmed = true;
+            else { m_state->dialogs.bareShiftArmed = false; m_state->dialogs.lastBareShiftReleaseMs = 0; }
         }
-        const bool inTerminal = m_terminalDock && (watchedWidget == m_terminalDock || m_terminalDock->isAncestorOf(watchedWidget));
+        const bool inTerminal = m_state->chrome.terminalDock && (watchedWidget == m_state->chrome.terminalDock || m_state->chrome.terminalDock->isAncestorOf(watchedWidget));
         if (inTerminal && mods == Qt::ControlModifier && ke->key() >= Qt::Key_A && ke->key() <= Qt::Key_Z)
             return QMainWindow::eventFilter(watched, event);
         const auto isRecorder = [](const QObject* obj) {
@@ -183,11 +184,11 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         if (matchesAct(QStringLiteral("actionCommandPalette"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P))) { openCommandPalette(QStringLiteral(">")); return true; }
         if (matchesAct(QStringLiteral("actionGoToSymbol"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O))) { openCommandPalette(QStringLiteral("@")); return true; }
         if (matchesAct(QStringLiteral("actionExecutionControlCenter"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B))) { openExecutionControlCenter(); return true; }
-        if (matchesAct(QStringLiteral("actionSplitEditorRight"), QKeySequence(Qt::CTRL | Qt::Key_Backslash))) { if (m_editorTabManager) m_editorTabManager->splitEditor(Qt::Horizontal); return true; }
+        if (matchesAct(QStringLiteral("actionSplitEditorRight"), QKeySequence(Qt::CTRL | Qt::Key_Backslash))) { if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->splitEditor(Qt::Horizontal); return true; }
         if (matchesAct(QStringLiteral("actionAttachProcess"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_P))) { attachToProcessWorkflow(); return true; }
         if (matchesAct(QStringLiteral("actionProgrammerCalculator"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C))) { openProgrammerCalculator(); return true; }
         if (matchesAct(QStringLiteral("actionSignalsAndCatchpoints"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S))) { openSignalsAndCatchpoints(); return true; }
-        if (matchesAct(QStringLiteral("actionQuickOpen"), QKeySequence(Qt::CTRL | Qt::Key_P)) && (!m_commandPaletteDialog || !m_commandPaletteDialog->isVisible())) { openCommandPalette(QString()); return true; }
+        if (matchesAct(QStringLiteral("actionQuickOpen"), QKeySequence(Qt::CTRL | Qt::Key_P)) && (!m_state->dialogs.commandPaletteDialog || !m_state->dialogs.commandPaletteDialog->isVisible())) { openCommandPalette(QString()); return true; }
         if (watched && !watched->inherits("QKeySequenceEdit") && (!watched->parent() || !watched->parent()->inherits("QKeySequenceEdit")) &&
             matchesAct(QStringLiteral("actionFindInView"), QKeySequence(Qt::CTRL | Qt::Key_F)) && triggerEditMenuAction(QStringLiteral("Find in View"))) return true;
         if (gridlock::core::ShortcutManager::instance().handleKeyPress(watched, ke)) return true;
@@ -198,7 +199,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 void MainWindow::resetForTestReuse(int width, int height) {
     gridlock::core::ThemeManager::instance().ensureIconSearchPath();
     stopNonDebugRunProcess();
-    if (m_coordinator) stopTargetWorkflow();
+    if (m_state->debug.coordinator) stopTargetWorkflow();
     setCoordinator(nullptr);
 
     auto& cfg = gridlock::core::ConfigManager::instance();
@@ -211,39 +212,39 @@ void MainWindow::resetForTestReuse(int width, int height) {
     cleanPs.mpiRanks = 8;
     cfg.saveProjectSettings(cleanPs);
 
-    m_isClosing = false;
-    m_isShuttingDown = false;
-    m_previewFixtureOnly = false;
-    m_useRealBinaryTarget = false;
-    m_debugSessionActive = false;
-    m_remoteAttachSession = false;
-    m_attachingSlurmJob = false;
-    m_stopAtMainOnLaunch = true;
-    m_stopAtMainExplicit = false;
-    m_sessionRestoredEmptyBps = false;
-    m_showingDecompilerFallback = false;
-    m_forceDecompilerFallback = false;
-    m_activeWorkspaceDir.clear();
-    m_activeSessionFilePath.clear();
-    m_sessionDirty = false;
-    m_loadedBinaryPath.clear();
+    m_state->debug.isClosing = false;
+    m_state->debug.isShuttingDown = false;
+    m_state->debug.previewFixtureOnly = false;
+    m_state->debug.useRealBinaryTarget = false;
+    m_state->debug.debugSessionActive = false;
+    m_state->debug.remoteAttachSession = false;
+    m_state->debug.attachingSlurmJob = false;
+    m_state->debug.stopAtMainOnLaunch = true;
+    m_state->debug.stopAtMainExplicit = false;
+    m_state->debug.sessionRestoredEmptyBps = false;
+    m_state->debug.showingDecompilerFallback = false;
+    m_state->debug.forceDecompilerFallback = false;
+    m_state->debug.activeWorkspaceDir.clear();
+    m_state->debug.activeSessionFilePath.clear();
+    m_state->debug.sessionDirty = false;
+    m_state->debug.loadedBinaryPath.clear();
     setElfInspector(nullptr);
-    m_dynamicLineToAddress.clear();
-    m_dynamicAddressToLine.clear();
-    m_dwarfLineToAddress.clear();
-    m_dwarfAddressToLine.clear();
-    m_rankLoopCounter.clear();
-    m_latestStates.clear();
-    m_cachedStackFrames.clear();
-    m_cachedThreads.clear();
-    m_selectedFrameLevel.clear();
-    m_breakpointRankMeta.clear();
-    m_persistentBreakpoints.clear();
-    m_seekHistory.clear();
-    m_seekHistoryIndex = -1;
-    m_customRankSubsetSpec.clear();
-    m_currentSeekOrPc = QStringLiteral("0x00000000");
-    m_currentTargetState = QStringLiteral("IDLE");
+    m_state->debug.dynamicLineToAddress.clear();
+    m_state->debug.dynamicAddressToLine.clear();
+    m_state->debug.dwarfLineToAddress.clear();
+    m_state->debug.dwarfAddressToLine.clear();
+    m_state->debug.rankLoopCounter.clear();
+    m_state->debug.latestStates.clear();
+    m_state->debug.cachedStackFrames.clear();
+    m_state->debug.cachedThreads.clear();
+    m_state->debug.selectedFrameLevel.clear();
+    m_state->debug.breakpointRankMeta.clear();
+    m_state->debug.persistentBreakpoints.clear();
+    m_state->debug.seekHistory.clear();
+    m_state->debug.seekHistoryIndex = -1;
+    m_state->debug.customRankSubsetSpec.clear();
+    m_state->debug.currentSeekOrPc = QStringLiteral("0x00000000");
+    m_state->debug.currentTargetState = QStringLiteral("IDLE");
 
     if (qApp) {
         qApp->removeEventFilter(this);
@@ -252,65 +253,65 @@ void MainWindow::resetForTestReuse(int width, int height) {
     bindShortcutManagerHooks();
     syncCoordinatorWithConfig();
 
-    if (m_pluginManager) m_pluginManager->unloadAll();
+    if (m_state->debug.pluginManager) m_state->debug.pluginManager->unloadAll();
     rebuildToolsPluginsMenu();
     if (auto* b = findChild<QWidget*>(QStringLiteral("mainWindowPluginRestartBanner"))) b->hide();
 
     for (QDialog* d : findChildren<QDialog*>()) {
         if (d && d->isVisible()) d->close();
     }
-    if (m_bottomConsoleMaximized) toggleMaximizeBottomConsole();
+    if (m_state->zen.bottomConsoleMaximized) toggleMaximizeBottomConsole();
     redockAllFloatingPanels();
     if (auto* ecc = findChild<QDockWidget*>(QStringLiteral("ExecutionControlDock"))) { ecc->setFloating(true); ecc->resize(960, 660); ecc->setProperty("gl_exec_positioned", false); ecc->hide(); }
-    if (m_disassemblySplitPinned) toggleDisassemblySplit();
-    m_disassemblySplitOrientationOverride.reset();
+    if (m_state->zen.disassemblySplitPinned) toggleDisassemblySplit();
+    m_state->zen.disassemblySplitOrientationOverride.reset();
 
     populateDefaultShowcaseTargets();
-    if (m_launchOptionsArgsEdit) m_launchOptionsArgsEdit->clear();
-    if (m_launchOptionsWorkDirEdit) m_launchOptionsWorkDirEdit->clear();
-    if (m_launchOptionsStopAtMainCheck) m_launchOptionsStopAtMainCheck->setChecked(true);
-    if (m_rankCountSpin) m_rankCountSpin->setValue(8);
+    if (m_state->chrome.launchOptionsArgsEdit) m_state->chrome.launchOptionsArgsEdit->clear();
+    if (m_state->chrome.launchOptionsWorkDirEdit) m_state->chrome.launchOptionsWorkDirEdit->clear();
+    if (m_state->chrome.launchOptionsStopAtMainCheck) m_state->chrome.launchOptionsStopAtMainCheck->setChecked(true);
+    if (m_state->chrome.rankCountSpin) m_state->chrome.rankCountSpin->setValue(8);
     setExecutionScopeAllRanks(false);
     setFocusedRank(0);
 
-    if (m_editorTabManager) {
-        m_editorTabManager->setUnsavedPromptHandler(nullptr);
-        for (auto* sv : m_editorTabManager->openViews()) {
+    if (m_state->chrome.editorTabManager) {
+        m_state->chrome.editorTabManager->setUnsavedPromptHandler(nullptr);
+        for (auto* sv : m_state->chrome.editorTabManager->openViews()) {
             if (sv) sv->setModified(false);
         }
-        if (m_editorTabManager->isSplitActive()) m_editorTabManager->closeSplit();
-        m_editorTabManager->clearAllTabs();
+        if (m_state->chrome.editorTabManager->isSplitActive()) m_state->chrome.editorTabManager->closeSplit();
+        m_state->chrome.editorTabManager->clearAllTabs();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 
-    if (m_buildDiagnosticsDock) {
-        m_buildDiagnosticsDock->cancelBuild();
-        m_buildDiagnosticsDock->clearDiagnostics();
+    if (m_state->chrome.buildDiagnosticsDock) {
+        m_state->chrome.buildDiagnosticsDock->cancelBuild();
+        m_state->chrome.buildDiagnosticsDock->clearDiagnostics();
         updateBuildTabTitle();
     }
-    if (m_differentialGrid) m_differentialGrid->clearWatches();
-    if (m_variablesDockWidget) m_variablesDockWidget->clear();
-    if (m_registerView) m_registerView->clearRegisters();
-    if (m_callStackDockWidget) m_callStackDockWidget->clearFrames();
-    if (m_memView) m_memView->clear();
-    if (m_mpiDiagnosticsWidget) m_mpiDiagnosticsWidget->clear();
+    if (m_state->chrome.differentialGrid) m_state->chrome.differentialGrid->clearWatches();
+    if (m_state->chrome.variablesDockWidget) m_state->chrome.variablesDockWidget->clear();
+    if (m_state->chrome.registerView) m_state->chrome.registerView->clearRegisters();
+    if (m_state->chrome.callStackDockWidget) m_state->chrome.callStackDockWidget->clearFrames();
+    if (m_state->chrome.memView) m_state->chrome.memView->clear();
+    if (m_state->chrome.mpiDiagnosticsWidget) m_state->chrome.mpiDiagnosticsWidget->clear();
     if (auto* nl = networkLog()) nl->clear();
-    if (m_serverRackView) m_serverRackView->setSessionIdle(8);
-    if (m_disassemblyView) {
-        m_disassemblyView->setSplitGraphDecompilerMode(false);
-        m_disassemblyView->setDecompilerMode(false);
-        m_disassemblyView->setGraphMode(false);
+    if (m_state->chrome.serverRackView) m_state->chrome.serverRackView->setSessionIdle(8);
+    if (m_state->chrome.disassemblyView) {
+        m_state->chrome.disassemblyView->setSplitGraphDecompilerMode(false);
+        m_state->chrome.disassemblyView->setDecompilerMode(false);
+        m_state->chrome.disassemblyView->setGraphMode(false);
     }
-    if (m_symbolsDockWidget) {
-        m_symbolsDockWidget->setSymbols({});
-        m_symbolsDockWidget->setStrings({});
-        m_symbolsDockWidget->setStringsMode(false);
+    if (m_state->chrome.symbolsDockWidget) {
+        m_state->chrome.symbolsDockWidget->setSymbols({});
+        m_state->chrome.symbolsDockWidget->setStrings({});
+        m_state->chrome.symbolsDockWidget->setStringsMode(false);
     }
-    if (m_projectExplorerWidget) {
-        const QSignalBlocker explorerBlocker(m_projectExplorerWidget);
-        m_projectExplorerWidget->setSymbolsMode(false);
-        m_projectExplorerWidget->setVisible(true);
-        if (m_projectExplorerWidget->rootPath() != repoRoot) m_projectExplorerWidget->setRootPath(repoRoot);
+    if (m_state->chrome.projectExplorerWidget) {
+        const QSignalBlocker explorerBlocker(m_state->chrome.projectExplorerWidget);
+        m_state->chrome.projectExplorerWidget->setSymbolsMode(false);
+        m_state->chrome.projectExplorerWidget->setVisible(true);
+        if (m_state->chrome.projectExplorerWidget->rootPath() != repoRoot) m_state->chrome.projectExplorerWidget->setRootPath(repoRoot);
     }
 
     const QString initialSource = resolveTutorialTarget(QStringLiteral("tutorial/inspection_demo.cpp"));
@@ -325,7 +326,7 @@ void MainWindow::resetForTestReuse(int width, int height) {
 
     setWorkspacePerspective(QStringLiteral("Source"));
     selectBottomToolGroup(QStringLiteral("Debug"));
-    if (m_bottomTabs && m_buildDiagnosticsDock) m_bottomTabs->setCurrentWidget(m_buildDiagnosticsDock);
+    if (m_state->chrome.bottomTabs && m_state->chrome.buildDiagnosticsDock) m_state->chrome.bottomTabs->setCurrentWidget(m_state->chrome.buildDiagnosticsDock);
     if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) bottomContainer->setVisible(true);
     applyPreferredScreenRouting(QString(), false);
     updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("IDLE"));
@@ -336,9 +337,9 @@ void MainWindow::resetForTestReuse(int width, int height) {
 
 void MainWindow::showEvent(QShowEvent* event) {
     QMainWindow::showEvent(event);
-    if (!m_initialShowLayoutEnforced) {
-        m_initialShowLayoutEnforced = true;
-        if (m_editorViewMode == EditorViewMode::SourceOnly && !m_disassemblySplitPinned) {
+    if (!m_state->zen.initialShowLayoutEnforced) {
+        m_state->zen.initialShowLayoutEnforced = true;
+        if (m_state->zen.editorViewMode == EditorViewMode::SourceOnly && !m_state->zen.disassemblySplitPinned) {
             setEditorViewMode(EditorViewMode::SourceOnly);
         }
     }

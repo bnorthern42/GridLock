@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 #include "../../core/git/GitGutterWorker.hpp"
 #include "../../core/git/GitPowerOpsService.hpp"
 #include "../../core/git/GitProcessTeardown.hpp"
@@ -311,15 +312,15 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
 }
 
 QString MainWindow::effectiveWorkspaceDirectory() const {
-  if (!m_activeWorkspaceDir.trimmed().isEmpty()) {
-    return m_activeWorkspaceDir.trimmed();
+  if (!m_state->debug.activeWorkspaceDir.trimmed().isEmpty()) {
+    return m_state->debug.activeWorkspaceDir.trimmed();
   }
-  if (m_projectExplorerWidget) {
-    const QString root = m_projectExplorerWidget->rootPath().trimmed();
+  if (m_state->chrome.projectExplorerWidget) {
+    const QString root = m_state->chrome.projectExplorerWidget->rootPath().trimmed();
     if (!root.isEmpty()) return root;
   }
-  if (!m_currentFile.trimmed().isEmpty()) {
-    const QFileInfo fi(m_currentFile.trimmed());
+  if (!m_state->debug.currentFile.trimmed().isEmpty()) {
+    const QFileInfo fi(m_state->debug.currentFile.trimmed());
     if (fi.exists()) return fi.absolutePath();
   }
   return QString();

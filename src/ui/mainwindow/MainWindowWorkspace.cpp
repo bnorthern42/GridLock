@@ -8,6 +8,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 #include "MainWindowChromeStyles.hpp"
 #include <QCoreApplication>
 #include "../../core/binary/ElfBinaryInspector.hpp"
@@ -80,38 +81,38 @@ namespace gridlock::ui {
 /** @brief Constructs and docks all secondary workspace inspection panels and editors. */
 void MainWindow::setupDocks() {
   // Left Zone: Project Files explorer
-  m_projectExplorerWidget = new ProjectExplorerWidget(this);
-  m_projectExplorerWidget->setObjectName("ProjectExplorerDock");
-  m_projectExplorerWidget->setBinaryTabsVisible(false);
-  addDockWidget(Qt::LeftDockWidgetArea, m_projectExplorerWidget);
-  setupDockTitleBar(m_projectExplorerWidget, QStringLiteral("PROJECT / FILES"));
-  m_dockHomeSlots.insert(m_projectExplorerWidget, {nullptr, -1, Qt::LeftDockWidgetArea});
+  m_state->chrome.projectExplorerWidget = new ProjectExplorerWidget(this);
+  m_state->chrome.projectExplorerWidget->setObjectName("ProjectExplorerDock");
+  m_state->chrome.projectExplorerWidget->setBinaryTabsVisible(false);
+  addDockWidget(Qt::LeftDockWidgetArea, m_state->chrome.projectExplorerWidget);
+  setupDockTitleBar(m_state->chrome.projectExplorerWidget, QStringLiteral("PROJECT / FILES"));
+  m_state->zen.dockHomeSlots.insert(m_state->chrome.projectExplorerWidget, {nullptr, -1, Qt::LeftDockWidgetArea});
 
   connect(&gridlock::core::managers::SessionManager::instance(), &gridlock::core::managers::SessionManager::sessionLoaded,
-          this, [this](const QString& dir) { switchWorkspaceDirectory(dir); m_sessionRestoredEmptyBps = m_persistentBreakpoints.isEmpty(); });
-  connect(m_projectExplorerWidget, &ProjectExplorerWidget::workspaceRootChanged, this, &MainWindow::switchWorkspaceDirectory);
-  connect(m_projectExplorerWidget, &ProjectExplorerWidget::fileDoubleClicked, this,
+          this, [this](const QString& dir) { switchWorkspaceDirectory(dir); m_state->debug.sessionRestoredEmptyBps = m_state->debug.persistentBreakpoints.isEmpty(); });
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::workspaceRootChanged, this, &MainWindow::switchWorkspaceDirectory);
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::fileDoubleClicked, this,
           [this](const QString& filePath) {
             if (gridlock::core::CaliperQueryParser::isCaliFilePath(filePath)) {
               openCaliperReport(filePath);
-            } else if (m_editorTabManager) {
+            } else if (m_state->chrome.editorTabManager) {
               loadSourceFile(filePath);
             }
           });
-  connect(m_projectExplorerWidget, &ProjectExplorerWidget::openCaliperReportRequested, this,
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::openCaliperReportRequested, this,
           &MainWindow::openCaliperReport);
-  connect(m_projectExplorerWidget, &ProjectExplorerWidget::runCaliQueryInTerminalRequested, this,
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::runCaliQueryInTerminalRequested, this,
           &MainWindow::runCaliQueryInTerminal);
-  connect(m_projectExplorerWidget, &ProjectExplorerWidget::openFileRequested, this,
-          [this](const QString& filePath) { if (m_editorTabManager) loadSourceFile(filePath); });
-  connect(m_projectExplorerWidget, &ProjectExplorerWidget::splitFileRequested, this,
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::openFileRequested, this,
+          [this](const QString& filePath) { if (m_state->chrome.editorTabManager) loadSourceFile(filePath); });
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::splitFileRequested, this,
           [this](const QString& filePath, Qt::Orientation orientation) {
-            if (!m_editorTabManager) return;
-            if (auto* view = m_editorTabManager->openFileInSplit(filePath, orientation)) {
-              m_currentFile = !view->currentFile().isEmpty() ? view->currentFile() : filePath;
+            if (!m_state->chrome.editorTabManager) return;
+            if (auto* view = m_state->chrome.editorTabManager->openFileInSplit(filePath, orientation)) {
+              m_state->debug.currentFile = !view->currentFile().isEmpty() ? view->currentFile() : filePath;
               syncTabBreakpointMetadata(view);
-              view->setActiveFocusRank(m_focusedRank);
-              const QString absolutePath = QFileInfo(m_currentFile).absoluteFilePath();
+              view->setActiveFocusRank(m_state->debug.focusedRank);
+              const QString absolutePath = QFileInfo(m_state->debug.currentFile).absoluteFilePath();
               const auto cachedDiags =
                   gridlock::core::ClangdLspClient::instance().cachedDiagnosticsForFile(absolutePath);
               if (!cachedDiags.isEmpty() && view->diagnostics().isEmpty()) {
@@ -120,7 +121,7 @@ void MainWindow::setupDocks() {
               syncDisassemblyDecompilerVisibility(false);
             }
           });
-  connect(m_projectExplorerWidget, &ProjectExplorerWidget::symbolAddressSelected, this,
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::symbolAddressSelected, this,
           [this](uint64_t address, const QString&) { seekToAddressOrExpression(QStringLiteral("0x%1").arg(address, 8, 16, QChar('0'))); });
 
   // Center & Bottom Zone Splitter: Divides central code/disassembly from bottom tabs.
@@ -141,92 +142,92 @@ void MainWindow::setupDocks() {
   masterHorizontalSplitter->setOpaqueResize(true);
 
   // Instantiate multi-tab source code editor manager.
-  m_editorTabManager = new EditorTabManager(masterHorizontalSplitter);
-  m_editorTabManager->setBreakpointRestoreHook([this](bool restoring) { setRestoringBreakpoints(restoring); });
-  m_editorTabManager->setMinimumWidth(120);
-  m_editorTabManager->setMaximumWidth(QWIDGETSIZE_MAX);
-  m_editorTabManager->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-  m_editorTabManager->setDocumentMode(true);
-  m_editorTabManager->setContentsMargins(0, 0, 0, 0);
-  if (m_editorTabManager->tabBar()) {
-    m_editorTabManager->tabBar()->setUsesScrollButtons(true);
-    m_editorTabManager->tabBar()->setElideMode(Qt::ElideNone);
+  m_state->chrome.editorTabManager = new EditorTabManager(masterHorizontalSplitter);
+  m_state->chrome.editorTabManager->setBreakpointRestoreHook([this](bool restoring) { setRestoringBreakpoints(restoring); });
+  m_state->chrome.editorTabManager->setMinimumWidth(120);
+  m_state->chrome.editorTabManager->setMaximumWidth(QWIDGETSIZE_MAX);
+  m_state->chrome.editorTabManager->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  m_state->chrome.editorTabManager->setDocumentMode(true);
+  m_state->chrome.editorTabManager->setContentsMargins(0, 0, 0, 0);
+  if (m_state->chrome.editorTabManager->tabBar()) {
+    m_state->chrome.editorTabManager->tabBar()->setUsesScrollButtons(true);
+    m_state->chrome.editorTabManager->tabBar()->setElideMode(Qt::ElideNone);
   }
-  connect(m_editorTabManager, &EditorTabManager::toggleBreakpointRequested, this, [this](const QString& loc) {
-    if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) gdbCoord->insertBreakpoint(loc);
+  connect(m_state->chrome.editorTabManager, &EditorTabManager::toggleBreakpointRequested, this, [this](const QString& loc) {
+    if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) gdbCoord->insertBreakpoint(loc);
   });
-  connect(m_editorTabManager, &EditorTabManager::breakpointToggled, this,
+  connect(m_state->chrome.editorTabManager, &EditorTabManager::breakpointToggled, this,
           [this](const QString& file, int line, bool isSet, const QString& condition) {
             const QFileInfo fi(file);
             const QString absoluteFilePath = fi.absoluteFilePath();
             const QString canonPath = fi.canonicalFilePath().isEmpty() ? absoluteFilePath : fi.canonicalFilePath();
             if (!isSet) {
-              m_persistentBreakpoints[absoluteFilePath].remove(line);
-              m_breakpointRankMeta[absoluteFilePath].remove(line);
-              if (canonPath != absoluteFilePath) m_breakpointRankMeta[canonPath].remove(line);
+              m_state->debug.persistentBreakpoints[absoluteFilePath].remove(line);
+              m_state->debug.breakpointRankMeta[absoluteFilePath].remove(line);
+              if (canonPath != absoluteFilePath) m_state->debug.breakpointRankMeta[canonPath].remove(line);
             } else {
-              m_persistentBreakpoints[absoluteFilePath].insert(line);
-              const bool existed = m_breakpointRankMeta.value(absoluteFilePath).contains(line);
-              auto& meta = m_breakpointRankMeta[absoluteFilePath][line];
+              m_state->debug.persistentBreakpoints[absoluteFilePath].insert(line);
+              const bool existed = m_state->debug.breakpointRankMeta.value(absoluteFilePath).contains(line);
+              auto& meta = m_state->debug.breakpointRankMeta[absoluteFilePath][line];
               if (!condition.trimmed().isEmpty() || !existed) {
                 meta.condition = condition.trimmed();
               }
-              if (canonPath != absoluteFilePath) m_breakpointRankMeta[canonPath][line] = meta;
+              if (canonPath != absoluteFilePath) m_state->debug.breakpointRankMeta[canonPath][line] = meta;
             }
-            gridlock::core::ConfigManager::instance().saveBreakpoints(m_persistentBreakpoints);
+            gridlock::core::ConfigManager::instance().saveBreakpoints(m_state->debug.persistentBreakpoints);
             persistBreakpointMetadataToConfig();
             refreshBreakpointsDock();
             const QString locKey = QStringLiteral("%1:%2").arg(absoluteFilePath).arg(line);
-            if (m_disassemblyView) {
-              uint64_t bpAddr = isSet ? 0ULL : m_resolvedBpAddrByLoc.take(locKey);
-              if (bpAddr == 0ULL && m_elfInspector && m_elfInspector->isValid()) {
-                bpAddr = m_elfInspector->sourceLocationToAddress(absoluteFilePath, line);
+            if (m_state->chrome.disassemblyView) {
+              uint64_t bpAddr = isSet ? 0ULL : m_state->debug.resolvedBpAddrByLoc.take(locKey);
+              if (bpAddr == 0ULL && m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+                bpAddr = m_state->debug.elfInspector->sourceLocationToAddress(absoluteFilePath, line);
               }
               if (bpAddr != 0ULL) {
-                m_disassemblyView->setBreakpointAddress(bpAddr, isSet);
-                if (isSet) m_resolvedBpAddrByLoc.insert(locKey, bpAddr);
-                else m_addressBreakpoints.remove(bpAddr);
+                m_state->chrome.disassemblyView->setBreakpointAddress(bpAddr, isSet);
+                if (isSet) m_state->debug.resolvedBpAddrByLoc.insert(locKey, bpAddr);
+                else m_state->debug.addressBreakpoints.remove(bpAddr);
               }
             }
-            if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
+            if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
               gdbCoord->broadcastBreakpoint(absoluteFilePath, line, isSet, condition);
-            } else if (auto* dapCoord = dynamic_cast<DapCoordinator*>(m_coordinator)) {
+            } else if (auto* dapCoord = dynamic_cast<DapCoordinator*>(m_state->debug.coordinator)) {
               dapCoord->toggleBreakpoint(absoluteFilePath, line);
             }
           });
-  connect(m_editorTabManager, &EditorTabManager::openExecutionControlRequested, this,
+  connect(m_state->chrome.editorTabManager, &EditorTabManager::openExecutionControlRequested, this,
           [this](const QString& f, int ln) { openExecutionControlCenter(f, ln); });
-  connect(m_editorTabManager, &EditorTabManager::hoverVariableRequested, this,
+  connect(m_state->chrome.editorTabManager, &EditorTabManager::hoverVariableRequested, this,
           [this](const QString& varName, const QPoint& globalPos) {
-            if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) {
-              gdbCoord->evaluateHoverVariable(m_focusedRank, varName, globalPos);
+            if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
+              gdbCoord->evaluateHoverVariable(m_state->debug.focusedRank, varName, globalPos);
             }
           });
-  connect(m_editorTabManager, &EditorTabManager::hideHoverTooltip, this, &MainWindow::hideHoverTooltipPopup);
+  connect(m_state->chrome.editorTabManager, &EditorTabManager::hideHoverTooltip, this, &MainWindow::hideHoverTooltipPopup);
 
   // Right Inspection Zone: Variables, Registers, Watch Expressions, and Server Rack
-  m_variablesDockWidget = new VariablesDockWidget(this);
-  m_variablesDockWidget->setObjectName("VariablesWidget");
-  connect(m_variablesDockWidget, &VariablesDockWidget::plotArrayRequested, this,
+  m_state->chrome.variablesDockWidget = new VariablesDockWidget(this);
+  m_state->chrome.variablesDockWidget->setObjectName("VariablesWidget");
+  connect(m_state->chrome.variablesDockWidget, &VariablesDockWidget::plotArrayRequested, this,
           [this](const QString& expr, const QString& typ) { openArrayPlotter(expr, typ); });
-  connect(m_variablesDockWidget, &VariablesDockWidget::visualizeInPointerGraphRequested, this,
+  connect(m_state->chrome.variablesDockWidget, &VariablesDockWidget::visualizeInPointerGraphRequested, this,
           [this](const QString& expr, const QString&, const QString& val, const QString& typ) { openPointerGraphVisualizer(expr, val, typ); });
-  connect(m_variablesDockWidget, &VariablesDockWidget::inspectStructLayoutRequested, this,
+  connect(m_state->chrome.variablesDockWidget, &VariablesDockWidget::inspectStructLayoutRequested, this,
           [this](const QString& typeName) { openStructLayoutInspector(typeName); });
   const QPointer<MainWindow> selfOmpDiff(this);
-  connect(m_variablesDockWidget, &VariablesDockWidget::trackAcrossOmpTeamThreadsRequested, this,
+  connect(m_state->chrome.variablesDockWidget, &VariablesDockWidget::trackAcrossOmpTeamThreadsRequested, this,
           [selfOmpDiff](const QString& expr) {
-            if (!selfOmpDiff || !selfOmpDiff->m_differentialGrid || expr.trimmed().isEmpty()) return;
-            const int rank = selfOmpDiff->m_variablesDockWidget ? selfOmpDiff->m_variablesDockWidget->currentRankId() : 0;
+            if (!selfOmpDiff || !selfOmpDiff->m_state->chrome.differentialGrid || expr.trimmed().isEmpty()) return;
+            const int rank = selfOmpDiff->m_state->chrome.variablesDockWidget ? selfOmpDiff->m_state->chrome.variablesDockWidget->currentRankId() : 0;
             int threads = 4;
-            if (selfOmpDiff->m_openMpInspectorWidget) {
-              const auto& snap = selfOmpDiff->m_openMpInspectorWidget->currentSnapshot();
+            if (selfOmpDiff->m_state->chrome.openMpInspectorWidget) {
+              const auto& snap = selfOmpDiff->m_state->chrome.openMpInspectorWidget->currentSnapshot();
               if (!snap.regions.isEmpty() && !snap.regions.first().teams.isEmpty()) {
                 threads = (std::max)(1, static_cast<int>(snap.regions.first().teams.first().threads.size()));
               }
             }
-            selfOmpDiff->m_differentialGrid->setOpenMpTeamThreadMode(rank, 1, threads);
-            selfOmpDiff->m_differentialGrid->addVariableColumn(expr);
+            selfOmpDiff->m_state->chrome.differentialGrid->setOpenMpTeamThreadMode(rank, 1, threads);
+            selfOmpDiff->m_state->chrome.differentialGrid->addVariableColumn(expr);
             if (auto* watchDock = selfOmpDiff->findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"))) {
               watchDock->setVisible(true);
               watchDock->raise();
@@ -234,42 +235,42 @@ void MainWindow::setupDocks() {
           });
   auto* variablesDock = new QDockWidget("Variables", this);
   variablesDock->setObjectName("VariablesDock");
-  variablesDock->setWidget(m_variablesDockWidget);
+  variablesDock->setWidget(m_state->chrome.variablesDockWidget);
   setupDockTitleBar(variablesDock, QStringLiteral("VARIABLES"));
-  m_dockHomeSlots.insert(variablesDock, {nullptr, -1, Qt::RightDockWidgetArea});
+  m_state->zen.dockHomeSlots.insert(variablesDock, {nullptr, -1, Qt::RightDockWidgetArea});
 
   auto* registersDock = new QDockWidget("Registers", this);
   registersDock->setObjectName("RegisterViewDock");
   auto* regLazyHost = new LazyDockHost(
       QStringLiteral("RegisterViewDock"), [this]() { return buildLazyRegisterView(); }, registersDock);
-  m_lazyDockHosts.insert(QStringLiteral("RegisterViewDock"), regLazyHost);
+  m_state->zen.lazyDockHosts.insert(QStringLiteral("RegisterViewDock"), regLazyHost);
   registersDock->setWidget(regLazyHost);
   setupDockTitleBar(registersDock, QStringLiteral("REGISTERS"));
-  m_dockHomeSlots.insert(registersDock, {nullptr, -1, Qt::RightDockWidgetArea});
+  m_state->zen.dockHomeSlots.insert(registersDock, {nullptr, -1, Qt::RightDockWidgetArea});
 
   // Differential Grid: Cross-rank tabular matrix comparing watched variable values.
-  m_differentialGrid = new DifferentialGrid(this);
-  m_differentialGrid->setObjectName("DifferentialGrid");
-  m_differentialGrid->verticalHeader()->setDefaultSectionSize(20);
-  m_differentialGrid->horizontalHeader()->setDefaultSectionSize(96);
-  connect(m_differentialGrid, &DifferentialGrid::watchVariableAdded, this, [this](const QString& name) {
-    if (m_coordinator) m_coordinator->registerWatchVariable(name);
+  m_state->chrome.differentialGrid = new DifferentialGrid(this);
+  m_state->chrome.differentialGrid->setObjectName("DifferentialGrid");
+  m_state->chrome.differentialGrid->verticalHeader()->setDefaultSectionSize(20);
+  m_state->chrome.differentialGrid->horizontalHeader()->setDefaultSectionSize(96);
+  connect(m_state->chrome.differentialGrid, &DifferentialGrid::watchVariableAdded, this, [this](const QString& name) {
+    if (m_state->debug.coordinator) m_state->debug.coordinator->registerWatchVariable(name);
   });
-  connect(m_differentialGrid, &DifferentialGrid::watchVariableRemoved, this, [this](const QString& name) {
-    if (m_coordinator) m_coordinator->unregisterWatchVariable(name);
+  connect(m_state->chrome.differentialGrid, &DifferentialGrid::watchVariableRemoved, this, [this](const QString& name) {
+    if (m_state->debug.coordinator) m_state->debug.coordinator->unregisterWatchVariable(name);
   });
-  connect(m_differentialGrid, &DifferentialGrid::plotArrayRequested, this, [this](const QString& expr) { openArrayPlotter(expr); });
-  connect(m_differentialGrid, &DifferentialGrid::graphPointerRequested, this,
+  connect(m_state->chrome.differentialGrid, &DifferentialGrid::plotArrayRequested, this, [this](const QString& expr) { openArrayPlotter(expr); });
+  connect(m_state->chrome.differentialGrid, &DifferentialGrid::graphPointerRequested, this,
           [this](const QString& expr, const QString& val) { openPointerGraphVisualizer(expr, val); });
-  connect(m_differentialGrid, &DifferentialGrid::rankFocusRequested, this, &MainWindow::setFocusedRank);
+  connect(m_state->chrome.differentialGrid, &DifferentialGrid::rankFocusRequested, this, &MainWindow::setFocusedRank);
 
-  m_differentialGrid->setColumnHidden(0, true);
-  m_differentialGrid->setRowHidden(0, true);
-  m_differentialGrid->horizontalHeader()->setVisible(false);
-  m_differentialGrid->verticalHeader()->setVisible(false);
-  m_differentialGrid->horizontalHeader()->setMinimumSectionSize(64);
-  m_differentialGrid->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-  m_differentialGrid->horizontalHeader()->setStretchLastSection(true);
+  m_state->chrome.differentialGrid->setColumnHidden(0, true);
+  m_state->chrome.differentialGrid->setRowHidden(0, true);
+  m_state->chrome.differentialGrid->horizontalHeader()->setVisible(false);
+  m_state->chrome.differentialGrid->verticalHeader()->setVisible(false);
+  m_state->chrome.differentialGrid->horizontalHeader()->setMinimumSectionSize(64);
+  m_state->chrome.differentialGrid->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+  m_state->chrome.differentialGrid->horizontalHeader()->setStretchLastSection(true);
 
   auto* watchContainer = new QWidget(this);
   auto* watchLayout = new QVBoxLayout(watchContainer);
@@ -294,9 +295,9 @@ void MainWindow::setupDocks() {
   addWatchBtn->setToolTip(tr("Add watch expression column to the MPI Watch table"));
   addWatchBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
   auto submitWatch = [this, watchInput]() {
-    if (const QString expr = watchInput->text().trimmed(); !expr.isEmpty() && m_differentialGrid) {
-      m_differentialGrid->addVariableColumn(expr);
-      emit m_differentialGrid->watchVariableAdded(expr);
+    if (const QString expr = watchInput->text().trimmed(); !expr.isEmpty() && m_state->chrome.differentialGrid) {
+      m_state->chrome.differentialGrid->addVariableColumn(expr);
+      emit m_state->chrome.differentialGrid->watchVariableAdded(expr);
       watchInput->clear();
     }
   };
@@ -311,57 +312,57 @@ void MainWindow::setupDocks() {
   watchControlsRow->setContentsMargins(0, 0, 0, 0);
   watchControlsRow->setSpacing(4);
   const int commCtrlMinH = (std::max)(22, QFontMetrics(gridlock::core::ThemeManager::uiFont()).height() + 6);
-  m_watchCommCombo = new QComboBox(watchToolbar);
-  m_watchCommCombo->setObjectName(QStringLiteral("watchCommFilterCombo"));
-  m_watchCommCombo->setToolTip(tr("Filter Differential Watch rows by MPI communicator"));
-  m_watchCommCombo->setMinimumHeight(commCtrlMinH);
-  m_watchCommCombo->setMinimumContentsLength(6);
-  m_watchCommCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-  m_watchCommCombo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));
-  connect(m_watchCommCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
-    if (!m_watchCommCombo || idx < 0) return;
-    applyWatchCommunicatorFilter(m_watchCommCombo->itemData(idx).toString());
+  m_state->chrome.watchCommCombo = new QComboBox(watchToolbar);
+  m_state->chrome.watchCommCombo->setObjectName(QStringLiteral("watchCommFilterCombo"));
+  m_state->chrome.watchCommCombo->setToolTip(tr("Filter Differential Watch rows by MPI communicator"));
+  m_state->chrome.watchCommCombo->setMinimumHeight(commCtrlMinH);
+  m_state->chrome.watchCommCombo->setMinimumContentsLength(6);
+  m_state->chrome.watchCommCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  m_state->chrome.watchCommCombo->addItem(tr("All (MPI_COMM_WORLD)"), QStringLiteral("MPI_COMM_WORLD"));
+  connect(m_state->chrome.watchCommCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+    if (!m_state->chrome.watchCommCombo || idx < 0) return;
+    applyWatchCommunicatorFilter(m_state->chrome.watchCommCombo->itemData(idx).toString());
   });
-  watchControlsRow->addWidget(m_watchCommCombo, 1);
+  watchControlsRow->addWidget(m_state->chrome.watchCommCombo, 1);
   watchBarRoot->addLayout(watchControlsRow);
   watchLayout->addWidget(watchToolbar);
-  watchLayout->addWidget(m_differentialGrid, 1);
+  watchLayout->addWidget(m_state->chrome.differentialGrid, 1);
   auto* watchDock = new QDockWidget("Watch", this);
   watchDock->setObjectName("WatchExpressionsDock");
   watchDock->setWidget(watchContainer);
   setupDockTitleBar(watchDock, QStringLiteral("WATCH"));
-  m_dockHomeSlots.insert(watchDock, {nullptr, -1, Qt::RightDockWidgetArea});
+  m_state->zen.dockHomeSlots.insert(watchDock, {nullptr, -1, Qt::RightDockWidgetArea});
 
   auto* symbolsDock = new QDockWidget("Symbols", this);
   symbolsDock->setObjectName("SymbolsDock");
   auto* symLazyHost = new LazyDockHost(
       QStringLiteral("SymbolsDock"), [this]() { return buildLazySymbolsDockWidget(); }, symbolsDock);
-  m_lazyDockHosts.insert(QStringLiteral("SymbolsDock"), symLazyHost);
+  m_state->zen.lazyDockHosts.insert(QStringLiteral("SymbolsDock"), symLazyHost);
   symbolsDock->setWidget(symLazyHost);
   setupDockTitleBar(symbolsDock, QStringLiteral("SYMBOLS / STRINGS"));
-  m_dockHomeSlots.insert(symbolsDock, {nullptr, -1, Qt::RightDockWidgetArea});
+  m_state->zen.dockHomeSlots.insert(symbolsDock, {nullptr, -1, Qt::RightDockWidgetArea});
 
-  m_commRegistry = new gridlock::core::mpi::MpiCommunicatorRegistry(this);
-  connect(m_commRegistry, &gridlock::core::mpi::MpiCommunicatorRegistry::communicatorsChanged, this,
+  m_state->debug.commRegistry = new gridlock::core::mpi::MpiCommunicatorRegistry(this);
+  connect(m_state->debug.commRegistry, &gridlock::core::mpi::MpiCommunicatorRegistry::communicatorsChanged, this,
           &MainWindow::syncCommunicatorViews, Qt::UniqueConnection);
 
   auto* serverRackDock = new QDockWidget("Server Rack", this);
   serverRackDock->setObjectName("ServerRackDock");
   auto* rackLazyHost = new LazyDockHost(
       QStringLiteral("ServerRackDock"), [this]() { return buildLazyServerRackContainer(); }, serverRackDock);
-  m_lazyDockHosts.insert(QStringLiteral("ServerRackDock"), rackLazyHost);
+  m_state->zen.lazyDockHosts.insert(QStringLiteral("ServerRackDock"), rackLazyHost);
   serverRackDock->setWidget(rackLazyHost);
   setupDockTitleBar(serverRackDock, QStringLiteral("SERVER RACK"));
-  m_dockHomeSlots.insert(serverRackDock, {nullptr, -1, Qt::RightDockWidgetArea});
+  m_state->zen.dockHomeSlots.insert(serverRackDock, {nullptr, -1, Qt::RightDockWidgetArea});
 
   // Consolidate right sidebar into two balanced vertical zones before setCentralWidget():
   // Upper (Variables | Registers | Watch | hidden PluginReportDock) over Lower (Call Stack | Server Rack).
-  if (!m_pluginReportDock) {
-    m_pluginReportDock = new PluginReportDockWidget(this);
-    m_pluginReportDock->installEventFilter(this);
-    setupDockTitleBar(m_pluginReportDock, QStringLiteral("PLUGIN REPORTS"));
-    m_dockHomeSlots.insert(m_pluginReportDock, {nullptr, -1, Qt::RightDockWidgetArea});
-    m_pluginReportDock->hide();
+  if (!m_state->chrome.pluginReportDock) {
+    m_state->chrome.pluginReportDock = new PluginReportDockWidget(this);
+    m_state->chrome.pluginReportDock->installEventFilter(this);
+    setupDockTitleBar(m_state->chrome.pluginReportDock, QStringLiteral("PLUGIN REPORTS"));
+    m_state->zen.dockHomeSlots.insert(m_state->chrome.pluginReportDock, {nullptr, -1, Qt::RightDockWidgetArea});
+    m_state->chrome.pluginReportDock->hide();
   }
   setupCallStackDock();
   for (auto* tb : findChildren<QTabBar*>()) {
@@ -370,20 +371,20 @@ void MainWindow::setupDocks() {
     tb->setExpanding(false);
   }
 
-  connect(m_editorTabManager, &EditorTabManager::pinVariableRequested, this, [this, watchDock](const QString& varName) {
-    if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator)) gdbCoord->registerWatchVariable(varName);
-    if (m_differentialGrid) m_differentialGrid->addVariableColumn(varName);
+  connect(m_state->chrome.editorTabManager, &EditorTabManager::pinVariableRequested, this, [this, watchDock](const QString& varName) {
+    if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) gdbCoord->registerWatchVariable(varName);
+    if (m_state->chrome.differentialGrid) m_state->chrome.differentialGrid->addVariableColumn(varName);
     if (watchDock) { watchDock->show(); watchDock->raise(); }
   });
-  connect(m_editorTabManager, &EditorTabManager::disassemblySplitRequested, this, [this](Qt::Orientation orientation) {
+  connect(m_state->chrome.editorTabManager, &EditorTabManager::disassemblySplitRequested, this, [this](Qt::Orientation orientation) {
     setDisassemblySplitVisible(true, orientation);
   });
-  connect(m_editorTabManager, &EditorTabManager::splitStateChanged, this, [this](bool, Qt::Orientation) {
-    if (m_disassemblySplitPinned && !m_disassemblySplitOrientationOverride.has_value()) {
+  connect(m_state->chrome.editorTabManager, &EditorTabManager::splitStateChanged, this, [this](bool, Qt::Orientation) {
+    if (m_state->zen.disassemblySplitPinned && !m_state->zen.disassemblySplitOrientationOverride.has_value()) {
       syncDisassemblySplitLayout();
     }
   });
-  connect(m_editorTabManager, &EditorTabManager::fileLoadWarning, this, [this](const QString& path, const QString& msg) {
+  connect(m_state->chrome.editorTabManager, &EditorTabManager::fileLoadWarning, this, [this](const QString& path, const QString& msg) {
     const QString label = path.isEmpty() ? msg : QStringLiteral("%1: %2").arg(QFileInfo(path).fileName(), msg);
     if (statusBar()) statusBar()->showMessage(label, 6000);
   });
@@ -395,9 +396,9 @@ void MainWindow::setupDocks() {
   disasmPlaceholder->setMaximumWidth(QWIDGETSIZE_MAX);
   disasmPlaceholder->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   disasmPlaceholder->hide();
-  m_disassemblyPlaceholder = disasmPlaceholder;
+  m_state->zen.disassemblyPlaceholder = disasmPlaceholder;
 
-  masterHorizontalSplitter->addWidget(m_editorTabManager);
+  masterHorizontalSplitter->addWidget(m_state->chrome.editorTabManager);
   masterHorizontalSplitter->addWidget(disasmPlaceholder);
   connect(masterHorizontalSplitter, &QSplitter::splitterMoved, this, [this](int, int) {
     recordCurrentSplitRatio();
@@ -416,42 +417,42 @@ void MainWindow::setupDocks() {
   bottomRowLayout->setContentsMargins(0, 0, 0, 0);
   bottomRowLayout->setSpacing(0);
 
-  m_bottomToolRail = new QWidget(bottomDockContainer);
-  m_bottomToolRail->setObjectName(QStringLiteral("bottomToolWindowRail"));
-  m_bottomToolRail->setFixedWidth(36);
-  m_bottomToolRail->setAttribute(Qt::WA_StyledBackground, true);
+  m_state->chrome.bottomToolRail = new QWidget(bottomDockContainer);
+  m_state->chrome.bottomToolRail->setObjectName(QStringLiteral("bottomToolWindowRail"));
+  m_state->chrome.bottomToolRail->setFixedWidth(36);
+  m_state->chrome.bottomToolRail->setAttribute(Qt::WA_StyledBackground, true);
 
-  m_bottomTabs = new QTabWidget(bottomDockContainer);
-  m_bottomTabs->setObjectName("BottomConsoleTabs");
-  m_bottomTabs->setMinimumWidth(200);
-  m_bottomTabs->setMinimumHeight(180);
-  m_bottomTabs->setDocumentMode(true);
-  m_bottomTabs->setContentsMargins(0, 0, 0, 0);
-  if (m_bottomTabs->tabBar()) {
-    m_bottomTabs->tabBar()->setUsesScrollButtons(true);
-    m_bottomTabs->tabBar()->setElideMode(Qt::ElideNone);
+  m_state->chrome.bottomTabs = new QTabWidget(bottomDockContainer);
+  m_state->chrome.bottomTabs->setObjectName("BottomConsoleTabs");
+  m_state->chrome.bottomTabs->setMinimumWidth(200);
+  m_state->chrome.bottomTabs->setMinimumHeight(180);
+  m_state->chrome.bottomTabs->setDocumentMode(true);
+  m_state->chrome.bottomTabs->setContentsMargins(0, 0, 0, 0);
+  if (m_state->chrome.bottomTabs->tabBar()) {
+    m_state->chrome.bottomTabs->tabBar()->setUsesScrollButtons(true);
+    m_state->chrome.bottomTabs->tabBar()->setElideMode(Qt::ElideNone);
   }
-  bottomRowLayout->addWidget(m_bottomToolRail);
-  bottomRowLayout->addWidget(m_bottomTabs, 1);
+  bottomRowLayout->addWidget(m_state->chrome.bottomToolRail);
+  bottomRowLayout->addWidget(m_state->chrome.bottomTabs, 1);
 
-  m_buildDiagnosticsDock = new BuildDiagnosticsDockWidget(m_bottomTabs);
-  m_buildDiagnosticsDock->setSelectedProfile(gridlock::core::ConfigManager::instance().loadProjectSettings().buildProfile);
-  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::profileSelected, this, [](const QString& prof) {
+  m_state->chrome.buildDiagnosticsDock = new BuildDiagnosticsDockWidget(m_state->chrome.bottomTabs);
+  m_state->chrome.buildDiagnosticsDock->setSelectedProfile(gridlock::core::ConfigManager::instance().loadProjectSettings().buildProfile);
+  connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::profileSelected, this, [](const QString& prof) {
     auto& cfg = gridlock::core::ConfigManager::instance();
     auto ps = cfg.loadProjectSettings();
     ps.buildProfile = prof;
     cfg.saveProjectSettings(ps);
   });
-  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildActionRequested, this, &MainWindow::buildTargetWorkflow);
-  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::rebuildActionRequested, this, &MainWindow::rebuildTargetWorkflow);
-  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::reconfigureActionRequested, this, &MainWindow::reconfigureTargetWorkflow);
-  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::cleanActionRequested, this, &MainWindow::cleanTargetWorkflow);
-  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticsUpdated, this,
+  connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildActionRequested, this, &MainWindow::buildTargetWorkflow);
+  connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::rebuildActionRequested, this, &MainWindow::rebuildTargetWorkflow);
+  connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::reconfigureActionRequested, this, &MainWindow::reconfigureTargetWorkflow);
+  connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::cleanActionRequested, this, &MainWindow::cleanTargetWorkflow);
+  connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticsUpdated, this,
           [this](const QVector<gridlock::core::CompilerDiagnostic>& diagnostics) {
             pushBuildDiagnosticsToEditors(diagnostics);
             updateBuildTabTitle();
           });
-  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticActivated, this, [this](const QString& path, int line, int col) {
+  connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::diagnosticActivated, this, [this](const QString& path, int line, int col) {
     loadSourceFile(path);
     if (auto* sv = sourceCodeView()) {
       sv->setCursorPosition((std::max)(1, line), (std::max)(0, col));
@@ -459,12 +460,12 @@ void MainWindow::setupDocks() {
       sv->setFocus();
     }
   });
-  connect(m_buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildFinished, this, [this](bool ok, int exitCode, const gridlock::core::BuildCommandSpec& spec) {
+  connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildFinished, this, [this](bool ok, int exitCode, const gridlock::core::BuildCommandSpec& spec) {
     updateBuildTabTitle(); updateDebugToolbarState();
-    updateStatusTelemetry(m_currentSeekOrPc, ok ? QStringLiteral("BUILD SUCCEEDED [%1]").arg(gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem))
+    updateStatusTelemetry(m_state->debug.currentSeekOrPc, ok ? QStringLiteral("BUILD SUCCEEDED [%1]").arg(gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem))
                                                 : QStringLiteral("BUILD FAILED [%1]").arg(gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem)));
-    if (m_pluginManager && m_pluginManager->hostBridge()) {
-      m_pluginManager->hostBridge()->autocmdDispatcher()->dispatchBuildFinished(
+    if (m_state->debug.pluginManager && m_state->debug.pluginManager->hostBridge()) {
+      m_state->debug.pluginManager->hostBridge()->autocmdDispatcher()->dispatchBuildFinished(
           spec.resolvedBuildDir.isEmpty() ? spec.workingDirectory : spec.resolvedBuildDir, exitCode);
     }
   });
@@ -494,38 +495,38 @@ void MainWindow::setupDocks() {
     }
   };
 
-  m_codeDiagnosticsPanel = new CodeDiagnosticsPanel(m_bottomTabs);
-  connect(m_codeDiagnosticsPanel, &CodeDiagnosticsPanel::diagnosticActivated, this,
+  m_state->chrome.codeDiagnosticsPanel = new CodeDiagnosticsPanel(m_state->chrome.bottomTabs);
+  connect(m_state->chrome.codeDiagnosticsPanel, &CodeDiagnosticsPanel::diagnosticActivated, this,
           [jumpToCodeDiagnostic](const QString& path, int line, int col, int endCol) {
             jumpToCodeDiagnostic(path, line, col, endCol, false);
           });
-  connect(m_codeDiagnosticsPanel, &CodeDiagnosticsPanel::fixDiagnosticRequested, this,
+  connect(m_state->chrome.codeDiagnosticsPanel, &CodeDiagnosticsPanel::fixDiagnosticRequested, this,
           [jumpToCodeDiagnostic](const QString& path, int line, int col, int endCol) {
             jumpToCodeDiagnostic(path, line, col, endCol, true);
           });
-  connect(m_codeDiagnosticsPanel, &CodeDiagnosticsPanel::countsChanged, this,
+  connect(m_state->chrome.codeDiagnosticsPanel, &CodeDiagnosticsPanel::countsChanged, this,
           [this](int, int, int) { updateCodeDiagnosticsUi(); });
-  connect(m_codeDiagnosticsPanel, &CodeDiagnosticsPanel::statusMessageRequested, this,
+  connect(m_state->chrome.codeDiagnosticsPanel, &CodeDiagnosticsPanel::statusMessageRequested, this,
           [this](const QString& msg) {
             if (statusBar()) statusBar()->showMessage(msg, 4500);
           });
-  if (m_editorTabManager) {
-    connect(m_editorTabManager, &EditorTabManager::fileClosed, m_codeDiagnosticsPanel,
+  if (m_state->chrome.editorTabManager) {
+    connect(m_state->chrome.editorTabManager, &EditorTabManager::fileClosed, m_state->chrome.codeDiagnosticsPanel,
             &CodeDiagnosticsPanel::clearDiagnosticsForFile);
   }
 
   auto addLazyBottomTab = [&](const QString& targetObjName, const QString& label, const QString& group,
                               std::function<QWidget*()> factory) {
-    auto* ph = new LazyTabPlaceholder(targetObjName, group, std::move(factory), m_bottomTabs);
-    m_lazyBottomTabs.insert(targetObjName, ph);
-    m_bottomTabs->addTab(ph, label);
+    auto* ph = new LazyTabPlaceholder(targetObjName, group, std::move(factory), m_state->chrome.bottomTabs);
+    m_state->zen.lazyBottomTabs.insert(targetObjName, ph);
+    m_state->chrome.bottomTabs->addTab(ph, label);
   };
 
-  m_bottomTabs->addTab(m_buildDiagnosticsDock, tr("Build"));
-  m_bottomTabs->addTab(m_codeDiagnosticsPanel, tr("Code Diagnostics"));
+  m_state->chrome.bottomTabs->addTab(m_state->chrome.buildDiagnosticsDock, tr("Build"));
+  m_state->chrome.bottomTabs->addTab(m_state->chrome.codeDiagnosticsPanel, tr("Code Diagnostics"));
   addLazyBottomTab(QStringLiteral("FindInFilesDock"), tr("Find in Files"), QStringLiteral("Build"),
                    [this]() { return buildLazyFindInFilesDock(); });
-  m_bottomTabs->addTab(createProgramOutputTab(), QStringLiteral("Program Output"));
+  m_state->chrome.bottomTabs->addTab(createProgramOutputTab(), QStringLiteral("Program Output"));
   addLazyBottomTab(QStringLiteral("GdbConsoleWidget"), QStringLiteral("GDB Console"), QStringLiteral("Debug"),
                    [this]() { return buildLazyGdbConsoleWidget(); });
   addLazyBottomTab(QStringLiteral("MemViewDock"), QStringLiteral("Memory View"), QStringLiteral("Debug"),
@@ -546,18 +547,18 @@ void MainWindow::setupDocks() {
                    [this]() { return buildLazyTerminalDock(); });
   addLazyBottomTab(QStringLiteral("GitDockWidget"), tr("Git"), QStringLiteral("Git"),
                    [this]() { return buildLazyGitDockWidget(); });
-  if (!m_gitPaneLayoutController) {
-    m_gitPaneLayoutController = new GitPaneLayoutController(this, this);
-    m_gitPaneLayoutController->setEnsurePanesCallback([this]() { (void)ensureGitDockWidget(); });
+  if (!m_state->chrome.gitPaneLayoutController) {
+    m_state->chrome.gitPaneLayoutController = new GitPaneLayoutController(this, this);
+    m_state->chrome.gitPaneLayoutController->setEnsurePanesCallback([this]() { (void)ensureGitDockWidget(); });
   }
   addLazyBottomTab(QStringLiteral("ReferenceManualWidget"), QStringLiteral("Reference Manual"), QStringLiteral("Docs"),
                    [this]() { return buildLazyReferenceManualWidget(); });
-  m_bottomTabs->setCurrentWidget(m_buildDiagnosticsDock);
-  connect(m_bottomTabs, &QTabWidget::currentChanged, this, [this](int idx) {
+  m_state->chrome.bottomTabs->setCurrentWidget(m_state->chrome.buildDiagnosticsDock);
+  connect(m_state->chrome.bottomTabs, &QTabWidget::currentChanged, this, [this](int idx) {
     QWidget* activeTab = materializeBottomTabAt(idx);
-    if (activeTab == m_terminalDock && m_terminalDock) m_terminalDock->ensureShellStarted();
-    else if (activeTab == m_spackManager && m_spackManager) static_cast<HpcConsoleWidget*>(m_spackManager)->ensurePackagesLoaded();
-    else if (activeTab == m_referenceManualWidget && m_referenceManualWidget) m_referenceManualWidget->ensureDocsetsInitialized();
+    if (activeTab == m_state->chrome.terminalDock && m_state->chrome.terminalDock) m_state->chrome.terminalDock->ensureShellStarted();
+    else if (activeTab == m_state->chrome.spackManager && m_state->chrome.spackManager) static_cast<HpcConsoleWidget*>(m_state->chrome.spackManager)->ensurePackagesLoaded();
+    else if (activeTab == m_state->chrome.referenceManualWidget && m_state->chrome.referenceManualWidget) m_state->chrome.referenceManualWidget->ensureDocsetsInitialized();
     syncViewMenuCheckStates();
   });
 
@@ -569,7 +570,7 @@ void MainWindow::setupDocks() {
   setCentralWidget(mainVerticalSplitter);
 
   const QList<QDockWidget*> sideDocks = {
-      m_projectExplorerWidget, variablesDock, registersDock, watchDock, serverRackDock};
+      m_state->chrome.projectExplorerWidget, variablesDock, registersDock, watchDock, serverRackDock};
   for (QDockWidget* dock : sideDocks) {
     if (!dock) continue;
     dock->setMinimumWidth((std::max)(150, dock->minimumWidth()));
@@ -581,8 +582,8 @@ void MainWindow::setupDocks() {
       inner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     }
   }
-  const int explorerWidth = (std::max)(230, m_projectExplorerWidget ? m_projectExplorerWidget->minimumWidth() : 230);
-  resizeDocks({m_projectExplorerWidget, variablesDock}, {explorerWidth, 310}, Qt::Horizontal);
+  const int explorerWidth = (std::max)(230, m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->minimumWidth() : 230);
+  resizeDocks({m_state->chrome.projectExplorerWidget, variablesDock}, {explorerWidth, 310}, Qt::Horizontal);
   if (auto* callStackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"))) {
     resizeDocks({variablesDock, callStackDock}, {550, 450}, Qt::Vertical);
   }
@@ -590,27 +591,27 @@ void MainWindow::setupDocks() {
 
 /** @brief Saves the active workspace session and project settings to workspace.toml. */
 bool MainWindow::saveSession(bool showStatusMessage) {
-  const QString wsRoot = !m_activeWorkspaceDir.isEmpty()
-                             ? m_activeWorkspaceDir
-                             : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QDir::currentPath());
-  const QString targetPath = !m_activeSessionFilePath.isEmpty()
-                                 ? m_activeSessionFilePath
+  const QString wsRoot = !m_state->debug.activeWorkspaceDir.isEmpty()
+                             ? m_state->debug.activeWorkspaceDir
+                             : (m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->rootPath() : QDir::currentPath());
+  const QString targetPath = !m_state->debug.activeSessionFilePath.isEmpty()
+                                 ? m_state->debug.activeSessionFilePath
                                  : QDir(wsRoot).filePath(QStringLiteral(".gridlock/workspace.toml"));
   QDir().mkpath(QFileInfo(targetPath).absolutePath());
   gridlock::core::managers::SessionState state;
-  if (m_differentialGrid) {
-    for (const auto& w : m_differentialGrid->getWatchExpressions()) state.watchedVariables.push_back(QString::fromStdString(w));
+  if (m_state->chrome.differentialGrid) {
+    for (const auto& w : m_state->chrome.differentialGrid->getWatchExpressions()) state.watchedVariables.push_back(QString::fromStdString(w));
   }
-  for (auto it = m_persistentBreakpoints.constBegin(); it != m_persistentBreakpoints.constEnd(); ++it) {
+  for (auto it = m_state->debug.persistentBreakpoints.constBegin(); it != m_state->debug.persistentBreakpoints.constEnd(); ++it) {
     for (int line : *it) state.activeBreakpoints.push_back(QStringLiteral("%1:%2").arg(it.key()).arg(line));
   }
-  state.selectedRanks.push_back(m_focusedRank);
+  state.selectedRanks.push_back(m_state->debug.focusedRank);
   auto& cfg = gridlock::core::ConfigManager::instance();
   cfg.saveProjectSettings(cfg.projectSettings());
   const bool ok = gridlock::core::managers::SessionManager::instance().saveSession(targetPath, state);
   if (ok) {
-    m_sessionDirty = false;
-    m_activeSessionFilePath = targetPath;
+    m_state->debug.sessionDirty = false;
+    m_state->debug.activeSessionFilePath = targetPath;
     gridlock::core::ConfigManager::instance().recordRecentSession(wsRoot);
     rebuildRecentSessionsMenu();
     if (showStatusMessage && statusBar()) {
@@ -632,12 +633,12 @@ bool MainWindow::applyScaffoldedProject(const gridlock::core::ProjectScaffoldRes
   if (!switchWorkspaceDirectory(result.resolvedProjectRoot)) return false;
 
   const int clampedRanks = (std::max)(1, ranks);
-  if (m_rankCountSpin) {
-    m_rankCountSpin->setValue(
-        std::clamp(clampedRanks, m_rankCountSpin->minimum(), m_rankCountSpin->maximum()));
+  if (m_state->chrome.rankCountSpin) {
+    m_state->chrome.rankCountSpin->setValue(
+        std::clamp(clampedRanks, m_state->chrome.rankCountSpin->minimum(), m_state->chrome.rankCountSpin->maximum()));
   }
-  if (!m_debugSessionActive && m_serverRackView) {
-    m_serverRackView->setSessionIdle(m_rankCountSpin ? m_rankCountSpin->value() : clampedRanks);
+  if (!m_state->debug.debugSessionActive && m_state->chrome.serverRackView) {
+    m_state->chrome.serverRackView->setSessionIdle(m_state->chrome.rankCountSpin ? m_state->chrome.rankCountSpin->value() : clampedRanks);
   }
   if (!result.primarySourcePath.isEmpty() && QFileInfo::exists(result.primarySourcePath)) {
     loadSourceFile(result.primarySourcePath);
@@ -651,7 +652,7 @@ bool MainWindow::applyScaffoldedProject(const gridlock::core::ProjectScaffoldRes
   const QString msg =
       tr("Project created. Press F5 to build and debug across %1 rank(s).").arg(clampedRanks);
   if (statusBar()) statusBar()->showMessage(msg, 8000);
-  updateStatusTelemetry(m_currentSeekOrPc, msg);
+  updateStatusTelemetry(m_state->debug.currentSeekOrPc, msg);
   return true;
 }
 
@@ -663,44 +664,44 @@ void MainWindow::openNewProjectWizard() {
 }
 
 MemView* MainWindow::ensureMemView() {
-  if (m_memView) return m_memView;
-  if (auto ph = m_lazyBottomTabs.value(QStringLiteral("MemViewDock"))) {
+  if (m_state->chrome.memView) return m_state->chrome.memView;
+  if (auto ph = m_state->zen.lazyBottomTabs.value(QStringLiteral("MemViewDock"))) {
     (void)ph->ensureMaterialized();
   }
-  return m_memView;
+  return m_state->chrome.memView;
 }
 
 QWidget* MainWindow::buildLazyMemView() {
-  if (m_memView) return m_memView;
-  m_memView = new MemView(m_bottomTabs);
-  m_memView->setObjectName(QStringLiteral("MemViewDock"));
-  m_memView->setStructLayoutResolver([this](const QString& typeName) {
-    const QString bin = !m_loadedBinaryPath.isEmpty() ? m_loadedBinaryPath : activeTargetBinaryPath();
+  if (m_state->chrome.memView) return m_state->chrome.memView;
+  m_state->chrome.memView = new MemView(m_state->chrome.bottomTabs);
+  m_state->chrome.memView->setObjectName(QStringLiteral("MemViewDock"));
+  m_state->chrome.memView->setStructLayoutResolver([this](const QString& typeName) {
+    const QString bin = !m_state->debug.loadedBinaryPath.isEmpty() ? m_state->debug.loadedBinaryPath : activeTargetBinaryPath();
     return gridlock::core::hpc::DwarfStructLayoutAnalyzer::analyzeStructFromBinary(bin, typeName);
   });
-  connect(m_memView, &MemView::requestMemory, this, [this](const QString& address, int length) {
+  connect(m_state->chrome.memView, &MemView::requestMemory, this, [this](const QString& address, int length) {
     seekToAddressOrExpression(address);
-    if (m_coordinator) m_coordinator->readMemory(m_focusedRank, address, length);
+    if (m_state->debug.coordinator) m_state->debug.coordinator->readMemory(m_state->debug.focusedRank, address, length);
   });
-  connect(m_memView, &MemView::bytesPatched, this, [this](uint64_t addr, const QByteArray& bytes) {
-    if (m_elfInspector && m_elfInspector->isValid()) m_elfInspector->writeVirtualMemory(addr, bytes);
-    if (m_coordinator && (m_debugSessionActive || m_coordinator->processCount() > 0)) {
-      m_coordinator->writeMemory(activeSteppingRank(), addr, bytes);
+  connect(m_state->chrome.memView, &MemView::bytesPatched, this, [this](uint64_t addr, const QByteArray& bytes) {
+    if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) m_state->debug.elfInspector->writeVirtualMemory(addr, bytes);
+    if (m_state->debug.coordinator && (m_state->debug.debugSessionActive || m_state->debug.coordinator->processCount() > 0)) {
+      m_state->debug.coordinator->writeMemory(activeSteppingRank(), addr, bytes);
     }
   });
-  if (!m_memDiffCoordinator) {
-    m_memDiffCoordinator = new MemoryRankDiffCoordinator(this);
-    m_memDiffCoordinator->setRegisterResolver([this](int rank, const QString& rawExpr, bool* okOut) -> uint64_t {
+  if (!m_state->chrome.memDiffCoordinator) {
+    m_state->chrome.memDiffCoordinator = new MemoryRankDiffCoordinator(this);
+    m_state->chrome.memDiffCoordinator->setRegisterResolver([this](int rank, const QString& rawExpr, bool* okOut) -> uint64_t {
       if (okOut) *okOut = false;
       const QString expr = rawExpr.trimmed();
-      if (!expr.startsWith(QLatin1Char('$')) || !m_latestStates.count(rank)) return 0ULL;
+      if (!expr.startsWith(QLatin1Char('$')) || !m_state->debug.latestStates.count(rank)) return 0ULL;
       static const QHash<QString, int> kRegSlots = {
           {QStringLiteral("rax"), 0}, {QStringLiteral("rbx"), 1}, {QStringLiteral("rcx"), 2}, {QStringLiteral("rdx"), 3},
           {QStringLiteral("rsi"), 4}, {QStringLiteral("rdi"), 5}, {QStringLiteral("rbp"), 6}, {QStringLiteral("fp"), 6},
           {QStringLiteral("rsp"), 7}, {QStringLiteral("sp"), 7},  {QStringLiteral("rip"), 16}, {QStringLiteral("pc"), 16}};
       const int slot = kRegSlots.value(expr.mid(1).toLower(), -1);
       if (slot < 0) return 0ULL;
-      const QString tok = m_latestStates[rank].registers.value(slot).section(QLatin1Char(' '), 0, 0);
+      const QString tok = m_state->debug.latestStates[rank].registers.value(slot).section(QLatin1Char(' '), 0, 0);
       bool regOk = false;
       const uint64_t rv = tok.mid(tok.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&regOk, 16);
       if (regOk && rv != 0ULL) {
@@ -709,82 +710,82 @@ QWidget* MainWindow::buildLazyMemView() {
       }
       return 0ULL;
     });
-    m_memDiffCoordinator->setRankStoppedCheck([this](int rank) -> bool {
-      const auto it = m_latestStates.find(rank);
-      return it != m_latestStates.end() && it->second.isStopped();
+    m_state->chrome.memDiffCoordinator->setRankStoppedCheck([this](int rank) -> bool {
+      const auto it = m_state->debug.latestStates.find(rank);
+      return it != m_state->debug.latestStates.end() && it->second.isStopped();
     });
-    connect(m_memDiffCoordinator, &MemoryRankDiffCoordinator::diffCompleted,
-            m_memView, &MemView::displayTabbedMemoryDiff);
+    connect(m_state->chrome.memDiffCoordinator, &MemoryRankDiffCoordinator::diffCompleted,
+            m_state->chrome.memView, &MemView::displayTabbedMemoryDiff);
   }
-  m_memDiffCoordinator->setBackendCoordinator(m_coordinator);
-  connect(m_memView, &MemView::requestTabbedMemoryDiff, this,
+  m_state->chrome.memDiffCoordinator->setBackendCoordinator(m_state->debug.coordinator);
+  connect(m_state->chrome.memView, &MemView::requestTabbedMemoryDiff, this,
           [this](const MemoryDiffRequest& req) {
-            if (!m_memDiffCoordinator) return;
-            m_memDiffCoordinator->setBackendCoordinator(m_coordinator);
-            (void)m_memDiffCoordinator->startComparison(req);
+            if (!m_state->chrome.memDiffCoordinator) return;
+            m_state->chrome.memDiffCoordinator->setBackendCoordinator(m_state->debug.coordinator);
+            (void)m_state->chrome.memDiffCoordinator->startComparison(req);
           });
-  connect(m_memView, &MemView::sendToCalculatorRequested, this,
+  connect(m_state->chrome.memView, &MemView::sendToCalculatorRequested, this,
           &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
-  connect(m_memView, &MemView::rankSelected, this, &MainWindow::setFocusedRank, Qt::UniqueConnection);
+  connect(m_state->chrome.memView, &MemView::rankSelected, this, &MainWindow::setFocusedRank, Qt::UniqueConnection);
   bindLiveMemViewHandlers();
-  m_memView->setFocusedRank(m_focusedRank, configuredRankCount());
-  if (m_gitPaneLayoutController) {
+  m_state->chrome.memView->setFocusedRank(m_state->debug.focusedRank, configuredRankCount());
+  if (m_state->chrome.gitPaneLayoutController) {
     if (DetachablePaneHost* memHost =
-            m_gitPaneLayoutController->paneHost(QStringLiteral("memory.view"))) {
-      memHost->bindMaterializedContent(m_memView);
-      m_memView->setDetachablePaneHost(memHost);
+            m_state->chrome.gitPaneLayoutController->paneHost(QStringLiteral("memory.view"))) {
+      memHost->bindMaterializedContent(m_state->chrome.memView);
+      m_state->chrome.memView->setDetachablePaneHost(memHost);
     }
   }
-  m_memView->reloadStyle();
-  return m_memView;
+  m_state->chrome.memView->reloadStyle();
+  return m_state->chrome.memView;
 }
 
 GitDockWidget* MainWindow::gitDockWidget() { return ensureGitDockWidget(); }
 
 GitDockWidget* MainWindow::ensureGitDockWidget() {
-  if (m_gitDockWidget) return m_gitDockWidget;
-  if (auto ph = m_lazyBottomTabs.value(QStringLiteral("GitDockWidget"))) {
+  if (m_state->chrome.gitDockWidget) return m_state->chrome.gitDockWidget;
+  if (auto ph = m_state->zen.lazyBottomTabs.value(QStringLiteral("GitDockWidget"))) {
     (void)materializeBottomTabByName(QStringLiteral("GitDockWidget"));
     Q_UNUSED(ph);
   }
-  return m_gitDockWidget;
+  return m_state->chrome.gitDockWidget;
 }
 
 QWidget* MainWindow::buildLazyGitDockWidget() {
-  if (m_gitDockWidget) return m_gitDockWidget;
-  m_gitDockWidget = new GitDockWidget(m_bottomTabs);
-  m_gitDockWidget->setObjectName(QStringLiteral("GitDockWidget"));
-  const QString wsRoot = !m_activeWorkspaceDir.isEmpty()
-                             ? m_activeWorkspaceDir
-                             : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
-  if (!wsRoot.isEmpty()) m_gitDockWidget->setRepositoryRoot(wsRoot);
-  connect(m_gitDockWidget, &GitDockWidget::openFileRequested, this,
+  if (m_state->chrome.gitDockWidget) return m_state->chrome.gitDockWidget;
+  m_state->chrome.gitDockWidget = new GitDockWidget(m_state->chrome.bottomTabs);
+  m_state->chrome.gitDockWidget->setObjectName(QStringLiteral("GitDockWidget"));
+  const QString wsRoot = !m_state->debug.activeWorkspaceDir.isEmpty()
+                             ? m_state->debug.activeWorkspaceDir
+                             : (m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->rootPath() : QString());
+  if (!wsRoot.isEmpty()) m_state->chrome.gitDockWidget->setRepositoryRoot(wsRoot);
+  connect(m_state->chrome.gitDockWidget, &GitDockWidget::openFileRequested, this,
           [this](const QString& absFilePath) {
             if (!absFilePath.isEmpty() && QFileInfo::exists(absFilePath)) {
               loadSourceFile(absFilePath);
             }
           });
-  connect(m_gitDockWidget, &GitDockWidget::openWorktreeRequested, this,
+  connect(m_state->chrome.gitDockWidget, &GitDockWidget::openWorktreeRequested, this,
           [this](const QString& worktreePath) {
             if (!worktreePath.isEmpty()) (void)switchWorkspaceDirectory(worktreePath);
           });
-  connect(m_gitDockWidget, &GitDockWidget::initRepoRequested, this,
+  connect(m_state->chrome.gitDockWidget, &GitDockWidget::initRepoRequested, this,
           [this]() { openGitSetupConfigDialog(0); });
-  connect(m_gitDockWidget, &GitDockWidget::cloneRepoRequested, this,
+  connect(m_state->chrome.gitDockWidget, &GitDockWidget::cloneRepoRequested, this,
           [this]() { openGitSetupConfigDialog(0); });
-  if (m_gitPaneLayoutController) {
-    m_gitDockWidget->registerPanesWith(m_gitPaneLayoutController);
+  if (m_state->chrome.gitPaneLayoutController) {
+    m_state->chrome.gitDockWidget->registerPanesWith(m_state->chrome.gitPaneLayoutController);
   }
-  m_gitDockWidget->reloadStyle();
-  return m_gitDockWidget;
+  m_state->chrome.gitDockWidget->reloadStyle();
+  return m_state->chrome.gitDockWidget;
 }
 
 void MainWindow::openGitDock(int tabIndex, bool focusReflog, bool focusBisect) {
   GitDockWidget* gitDock = ensureGitDockWidget();
   if (!gitDock) return;
-  const QString wsRoot = !m_activeWorkspaceDir.isEmpty()
-                             ? m_activeWorkspaceDir
-                             : (m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
+  const QString wsRoot = !m_state->debug.activeWorkspaceDir.isEmpty()
+                             ? m_state->debug.activeWorkspaceDir
+                             : (m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->rootPath() : QString());
   if (!wsRoot.isEmpty() && gitDock->repositoryRoot() != wsRoot) {
     gitDock->setRepositoryRoot(wsRoot);
   }

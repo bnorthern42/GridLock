@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include <QDockWidget>
 #include <QFileInfo>
@@ -60,17 +61,17 @@ class LazySourceEditorVisibilitySync final : public QObject {
 // ---------------------------------------------------------------------------
 
 RegisterView* MainWindow::ensureRegisterView() {
-  if (m_registerView) return m_registerView;
-  if (auto host = m_lazyDockHosts.value(QStringLiteral("RegisterViewDock"))) {
+  if (m_state->chrome.registerView) return m_state->chrome.registerView;
+  if (auto host = m_state->zen.lazyDockHosts.value(QStringLiteral("RegisterViewDock"))) {
     (void)host->ensureMaterialized();
   }
-  return m_registerView;
+  return m_state->chrome.registerView;
 }
 
 QWidget* MainWindow::buildLazyRegisterView() {
-  if (m_registerView) return m_registerView;
-  m_registerView = new RegisterView(this);
-  m_registerView->setObjectName(QStringLiteral("RegisterViewWidget"));
+  if (m_state->chrome.registerView) return m_state->chrome.registerView;
+  m_state->chrome.registerView = new RegisterView(this);
+  m_state->chrome.registerView->setObjectName(QStringLiteral("RegisterViewWidget"));
   {
     const auto ds = core::ConfigManager::instance().debuggerSettings();
     uint32_t initMask = core::analyzers::kFpTrapNone;
@@ -80,22 +81,22 @@ QWidget* MainWindow::buildLazyRegisterView() {
       if (ds.trapFpOverflow) initMask |= core::analyzers::kFpTrapOverflow;
       if (ds.trapFpUnderflow) initMask |= core::analyzers::kFpTrapUnderflow;
     }
-    m_registerView->setFpTrapMask(initMask, false);
+    m_state->chrome.registerView->setFpTrapMask(initMask, false);
   }
-  connect(m_registerView, &RegisterView::fpTrapMaskChanged, this,
+  connect(m_state->chrome.registerView, &RegisterView::fpTrapMaskChanged, this,
           [this](int rankId, uint32_t trapMask) {
-            if (!m_coordinator) return;
+            if (!m_state->debug.coordinator) return;
             if (trapMask != core::analyzers::kFpTrapNone) {
-              m_coordinator->setSignalDisposition(QStringLiteral("SIGFPE"),
+              m_state->debug.coordinator->setSignalDisposition(QStringLiteral("SIGFPE"),
                                                   SignalDispositionFlag::StopAndPrint);
             }
-            const auto arch = m_registerView ? m_registerView->effectiveArchitecture()
+            const auto arch = m_state->chrome.registerView ? m_state->chrome.registerView->effectiveArchitecture()
                                              : core::hpc::CpuArch::X86_64;
             const QStringList cmds =
                 core::analyzers::FloatingPointDiagnostics::buildGdbTrapCommands(trapMask, arch);
             const int targetRank = (std::max)(0, rankId);
             for (const QString& cmd : cmds) {
-              m_coordinator->sendDebuggerCommand(targetRank, cmd);
+              m_state->debug.coordinator->sendDebuggerCommand(targetRank, cmd);
             }
             if (statusBar()) {
               statusBar()->showMessage(
@@ -105,9 +106,9 @@ QWidget* MainWindow::buildLazyRegisterView() {
                   3500);
             }
           });
-  connect(m_registerView, &RegisterView::addressActivated, this,
+  connect(m_state->chrome.registerView, &RegisterView::addressActivated, this,
           [this](uint64_t addr) { seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0'))); });
-  connect(m_registerView, &RegisterView::openMemoryAtAddressRequested, this, [this](uint64_t addr) {
+  connect(m_state->chrome.registerView, &RegisterView::openMemoryAtAddressRequested, this, [this](uint64_t addr) {
     const QString hex = QStringLiteral("0x%1").arg(addr, 0, 16);
     seekToAddressOrExpression(hex);
     if (MemView* mv = ensureMemView()) {
@@ -115,22 +116,22 @@ QWidget* MainWindow::buildLazyRegisterView() {
       mv->setFocus();
     }
   });
-  connect(m_registerView, &RegisterView::castRegisterAsTypeRequested, this,
+  connect(m_state->chrome.registerView, &RegisterView::castRegisterAsTypeRequested, this,
           [this](const QString&, const QString&, const QString& castExpr) {
             if (castExpr.isEmpty()) return;
             if (ExpressionEvaluatorWidget* ev = ensureExpressionEvaluatorWidget()) {
               ev->setExpression(castExpr);
               activateBottomTab(ev);
             }
-            if (m_differentialGrid) {
-              m_differentialGrid->addVariableColumn(castExpr);
-              emit m_differentialGrid->watchVariableAdded(castExpr);
+            if (m_state->chrome.differentialGrid) {
+              m_state->chrome.differentialGrid->addVariableColumn(castExpr);
+              emit m_state->chrome.differentialGrid->watchVariableAdded(castExpr);
             }
-            if (m_coordinator) {
-              m_coordinator->evaluateExpression(m_focusedRank, castExpr);
+            if (m_state->debug.coordinator) {
+              m_state->debug.coordinator->evaluateExpression(m_state->debug.focusedRank, castExpr);
             }
           });
-  connect(m_registerView, &RegisterView::openTypedMemoryAtAddressRequested, this,
+  connect(m_state->chrome.registerView, &RegisterView::openTypedMemoryAtAddressRequested, this,
           [this](uint64_t addr, const QString& xFmt) {
             if (xFmt == QLatin1String("x/16i")) {
               if (DisassemblyView* dv = ensureDisassemblyView()) dv->seekToAddress(addr);
@@ -141,7 +142,7 @@ QWidget* MainWindow::buildLazyRegisterView() {
               activateBottomTab(mv);
             }
           });
-  connect(m_registerView, &RegisterView::setAddressWatchpointRequested, this,
+  connect(m_state->chrome.registerView, &RegisterView::setAddressWatchpointRequested, this,
           [this](int rankId, uint64_t addr, const QString& accessMode) {
             const QString expr = QStringLiteral("*(uint64_t*)0x%1").arg(addr, 0, 16);
             auto mode = IBackendCoordinator::WatchpointAccessMode::Write;
@@ -157,7 +158,7 @@ QWidget* MainWindow::buildLazyRegisterView() {
             wp.scope = gridlock::core::execution::TriggerScope::rankList({(std::max)(0, rankId)});
             wp.actions = {gridlock::core::execution::EventAction::suspend()};
             (void)gridlock::core::execution::EventPointRegistry::instance().addEventPoint(wp);
-            if (m_coordinator) m_coordinator->setDataWatchpoint(expr, mode, (std::max)(0, rankId));
+            if (m_state->debug.coordinator) m_state->debug.coordinator->setDataWatchpoint(expr, mode, (std::max)(0, rankId));
             if (statusBar()) {
               statusBar()->showMessage(
                   tr("Hardware watchpoint (%1) set on %2 (Rank %3)")
@@ -166,40 +167,40 @@ QWidget* MainWindow::buildLazyRegisterView() {
                   4500);
             }
           });
-  connect(m_registerView, &RegisterView::sendToCalculatorRequested, this,
+  connect(m_state->chrome.registerView, &RegisterView::sendToCalculatorRequested, this,
           &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
-  m_registerView->setProperty("gl_reg_edit_bound", true);
-  m_registerView->setFocusedRank(m_focusedRank);
-  connect(m_registerView, &RegisterView::registerEditRequested, this,
+  m_state->chrome.registerView->setProperty("gl_reg_edit_bound", true);
+  m_state->chrome.registerView->setFocusedRank(m_state->debug.focusedRank);
+  connect(m_state->chrome.registerView, &RegisterView::registerEditRequested, this,
           [this](int rankId, const QString& regName, const QString& newVal) {
-            if (m_coordinator) m_coordinator->writeRegisterValue(rankId >= 0 ? rankId : m_focusedRank, regName, newVal);
+            if (m_state->debug.coordinator) m_state->debug.coordinator->writeRegisterValue(rankId >= 0 ? rankId : m_state->debug.focusedRank, regName, newVal);
           });
 
-  if (m_elfInspector && m_elfInspector->isValid()) {
-    m_registerView->setTargetElfMachine(m_elfInspector->elfMachine());
+  if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+    m_state->chrome.registerView->setTargetElfMachine(m_state->debug.elfInspector->elfMachine());
   }
-  if (const auto it = m_latestStates.find(m_focusedRank); it != m_latestStates.end() && !it->second.registers.isEmpty()) {
-    m_registerView->updateRegisters(it->second);
+  if (const auto it = m_state->debug.latestStates.find(m_state->debug.focusedRank); it != m_state->debug.latestStates.end() && !it->second.registers.isEmpty()) {
+    m_state->chrome.registerView->updateRegisters(it->second);
   }
-  return m_registerView;
+  return m_state->chrome.registerView;
 }
 
 SymbolsDockWidget* MainWindow::ensureSymbolsDockWidget() {
-  if (m_symbolsDockWidget) return m_symbolsDockWidget;
-  if (auto host = m_lazyDockHosts.value(QStringLiteral("SymbolsDock"))) {
+  if (m_state->chrome.symbolsDockWidget) return m_state->chrome.symbolsDockWidget;
+  if (auto host = m_state->zen.lazyDockHosts.value(QStringLiteral("SymbolsDock"))) {
     (void)host->ensureMaterialized();
   }
-  return m_symbolsDockWidget;
+  return m_state->chrome.symbolsDockWidget;
 }
 
 QWidget* MainWindow::buildLazySymbolsDockWidget() {
-  if (m_symbolsDockWidget) return m_symbolsDockWidget;
-  m_symbolsDockWidget = new SymbolsDockWidget(this);
-  connect(m_symbolsDockWidget, &SymbolsDockWidget::symbolEntryActivated, this,
+  if (m_state->chrome.symbolsDockWidget) return m_state->chrome.symbolsDockWidget;
+  m_state->chrome.symbolsDockWidget = new SymbolsDockWidget(this);
+  connect(m_state->chrome.symbolsDockWidget, &SymbolsDockWidget::symbolEntryActivated, this,
           [this](uint64_t address, const QString&, bool isStringEntry) {
             bool isData = isStringEntry;
-            if (!isData && m_elfInspector && m_elfInspector->isValid()) {
-              for (const auto& sym : m_elfInspector->symbols()) {
+            if (!isData && m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+              for (const auto& sym : m_state->debug.elfInspector->symbols()) {
                 if (sym.address == address) { isData = !sym.isFunction; break; }
               }
             }
@@ -216,56 +217,56 @@ QWidget* MainWindow::buildLazySymbolsDockWidget() {
               dv->setFocus();
             }
           });
-  if (m_elfInspector && m_elfInspector->isValid()) {
+  if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
     std::vector<SymbolEntry> syms;
-    syms.reserve(m_elfInspector->symbols().size());
-    for (const auto& s : m_elfInspector->symbols()) {
+    syms.reserve(m_state->debug.elfInspector->symbols().size());
+    for (const auto& s : m_state->debug.elfInspector->symbols()) {
       syms.push_back({s.name, s.address, static_cast<uint32_t>(s.size)});
     }
-    m_symbolsDockWidget->setSymbols(syms);
+    m_state->chrome.symbolsDockWidget->setSymbols(syms);
     std::vector<StringEntry> strs;
-    strs.reserve(m_elfInspector->strings().size());
-    for (const auto& str : m_elfInspector->strings()) {
+    strs.reserve(m_state->debug.elfInspector->strings().size());
+    for (const auto& str : m_state->debug.elfInspector->strings()) {
       strs.push_back({str.address, str.section, str.value});
     }
-    m_symbolsDockWidget->setStrings(strs);
+    m_state->chrome.symbolsDockWidget->setStrings(strs);
   }
-  m_symbolsDockWidget->reloadStyle();
-  return m_symbolsDockWidget;
+  m_state->chrome.symbolsDockWidget->reloadStyle();
+  return m_state->chrome.symbolsDockWidget;
 }
 
 HierarchyExplorerWidget* MainWindow::ensureHierarchyExplorerWidget() {
-  if (!m_hierarchyExplorerWidget) {
-    m_hierarchyDock = new QDockWidget(tr("Hierarchy"), this);
-    m_hierarchyDock->setObjectName(QStringLiteral("HierarchyDock"));
-    m_hierarchyExplorerWidget = new HierarchyExplorerWidget(m_hierarchyDock);
-    m_hierarchyDock->setWidget(m_hierarchyExplorerWidget);
-    setupDockTitleBar(m_hierarchyDock, QStringLiteral("HIERARCHY"));
-    m_dockHomeSlots.insert(m_hierarchyDock, {nullptr, -1, Qt::RightDockWidgetArea});
-    registerManagedSidebarDock(m_hierarchyDock, QStringLiteral("lsp.hierarchy"), tr("Hierarchy"));
+  if (!m_state->chrome.hierarchyExplorerWidget) {
+    m_state->chrome.hierarchyDock = new QDockWidget(tr("Hierarchy"), this);
+    m_state->chrome.hierarchyDock->setObjectName(QStringLiteral("HierarchyDock"));
+    m_state->chrome.hierarchyExplorerWidget = new HierarchyExplorerWidget(m_state->chrome.hierarchyDock);
+    m_state->chrome.hierarchyDock->setWidget(m_state->chrome.hierarchyExplorerWidget);
+    setupDockTitleBar(m_state->chrome.hierarchyDock, QStringLiteral("HIERARCHY"));
+    m_state->zen.dockHomeSlots.insert(m_state->chrome.hierarchyDock, {nullptr, -1, Qt::RightDockWidgetArea});
+    registerManagedSidebarDock(m_state->chrome.hierarchyDock, QStringLiteral("lsp.hierarchy"), tr("Hierarchy"));
     if (auto* symbolsDock = findChild<QDockWidget*>(QStringLiteral("SymbolsDock"))) {
-      tabifyDockWidget(symbolsDock, m_hierarchyDock);
+      tabifyDockWidget(symbolsDock, m_state->chrome.hierarchyDock);
     } else {
-      addDockWidget(Qt::RightDockWidgetArea, m_hierarchyDock);
+      addDockWidget(Qt::RightDockWidgetArea, m_state->chrome.hierarchyDock);
     }
-    connect(m_hierarchyExplorerWidget, &HierarchyExplorerWidget::locationPreviewRequested, this,
+    connect(m_state->chrome.hierarchyExplorerWidget, &HierarchyExplorerWidget::locationPreviewRequested, this,
             [this](const QString& filePath, int lineOneBased, int colZeroBased) {
-              if (m_editorTabManager) {
-                m_editorTabManager->navigateToLocation(filePath, lineOneBased, colZeroBased);
+              if (m_state->chrome.editorTabManager) {
+                m_state->chrome.editorTabManager->navigateToLocation(filePath, lineOneBased, colZeroBased);
               }
             });
-    connect(m_hierarchyExplorerWidget, &HierarchyExplorerWidget::locationJumpRequested, this,
+    connect(m_state->chrome.hierarchyExplorerWidget, &HierarchyExplorerWidget::locationJumpRequested, this,
             [this](const QString& filePath, int lineOneBased, int colZeroBased) {
-              if (m_editorTabManager) {
-                m_editorTabManager->navigateToLocation(filePath, lineOneBased, colZeroBased);
+              if (m_state->chrome.editorTabManager) {
+                m_state->chrome.editorTabManager->navigateToLocation(filePath, lineOneBased, colZeroBased);
               }
             });
   }
-  if (m_hierarchyDock) {
-    m_hierarchyDock->show();
-    m_hierarchyDock->raise();
+  if (m_state->chrome.hierarchyDock) {
+    m_state->chrome.hierarchyDock->show();
+    m_state->chrome.hierarchyDock->raise();
   }
-  return m_hierarchyExplorerWidget;
+  return m_state->chrome.hierarchyExplorerWidget;
 }
 
 // ---------------------------------------------------------------------------
@@ -273,29 +274,29 @@ HierarchyExplorerWidget* MainWindow::ensureHierarchyExplorerWidget() {
 // ---------------------------------------------------------------------------
 
 DisassemblyView* MainWindow::ensureDisassemblyView() {
-  if (m_disassemblyView) return m_disassemblyView;
+  if (m_state->chrome.disassemblyView) return m_state->chrome.disassemblyView;
   auto* masterHorizontalSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));
   // Construct with MainWindow as temporary parent so QSplitter::replaceWidget() reparents cleanly.
-  m_disassemblyView = new DisassemblyView(this);
-  m_disassemblyView->setMinimumWidth(120);
-  m_disassemblyView->setMaximumWidth(QWIDGETSIZE_MAX);
-  m_disassemblyView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-  m_disassemblyView->setContentsMargins(0, 0, 0, 0);
+  m_state->chrome.disassemblyView = new DisassemblyView(this);
+  m_state->chrome.disassemblyView->setMinimumWidth(120);
+  m_state->chrome.disassemblyView->setMaximumWidth(QWIDGETSIZE_MAX);
+  m_state->chrome.disassemblyView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  m_state->chrome.disassemblyView->setContentsMargins(0, 0, 0, 0);
 
-  connect(m_disassemblyView, &DisassemblyView::closeRequested, this, [this]() {
-    if (m_disassemblySplitPinned) setDisassemblySplitVisible(false);
-    else if (m_workspacePerspective == WorkspacePerspective::Binary) setWorkspacePerspective(WorkspacePerspective::Source);
+  connect(m_state->chrome.disassemblyView, &DisassemblyView::closeRequested, this, [this]() {
+    if (m_state->zen.disassemblySplitPinned) setDisassemblySplitVisible(false);
+    else if (m_state->zen.workspacePerspective == WorkspacePerspective::Binary) setWorkspacePerspective(WorkspacePerspective::Source);
     else setDisassemblySplitVisible(false);
   });
-  connect(m_disassemblyView, &DisassemblyView::patchesChanged, this, [this](bool hasPatches) {
-    if (m_revertAllPatchesAction) m_revertAllPatchesAction->setEnabled(hasPatches);
+  connect(m_state->chrome.disassemblyView, &DisassemblyView::patchesChanged, this, [this](bool hasPatches) {
+    if (m_state->chrome.revertAllPatchesAction) m_state->chrome.revertAllPatchesAction->setEnabled(hasPatches);
   });
-  connect(m_disassemblyView, &DisassemblyView::addressSelected, this, [this](uint64_t addr) {
+  connect(m_state->chrome.disassemblyView, &DisassemblyView::addressSelected, this, [this](uint64_t addr) {
     seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0')));
     QString targetFile;
     int targetLine = -1;
-    if (m_elfInspector && m_elfInspector->isValid()) {
-      const auto loc = m_elfInspector->addressToSourceLocation(addr);
+    if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+      const auto loc = m_state->debug.elfInspector->addressToSourceLocation(addr);
       if (loc.isValid()) {
         targetFile = loc.filePath;
         targetLine = loc.line;
@@ -303,11 +304,11 @@ DisassemblyView* MainWindow::ensureDisassemblyView() {
     }
     if (targetLine <= 0) targetLine = addressToSourceLine(addr);
     if (targetLine <= 0) return;
-    if (!targetFile.isEmpty() && m_editorTabManager) {
-      QList<SourceCodeView*> matches = m_editorTabManager->viewsForFile(targetFile);
+    if (!targetFile.isEmpty() && m_state->chrome.editorTabManager) {
+      QList<SourceCodeView*> matches = m_state->chrome.editorTabManager->viewsForFile(targetFile);
       if (matches.isEmpty()) {
         const QString targetBase = QFileInfo(targetFile).fileName();
-        for (SourceCodeView* sv : m_editorTabManager->openViews()) {
+        for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) {
           if (sv && !targetBase.isEmpty() &&
               QFileInfo(sv->currentFile()).fileName().compare(targetBase, Qt::CaseInsensitive) == 0) {
             matches.append(sv);
@@ -315,8 +316,8 @@ DisassemblyView* MainWindow::ensureDisassemblyView() {
         }
       }
       if (!matches.isEmpty()) {
-        auto* priTabs = m_editorTabManager->primaryTabWidget();
-        auto* secTabs = m_editorTabManager->secondaryTabWidget();
+        auto* priTabs = m_state->chrome.editorTabManager->primaryTabWidget();
+        auto* secTabs = m_state->chrome.editorTabManager->secondaryTabWidget();
         bool alreadyVisibleInAnyPane = false;
         for (SourceCodeView* sv : matches) {
           if (!sv) continue;
@@ -328,7 +329,7 @@ DisassemblyView* MainWindow::ensureDisassemblyView() {
         }
         if (!alreadyVisibleInAnyPane) {
           SourceCodeView* preferred = matches.first();
-          const bool preferSecondary = (m_editorTabManager->focusedPane() == EditorTabManager::SplitPane::Secondary);
+          const bool preferSecondary = (m_state->chrome.editorTabManager->focusedPane() == EditorTabManager::SplitPane::Secondary);
           for (SourceCodeView* sv : matches) {
             if (!sv) continue;
             if (preferSecondary && secTabs && secTabs->indexOf(sv) >= 0) { preferred = sv; break; }
@@ -345,80 +346,80 @@ DisassemblyView* MainWindow::ensureDisassemblyView() {
         return;
       }
       if (QFileInfo::exists(targetFile)) {
-        SourceCodeView* opened = (m_editorTabManager->focusedPane() == EditorTabManager::SplitPane::Secondary)
-                                     ? m_editorTabManager->openFileInSplit(targetFile, m_editorTabManager->splitOrientation())
-                                     : m_editorTabManager->openFile(targetFile);
+        SourceCodeView* opened = (m_state->chrome.editorTabManager->focusedPane() == EditorTabManager::SplitPane::Secondary)
+                                     ? m_state->chrome.editorTabManager->openFileInSplit(targetFile, m_state->chrome.editorTabManager->splitOrientation())
+                                     : m_state->chrome.editorTabManager->openFile(targetFile);
         if (opened) opened->highlightExecutionLine(targetLine);
         return;
       }
     }
     if (SourceCodeView* srcView = sourceCodeView()) srcView->highlightExecutionLine(targetLine);
   });
-  connect(m_disassemblyView, &DisassemblyView::instructionPatched, this, [this](uint64_t addr, const QByteArray& bytes) {
-    if (m_elfInspector && m_elfInspector->isValid()) {
-      if (!m_savedInstBytes.contains(addr)) m_savedInstBytes.insert(addr, m_elfInspector->readVirtualMemory(addr, bytes.size()));
-      m_elfInspector->writeVirtualMemory(addr, bytes);
+  connect(m_state->chrome.disassemblyView, &DisassemblyView::instructionPatched, this, [this](uint64_t addr, const QByteArray& bytes) {
+    if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+      if (!m_state->debug.savedInstBytes.contains(addr)) m_state->debug.savedInstBytes.insert(addr, m_state->debug.elfInspector->readVirtualMemory(addr, bytes.size()));
+      m_state->debug.elfInspector->writeVirtualMemory(addr, bytes);
     }
-    if (m_coordinator && (m_debugSessionActive || m_coordinator->processCount() > 0)) {
+    if (m_state->debug.coordinator && (m_state->debug.debugSessionActive || m_state->debug.coordinator->processCount() > 0)) {
       const int rk = activeSteppingRank();
-      m_patchedRanks.insert(rk);
-      m_coordinator->writeMemory(rk, addr, bytes);
+      m_state->debug.patchedRanks.insert(rk);
+      m_state->debug.coordinator->writeMemory(rk, addr, bytes);
     }
   });
-  connect(m_disassemblyView, &DisassemblyView::patchesReverted, this, [this]() {
-    for (auto it = m_savedInstBytes.cbegin(); it != m_savedInstBytes.cend(); ++it) {
+  connect(m_state->chrome.disassemblyView, &DisassemblyView::patchesReverted, this, [this]() {
+    for (auto it = m_state->debug.savedInstBytes.cbegin(); it != m_state->debug.savedInstBytes.cend(); ++it) {
       if (it.value().isEmpty()) continue;
-      if (m_elfInspector && m_elfInspector->isValid()) m_elfInspector->writeVirtualMemory(it.key(), it.value());
-      if (m_coordinator && (m_debugSessionActive || m_coordinator->processCount() > 0)) {
-        if (m_patchedRanks.isEmpty()) {
-          m_coordinator->writeMemory(activeSteppingRank(), it.key(), it.value());
+      if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) m_state->debug.elfInspector->writeVirtualMemory(it.key(), it.value());
+      if (m_state->debug.coordinator && (m_state->debug.debugSessionActive || m_state->debug.coordinator->processCount() > 0)) {
+        if (m_state->debug.patchedRanks.isEmpty()) {
+          m_state->debug.coordinator->writeMemory(activeSteppingRank(), it.key(), it.value());
         } else {
-          for (int rk : m_patchedRanks) m_coordinator->writeMemory(rk, it.key(), it.value());
+          for (int rk : m_state->debug.patchedRanks) m_state->debug.coordinator->writeMemory(rk, it.key(), it.value());
         }
       }
     }
-    m_savedInstBytes.clear();
-    m_patchedRanks.clear();
+    m_state->debug.savedInstBytes.clear();
+    m_state->debug.patchedRanks.clear();
   });
-  connect(m_disassemblyView, &DisassemblyView::documentationRequested, this, &MainWindow::lookupSymbolDocumentation);
-  connect(m_disassemblyView, &DisassemblyView::seekInMemoryViewRequested, this, [this](uint64_t addr) {
+  connect(m_state->chrome.disassemblyView, &DisassemblyView::documentationRequested, this, &MainWindow::lookupSymbolDocumentation);
+  connect(m_state->chrome.disassemblyView, &DisassemblyView::seekInMemoryViewRequested, this, [this](uint64_t addr) {
     selectBottomToolGroup(QStringLiteral("Debug"));
     if (MemView* mv = ensureMemView()) {
-      if (m_bottomTabs) m_bottomTabs->setCurrentWidget(mv);
+      if (m_state->chrome.bottomTabs) m_state->chrome.bottomTabs->setCurrentWidget(mv);
     }
     seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QLatin1Char('0')));
   });
-  connect(m_disassemblyView, &DisassemblyView::sendToCalculatorRequested, this,
+  connect(m_state->chrome.disassemblyView, &DisassemblyView::sendToCalculatorRequested, this,
           &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
-  m_disassemblyView->setProperty("gl_exec_wired", true);
-  connect(m_disassemblyView, &DisassemblyView::stepInstructionRequested, this, &MainWindow::stepInstructionWorkflow);
-  connect(m_disassemblyView, &DisassemblyView::nextInstructionRequested, this, &MainWindow::nextInstructionWorkflow);
-  connect(m_disassemblyView, &DisassemblyView::runToAddressRequested, this, &MainWindow::runToAddressWorkflow);
-  connect(m_disassemblyView, &DisassemblyView::jumpToAddressRequested, this,
+  m_state->chrome.disassemblyView->setProperty("gl_exec_wired", true);
+  connect(m_state->chrome.disassemblyView, &DisassemblyView::stepInstructionRequested, this, &MainWindow::stepInstructionWorkflow);
+  connect(m_state->chrome.disassemblyView, &DisassemblyView::nextInstructionRequested, this, &MainWindow::nextInstructionWorkflow);
+  connect(m_state->chrome.disassemblyView, &DisassemblyView::runToAddressRequested, this, &MainWindow::runToAddressWorkflow);
+  connect(m_state->chrome.disassemblyView, &DisassemblyView::jumpToAddressRequested, this,
           [this](uint64_t a) { jumpToAddressWorkflow(a); });
 
   if (masterHorizontalSplitter) {
-    const int phIdx = m_disassemblyPlaceholder ? masterHorizontalSplitter->indexOf(m_disassemblyPlaceholder) : -1;
+    const int phIdx = m_state->zen.disassemblyPlaceholder ? masterHorizontalSplitter->indexOf(m_state->zen.disassemblyPlaceholder) : -1;
     if (phIdx >= 0) {
-      QWidget* oldPh = masterHorizontalSplitter->replaceWidget(phIdx, m_disassemblyView);
+      QWidget* oldPh = masterHorizontalSplitter->replaceWidget(phIdx, m_state->chrome.disassemblyView);
       if (oldPh) oldPh->deleteLater();
-      m_disassemblyPlaceholder = nullptr;
+      m_state->zen.disassemblyPlaceholder = nullptr;
     } else {
-      masterHorizontalSplitter->addWidget(m_disassemblyView);
+      masterHorizontalSplitter->addWidget(m_state->chrome.disassemblyView);
     }
     masterHorizontalSplitter->setStretchFactor(0, 45);
     masterHorizontalSplitter->setStretchFactor(1, 55);
   }
-  if (m_editorTabManager) {
-    m_editorTabManager->installEventFilter(new LazySourceEditorVisibilitySync(m_editorTabManager, m_disassemblyView));
-    m_disassemblyView->setSourceEditorActive(!m_editorTabManager->isHidden());
+  if (m_state->chrome.editorTabManager) {
+    m_state->chrome.editorTabManager->installEventFilter(new LazySourceEditorVisibilitySync(m_state->chrome.editorTabManager, m_state->chrome.disassemblyView));
+    m_state->chrome.disassemblyView->setSourceEditorActive(!m_state->chrome.editorTabManager->isHidden());
   }
-  if (m_editorViewMode == EditorViewMode::SourceOnly && !m_disassemblySplitPinned) {
-    m_disassemblyView->setMinimumWidth(0);
-    m_disassemblyView->hide();
+  if (m_state->zen.editorViewMode == EditorViewMode::SourceOnly && !m_state->zen.disassemblySplitPinned) {
+    m_state->chrome.disassemblyView->setMinimumWidth(0);
+    m_state->chrome.disassemblyView->hide();
   }
-  m_disassemblyView->reloadStyle();
-  return m_disassemblyView;
+  m_state->chrome.disassemblyView->reloadStyle();
+  return m_state->chrome.disassemblyView;
 }
 
 }  // namespace gridlock::ui

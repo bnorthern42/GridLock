@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 #include "../../core/utils/BufferRecoveryJournal.hpp"
 
 #include <QAction>
@@ -116,13 +117,13 @@ void showPlainJaneTooltip(gridlock::PlainJaneTooltip* tooltip, const QPoint& glo
 
 /** @brief Dismisses any visible tooltip popover displayed by PlainJaneTooltip. */
 void MainWindow::hideHoverTooltipPopup() {
-    if (m_plainJaneTooltip) m_plainJaneTooltip->hideTooltip();
+    if (m_state->dialogs.plainJaneTooltip) m_state->dialogs.plainJaneTooltip->hideTooltip();
 }
 
-MpiNetworkLogWidget* MainWindow::networkLog() { return m_mpiDiagnosticsWidget ? m_mpiDiagnosticsWidget->networkLogWidget() : nullptr; }
-const MpiNetworkLogWidget* MainWindow::networkLog() const { return m_mpiDiagnosticsWidget ? m_mpiDiagnosticsWidget->networkLogWidget() : nullptr; }
-SourceCodeView* MainWindow::sourceCodeView() { return m_editorTabManager ? m_editorTabManager->currentSourceCodeView() : nullptr; }
-const SourceCodeView* MainWindow::sourceCodeView() const { return m_editorTabManager ? m_editorTabManager->currentSourceCodeView() : nullptr; }
+MpiNetworkLogWidget* MainWindow::networkLog() { return m_state->chrome.mpiDiagnosticsWidget ? m_state->chrome.mpiDiagnosticsWidget->networkLogWidget() : nullptr; }
+const MpiNetworkLogWidget* MainWindow::networkLog() const { return m_state->chrome.mpiDiagnosticsWidget ? m_state->chrome.mpiDiagnosticsWidget->networkLogWidget() : nullptr; }
+SourceCodeView* MainWindow::sourceCodeView() { return m_state->chrome.editorTabManager ? m_state->chrome.editorTabManager->currentSourceCodeView() : nullptr; }
+const SourceCodeView* MainWindow::sourceCodeView() const { return m_state->chrome.editorTabManager ? m_state->chrome.editorTabManager->currentSourceCodeView() : nullptr; }
 SourceCodeView* MainWindow::getSourceCodeView() { return sourceCodeView(); }
 const SourceCodeView* MainWindow::getSourceCodeView() const { return sourceCodeView(); }
 
@@ -130,13 +131,13 @@ const SourceCodeView* MainWindow::getSourceCodeView() const { return sourceCodeV
  * @brief Constructs the main application window and initializes docking architecture.
  * @param parent Optional parent widget context.
  */
-MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make_unique<MainWindowState>()) {
     gridlock::core::ThemeManager::instance().ensureIconSearchPath();
     if (!gridlock::core::ThemeManager::instance().currentStyleSheet().isEmpty()) {
-        m_constructedThemeSignature = currentThemeStyleSignature();
+        m_state->zen.constructedThemeSignature = currentThemeStyleSignature();
     }
     auto* slurmBackend = new gridlock::core::LocalSlurmBackend(this);
-    m_hpcBackend = slurmBackend;
+    m_state->debug.hpcBackend = slurmBackend;
     setupUi();
     setupMenu();
     setupDocks();
@@ -145,56 +146,56 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     registerViewMenuToolbarAndDockActions();
     setupStatusBar();
     setupPluginRestartBanner();
-    m_keyChordDispatcher = new KeyChordDispatcher(this, this);
+    m_state->chrome.keyChordDispatcher = new KeyChordDispatcher(this, this);
 
     connect(slurmBackend, &gridlock::core::LocalSlurmBackend::statusMessage, this,
             [this](const QString& msg, bool isErr) {
-                if (m_isShuttingDown || m_isClosing) return;
-                if (m_spackManager) m_spackManager->appendMessage(msg, isErr);
+                if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
+                if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(msg, isErr);
                 appendProgramOutput(-1, QStringLiteral("[Slurm] %1").arg(msg), isErr);
                 flushProgramOutputBatch();
             });
     connect(slurmBackend, &gridlock::core::LocalSlurmBackend::jobStateChanged, this,
             [this](int jobId, const QString& state) {
-                if (m_isShuttingDown || m_isClosing) return;
-                updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("SLURM JOB %1: %2").arg(jobId).arg(state));
+                if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
+                updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("SLURM JOB %1: %2").arg(jobId).arg(state));
                 updateDebugToolbarState();
             });
     connect(slurmBackend, &gridlock::core::LocalSlurmBackend::jobFailed, this,
             [this](int jobId, const QString&) {
-                if (m_isShuttingDown || m_isClosing) return;
-                updateStatusTelemetry(m_currentSeekOrPc,
+                if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
+                updateStatusTelemetry(m_state->debug.currentSeekOrPc,
                                       jobId > 0 ? QStringLiteral("SLURM FAILED (%1)").arg(jobId)
                                                 : QStringLiteral("SLURM ERROR"));
                 updateDebugToolbarState();
             });
     connect(slurmBackend, &gridlock::core::LocalSlurmBackend::attachTargetsReady, this,
             [this, slurmBackend](int jobId, const QList<RemoteTargetSpec>& targets, const QStringList& computeEndpoints) {
-                if (m_isShuttingDown || m_isClosing) return;
-                m_attachingSlurmJob = true;
+                if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
+                m_state->debug.attachingSlurmJob = true;
                 const bool attached = attachToRemoteTargets(targets);
-                m_attachingSlurmJob = false;
+                m_state->debug.attachingSlurmJob = false;
                 if (!attached) {
                     const QString err = QStringLiteral("Failed to attach GDB to Slurm job %1 endpoints (%2); cancelling allocation.")
                                             .arg(jobId)
                                             .arg(computeEndpoints.join(QStringLiteral(", ")));
-                    if (m_spackManager) m_spackManager->appendMessage(err, true);
+                    if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(err, true);
                     appendProgramOutput(-1, QStringLiteral("[Slurm] %1").arg(err), true);
                     flushProgramOutputBatch();
                     slurmBackend->cancelSlurmJob(jobId);
-                    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("SLURM ATTACH FAILED"));
+                    updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("SLURM ATTACH FAILED"));
                     updateDebugToolbarState();
                     return;
                 }
                 const int rankCount = targets.size();
                 for (int r = 0; r < rankCount && r < computeEndpoints.size(); ++r) {
-                    if (m_mpiDiagnosticsWidget) {
-                        m_mpiDiagnosticsWidget->updateLiveRankRow(
+                    if (m_state->chrome.mpiDiagnosticsWidget) {
+                        m_state->chrome.mpiDiagnosticsWidget->updateLiveRankRow(
                             r, 0, QStringLiteral("PAUSED"), QStringLiteral("slurm"),
                             computeEndpoints[r], QStringLiteral("0x00000000"), rankCount);
                     }
                 }
-                updateStatusTelemetry(m_currentSeekOrPc,
+                updateStatusTelemetry(m_state->debug.currentSeekOrPc,
                                       QStringLiteral("SLURM JOB %1 (%2 RANK%3)")
                                           .arg(jobId)
                                           .arg(rankCount)
@@ -203,22 +204,22 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
             });
 
     // Keep active file tracking synchronized whenever F12 Go-to-Definition switches editor tabs.
-    if (m_editorTabManager) {
-        connect(m_editorTabManager, &EditorTabManager::definitionJumpRequested, this,
+    if (m_state->chrome.editorTabManager) {
+        connect(m_state->chrome.editorTabManager, &EditorTabManager::definitionJumpRequested, this,
                 [this](const QString& filePath, int oneBasedLine, int) {
-                    m_currentFile = filePath;
+                    m_state->debug.currentFile = filePath;
                     if (networkLog()) {
                         networkLog()->appendText(QStringLiteral("Navigated to definition: %1:%2\n").arg(filePath).arg(oneBasedLine));
                     }
                 });
-        connect(m_editorTabManager, &EditorTabManager::callHierarchyRequested, this, [this](const QString& f, const QString& s, int l, int c) { if (auto* he = ensureHierarchyExplorerWidget()) he->showCallHierarchy(f, s, l, c); });
-        connect(m_editorTabManager, &EditorTabManager::typeHierarchyRequested, this, [this](const QString& f, const QString& s, int l, int c) { if (auto* he = ensureHierarchyExplorerWidget()) he->showTypeHierarchy(f, s, l, c); });
+        connect(m_state->chrome.editorTabManager, &EditorTabManager::callHierarchyRequested, this, [this](const QString& f, const QString& s, int l, int c) { if (auto* he = ensureHierarchyExplorerWidget()) he->showCallHierarchy(f, s, l, c); });
+        connect(m_state->chrome.editorTabManager, &EditorTabManager::typeHierarchyRequested, this, [this](const QString& f, const QString& s, int l, int c) { if (auto* he = ensureHierarchyExplorerWidget()) he->showTypeHierarchy(f, s, l, c); });
     }
 
     bindShortcutManagerHooks();
     qApp->installEventFilter(this);
 
-    m_plainJaneTooltip = new gridlock::PlainJaneTooltip(this);
+    m_state->dialogs.plainJaneTooltip = new gridlock::PlainJaneTooltip(this);
     populateDefaultShowcaseTargets();
     for (QComboBox* cb : findChildren<QComboBox*>()) {
         for (int i = 0; i < cb->count(); ++i) {
@@ -226,23 +227,23 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         }
     }
     loadBreakpointMetadataFromConfig();
-    if (m_editorTabManager) connect(m_editorTabManager, &EditorTabManager::rankBreakpointChanged, this, &MainWindow::onRankBreakpointChanged);
+    if (m_state->chrome.editorTabManager) connect(m_state->chrome.editorTabManager, &EditorTabManager::rankBreakpointChanged, this, &MainWindow::onRankBreakpointChanged);
 
     // Defer fallback tutorial source load past MainWindow::show() so the shell paints immediately;
     // skipped automatically if CLI flags or user actions open a file before the first tick.
     const QPointer<MainWindow> deferredSelf(this);
     QTimer::singleShot(0, this, [deferredSelf]() {
-        if (!deferredSelf || deferredSelf->m_isClosing || deferredSelf->m_isShuttingDown) return;
-        if (!deferredSelf->m_currentFile.isEmpty() ||
-            (deferredSelf->m_editorTabManager && deferredSelf->m_editorTabManager->count() > 0)) {
+        if (!deferredSelf || deferredSelf->m_state->debug.isClosing || deferredSelf->m_state->debug.isShuttingDown) return;
+        if (!deferredSelf->m_state->debug.currentFile.isEmpty() ||
+            (deferredSelf->m_state->chrome.editorTabManager && deferredSelf->m_state->chrome.editorTabManager->count() > 0)) {
             return;
         }
         const QString initialSource = resolveTutorialTarget(QStringLiteral("tutorial/inspection_demo.cpp"));
         if (QFileInfo::exists(initialSource)) {
             deferredSelf->loadSourceFile(initialSource);
-            if (!deferredSelf || deferredSelf->m_isClosing || deferredSelf->m_isShuttingDown) return;
+            if (!deferredSelf || deferredSelf->m_state->debug.isClosing || deferredSelf->m_state->debug.isShuttingDown) return;
             bindSourceViewGraphSignals(deferredSelf.data(), deferredSelf->sourceCodeView());
-            if (!deferredSelf->m_persistentBreakpoints.isEmpty() || !deferredSelf->m_breakpointRankMeta.isEmpty()) {
+            if (!deferredSelf->m_state->debug.persistentBreakpoints.isEmpty() || !deferredSelf->m_state->debug.breakpointRankMeta.isEmpty()) {
                 deferredSelf->loadBreakpointMetadataFromConfig();
             }
         }
@@ -255,16 +256,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     }
     setMenuBarWindowControlsVisible(cfg.showMenuBarWindowControls());
     cfg.registerMenuBarWindowControlsListener(this, [this](bool vis) { setMenuBarWindowControlsVisible(vis); });
-    if (m_submitSlurmJobAction) m_submitSlurmJobAction->setVisible(cfg.hpcSettings().enableSlurmMenu);
+    if (m_state->chrome.submitSlurmJobAction) m_state->chrome.submitSlurmJobAction->setVisible(cfg.hpcSettings().enableSlurmMenu);
     cfg.registerSlurmMenuVisibilityListener(this, [this](bool vis) {
-        if (m_submitSlurmJobAction) m_submitSlurmJobAction->setVisible(vis);
+        if (m_state->chrome.submitSlurmJobAction) m_state->chrome.submitSlurmJobAction->setVisible(vis);
     });
     applyPreferredScreenRouting(cfg.preferredMonitor(), cfg.openUnfocused());
     loadRemoteTargetDialogState();
     syncCoordinatorWithConfig();
     // Defer plugin discovery, symbol inspection, and dlopen() past MainWindow::show().
     QTimer::singleShot(0, this, [deferredSelf]() {
-        if (deferredSelf && !deferredSelf->m_isClosing && !deferredSelf->m_isShuttingDown) {
+        if (deferredSelf && !deferredSelf->m_state->debug.isClosing && !deferredSelf->m_state->debug.isShuttingDown) {
             deferredSelf->initializePluginSubsystem();
         }
     });
@@ -295,10 +296,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 const QByteArray rawState = settings.value(QStringLiteral("MainWindow/State_v9")).toByteArray();
                 hasRestoredStateV9 = gridlock::core::utils::BufferRecoveryJournal::isPlausibleQtStateBlob(rawState) &&
                                      restoreState(rawState);
-                m_disassemblySplitPinned = settings.value(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), false).toBool();
+                m_state->zen.disassemblySplitPinned = settings.value(QStringLiteral("MainWindow/DisassemblySplitPinned_v9"), false).toBool();
                 const int savedDisOri = settings.value(QStringLiteral("MainWindow/DisassemblySplitOrientation_v9"), 0).toInt();
-                if (savedDisOri == 1) m_disassemblySplitOrientationOverride = Qt::Horizontal;
-                else if (savedDisOri == 2) m_disassemblySplitOrientationOverride = Qt::Vertical;
+                if (savedDisOri == 1) m_state->zen.disassemblySplitOrientationOverride = Qt::Horizontal;
+                else if (savedDisOri == 2) m_state->zen.disassemblySplitOrientationOverride = Qt::Vertical;
                 if (hasRestoredStateV9) {
                     restoredBottomGroup = settings.value(QStringLiteral("MainWindow/BottomRailGroup_v9")).toString();
                     restoredBottomTabObj = settings.value(QStringLiteral("MainWindow/BottomActiveTab_v9")).toString();
@@ -338,7 +339,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                 if (gridlock::core::utils::BufferRecoveryJournal::isPlausibleQtStateBlob(st)) {
                     if (splitter->objectName() == QLatin1String("MasterHorizontalSplitter")) {
                         restoredMasterSplitterState = st;
-                        if (m_disassemblyPlaceholder) m_disassemblyPlaceholder->setVisible(true);
+                        if (m_state->zen.disassemblyPlaceholder) m_state->zen.disassemblyPlaceholder->setVisible(true);
                     }
                     splitter->restoreState(st);
                 }
@@ -358,20 +359,20 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         tabBar->setUsesScrollButtons(true); tabBar->setElideMode(Qt::ElideNone); tabBar->setExpanding(false);
     }
 
-    if (m_variablesDockWidget) connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
-    if (m_registerView) connect(m_registerView, &RegisterView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
-    if (m_memView) connect(m_memView, &MemView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
-    if (m_disassemblyView) connect(m_disassemblyView, &DisassemblyView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
-    if (m_editorTabManager) {
-        for (SourceCodeView* sv : m_editorTabManager->openViews()) connect(sv, &SourceCodeView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
-        connect(m_editorTabManager, &EditorTabManager::currentChanged, this, [this](int) {
+    if (m_state->chrome.variablesDockWidget) connect(m_state->chrome.variablesDockWidget, &gridlock::VariablesDockWidget::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
+    if (m_state->chrome.registerView) connect(m_state->chrome.registerView, &RegisterView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
+    if (m_state->chrome.memView) connect(m_state->chrome.memView, &MemView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
+    if (m_state->chrome.disassemblyView) connect(m_state->chrome.disassemblyView, &DisassemblyView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
+    if (m_state->chrome.editorTabManager) {
+        for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) connect(sv, &SourceCodeView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
+        connect(m_state->chrome.editorTabManager, &EditorTabManager::currentChanged, this, [this](int) {
             if (auto* sv = getSourceCodeView()) connect(sv, &SourceCodeView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
         });
     }
-    m_previewFixtureOnly = false;
-    if (m_serverRackView) m_serverRackView->setSessionIdle(m_rankCountSpin ? m_rankCountSpin->value() : 8);
+    m_state->debug.previewFixtureOnly = false;
+    if (m_state->chrome.serverRackView) m_state->chrome.serverRackView->setSessionIdle(m_state->chrome.rankCountSpin ? m_state->chrome.rankCountSpin->value() : 8);
     connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeChanged,
-            this, [this](const QString&) { if (!m_isShuttingDown && !m_isClosing) propagateThemeToAllWidgets(); });
+            this, [this](const QString&) { if (!m_state->debug.isShuttingDown && !m_state->debug.isClosing) propagateThemeToAllWidgets(); });
     if (gridlock::core::ThemeManager::instance().currentStyleSheet().isEmpty()) {
         gridlock::core::ThemeManager::instance().loadPersistedTheme();
     } else {
@@ -380,16 +381,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     if (!hasRestoredStateV9) {
         setWorkspacePerspective(WorkspacePerspective::Source);
     } else {
-        m_workspacePerspective =
+        m_state->zen.workspacePerspective =
             workspacePerspectiveFromString(restoredPerspective).value_or(WorkspacePerspective::Source);
-        const bool isBin = (m_workspacePerspective == WorkspacePerspective::Binary);
-        if (m_disassemblySplitPinned) syncDisassemblySplitLayout();
-        else if (m_workspacePerspective == WorkspacePerspective::Source) setEditorViewMode(EditorViewMode::SourceOnly);
+        const bool isBin = (m_state->zen.workspacePerspective == WorkspacePerspective::Binary);
+        if (m_state->zen.disassemblySplitPinned) syncDisassemblySplitLayout();
+        else if (m_state->zen.workspacePerspective == WorkspacePerspective::Source) setEditorViewMode(EditorViewMode::SourceOnly);
         else if (isBin) setEditorViewMode(EditorViewMode::BinaryHex);
         else if (auto* sp = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"))) {
             const QList<int> restoredSizes = sp->sizes();
             const bool showDis = (restoredSizes.value(1) > 0);
-            m_editorViewMode = showDis ? EditorViewMode::SplitSourceAsm : EditorViewMode::SourceOnly;
+            m_state->zen.editorViewMode = showDis ? EditorViewMode::SplitSourceAsm : EditorViewMode::SourceOnly;
             if (showDis) {
                 if (DisassemblyView* dv = ensureDisassemblyView()) {
                     dv->setVisible(true);
@@ -400,23 +401,23 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
                     else sp->setSizes(restoredSizes);
                 }
             } else {
-                if (m_disassemblyPlaceholder) m_disassemblyPlaceholder->hide();
-                if (m_disassemblyView) m_disassemblyView->setVisible(false);
+                if (m_state->zen.disassemblyPlaceholder) m_state->zen.disassemblyPlaceholder->hide();
+                if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->setVisible(false);
             }
         }
-        if (m_perspSourceBtn) m_perspSourceBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Source);
-        if (m_perspDebugBtn) m_perspDebugBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Debug);
-        if (m_perspBinaryBtn) m_perspBinaryBtn->setChecked(m_workspacePerspective == WorkspacePerspective::Binary);
+        if (m_state->chrome.perspSourceBtn) m_state->chrome.perspSourceBtn->setChecked(m_state->zen.workspacePerspective == WorkspacePerspective::Source);
+        if (m_state->chrome.perspDebugBtn) m_state->chrome.perspDebugBtn->setChecked(m_state->zen.workspacePerspective == WorkspacePerspective::Debug);
+        if (m_state->chrome.perspBinaryBtn) m_state->chrome.perspBinaryBtn->setChecked(m_state->zen.workspacePerspective == WorkspacePerspective::Binary);
         if (!restoredHiddenBottomTabs.isEmpty()) {
             for (const QString& obj : std::as_const(restoredHiddenBottomTabs)) {
-                if (!obj.isEmpty()) m_hiddenBottomTabs.insert(obj);
+                if (!obj.isEmpty()) m_state->zen.hiddenBottomTabs.insert(obj);
             }
-            if (m_bottomTabs) {
+            if (m_state->chrome.bottomTabs) {
                 bool anyEnabledTab = false;
-                for (int i = 0; i < m_bottomTabs->count(); ++i) {
-                    const QString obj = effectiveTabObjectName(m_bottomTabs->widget(i));
-                    if (m_hiddenBottomTabs.contains(obj)) {
-                        m_bottomTabs->setTabVisible(i, false);
+                for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
+                    const QString obj = effectiveTabObjectName(m_state->chrome.bottomTabs->widget(i));
+                    if (m_state->zen.hiddenBottomTabs.contains(obj)) {
+                        m_state->chrome.bottomTabs->setTabVisible(i, false);
                     } else if (!obj.isEmpty()) {
                         anyEnabledTab = true;
                     }
@@ -428,9 +429,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         }
         if (!restoredBottomGroup.isEmpty()) selectBottomToolGroup(restoredBottomGroup);
         syncBottomRailVisibility();
-        if (!restoredBottomTabObj.isEmpty() && !m_hiddenBottomTabs.contains(restoredBottomTabObj) && m_bottomTabs) {
-            for (int i = 0; i < m_bottomTabs->count(); ++i) {
-                if (QWidget* w = m_bottomTabs->widget(i); w && effectiveTabObjectName(w) == restoredBottomTabObj) {
+        if (!restoredBottomTabObj.isEmpty() && !m_state->zen.hiddenBottomTabs.contains(restoredBottomTabObj) && m_state->chrome.bottomTabs) {
+            for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
+                if (QWidget* w = m_state->chrome.bottomTabs->widget(i); w && effectiveTabObjectName(w) == restoredBottomTabObj) {
                     activateBottomTab(materializeBottomTabAt(i));
                     break;
                 }
@@ -442,16 +443,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         syncViewMenuCheckStates();
     }
     syncExecutionScopeUi();
-    if (m_variablesDockWidget) connect(m_variablesDockWidget, &gridlock::VariablesDockWidget::rankSelectionChanged, this, &MainWindow::setFocusedRank, Qt::UniqueConnection);
-    if (m_memView) connect(m_memView, &MemView::rankSelected, this, &MainWindow::setFocusedRank, Qt::UniqueConnection);
-    if (m_expressionEvaluatorWidget) {
-        disconnect(m_expressionEvaluatorWidget, &ExpressionEvaluatorWidget::evaluateRequested, this, nullptr);
-        connect(m_expressionEvaluatorWidget, &ExpressionEvaluatorWidget::evaluateRequested, this, &MainWindow::evaluateExpressionFromWidget);
+    if (m_state->chrome.variablesDockWidget) connect(m_state->chrome.variablesDockWidget, &gridlock::VariablesDockWidget::rankSelectionChanged, this, &MainWindow::setFocusedRank, Qt::UniqueConnection);
+    if (m_state->chrome.memView) connect(m_state->chrome.memView, &MemView::rankSelected, this, &MainWindow::setFocusedRank, Qt::UniqueConnection);
+    if (m_state->chrome.expressionEvaluatorWidget) {
+        disconnect(m_state->chrome.expressionEvaluatorWidget, &ExpressionEvaluatorWidget::evaluateRequested, this, nullptr);
+        connect(m_state->chrome.expressionEvaluatorWidget, &ExpressionEvaluatorWidget::evaluateRequested, this, &MainWindow::evaluateExpressionFromWidget);
     }
     refreshStatusBarMemoryTelemetry();
-    m_telemetryTimer = new QTimer(this);
-    connect(m_telemetryTimer, &QTimer::timeout, this, &MainWindow::refreshStatusBarMemoryTelemetry);
-    m_telemetryTimer->start(1500);
+    m_state->chrome.telemetryTimer = new QTimer(this);
+    connect(m_state->chrome.telemetryTimer, &QTimer::timeout, this, &MainWindow::refreshStatusBarMemoryTelemetry);
+    m_state->chrome.telemetryTimer->start(1500);
     setupSessionAutoSaveTimer();
     setProperty("gl_ctor_done", true);
     if (hasRestoredStateV9) {
@@ -460,25 +461,25 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 }
 
 int MainWindow::configuredRankCount() const {
-    return m_rankCountSpin ? m_rankCountSpin->value() : 4;
+    return m_state->chrome.rankCountSpin ? m_state->chrome.rankCountSpin->value() : 4;
 }
 
 void MainWindow::setMenuBarWindowControlsVisible(bool visible) {
-    m_menuBarWindowControlsVisible = visible;
-    if (QMenuBar* mb = menuBar(); mb && m_windowControlsWidget) {
+    m_state->chrome.menuBarWindowControlsVisible = visible;
+    if (QMenuBar* mb = menuBar(); mb && m_state->chrome.windowControlsWidget) {
         if (visible) {
             refreshToolbarIcons();
-            if (mb->cornerWidget(Qt::TopRightCorner) != m_windowControlsWidget) {
-                mb->setCornerWidget(m_windowControlsWidget, Qt::TopRightCorner);
+            if (mb->cornerWidget(Qt::TopRightCorner) != m_state->chrome.windowControlsWidget) {
+                mb->setCornerWidget(m_state->chrome.windowControlsWidget, Qt::TopRightCorner);
             }
-            m_windowControlsWidget->setVisible(true);
+            m_state->chrome.windowControlsWidget->setVisible(true);
             mb->updateGeometry();
         } else {
-            if (mb->cornerWidget(Qt::TopRightCorner) == m_windowControlsWidget) {
+            if (mb->cornerWidget(Qt::TopRightCorner) == m_state->chrome.windowControlsWidget) {
                 mb->setCornerWidget(nullptr, Qt::TopRightCorner);
             }
-            m_windowControlsWidget->setParent(this);
-            m_windowControlsWidget->setVisible(false);
+            m_state->chrome.windowControlsWidget->setParent(this);
+            m_state->chrome.windowControlsWidget->setVisible(false);
             mb->updateGeometry();
         }
     }
@@ -498,35 +499,34 @@ void MainWindow::setupMenu() {
     public:
         MenuBarDragFilter(MainWindow* mw, QMenuBar* mb) : QObject(mb), m_mw(mw), m_mb(mb) {}
         bool eventFilter(QObject*, QEvent* ev) override {
-            if (!m_mw || !m_mb || !m_mw->areMenuBarWindowControlsVisible()) return false;
-            if (ev->type() == QEvent::MouseButtonPress || ev->type() == QEvent::MouseButtonDblClick) {
-                auto* me = static_cast<QMouseEvent*>(ev);
-                if (me->button() == Qt::LeftButton && !m_mb->actionAt(me->position().toPoint())) {
-                    if (ev->type() == QEvent::MouseButtonDblClick) m_mw->isMaximized() ? m_mw->showNormal() : m_mw->showMaximized();
-                    else if (QWindow* win = m_mw->windowHandle()) win->startSystemMove();
-                    return true;
-                }
+            if (!ev || (ev->type() != QEvent::MouseButtonPress && ev->type() != QEvent::MouseButtonDblClick)) return false;
+            if (!m_mw || !m_mb || m_mw->isShuttingDown() || !m_mw->areMenuBarWindowControlsVisible()) return false;
+            auto* me = static_cast<QMouseEvent*>(ev);
+            if (me->button() == Qt::LeftButton && !m_mb->actionAt(me->position().toPoint())) {
+                if (ev->type() == QEvent::MouseButtonDblClick) m_mw->isMaximized() ? m_mw->showNormal() : m_mw->showMaximized();
+                else if (QWindow* win = m_mw->windowHandle()) win->startSystemMove();
+                return true;
             }
             return false;
         }
     private:
-        MainWindow* m_mw = nullptr; QMenuBar* m_mb = nullptr;
+        QPointer<MainWindow> m_mw; QPointer<QMenuBar> m_mb;
     };
     menuBar->installEventFilter(new MenuBarDragFilter(this, menuBar));
-    m_windowControlsWidget = new QWidget(this); m_windowControlsWidget->setObjectName(QStringLiteral("windowControlsWidget"));
-    auto* wcLay = new QHBoxLayout(m_windowControlsWidget); wcLay->setContentsMargins(4, 0, 2, 0); wcLay->setSpacing(2);
+    m_state->chrome.windowControlsWidget = new QWidget(this); m_state->chrome.windowControlsWidget->setObjectName(QStringLiteral("windowControlsWidget"));
+    auto* wcLay = new QHBoxLayout(m_state->chrome.windowControlsWidget); wcLay->setContentsMargins(4, 0, 2, 0); wcLay->setSpacing(2);
     auto mkWinBtn = [&](const QString& objName, const QString& tip) {
-        auto* btn = new QToolButton(m_windowControlsWidget); btn->setObjectName(objName); btn->setToolTip(tip);
+        auto* btn = new QToolButton(m_state->chrome.windowControlsWidget); btn->setObjectName(objName); btn->setToolTip(tip);
         btn->setAutoRaise(true); btn->setFixedSize(28, 22); btn->setCursor(Qt::PointingHandCursor);
         wcLay->addWidget(btn); return btn;
     };
-    m_windowMinimizeBtn = mkWinBtn(QStringLiteral("windowMinimizeBtn"), tr("Minimize"));
-    m_windowMaximizeBtn = mkWinBtn(QStringLiteral("windowMaximizeBtn"), tr("Maximize"));
-    m_windowCloseBtn = mkWinBtn(QStringLiteral("windowCloseBtn"), tr("Close"));
-    m_windowControlsWidget->setVisible(false);
-    connect(m_windowMinimizeBtn, &QToolButton::clicked, this, &QWidget::showMinimized);
-    connect(m_windowMaximizeBtn, &QToolButton::clicked, this, [this]() { isMaximized() ? showNormal() : showMaximized(); refreshToolbarIcons(); });
-    connect(m_windowCloseBtn, &QToolButton::clicked, this, &QWidget::close);
+    m_state->chrome.windowMinimizeBtn = mkWinBtn(QStringLiteral("windowMinimizeBtn"), tr("Minimize"));
+    m_state->chrome.windowMaximizeBtn = mkWinBtn(QStringLiteral("windowMaximizeBtn"), tr("Maximize"));
+    m_state->chrome.windowCloseBtn = mkWinBtn(QStringLiteral("windowCloseBtn"), tr("Close"));
+    m_state->chrome.windowControlsWidget->setVisible(false);
+    connect(m_state->chrome.windowMinimizeBtn, &QToolButton::clicked, this, &QWidget::showMinimized);
+    connect(m_state->chrome.windowMaximizeBtn, &QToolButton::clicked, this, [this]() { isMaximized() ? showNormal() : showMaximized(); refreshToolbarIcons(); });
+    connect(m_state->chrome.windowCloseBtn, &QToolButton::clicked, this, &QWidget::close);
     refreshToolbarIcons();
 
     // Construct File menu with workspace, project wizard, and session triggers.
@@ -544,7 +544,7 @@ void MainWindow::setupMenu() {
     QAction* openProjAction = fileMenu->addAction(tr("&Open Workspace..."));
     openProjAction->setObjectName(QStringLiteral("file.open_workspace"));
     connect(openProjAction, &QAction::triggered, this, [this]() {
-        const QString dir = FileDialogHelper::getExistingDirectory(this, QStringLiteral("Open Workspace"), m_activeWorkspaceDir);
+        const QString dir = FileDialogHelper::getExistingDirectory(this, QStringLiteral("Open Workspace"), m_state->debug.activeWorkspaceDir);
         if (!dir.isEmpty()) switchWorkspaceDirectory(dir);
     });
 
@@ -572,8 +572,8 @@ void MainWindow::setupMenu() {
     connect(saveAction, &QAction::triggered, this, [this]() {
         if (auto* v = getSourceCodeView()) {
 #ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
-            if (v->property("isPlaygroundTab").toBool() && m_editorTabManager) {
-                (void)m_editorTabManager->savePlaygroundBuffer(v, false);
+            if (v->property("isPlaygroundTab").toBool() && m_state->chrome.editorTabManager) {
+                (void)m_state->chrome.editorTabManager->savePlaygroundBuffer(v, false);
                 return;
             }
 #endif
@@ -584,14 +584,14 @@ void MainWindow::setupMenu() {
     QAction* saveAllAction = fileMenu->addAction(tr("Save &All"));
     saveAllAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
     connect(saveAllAction, &QAction::triggered, this, [this]() {
-        if (m_editorTabManager) m_editorTabManager->saveAllModifiedTabs();
+        if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->saveAllModifiedTabs();
     });
 
     QAction* switchHdrAct = fileMenu->addAction(tr("Switch &Header / Source"));
     switchHdrAct->setObjectName(QStringLiteral("file.switch_header_source"));
     switchHdrAct->setShortcuts({QKeySequence(Qt::ALT | Qt::Key_O), QKeySequence(Qt::Key_F4)});
     connect(switchHdrAct, &QAction::triggered, this, [this]() {
-        if (m_editorTabManager) m_editorTabManager->switchHeaderSource();
+        if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->switchHeaderSource();
     });
     fileMenu->addSeparator();
 
@@ -600,11 +600,11 @@ void MainWindow::setupMenu() {
     QAction* saveSessionAction = fileMenu->addAction(tr("Save Session &As...")); connect(saveSessionAction, &QAction::triggered, this, &MainWindow::saveSessionAs);
     QAction* loadSessionAction = fileMenu->addAction(tr("&Load Session...")); connect(loadSessionAction, &QAction::triggered, this, &MainWindow::loadSession);
 
-    m_recentSessionsMenu = fileMenu->addMenu(tr("&Recent Sessions")); m_recentSessionsMenu->setObjectName(QStringLiteral("menuRecentSessions"));
-    connect(m_recentSessionsMenu, &QMenu::aboutToShow, this, &MainWindow::rebuildRecentSessionsMenu);
+    m_state->chrome.recentSessionsMenu = fileMenu->addMenu(tr("&Recent Sessions")); m_state->chrome.recentSessionsMenu->setObjectName(QStringLiteral("menuRecentSessions"));
+    connect(m_state->chrome.recentSessionsMenu, &QMenu::aboutToShow, this, &MainWindow::rebuildRecentSessionsMenu);
     rebuildRecentSessionsMenu();
-    m_sessionSnapshotsMenu = fileMenu->addMenu(tr("Session Sna&pshots")); m_sessionSnapshotsMenu->setObjectName(QStringLiteral("menuSessionSnapshots"));
-    connect(m_sessionSnapshotsMenu, &QMenu::aboutToShow, this, &MainWindow::rebuildSessionSnapshotsMenu);
+    m_state->chrome.sessionSnapshotsMenu = fileMenu->addMenu(tr("Session Sna&pshots")); m_state->chrome.sessionSnapshotsMenu->setObjectName(QStringLiteral("menuSessionSnapshots"));
+    connect(m_state->chrome.sessionSnapshotsMenu, &QMenu::aboutToShow, this, &MainWindow::rebuildSessionSnapshotsMenu);
     fileMenu->addSeparator();
 
     QAction* projSetAction = fileMenu->addAction(tr("Project Se&ttings..."));
@@ -612,7 +612,7 @@ void MainWindow::setupMenu() {
         ProjectSettingsDialog dlg(this);
         if (dlg.exec() == QDialog::Accepted) {
             syncCoordinatorWithConfig();
-            if (m_terminalDock) m_terminalDock->setWorkingDirectory(QString::fromStdString(gridlock::core::ConfigManager::instance().projectSettings().workingDirectory));
+            if (m_state->chrome.terminalDock) m_state->chrome.terminalDock->setWorkingDirectory(QString::fromStdString(gridlock::core::ConfigManager::instance().projectSettings().workingDirectory));
         }
     });
     fileMenu->addSeparator();
@@ -662,9 +662,9 @@ void MainWindow::setupMenu() {
 
     setupRefactorMenu(menuBar);
 
-    m_viewMenu = menuBar->addMenu(tr("&View"));
-    m_viewMenu->setObjectName(QStringLiteral("menuView"));
-    QAction* cmdPaletteAction = m_viewMenu->addAction(tr("&Command Palette..."));
+    m_state->chrome.viewMenu = menuBar->addMenu(tr("&View"));
+    m_state->chrome.viewMenu->setObjectName(QStringLiteral("menuView"));
+    QAction* cmdPaletteAction = m_state->chrome.viewMenu->addAction(tr("&Command Palette..."));
     cmdPaletteAction->setObjectName(QStringLiteral("actionCommandPalette"));
     cmdPaletteAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_P));
     connect(cmdPaletteAction, &QAction::triggered, this, [this]() { openCommandPalette(QStringLiteral(">")); });
@@ -727,10 +727,10 @@ void MainWindow::setupMenu() {
     cleanShmAction->setObjectName(QStringLiteral("actionCleanHpcShmRemnants"));
     connect(cleanShmAction, &QAction::triggered, this, [this]() { (void)cleanHpcFabricRemnants(); });
 
-    m_toggleMcpServerAction = toolsMenu->addAction(tr("Enable Localhost &MCP Server (127.0.0.1 SSE)"));
-    m_toggleMcpServerAction->setObjectName(QStringLiteral("actionToggleMcpSseServer"));
-    m_toggleMcpServerAction->setCheckable(true);
-    connect(m_toggleMcpServerAction, &QAction::toggled, this, &MainWindow::toggleMcpSseServer);
+    m_state->chrome.toggleMcpServerAction = toolsMenu->addAction(tr("Enable Localhost &MCP Server (127.0.0.1 SSE)"));
+    m_state->chrome.toggleMcpServerAction->setObjectName(QStringLiteral("actionToggleMcpSseServer"));
+    m_state->chrome.toggleMcpServerAction->setCheckable(true);
+    connect(m_state->chrome.toggleMcpServerAction, &QAction::toggled, this, &MainWindow::toggleMcpSseServer);
 
     QAction* uiShowcaseAct = toolsMenu->addAction(tr("UI Control Showcase"));
     uiShowcaseAct->setObjectName(QStringLiteral("ui.control_showcase"));
@@ -761,9 +761,9 @@ void MainWindow::setupMenu() {
 #endif
 
     toolsMenu->addSeparator();
-    m_toolsPluginsMenu = toolsMenu->addMenu(tr("Plugins"));
-    m_toolsPluginsMenu->setObjectName(QStringLiteral("menuToolsPlugins"));
-    connect(m_toolsPluginsMenu, &QMenu::aboutToShow, this, [this]() {
+    m_state->chrome.toolsPluginsMenu = toolsMenu->addMenu(tr("Plugins"));
+    m_state->chrome.toolsPluginsMenu->setObjectName(QStringLiteral("menuToolsPlugins"));
+    connect(m_state->chrome.toolsPluginsMenu, &QMenu::aboutToShow, this, [this]() {
         initializePluginSubsystem();
         rebuildToolsPluginsMenu();
     });
@@ -799,22 +799,22 @@ void MainWindow::configurePerfHud(bool cliPerfHudFlag, const QString& perfLogPat
                                   bool capturePerfHudOverride) {
     if (!PerfHudOverlay::shouldEnableOverlay(cliPerfHudFlag, screenshotModeActive,
                                              capturePerfHudOverride)) {
-        if (m_perfHud) {
-            m_perfHud->hide();
-            m_perfHud->deleteLater();
-            m_perfHud = nullptr;
+        if (m_state->chrome.perfHud) {
+            m_state->chrome.perfHud->hide();
+            m_state->chrome.perfHud->deleteLater();
+            m_state->chrome.perfHud = nullptr;
         }
         return;
     }
-    if (!m_perfHud) {
-        m_perfHud = new PerfHudOverlay(this);
+    if (!m_state->chrome.perfHud) {
+        m_state->chrome.perfHud = new PerfHudOverlay(this);
     }
     if (!perfLogPath.isEmpty()) {
-        m_perfHud->setPerfLogPath(perfLogPath);
+        m_state->chrome.perfHud->setPerfLogPath(perfLogPath);
     }
-    m_perfHud->repositionInParent();
-    m_perfHud->show();
-    m_perfHud->raise();
+    m_state->chrome.perfHud->repositionInParent();
+    m_state->chrome.perfHud->show();
+    m_state->chrome.perfHud->raise();
 }
 
 }  // namespace gridlock::ui

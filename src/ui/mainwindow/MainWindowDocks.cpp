@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include "../../core/managers/ThemeManager.hpp"
 #include "../EditorTabManager.hpp"
@@ -32,15 +33,15 @@ namespace gridlock::ui {
  * @brief Registers `CallStackDockWidget` (`CallStackDock` / `"Call Stack"`) in the lower-right tabbed dock group.
  */
 void MainWindow::setupCallStackDock() {
-  if (m_callStackDockWidget) return;
+  if (m_state->chrome.callStackDockWidget) return;
   // Instantiate CallStackDockWidget and wrap it in a custom-titled right-area QDockWidget.
-  m_callStackDockWidget = new CallStackDockWidget(this);
+  m_state->chrome.callStackDockWidget = new CallStackDockWidget(this);
   auto* callStackDock = new QDockWidget(QStringLiteral("Call Stack"), this);
   callStackDock->setObjectName(QStringLiteral("CallStackDock"));
-  callStackDock->setWidget(m_callStackDockWidget);
+  callStackDock->setWidget(m_state->chrome.callStackDockWidget);
   callStackDock->installEventFilter(this);
   setupDockTitleBar(callStackDock, QStringLiteral("CALL STACK"));
-  m_dockHomeSlots[callStackDock] = {nullptr, -1, Qt::RightDockWidgetArea};
+  m_state->zen.dockHomeSlots[callStackDock] = {nullptr, -1, Qt::RightDockWidgetArea};
 
   // Build the 2-zone right-sidebar stack before setCentralWidget() so MainWindow polish timing stays intact:
   // Upper (Variables | Registers | Watch | Symbols | hidden PluginReportDock) over Lower (Call Stack | Server Rack).
@@ -240,7 +241,7 @@ bool MainWindow::isDockFloating(const QDockWidget* dock) const {
 void MainWindow::toggleDockFloating(QDockWidget* dock) {
   if (!dock) return;
   if (isDockFloating(dock)) { redockWidget(dock); return; }
-  if (!m_dockHomeSlots.contains(dock)) {
+  if (!m_state->zen.dockHomeSlots.contains(dock)) {
     DockHomeSlot slot;
     if (auto* spl = qobject_cast<QSplitter*>(dock->parentWidget())) {
       slot.splitter = spl; slot.splitterIndex = spl->indexOf(dock);
@@ -248,7 +249,7 @@ void MainWindow::toggleDockFloating(QDockWidget* dock) {
       slot.splitter = nullptr; slot.area = dockWidgetArea(dock);
       if (slot.area == Qt::NoDockWidgetArea) slot.area = Qt::RightDockWidgetArea;
     }
-    m_dockHomeSlots.insert(dock, slot);
+    m_state->zen.dockHomeSlots.insert(dock, slot);
   }
   dock->setFloating(false);
   dock->setParent(this, Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
@@ -272,8 +273,8 @@ void MainWindow::toggleDockFloating(QDockWidget* dock) {
 void MainWindow::redockWidget(QDockWidget* dock) {
   if (!dock) return;
   if (dock->objectName() == QLatin1String("ExecutionControlDock")) dock->setMinimumSize(320, 260);
-  if (m_dockHomeSlots.contains(dock)) {
-    const auto slot = m_dockHomeSlots.value(dock);
+  if (m_state->zen.dockHomeSlots.contains(dock)) {
+    const auto slot = m_state->zen.dockHomeSlots.value(dock);
     dock->setWindowFlags(Qt::Widget);
     if (slot.splitter) {
       slot.splitter->insertWidget(std::clamp(slot.splitterIndex, 0, slot.splitter->count()), dock);
@@ -361,8 +362,8 @@ void MainWindow::redockWidget(QDockWidget* dock) {
 
 /** @brief Calculates the global screen rectangle of a dock widget's home drop zone. */
 QRect MainWindow::dockHomeGlobalRect(const QDockWidget* dock) const {
-  if (m_dockHomeSlots.contains(const_cast<QDockWidget*>(dock))) {
-    const auto& slot = m_dockHomeSlots[const_cast<QDockWidget*>(dock)];
+  if (m_state->zen.dockHomeSlots.contains(const_cast<QDockWidget*>(dock))) {
+    const auto& slot = m_state->zen.dockHomeSlots[const_cast<QDockWidget*>(dock)];
     if (slot.splitter && slot.splitter->isVisible()) return QRect(slot.splitter->mapToGlobal(QPoint(0, 0)), slot.splitter->size());
     if (slot.area == Qt::LeftDockWidgetArea) return QRect(mapToGlobal(QPoint(0, 0)), QSize(280, height()));
     if (slot.area == Qt::RightDockWidgetArea) return QRect(mapToGlobal(QPoint(width() - 280, 0)), QSize(280, height()));
@@ -392,23 +393,23 @@ bool MainWindow::handleDockDragRelease(QDockWidget* dock, const QPoint& globalRe
  * @brief Restores all floating or detached panels back into their home workstation slots.
  */
 void MainWindow::redockAllFloatingPanels() {
-  for (auto* dock : m_dockHomeSlots.keys()) {
+  for (auto* dock : m_state->zen.dockHomeSlots.keys()) {
     if (dock && !dock->isHidden() && isDockFloating(dock)) redockWidget(dock);
   }
   for (auto* dock : findChildren<QDockWidget*>()) {
     if (dock && !dock->isHidden() && isDockFloating(dock)) redockWidget(dock);
   }
-  if (m_gitPaneLayoutController) m_gitPaneLayoutController->redockAllFloatingPanes();
+  if (m_state->chrome.gitPaneLayoutController) m_state->chrome.gitPaneLayoutController->redockAllFloatingPanes();
 }
 
 void MainWindow::resetDefaultWindowLayout() {
-  m_hiddenBottomTabs.clear();
+  m_state->zen.hiddenBottomTabs.clear();
   redockAllFloatingPanels();
-  if (m_projectExplorerWidget) {
-    removeDockWidget(m_projectExplorerWidget);
-    addDockWidget(Qt::LeftDockWidgetArea, m_projectExplorerWidget);
-    m_projectExplorerWidget->setVisible(true);
-    resizeDocks({m_projectExplorerWidget}, {230}, Qt::Horizontal);
+  if (m_state->chrome.projectExplorerWidget) {
+    removeDockWidget(m_state->chrome.projectExplorerWidget);
+    addDockWidget(Qt::LeftDockWidgetArea, m_state->chrome.projectExplorerWidget);
+    m_state->chrome.projectExplorerWidget->setVisible(true);
+    resizeDocks({m_state->chrome.projectExplorerWidget}, {230}, Qt::Horizontal);
   }
   ensureTwoZoneRightDocks(true);
   auto* varsDock = findChild<QDockWidget*>(QStringLiteral("VariablesDock"));
@@ -417,7 +418,7 @@ void MainWindow::resetDefaultWindowLayout() {
   auto* symbolsDock = findChild<QDockWidget*>(QStringLiteral("SymbolsDock"));
   auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
   auto* bpDock = findChild<QDockWidget*>(QStringLiteral("BreakpointsDock"));
-  const bool hideIdleRight = (m_workspacePerspective == WorkspacePerspective::Source && !m_debugSessionActive);
+  const bool hideIdleRight = (m_state->zen.workspacePerspective == WorkspacePerspective::Source && !m_state->debug.debugSessionActive);
   for (QDockWidget* d : {varsDock, regsDock, watchDock, symbolsDock, cstackDock, bpDock}) {
     if (d && !isDockFloating(d)) d->setVisible(!hideIdleRight);
   }
@@ -428,13 +429,13 @@ void MainWindow::resetDefaultWindowLayout() {
     const int totalH = (std::max)(mainVertSplitter->height(), 860);
     const int bottomH = (std::max)(220, (std::min)(260, totalH * 30 / 100));
     mainVertSplitter->setSizes({(std::max)(300, totalH - bottomH), bottomH});
-    m_bottomConsoleMaximized = false;
+    m_state->zen.bottomConsoleMaximized = false;
   }
   if (auto* masterSplitter = findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"))) {
     masterSplitter->setOrientation(Qt::Horizontal);
     const int totalW = (std::max)(masterSplitter->width(), 900);
-    const bool disVis = m_disassemblyView && !m_disassemblyView->isHidden();
-    const bool edVis = m_editorTabManager && !m_editorTabManager->isHidden();
+    const bool disVis = m_state->chrome.disassemblyView && !m_state->chrome.disassemblyView->isHidden();
+    const bool edVis = m_state->chrome.editorTabManager && !m_state->chrome.editorTabManager->isHidden();
     if (edVis && disVis) {
       const int leftW = (std::max)(140, totalW / 2);
       masterSplitter->setSizes({leftW, (std::max)(140, totalW - leftW)});
@@ -452,8 +453,8 @@ void MainWindow::resetDefaultWindowLayout() {
     }
     if (cstackDock && !isDockFloating(cstackDock)) cstackDock->raise();
   }
-  if (m_projectExplorerWidget && !isDockFloating(m_projectExplorerWidget)) {
-    resizeDocks({m_projectExplorerWidget}, {230}, Qt::Horizontal);
+  if (m_state->chrome.projectExplorerWidget && !isDockFloating(m_state->chrome.projectExplorerWidget)) {
+    resizeDocks({m_state->chrome.projectExplorerWidget}, {230}, Qt::Horizontal);
   }
   selectBottomToolGroup(QStringLiteral("Debug"));
   syncBottomRailVisibility();
@@ -486,33 +487,33 @@ bool MainWindow::handleDockHeaderEvent(QObject* watched, QEvent* event) {
   if (event->type() == QEvent::MouseButtonPress) {
     auto* me = static_cast<QMouseEvent*>(event);
     if (me->button() == Qt::LeftButton) {
-      m_draggingDock = dock; m_dragOffset = me->globalPosition().toPoint() - dock->pos();
+      m_state->zen.draggingDock = dock; m_state->zen.dragOffset = me->globalPosition().toPoint() - dock->pos();
       event->accept(); return true;
     }
   } else if (event->type() == QEvent::MouseMove) {
     auto* me = static_cast<QMouseEvent*>(event);
-    if ((me->buttons() & Qt::LeftButton) && m_draggingDock == dock) {
+    if ((me->buttons() & Qt::LeftButton) && m_state->zen.draggingDock == dock) {
       // If the user drags a docked panel header by > 10px, automatically pop it out so it can be dragged.
       if (!isDockFloating(dock) &&
-          (me->globalPosition().toPoint() - (dock->pos() + m_dragOffset)).manhattanLength() > 10) {
-        toggleDockFloating(dock); m_dragOffset = QPoint(dock->width() / 2, 12);
+          (me->globalPosition().toPoint() - (dock->pos() + m_state->zen.dragOffset)).manhattanLength() > 10) {
+        toggleDockFloating(dock); m_state->zen.dragOffset = QPoint(dock->width() / 2, 12);
       }
       if (isDockFloating(dock)) {
         // On Wayland, delegate interactive top-level window movement to the compositor via startSystemMove().
         if (QGuiApplication::platformName().contains(QStringLiteral("wayland"), Qt::CaseInsensitive)) {
           if (QWindow* win = dock->windowHandle(); win && win->startSystemMove()) {
-            m_draggingDock = nullptr; event->accept(); return true;
+            m_state->zen.draggingDock = nullptr; event->accept(); return true;
           }
         }
-        dock->move(me->globalPosition().toPoint() - m_dragOffset);
+        dock->move(me->globalPosition().toPoint() - m_state->zen.dragOffset);
         event->accept(); return true;
       }
     }
   } else if (event->type() == QEvent::MouseButtonRelease) {
     auto* me = static_cast<QMouseEvent*>(event);
     // Release mouse: check if dropped in home dock zone and redock if so.
-    if (me->button() == Qt::LeftButton && m_draggingDock == dock) {
-      m_draggingDock = nullptr;
+    if (me->button() == Qt::LeftButton && m_state->zen.draggingDock == dock) {
+      m_state->zen.draggingDock = nullptr;
       if (isDockFloating(dock)) handleDockDragRelease(dock, me->globalPosition().toPoint());
       event->accept(); return true;
     }

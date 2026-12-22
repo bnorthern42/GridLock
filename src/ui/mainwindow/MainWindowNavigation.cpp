@@ -8,6 +8,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "MainWindowState.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -121,30 +122,30 @@ bool MainWindow::captureWorkspaceSnapshot(const QString& outputPath) {
                 }
             }
         }
-        if (m_editorTabManager) {
-            m_editorTabManager->clearAllTabs();
-            if (auto* sv = m_editorTabManager->openFile(cPath)) {
+        if (m_state->chrome.editorTabManager) {
+            m_state->chrome.editorTabManager->clearAllTabs();
+            if (auto* sv = m_state->chrome.editorTabManager->openFile(cPath)) {
                 if (!sv->hasBreakpoint(11)) sv->toggleBreakpoint(11);
                 sv->highlightExecutionLine(11);
                 sv->setCursorPosition(11, 0);
             }
         }
-        if (m_disassemblyView && !disasmOut.isEmpty()) {
-            m_disassemblyView->setDecompilerPaneVisible(false, DisassemblyView::DecompilerModePolicy::ApplyDefaultMode);
-            m_disassemblyView->setGraphMode(false);
-            m_disassemblyView->updateDisassembly(disasmOut.trimmed());
+        if (m_state->chrome.disassemblyView && !disasmOut.isEmpty()) {
+            m_state->chrome.disassemblyView->setDecompilerPaneVisible(false, DisassemblyView::DecompilerModePolicy::ApplyDefaultMode);
+            m_state->chrome.disassemblyView->setGraphMode(false);
+            m_state->chrome.disassemblyView->updateDisassembly(disasmOut.trimmed());
             if (activePc != 0) {
-                m_disassemblyView->setRankAddresses({{0, activePc}});
-                m_disassemblyView->seekToAddress(activePc);
+                m_state->chrome.disassemblyView->setRankAddresses({{0, activePc}});
+                m_state->chrome.disassemblyView->seekToAddress(activePc);
             }
         }
-        if (m_registerView) {
+        if (m_state->chrome.registerView) {
             if (auto* regDock = findChild<QDockWidget*>(QStringLiteral("RegistersDock"))) {
                 regDock->show();
                 regDock->raise();
             }
-            m_registerView->setPreferredArchitecture(gridlock::core::hpc::CpuArch::AArch64);
-            m_registerView->updateRegisters(QHash<QString, QString>{
+            m_state->chrome.registerView->setPreferredArchitecture(gridlock::core::hpc::CpuArch::AArch64);
+            m_state->chrome.registerView->updateRegisters(QHash<QString, QString>{
                 {QStringLiteral("x0"), QStringLiteral("0x0000fffff3c04010")},
                 {QStringLiteral("x1"), QStringLiteral("0x0000fffff3c04210")},
                 {QStringLiteral("x2"), QStringLiteral("0x0000000000000040")},
@@ -203,49 +204,49 @@ void MainWindow::openFile() {
  */
 void MainWindow::loadSourceFile(const QString& filePath) {
     // Ensure ProjectExplorerWidget CRUD signals (fileCreated, fileRenamed, fileDeleted) are connected once.
-    if (m_projectExplorerWidget && !m_projectExplorerWidget->property("crudWired").toBool()) {
-        m_projectExplorerWidget->setProperty("crudWired", true);
-        connect(m_projectExplorerWidget, &ProjectExplorerWidget::fileCreated, this,
+    if (m_state->chrome.projectExplorerWidget && !m_state->chrome.projectExplorerWidget->property("crudWired").toBool()) {
+        m_state->chrome.projectExplorerWidget->setProperty("crudWired", true);
+        connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::fileCreated, this,
                 [this](const QString& path) { loadSourceFile(path); });
-        connect(m_projectExplorerWidget, &ProjectExplorerWidget::fileRenamed, this,
+        connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::fileRenamed, this,
                 [this](const QString& oldPath, const QString& newPath) {
-                    if (m_editorTabManager) {
-                        const auto views = m_editorTabManager->viewsForFile(oldPath);
+                    if (m_state->chrome.editorTabManager) {
+                        const auto views = m_state->chrome.editorTabManager->viewsForFile(oldPath);
                         bool hadPrimary = false;
                         bool hadSecondary = false;
                         for (SourceCodeView* v : views) {
-                            if (m_editorTabManager->primaryTabWidget() && m_editorTabManager->primaryTabWidget()->indexOf(v) >= 0) hadPrimary = true;
-                            if (m_editorTabManager->secondaryTabWidget() && m_editorTabManager->secondaryTabWidget()->indexOf(v) >= 0) hadSecondary = true;
+                            if (m_state->chrome.editorTabManager->primaryTabWidget() && m_state->chrome.editorTabManager->primaryTabWidget()->indexOf(v) >= 0) hadPrimary = true;
+                            if (m_state->chrome.editorTabManager->secondaryTabWidget() && m_state->chrome.editorTabManager->secondaryTabWidget()->indexOf(v) >= 0) hadSecondary = true;
                         }
-                        if (m_editorTabManager->closeTabsForFile(oldPath)) {
+                        if (m_state->chrome.editorTabManager->closeTabsForFile(oldPath)) {
                             if (hadPrimary || !hadSecondary) loadSourceFile(newPath);
-                            if (hadSecondary) m_editorTabManager->openFileInSplit(newPath, m_editorTabManager->splitOrientation());
+                            if (hadSecondary) m_state->chrome.editorTabManager->openFileInSplit(newPath, m_state->chrome.editorTabManager->splitOrientation());
                         }
                     }
                 });
-        connect(m_projectExplorerWidget, &ProjectExplorerWidget::fileDeleted, this,
+        connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::fileDeleted, this,
                 [this](const QString& path) {
-                    if (m_editorTabManager) {
-                        (void)m_editorTabManager->closeTabsForFile(path);
+                    if (m_state->chrome.editorTabManager) {
+                        (void)m_state->chrome.editorTabManager->closeTabsForFile(path);
                     }
                 });
     }
     // Open the requested source file in EditorTabManager and synchronize live Clangd LSP state.
-    if (m_editorTabManager) {
-        QScopedValueRollback<bool> restoreGuard(m_restoringEventPoints, true);
-        if (auto* view = m_editorTabManager->openFile(filePath)) {
-            m_currentFile = !view->currentFile().isEmpty() ? view->currentFile() : filePath;
+    if (m_state->chrome.editorTabManager) {
+        QScopedValueRollback<bool> restoreGuard(m_state->debug.restoringEventPoints, true);
+        if (auto* view = m_state->chrome.editorTabManager->openFile(filePath)) {
+            m_state->debug.currentFile = !view->currentFile().isEmpty() ? view->currentFile() : filePath;
             syncTabBreakpointMetadata(view);
-            view->setActiveFocusRank(m_focusedRank);
-            const QString absolutePath = QFileInfo(m_currentFile).absoluteFilePath();
+            view->setActiveFocusRank(m_state->debug.focusedRank);
+            const QString absolutePath = QFileInfo(m_state->debug.currentFile).absoluteFilePath();
             const auto cachedDiags = gridlock::core::ClangdLspClient::instance().cachedDiagnosticsForFile(absolutePath);
             if (!cachedDiags.isEmpty() && view->diagnostics().isEmpty()) {
                 view->setDiagnostics(cachedDiags);
             }
             syncDisassemblyDecompilerVisibility(false);
-        } else if (m_editorTabManager->primaryTabWidget() && m_editorTabManager->primaryTabWidget()->currentWidget() &&
-                   !m_editorTabManager->primaryTabWidget()->currentWidget()->property("absolutePath").toString().isEmpty()) {
-            m_currentFile = m_editorTabManager->primaryTabWidget()->currentWidget()->property("absolutePath").toString();
+        } else if (m_state->chrome.editorTabManager->primaryTabWidget() && m_state->chrome.editorTabManager->primaryTabWidget()->currentWidget() &&
+                   !m_state->chrome.editorTabManager->primaryTabWidget()->currentWidget()->property("absolutePath").toString().isEmpty()) {
+            m_state->debug.currentFile = m_state->chrome.editorTabManager->primaryTabWidget()->currentWidget()->property("absolutePath").toString();
         } else if (networkLog()) {
             networkLog()->appendError("CRITICAL: Failed to load " + filePath + "\n");
         }
@@ -258,24 +259,24 @@ void MainWindow::openPreferencesPage(int initialPage) {
     if (initialPage >= 0) dlg.selectCategoryPage(initialPage);
 
     connect(&dlg, &PreferencesDialog::preferencesChanged, this, [this]() {
-        if (m_projectExplorerWidget) m_projectExplorerWidget->reloadStyle();
-        if (m_symbolsDockWidget) m_symbolsDockWidget->reloadStyle();
+        if (m_state->chrome.projectExplorerWidget) m_state->chrome.projectExplorerWidget->reloadStyle();
+        if (m_state->chrome.symbolsDockWidget) m_state->chrome.symbolsDockWidget->reloadStyle();
         gridlock::core::managers::ThemeManager::instance().applyThemeAndFonts();
         propagateThemeToAllWidgets();
-        if (m_terminalDock) {
+        if (m_state->chrome.terminalDock) {
             const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
-            m_terminalDock->setCustomFont(ts.fontFamily, ts.fontSize);
-            m_terminalDock->setShellProgram(ts.shellPath);
-            m_terminalDock->setColorSchemeOverride(ts.colorSchemeOverride);
-            m_terminalDock->reloadStyle();
+            m_state->chrome.terminalDock->setCustomFont(ts.fontFamily, ts.fontSize);
+            m_state->chrome.terminalDock->setShellProgram(ts.shellPath);
+            m_state->chrome.terminalDock->setColorSchemeOverride(ts.colorSchemeOverride);
+            m_state->chrome.terminalDock->reloadStyle();
         }
-        if (m_editorTabManager) {
-            for (SourceCodeView* view : m_editorTabManager->openViews()) {
+        if (m_state->chrome.editorTabManager) {
+            for (SourceCodeView* view : m_state->chrome.editorTabManager->openViews()) {
                 if (view) view->reloadStyle();
             }
         }
-        if (m_registerView) m_registerView->update();
-        if (m_disassemblyView) m_disassemblyView->reloadStyle();
+        if (m_state->chrome.registerView) m_state->chrome.registerView->update();
+        if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->reloadStyle();
         syncMcpServerFromSettings();
         syncVcsStatusConfig();
     });
@@ -295,9 +296,9 @@ void MainWindow::openDocksAndPanelsPreferences() {
 
 /** @brief Lazily constructs the unified Command Palette / Search Everywhere dialog and wires its handoff signals. */
 void MainWindow::ensureCommandPaletteDialog() {
-    if (m_commandPaletteDialog) return;
-    m_commandPaletteDialog = new CommandPaletteDialog(this);
-    connect(m_commandPaletteDialog, &CommandPaletteDialog::openInFindInFilesRequested, this,
+    if (m_state->dialogs.commandPaletteDialog) return;
+    m_state->dialogs.commandPaletteDialog = new CommandPaletteDialog(this);
+    connect(m_state->dialogs.commandPaletteDialog, &CommandPaletteDialog::openInFindInFilesRequested, this,
             qOverload<const QString&, const gridlock::core::utils::SearchMatchOptions&,
                       gridlock::core::utils::FindFocusTarget>(&MainWindow::openFindInFilesWithQuery));
 }
@@ -305,15 +306,15 @@ void MainWindow::ensureCommandPaletteDialog() {
 /** @brief Opens the unified Command Palette / Search Everywhere dialog with an optional prefix. */
 void MainWindow::openCommandPalette(const QString& initialPrefix) {
     ensureCommandPaletteDialog();
-    m_commandPaletteDialog->populateFromMainWindow(this);
-    m_commandPaletteDialog->openWithPrefix(initialPrefix);
+    m_state->dialogs.commandPaletteDialog->populateFromMainWindow(this);
+    m_state->dialogs.commandPaletteDialog->openWithPrefix(initialPrefix);
 }
 
 /** @brief Opens Search Everywhere directly in the requested scope tab (`All`, `Files`, `Symbols`, `Text`, `Actions`, `Ranks`). */
 void MainWindow::openSearchEverywhere(int scope, const QString& initialQuery) {
     ensureCommandPaletteDialog();
-    m_commandPaletteDialog->populateFromMainWindow(this);
-    m_commandPaletteDialog->openWithScope(static_cast<CommandPaletteDialog::Scope>(std::clamp(scope, 0, 5)), initialQuery);
+    m_state->dialogs.commandPaletteDialog->populateFromMainWindow(this);
+    m_state->dialogs.commandPaletteDialog->openWithScope(static_cast<CommandPaletteDialog::Scope>(std::clamp(scope, 0, 5)), initialQuery);
 }
 
 /** @brief Opens and focuses the workspace Find in Files tab inside BottomConsoleTabs (`Ctrl+Shift+F` / `Ctrl+Shift+H`). */
@@ -321,7 +322,7 @@ void MainWindow::openFindInFilesDock(bool focusReplace) {
     FindInFilesDockWidget* findDock = ensureFindInFilesDock();
     if (!findDock) return;
     const QString root = gridlock::core::utils::SearchEverywhereEngine::resolveWorkspaceRoot(
-        m_activeWorkspaceDir, m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
+        m_state->debug.activeWorkspaceDir, m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->rootPath() : QString());
     findDock->setWorkspaceRoot(root);
     activateBottomTab(findDock);
     QString seed;
@@ -344,7 +345,7 @@ void MainWindow::openFindInFilesWithQuery(const QString& query,
     FindInFilesDockWidget* findDock = ensureFindInFilesDock();
     if (!findDock) return;
     const QString root = gridlock::core::utils::SearchEverywhereEngine::resolveWorkspaceRoot(
-        m_activeWorkspaceDir, m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString());
+        m_state->debug.activeWorkspaceDir, m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->rootPath() : QString());
     findDock->setWorkspaceRoot(root);
     activateBottomTab(findDock);
     findDock->searchWithOptions(query, options, focusTarget);
@@ -352,40 +353,40 @@ void MainWindow::openFindInFilesWithQuery(const QString& query,
 
 /** @brief Opens and focuses the modeless Programmer's Calculator dialog. */
 void MainWindow::openProgrammerCalculator() {
-    if (!m_programmerCalculatorDialog) m_programmerCalculatorDialog = new ProgrammerCalculatorDialog(this);
-    m_programmerCalculatorDialog->reloadStyle();
-    m_programmerCalculatorDialog->show();
-    m_programmerCalculatorDialog->raise();
-    m_programmerCalculatorDialog->activateWindow();
+    if (!m_state->dialogs.programmerCalculatorDialog) m_state->dialogs.programmerCalculatorDialog = new ProgrammerCalculatorDialog(this);
+    m_state->dialogs.programmerCalculatorDialog->reloadStyle();
+    m_state->dialogs.programmerCalculatorDialog->show();
+    m_state->dialogs.programmerCalculatorDialog->raise();
+    m_state->dialogs.programmerCalculatorDialog->activateWindow();
 }
 
 /** @brief Opens the Programmer's Calculator and seeds it with @p text. */
 void MainWindow::openProgrammerCalculatorWithText(const QString& text) {
     openProgrammerCalculator();
-    if (m_programmerCalculatorDialog) m_programmerCalculatorDialog->setInitialTextOrValue(text);
+    if (m_state->dialogs.programmerCalculatorDialog) m_state->dialogs.programmerCalculatorDialog->setInitialTextOrValue(text);
 }
 
 /** @brief Opens and focuses the modeless DWARF Struct Layout & Cache-Line Inspector dialog. */
 void MainWindow::openStructLayoutInspector(const QString& initialStruct) {
-    if (!m_structLayoutDialog) {
-        m_structLayoutDialog = new StructLayoutDialog(this);
-        m_structLayoutDialog->setBinaryPathProvider([this]() {
-            return !m_loadedBinaryPath.isEmpty() ? m_loadedBinaryPath : activeTargetBinaryPath();
+    if (!m_state->dialogs.structLayoutDialog) {
+        m_state->dialogs.structLayoutDialog = new StructLayoutDialog(this);
+        m_state->dialogs.structLayoutDialog->setBinaryPathProvider([this]() {
+            return !m_state->debug.loadedBinaryPath.isEmpty() ? m_state->debug.loadedBinaryPath : activeTargetBinaryPath();
         });
     }
-    m_structLayoutDialog->reloadStyle();
+    m_state->dialogs.structLayoutDialog->reloadStyle();
     {
         struct ScopedWaitCursor {
             ScopedWaitCursor() { QApplication::setOverrideCursor(Qt::WaitCursor); }
             ~ScopedWaitCursor() { QApplication::restoreOverrideCursor(); }
         } const waitCursor;
         QStringList availableTypes;
-        if (!m_activeWorkspaceDir.isEmpty()) {
+        if (!m_state->debug.activeWorkspaceDir.isEmpty()) {
             gridlock::core::utils::SearchEverywhereEngine symEngine;
-            auto* sv = m_editorTabManager ? m_editorTabManager->currentSourceCodeView() : nullptr;
+            auto* sv = m_state->chrome.editorTabManager ? m_state->chrome.editorTabManager->currentSourceCodeView() : nullptr;
             const QString activeFile = sv ? sv->currentFile() : QString();
             const QString activeText = sv ? sv->toPlainText() : QString();
-            const auto syms = symEngine.collectSymbols(m_activeWorkspaceDir, activeFile, activeText);
+            const auto syms = symEngine.collectSymbols(m_state->debug.activeWorkspaceDir, activeFile, activeText);
             for (const auto& sym : syms) {
                 if (sym.kind == QLatin1String("struct") || sym.kind == QLatin1String("class") ||
                     sym.kind == QLatin1String("union")) {
@@ -394,25 +395,25 @@ void MainWindow::openStructLayoutInspector(const QString& initialStruct) {
             }
         }
         if (!initialStruct.trimmed().isEmpty()) availableTypes.append(initialStruct.trimmed());
-        m_structLayoutDialog->setAvailableTypes(availableTypes);
+        m_state->dialogs.structLayoutDialog->setAvailableTypes(availableTypes);
         if (!initialStruct.trimmed().isEmpty()) {
-            (void)m_structLayoutDialog->inspectStruct(initialStruct.trimmed());
+            (void)m_state->dialogs.structLayoutDialog->inspectStruct(initialStruct.trimmed());
         }
     }
-    m_structLayoutDialog->show();
-    m_structLayoutDialog->raise();
-    m_structLayoutDialog->activateWindow();
+    m_state->dialogs.structLayoutDialog->show();
+    m_state->dialogs.structLayoutDialog->raise();
+    m_state->dialogs.structLayoutDialog->activateWindow();
 }
 
 /** @brief Opens and focuses the hidden UI Control Showcase dialog. */
 void MainWindow::openUiControlShowcase() {
-    if (!m_uiShowcaseDialog) {
-        m_uiShowcaseDialog = new UiShowcaseDialog(this);
+    if (!m_state->dialogs.uiShowcaseDialog) {
+        m_state->dialogs.uiShowcaseDialog = new UiShowcaseDialog(this);
     }
-    m_uiShowcaseDialog->reloadStyle();
-    m_uiShowcaseDialog->show();
-    m_uiShowcaseDialog->raise();
-    m_uiShowcaseDialog->activateWindow();
+    m_state->dialogs.uiShowcaseDialog->reloadStyle();
+    m_state->dialogs.uiShowcaseDialog->show();
+    m_state->dialogs.uiShowcaseDialog->raise();
+    m_state->dialogs.uiShowcaseDialog->activateWindow();
 }
 
 /**
@@ -423,7 +424,7 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
     loadSourceFile(absoluteFilePath);
 
     const QFileInfo fi(absoluteFilePath);
-    if (m_projectExplorerWidget) m_projectExplorerWidget->setRootPath(fi.absolutePath());
+    if (m_state->chrome.projectExplorerWidget) m_state->chrome.projectExplorerWidget->setRootPath(fi.absolutePath());
 
     const QString extLower = fi.suffix().toLower();
     const bool isAsm = gridlock::core::BuildProfileManager::isAssemblySourceExt(extLower);
@@ -441,20 +442,20 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
                                                     : (isC ? QStringLiteral("mpicc") : QStringLiteral("mpic++"))))
                                  : resolvedCc;
     const QString outBin = ensureWritableTutorialBinaryPath(absoluteFilePath);
-    if (outBin.isEmpty()) { updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("TUTORIAL BUILD FAILED")); return; }
+    if (outBin.isEmpty()) { updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("TUTORIAL BUILD FAILED")); return; }
     const QString baseName = fi.baseName();
 
-    if (m_tutorialCompileProcess) {
-        m_tutorialCompileProcess->disconnect(this);
-        if (m_tutorialCompileProcess->state() != QProcess::NotRunning) {
-            m_tutorialCompileProcess->kill();
-            m_tutorialCompileProcess->waitForFinished(500);
+    if (m_state->debug.tutorialCompileProcess) {
+        m_state->debug.tutorialCompileProcess->disconnect(this);
+        if (m_state->debug.tutorialCompileProcess->state() != QProcess::NotRunning) {
+            m_state->debug.tutorialCompileProcess->kill();
+            m_state->debug.tutorialCompileProcess->waitForFinished(500);
         }
-        m_tutorialCompileProcess->deleteLater();
-        m_tutorialCompileProcess.clear();
+        m_state->debug.tutorialCompileProcess->deleteLater();
+        m_state->debug.tutorialCompileProcess.clear();
     }
     auto* proc = new QProcess(this);
-    m_tutorialCompileProcess = proc;
+    m_state->debug.tutorialCompileProcess = proc;
     proc->setProcessChannelMode(QProcess::MergedChannels);
     auto outputBuf = std::make_shared<QString>();
     auto settled = std::make_shared<bool>(false);
@@ -471,14 +472,14 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
         if (proc->bytesAvailable() > 0) outputBuf->append(QString::fromUtf8(proc->readAllStandardOutput()));
         const QString errStr = proc->errorString();
         proc->deleteLater();
-        if (!self || self->m_isShuttingDown || self->m_isClosing) return;
+        if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
 
         if (!failedToStart && exitStatus == QProcess::NormalExit && exitCode == 0) {
             self->loadBreakpointMetadataFromConfig();
             const int ranks = (isAsm && !asmUsesMpi) ? 1 : ((baseName == QLatin1String("deadlock_demo")) ? 2 : 3);
             self->startDebuggingSession(outBin, ranks);
         } else {
-            self->updateStatusTelemetry(self->m_currentSeekOrPc, QStringLiteral("TUTORIAL BUILD FAILED"));
+            self->updateStatusTelemetry(self->m_state->debug.currentSeekOrPc, QStringLiteral("TUTORIAL BUILD FAILED"));
             const QString detail = outputBuf->trimmed().isEmpty() ? errStr : outputBuf->trimmed();
             const QString errMsg = QStringLiteral("Tutorial compilation failed:\n") + detail;
             self->appendProgramOutput(-1, errMsg, true);
@@ -494,7 +495,7 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
     connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
             [finishTutorialBuild](int code, QProcess::ExitStatus status) { finishTutorialBuild(code, status, false); });
 
-    updateStatusTelemetry(m_currentSeekOrPc, QStringLiteral("COMPILING TUTORIAL..."));
+    updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("COMPILING TUTORIAL..."));
     QStringList args;
     if (isAsm) {
         args << QStringLiteral("-g");
