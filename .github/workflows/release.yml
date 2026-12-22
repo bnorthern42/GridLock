@@ -35,6 +35,7 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
 
     container:
       image: debian:trixie
@@ -197,6 +198,12 @@ jobs:
               test_header_source_mover test_refactor_dialogs test_refactor_e2e \
               test_refactor_editor_integration test_file_color_highlight \
               test_lua_git_patch_email test_lua_file_color_highlight test_git_detachable_panes
+          XDG_CONFIG_HOME="${TEST_CFG_HOME}" QT_QPA_PLATFORM=offscreen \
+            OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
+            meson test -C builddir --num-processes=1 --print-errorlogs \
+              ui_tests_part1 ui_tests_part2 ui_tests_part3 ui_tests_part4 \
+              mpi_queue_analyzer_tests debugger_lifetimes_tests \
+              gdb_crash_resilience_tests libdw_dwarf_tests test_fortran_toolchain
           rm -rf "${TEST_CFG_HOME}"
 
       - name: Build and verify Debian .deb package

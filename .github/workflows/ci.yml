@@ -32,8 +32,10 @@ jobs:
   bazel-build-test:
     name: Bazel Build & Headless Tests
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     container:
       image: debian:trixie
+      options: --cap-add=SYS_PTRACE
     defaults:
       run:
         shell: bash
@@ -59,6 +61,8 @@ jobs:
             qt6-base-dev-tools \
             qt6-declarative-dev \
             libqt6svg6-dev \
+            qt6-svg-plugins \
+            fonts-dejavu-core \
             libqt6sql6-sqlite \
             libxkbcommon-dev \
             libluajit-5.1-dev \
@@ -101,14 +105,18 @@ jobs:
   cmake-build-check:
     name: CMake First-Class Build & Smoke Tests
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     container:
       image: debian:trixie
+      options: --cap-add=SYS_PTRACE
     defaults:
       run:
         shell: bash
     env:
       DEBIAN_FRONTEND: noninteractive
       QT_QPA_PLATFORM: "offscreen"
+      OMPI_ALLOW_RUN_AS_ROOT: "1"
+      OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: "1"
       CCACHE_DIR: /tmp/ccache-cmake
       CCACHE_MAXSIZE: 1G
       CCACHE_COMPRESS: "1"
@@ -131,12 +139,18 @@ jobs:
             qt6-base-dev-tools \
             qt6-declarative-dev \
             libqt6svg6-dev \
+            qt6-svg-plugins \
+            fonts-dejavu-core \
             libqt6sql6-sqlite \
             libxkbcommon-dev \
             libluajit-5.1-dev \
             libtomlplusplus-dev \
+            libelf-dev \
+            libdw-dev \
             openmpi-bin \
-            libopenmpi-dev
+            libopenmpi-dev \
+            gfortran \
+            gdb
 
       - name: Checkout repository and submodules
         uses: actions/checkout@v7
@@ -178,12 +192,18 @@ jobs:
             test_refactor_validator \
             test_refactor_registry \
             test_refactor_languages \
-            test_lsp_refactor_adapter
+            test_lsp_refactor_adapter \
+            gridlock_ui_tests \
+            gridlock_mpi_queue_analyzer_tests \
+            gridlock_debugger_lifetimes_tests \
+            gridlock_gdb_crash_tests \
+            gridlock_libdw_dwarf_tests \
+            test_fortran_toolchain
 
-      - name: Run targeted CTest verification
+      - name: Run targeted CTest verification (5 smoke + 9 CMake/Meson-only)
         run: |
-          QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake \
-            -R "^(test_editor_core|test_refactor_validator|test_refactor_registry|test_refactor_languages|test_lsp_refactor_adapter)$" \
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake -j 1 \
+            -R "^(test_editor_core|test_refactor_validator|test_refactor_registry|test_refactor_languages|test_lsp_refactor_adapter|ui_tests_part1|ui_tests_part2|ui_tests_part3|ui_tests_part4|mpi_queue_analyzer_tests|debugger_lifetimes_tests|gdb_crash_resilience_tests|libdw_dwarf_tests|test_fortran_toolchain)$" \
             --output-on-failure
 
   meson-optional-check:

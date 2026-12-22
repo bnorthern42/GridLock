@@ -50,4 +50,6 @@ build:ci --nokeep_going
 build:ci --verbose_failures
 build:ci --jobs=4
 test:ci --test_env=QT_QPA_PLATFORM=offscreen
+test:ci --test_env=OMPI_ALLOW_RUN_AS_ROOT=1
+test:ci --test_env=OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1
 test:ci --test_output=errors
