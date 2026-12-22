@@ -796,6 +796,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/editor/SourceCodeViewInteraction.cpp
   src/ui/views/editor/SourceCodeViewInputEvents.cpp
   src/ui/views/editor/SourceCodeViewHover.cpp
+  src/ui/views/editor/SourceCodeViewCompletion.cpp
   src/ui/views/editor/SourceCodeEditingHelpers.cpp
   src/ui/views/editor/EditorBreadcrumbBar.cpp
   src/ui/views/editor/CsvTablePreviewWidget.cpp
