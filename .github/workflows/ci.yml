@@ -41,9 +41,13 @@ jobs:
         shell: bash
     env:
       DEBIAN_FRONTEND: noninteractive
+      LC_ALL: "C.UTF-8"
       QT_QPA_PLATFORM: "offscreen"
+      XDG_RUNTIME_DIR: /tmp/runtime-root
       OMPI_ALLOW_RUN_AS_ROOT: "1"
       OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: "1"
+      PRTE_ALLOW_RUN_AS_ROOT: "1"
+      PRTE_ALLOW_RUN_AS_ROOT_CONFIRM: "1"
       BAZEL_DISK_CACHE: /tmp/bazel-disk-cache
 
     steps:
@@ -53,6 +57,8 @@ jobs:
           apt-get install -y --no-install-recommends \
             build-essential \
             g++ \
+            clang \
+            clangd \
             git \
             ca-certificates \
             curl \
@@ -70,6 +76,7 @@ jobs:
             openmpi-bin \
             libopenmpi-dev \
             gdb
+          mkdir -p "${XDG_RUNTIME_DIR}" && chmod 700 "${XDG_RUNTIME_DIR}"
           curl -fsSL "https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64" \
             -o /usr/local/bin/bazel
           chmod +x /usr/local/bin/bazel
@@ -114,9 +121,13 @@ jobs:
         shell: bash
     env:
       DEBIAN_FRONTEND: noninteractive
+      LC_ALL: "C.UTF-8"
       QT_QPA_PLATFORM: "offscreen"
+      XDG_RUNTIME_DIR: /tmp/runtime-root
       OMPI_ALLOW_RUN_AS_ROOT: "1"
       OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: "1"
+      PRTE_ALLOW_RUN_AS_ROOT: "1"
+      PRTE_ALLOW_RUN_AS_ROOT_CONFIRM: "1"
       CCACHE_DIR: /tmp/ccache-cmake
       CCACHE_MAXSIZE: 1G
       CCACHE_COMPRESS: "1"
@@ -129,6 +140,8 @@ jobs:
           apt-get install -y --no-install-recommends \
             build-essential \
             g++ \
+            clang \
+            clangd \
             ccache \
             cmake \
             ninja-build \
@@ -151,6 +164,7 @@ jobs:
             libopenmpi-dev \
             gfortran \
             gdb
+          mkdir -p "${XDG_RUNTIME_DIR}" && chmod 700 "${XDG_RUNTIME_DIR}"
 
       - name: Checkout repository and submodules
         uses: actions/checkout@v7

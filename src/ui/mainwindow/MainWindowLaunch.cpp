@@ -159,6 +159,10 @@ void MainWindow::refreshLaunchConfigSelector() {
             }
             m_state->chrome.launchConfigSelector->addItem(tr("Edit Configurations..."), QStringLiteral("__edit_launch_configs__"));
             if (m_state->chrome.launchConfigSelector->count() > 1) m_state->chrome.launchConfigSelector->setCurrentIndex(activeIdx);
+            if (activeIdx >= 0 && activeIdx < configs.size() && m_state->chrome.rankCountSpin &&
+                configs.at(activeIdx).mpiRanks > 0) {
+                m_state->chrome.rankCountSpin->setValue(configs.at(activeIdx).mpiRanks);
+            }
         } else {
             m_state->chrome.launchConfigSelector->addItem(tr("Default Config"), QString());
             m_state->chrome.launchConfigSelector->addItem(tr("New / Edit Configurations..."), QStringLiteral("__edit_launch_configs__"));
@@ -241,6 +245,7 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
             opts.targetBinary = binPath;
             const auto fam = gridlock::core::MpiLauncherCommandBuilder::resolveEffectiveFamily(
                 gridlock::core::MpiLauncherFamily::Auto, mpirun);
+            opts.oversubscribe = (fam == gridlock::core::MpiLauncherFamily::OpenMpi);
             QStringList cmd = gridlock::core::MpiLauncherCommandBuilder::buildLaunchCommand(opts, fam);
             cmd.append(progArgs);
             if (!cmd.isEmpty()) {

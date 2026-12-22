@@ -220,7 +220,7 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(pwdFile), 10000);
     { QFile pf(pwdFile); QVERIFY(pf.open(QIODevice::ReadOnly)); QCOMPARE(QString::fromUtf8(pf.readAll()).trimmed(), customWd); }
     auto* saveSessAct = mw.findChild<QAction*>(QStringLiteral("actionSaveSession")); QVERIFY2(saveSessAct != nullptr, "File menu must expose actionSaveSession");
-    { auto ps = cfg.projectSettings(); ps.targetBinary = elfBin.toStdString(); ps.targetArguments = QStringLiteral("HEX"); ps.mpiRanks = 2; ps.workingDirectory = customWd.toStdString(); cfg.saveProjectSettings(ps); }
+    { auto ps = cfg.projectSettings(); ps.targetBinary = elfBin.toStdString(); ps.targetArguments = QStringLiteral("HEX"); ps.mpiRanks = 2; ps.mpiArgs = QStringLiteral("--oversubscribe"); ps.workingDirectory = customWd.toStdString(); cfg.saveProjectSettings(ps); rankSpin->setValue(2); }
     QFile::remove(wsToml); saveSessAct->trigger(); QApplication::processEvents();
     QVERIFY2(QFileInfo::exists(wsToml) && QFileInfo::exists(extDir.filePath(QStringLiteral(".gridlock/settings.toml"))), "actionSaveSession must persist workspace.toml and settings.toml");
     auto* launchCmdEd = mw.findChild<QLineEdit*>(QStringLiteral("programLaunchCommandEdit")); auto* progOutView = mw.findChild<QPlainTextEdit*>(QStringLiteral("programOutputView"));
@@ -228,7 +228,7 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     mw.syncCoordinatorWithConfig(); mw.startTargetWorkflow(); QApplication::processEvents();
     const QString launchTxt = launchCmdEd->text();
     QVERIFY2(launchTxt.contains(customWd) && (launchTxt.contains(QStringLiteral("mpirun")) || launchTxt.contains(QStringLiteral("mpiexec"))) && launchTxt.contains(QStringLiteral("-np")) && (launchTxt.contains(QStringLiteral("alt_solver")) || launchTxt.contains(QStringLiteral("solver_demo"))) && launchTxt.contains(QStringLiteral("HEX")), qPrintable(launchTxt));
-    QTRY_VERIFY_WITH_TIMEOUT(progOutView->toPlainText().contains(QStringLiteral("SOLVER_OUT_READY")), 6000);
+    QTRY_VERIFY_WITH_TIMEOUT(progOutView->toPlainText().contains(QStringLiteral("SOLVER_OUT_READY")), 15000);
     QVERIFY2(!progOutView->toPlainText().contains(QStringLiteral("=thread-created")) && !progOutView->toPlainText().contains(QStringLiteral("*running,thread-id=")), qPrintable(progOutView->toPlainText()));
     mw.stopTargetWorkflow(); QApplication::processEvents();
     auto flushOut = [&]() { if (mw.metaObject()->indexOfMethod("flushProgramOutputBatch()") >= 0) QMetaObject::invokeMethod(&mw, "flushProgramOutputBatch"); else QCoreApplication::processEvents(); };

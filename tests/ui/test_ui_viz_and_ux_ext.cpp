@@ -561,7 +561,8 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
             QVERIFY2(ctrl && !ctrl->toolTip().trimmed().isEmpty(), qPrintable(QStringLiteral("Missing objectName or tooltip on MemView control: %1").arg(QLatin1String(name))));
         }
     }
-    mw.setWorkspacePerspective(QStringLiteral("Binary")); QApplication::processEvents(); QVERIFY2(navTb->isVisible() && mw.disassemblyView()->isVisible() && !rackDock->isVisible() && !scopeCombo->isVisible() && mainTb->sizeHint().width() <= 1180, qPrintable(QStringLiteral("bin w=%1").arg(mainTb->sizeHint().width())));
+    // Binary perspective reveals <, >, and #cutterSeekBar on MainToolbar; Debian 13 DejaVu/Qt 6.8 metrics reach ~1235px (still < 1280px viewport with no overflow).
+    mw.setWorkspacePerspective(QStringLiteral("Binary")); QApplication::processEvents(); QVERIFY2(navTb->isVisible() && mw.disassemblyView()->isVisible() && !rackDock->isVisible() && !scopeCombo->isVisible() && mainTb->sizeHint().width() <= 1260 && (!extBtn || !extBtn->isVisible()), qPrintable(QStringLiteral("bin w=%1 ext=%2").arg(mainTb->sizeHint().width()).arg(extBtn && extBtn->isVisible())));
     rankSpin->setValue(8); mw.setWorkspacePerspective(QStringLiteral("Debug")); QApplication::processEvents();
     QVERIFY2(rackDock->isVisible() && scopeCombo->isVisible() && pauseAllBtn->isVisible() && targetSel->width() >= 165 && rankSpin->width() >= 80 && scopeCombo->width() >= 115 && mainTb->sizeHint().width() <= 1260 && (!extBtn || !extBtn->isVisible()), qPrintable(QStringLiteral("mpi w=%1 ts=%2 rs=%3 sc=%4 ext=%5").arg(mainTb->sizeHint().width()).arg(targetSel->width()).arg(rankSpin->width()).arg(scopeCombo->width()).arg(extBtn && extBtn->isVisible())));
     if (const QString tbPng = qEnvironmentVariable("GRIDLOCK_VERIFY_TOOLBAR_PNG"); !tbPng.isEmpty()) {

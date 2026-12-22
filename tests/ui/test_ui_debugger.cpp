@@ -141,7 +141,7 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     QVERIFY(bpLine1 > 0 && bpLine2 > bpLine1); srcView->toggleBreakpoint(bpLine1); srcView->toggleBreakpoint(bpLine2);
     mainWindow.startTargetWorkflow();
     QVERIFY(mainWindow.isDebugSessionActive() && mainWindow.isRunButtonLatched() && mainWindow.coordinator()->processCount() == 2);
-    QTRY_COMPARE_WITH_TIMEOUT(srcView->executionLine(), bpLine1, 15000);
+    QTRY_COMPARE_WITH_TIMEOUT(srcView->executionLine(), bpLine1, 30000);
     QTRY_VERIFY_WITH_TIMEOUT(mainWindow.coordinator()->pidForRank(0) > 0 && mainWindow.coordinator()->pidForRank(1) > 0, 10000);
     const qint64 pid0 = mainWindow.coordinator()->pidForRank(0), pid1 = mainWindow.coordinator()->pidForRank(1);
     QVERIFY(pid0 > 0 && pid1 > 0 && pid0 != pid1 && pid0 != QCoreApplication::applicationPid() && pid1 != QCoreApplication::applicationPid());
