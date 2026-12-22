@@ -427,6 +427,7 @@ target_link_libraries(gridlock_editor_core PUBLIC gridlock_host_opts)
 add_library(gridlock_core STATIC
   src/core/Version.cpp
   src/core/editor/SnippetRegistry.cpp
+  src/core/editor/SnippetRegistryToml.cpp
   src/core/editor/SnippetPackImporter.cpp
   src/core/editor/SnippetPackTreeFetcher.cpp
   src/core/input/KeyChordTrie.cpp

@@ -277,6 +277,7 @@ test('test_editor_core', test_editor_core)
 core_src_files = [
   'src/core/Version.cpp',
   'src/core/editor/SnippetRegistry.cpp',
+  'src/core/editor/SnippetRegistryToml.cpp',
   'src/core/editor/SnippetPackImporter.cpp',
   'src/core/editor/SnippetPackTreeFetcher.cpp',
   'src/core/input/KeyChordTrie.cpp',

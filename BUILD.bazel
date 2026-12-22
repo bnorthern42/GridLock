@@ -256,6 +256,7 @@ cc_library(
     srcs = [
         "src/core/Version.cpp",
         "src/core/editor/SnippetRegistry.cpp",
+        "src/core/editor/SnippetRegistryToml.cpp",
         "src/core/editor/SnippetPackImporter.cpp",
         "src/core/editor/SnippetPackTreeFetcher.cpp",
         "src/core/input/KeyChordTrie.cpp",
