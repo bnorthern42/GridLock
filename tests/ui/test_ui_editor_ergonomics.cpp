@@ -361,11 +361,16 @@ void TestMainWindowUI::testEditorAutoIndentBracketCloseAndBreadcrumbNavigation()
 
     QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const int prevUiPt = s.value(QStringLiteral("appearance/ui_font_size"), 10).toInt();
+    s.setValue(QStringLiteral("appearance/ui_font_size"), 10);
+    s.sync();
+    gridlock::core::ThemeManager::instance().applyThemeAndFonts();
+    narrowBar.reloadStyle();
+    const int baseBarHeight = narrowBar.height();
     s.setValue(QStringLiteral("appearance/ui_font_size"), 18);
     s.sync();
     gridlock::core::ThemeManager::instance().applyThemeAndFonts();
     narrowBar.reloadStyle();
-    QVERIFY(narrowBar.height() > 26);
+    QVERIFY(narrowBar.height() > baseBarHeight);
     s.setValue(QStringLiteral("appearance/ui_font_size"), prevUiPt);
     s.sync();
     gridlock::core::ThemeManager::instance().applyThemeAndFonts();
@@ -422,11 +427,17 @@ void TestMainWindowUI::testEditorAutoIndentBracketCloseAndBreadcrumbNavigation()
 
     QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const int prevCodePt = s.value(QStringLiteral("appearance/code_font_size"), 11).toInt();
+    s.setValue(QStringLiteral("appearance/code_font_size"), 11);
+    s.sync();
+    tm.applyThemeAndFonts();
+    gutterView.openExCommandBar();
+    const int baseExBarHeight = gutterView.exCommandBar()->height();
+    gutterView.closeExCommandBar();
     s.setValue(QStringLiteral("appearance/code_font_size"), 20);
     s.sync();
     tm.applyThemeAndFonts();
     gutterView.openExCommandBar();
-    QVERIFY(gutterView.exCommandBar()->height() > 30);
+    QVERIFY(gutterView.exCommandBar()->height() > baseExBarHeight);
     gutterView.closeExCommandBar();
     s.setValue(QStringLiteral("appearance/code_font_size"), prevCodePt);
     s.sync();

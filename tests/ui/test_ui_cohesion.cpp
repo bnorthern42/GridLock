@@ -457,7 +457,9 @@ void TestMainWindowUI::testStartupStateV9PerspectiveAndSplitterPersistence() {
                  qPrintable(QStringLiteral("Offscreen restored geometry not clamped: geom=(%1,%2 %3x%4) avail=(%5,%6 %7x%8)")
                                 .arg(mwClamped.x()).arg(mwClamped.y()).arg(mwClamped.width()).arg(mwClamped.height())
                                 .arg(avail.x()).arg(avail.y()).arg(avail.width()).arg(avail.height())));
-        QVERIFY2(mwClamped.x() >= avail.left() - 32 && mwClamped.y() >= avail.top() - 32 &&
+        const int framePadX = (std::max)(0, mwClamped.geometry().left() - mwClamped.frameGeometry().left());
+        const int framePadY = (std::max)(0, mwClamped.geometry().top() - mwClamped.frameGeometry().top());
+        QVERIFY2(mwClamped.x() >= avail.left() - framePadX && mwClamped.y() >= avail.top() - framePadY &&
                  mwClamped.x() < avail.right() && mwClamped.y() < avail.bottom(),
                  qPrintable(QStringLiteral("Clamped position out of primary availableGeometry: (%1,%2)").arg(mwClamped.x()).arg(mwClamped.y())));
         mwClamped.move(6000, 4000);
@@ -508,8 +510,16 @@ void TestMainWindowUI::testCorruptedStateV9FallbackAndMidSessionWorkspaceSwitch(
     gridlock::ui::MainWindow mw;
     mw.show();
     QApplication::processEvents();
-    QVERIFY2(mw.width() >= 800 && mw.height() >= 600,
-             qPrintable(QStringLiteral("Fallback geometry invalid: %1x%2").arg(mw.width()).arg(mw.height())));
+    const QScreen* fallbackScreen = QGuiApplication::primaryScreen();
+    const QSize minFloor = mw.minimumSize();
+    const QSize screenCap = (fallbackScreen && fallbackScreen->availableGeometry().isValid())
+                                ? fallbackScreen->availableGeometry().size()
+                                : mw.size();
+    QVERIFY2(mw.width() > 0 && mw.height() > 0 &&
+             mw.width() >= (std::min)(minFloor.width(), screenCap.width()) &&
+             mw.height() >= (std::min)(minFloor.height(), screenCap.height()),
+             qPrintable(QStringLiteral("Fallback geometry invalid: %1x%2 (min=%3x%4)")
+                            .arg(mw.width()).arg(mw.height()).arg(minFloor.width()).arg(minFloor.height())));
     QVERIFY(mw.editorTabManager() != nullptr && mw.editorTabManager()->isVisible());
     QVERIFY(mw.findChild<QDockWidget*>(QStringLiteral("ProjectExplorerDock")) != nullptr);
     auto* masterSplit = mw.findChild<QSplitter*>(QStringLiteral("MasterHorizontalSplitter"));

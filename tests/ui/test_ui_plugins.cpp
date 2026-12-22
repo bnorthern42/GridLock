@@ -275,7 +275,7 @@ void gridlockVerifyPluginSubsystemUi(gridlock::ui::MainWindow& mw) {
   canvasWidget->resize(240, 200);
   QApplication::processEvents();
   const QPixmap canvasSnap = canvasWidget->grab();
-  QVERIFY(!canvasSnap.isNull() && canvasSnap.width() >= 200 && canvasSnap.height() >= 160);
+  QVERIFY(!canvasSnap.isNull() && canvasSnap.deviceIndependentSize().toSize() == canvasWidget->size());
   QTest::mouseClick(canvasWidget, Qt::LeftButton, Qt::NoModifier, canvasWidget->rect().center());
   QApplication::processEvents();
   bool sawCanvasClick = false;

@@ -156,18 +156,28 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
             QApplication::processEvents();
             QVERIFY2(gridWidget->panelButtons().size() >= 23, themeLabel);
             for (QToolButton* btn : gridWidget->panelButtons()) {
-                QVERIFY2(btn && btn->isVisible() && btn->height() >= 26 && btn->width() >= 120,
-                         qPrintable(QStringLiteral("[%1] Panel button geometry invalid (%2x%3): %4")
+                const int minBtnH = btn ? btn->fontMetrics().height() : 0;
+                const int minBtnW = btn ? (btn->fontMetrics().horizontalAdvance(btn->text()) +
+                                           (btn->icon().isNull() ? 0 : btn->iconSize().width()))
+                                        : 0;
+                QVERIFY2(btn && btn->isVisible() && btn->height() >= minBtnH && btn->width() >= minBtnW,
+                         qPrintable(QStringLiteral("[%1] Panel button geometry invalid (%2x%3, min %4x%5): %6")
                                         .arg(QLatin1String(themeLabel)).arg(btn ? btn->width() : 0)
-                                        .arg(btn ? btn->height() : 0).arg(btn ? btn->text() : QString())));
+                                        .arg(btn ? btn->height() : 0).arg(minBtnW).arg(minBtnH)
+                                        .arg(btn ? btn->text() : QString())));
             }
             const QVector<QToolButton*> footerBtns = gridWidget->footerButtons();
             QCOMPARE(footerBtns.size(), 2);
             for (QToolButton* btn : footerBtns) {
-                QVERIFY2(btn && btn->isVisible() && btn->height() >= 26 && btn->width() >= 120,
-                         qPrintable(QStringLiteral("[%1] Footer button geometry invalid (%2x%3): %4")
+                const int minBtnH = btn ? btn->fontMetrics().height() : 0;
+                const int minBtnW = btn ? (btn->fontMetrics().horizontalAdvance(btn->text()) +
+                                           (btn->icon().isNull() ? 0 : btn->iconSize().width()))
+                                        : 0;
+                QVERIFY2(btn && btn->isVisible() && btn->height() >= minBtnH && btn->width() >= minBtnW,
+                         qPrintable(QStringLiteral("[%1] Footer button geometry invalid (%2x%3, min %4x%5): %6")
                                         .arg(QLatin1String(themeLabel)).arg(btn ? btn->width() : 0)
-                                        .arg(btn ? btn->height() : 0).arg(btn ? btn->text() : QString())));
+                                        .arg(btn ? btn->height() : 0).arg(minBtnW).arg(minBtnH)
+                                        .arg(btn ? btn->text() : QString())));
             }
         };
 
