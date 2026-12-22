@@ -90,3 +90,11 @@ Timestamped iteration logs, `VmHWM` peak RSS readings, and any sanitizer stack t
 > * **AppImage Packaging (`build_appimage.sh`)**: Always uses `CQtDeployer` with `-ext "wayland,xcb,vulkan"` (never `linuxdeploy`).
 > * **Manual E2E Runner (`e2e_cli_suite.mjs`)**: Strictly a manual local developer verification tool. Never register `scripts/e2e_cli_suite.mjs` in `meson.build` (`meson test`) and never add it to `.github/workflows/release.yml` or any automated CI workflow.
 > * **Manual Stress-Soak Harness (`stress_soak.sh`, `tests/stress/`)**: Strictly user-initiated local developer tooling. `gridlock_stress_soak` and `mpi_chaos_target` are marked `build_by_default : false` and `install : false` in `meson.build` and must never be registered in `meson test`, bundled by `scripts/build_appimage.sh` or `scripts/build_toolpak.sh`, or added to `.github/workflows/release.yml` or `.github/workflows/ci.yml`.
+
+## Verification
+
+Verify repository build health across all supported build systems (and run packaging Python checks with `python3 -m unittest discover -s tests/scripts`):
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`

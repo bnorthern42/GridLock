@@ -25,8 +25,6 @@ Live auto-refreshing 1D/2D scientific array, complex field, multi-rank overlay, 
   - `Log10` scaling safely clamps or masks non-positive samples (`<= 0`) so `QPainter` never receives `NaN` or `Inf` screen coordinates.
 - **60 FPS Virtualized Tensor Grid**:
   - `TensorSliceTableModel` computes row/column offsets dynamically without allocating per-cell widgets or copying 100,000+ element strings upfront.
-- **Verification**:
-  - Run `meson test -C builddir stride_security_tests ui_tests --print-errorlogs`.
 
 ## Maintainer & Agent Notes
 
@@ -38,3 +36,11 @@ Live auto-refreshing 1D/2D scientific array, complex field, multi-rank overlay, 
 - Testing & Documentation Sync:
   - Verify any new slice expression syntax or IEEE-754 anomaly edge cases (`NaN`, `Inf`, negative stride, empty slice) in `tests/ui/test_ui_viz_and_ux.cpp`.
   - Update this `README.md` and `meson.build` whenever splitting rendering helpers or adding new tensor/plot formats.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:mem_reg_watch_hardening_tests //:ui_helpers_and_dialogs_tests --test_output=errors` (`ui_tests_part1`..`4` are also registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(mem_reg_watch_hardening_tests|ui_helpers_and_dialogs_tests|ui_tests_part1|ui_tests_part2|ui_tests_part3|ui_tests_part4)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir mem_reg_watch_hardening_tests ui_helpers_and_dialogs_tests ui_tests_part1 ui_tests_part2 ui_tests_part3 ui_tests_part4 --print-errorlogs`

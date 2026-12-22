@@ -15,4 +15,8 @@ Dependency-free ELF64 parsing, symbol/string extraction, binary patching, and DW
 
 ## Verification
 
-- Run `QT_QPA_PLATFORM=offscreen meson test -C builddir capstone_decoder_tests stride_security_tests ui_tests --print-errorlogs`.
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:pointer_graph_and_decompiler_tests //:mem_reg_watch_hardening_tests --test_output=errors` (`capstone_decoder_tests` and `test_elf_assembly_variables` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(capstone_decoder_tests|test_elf_assembly_variables|pointer_graph_and_decompiler_tests|mem_reg_watch_hardening_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir capstone_decoder_tests test_elf_assembly_variables pointer_graph_and_decompiler_tests mem_reg_watch_hardening_tests --print-errorlogs`

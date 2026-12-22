@@ -9,3 +9,11 @@ Background and utility services supporting source editing, navigation, formattin
 - `InlineRankLensService.hpp`, `InlineRankLensService.cpp`: Supplies inline per-rank annotation data for source lines.
 - `MappedFileLoader.hpp`, `MappedFileLoader.cpp`: Memory-mapped file reader with safe empty/unreadable/missing path handling.
 - `TreeSitterService.hpp`, `TreeSitterService.cpp`: Optional tree-sitter AST syntax/outline integration attached to `EditorViewport`.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `bazel build //...` (compile check; `test_editor_services_suite` is registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R ^test_editor_services_suite$`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_editor_services_suite --print-errorlogs`

@@ -26,8 +26,6 @@ Focused modal, modeless, and source-anchored dialogs for process attaching, copy
   - `ConditionalBreakpointDialog` clamps screen coordinates inside available monitor geometry and commits edits cleanly on Enter or focus dismissal.
 - **Line-Count Watch**:
   - `ConditionalBreakpointDialog.cpp` sits at `796` lines (`< 800` limit); keep `clangd` virtual-buffer completion logic inside `src/core/lsp/ClangdLspClient.{hpp,cpp}`.
-- **Verification**:
-  - Run `meson test -C builddir ui_tests dap_commands_tests --print-errorlogs`.
 
 ## Maintainer & Agent Notes
 
@@ -39,3 +37,11 @@ Focused modal, modeless, and source-anchored dialogs for process attaching, copy
   - Test popover clamping, attach filtering, and checkpoint hazard diagnostics cleanly under `QT_QPA_PLATFORM=offscreen`.
 - File Ceiling & Docs:
   - Watch `ConditionalBreakpointDialog.cpp` (`796` lines) against `< 950`, and update this `README.md` whenever adding or splitting debugger dialogs.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_helpers_and_dialogs_tests //:test_dap_suite --test_output=errors` (`symbolic_breakpoints_tests` and `ui_tests_part1`..`4` are also registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(ui_helpers_and_dialogs_tests|test_dap_suite|symbolic_breakpoints_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir ui_helpers_and_dialogs_tests test_dap_suite symbolic_breakpoints_tests --print-errorlogs`

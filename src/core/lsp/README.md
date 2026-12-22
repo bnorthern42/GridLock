@@ -17,6 +17,8 @@ Canonical `clangd` Language Server Protocol client for code navigation, diagnost
 
 ## Verification
 
-- Bazel: `QT_QPA_PLATFORM=offscreen bazel test //:lsp_tests //:test_lsp_inlay_hints //:test_lsp_completion_popup --test_output=errors`
-- CMake: `ctest --test-dir build-cmake -R lsp --output-on-failure`
-- Meson: `QT_QPA_PLATFORM=offscreen meson test -C builddir lsp_tests --print-errorlogs`
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:lsp_tests //:test_lsp_inlay_hints //:test_lsp_completion_popup --test_output=errors` (CMake and Meson name the inlay-hints and completion-popup targets `lsp_inlay_hints_tests` and `lsp_completion_popup_tests` and also register `lsp_code_actions_tests`, `lsp_signature_help_tests`, `lsp_hierarchy_tests`, and `lsp_semantic_tokens_tests`)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(lsp_tests|lsp_inlay_hints_tests|lsp_completion_popup_tests|lsp_code_actions_tests|lsp_signature_help_tests|lsp_hierarchy_tests|lsp_semantic_tokens_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir lsp_tests lsp_inlay_hints_tests lsp_completion_popup_tests lsp_code_actions_tests lsp_signature_help_tests lsp_hierarchy_tests lsp_semantic_tokens_tests --print-errorlogs`

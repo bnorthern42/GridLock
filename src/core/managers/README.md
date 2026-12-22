@@ -35,8 +35,6 @@ Application-wide persistence, theming, keyboard chord routing, offline documenta
   - `ShortcutManager` tracks live menu actions via `QPointer<QAction>` and validates callbacks on window destruction.
 - **Translation Unit Line Budget**:
   - All `ConfigManager*.cpp` (`300`, `212`, `396` lines) and `DocsetManager*.cpp` (`468`, `487` lines) splits sit strictly `< 500` lines; `ThemeManager.cpp` (`822` lines) sits below `< 950` lines.
-- **Verification**:
-  - Run `meson test -C builddir config_tests docset_tests ui_tests --print-errorlogs` after modifying persistence, docset lookups, shortcuts, or theme overlays.
 
 ## Maintainer & Agent Notes
 
@@ -46,3 +44,11 @@ Application-wide persistence, theming, keyboard chord routing, offline documenta
 - Build Sync & Dependency Discipline:
   - Keep `ConfigManager`, `DocsetManager`, and `SessionManager` decoupled from `MainWindow` so `config_tests` and `docset_tests` compile cleanly without full UI linkage.
   - Keep split manager units (`ConfigManager*.cpp`, `DocsetManager*.cpp`) strictly `< 500` lines, register every new unit across all standalone test targets in `meson.build`, and update this `README.md`.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:config_tests //:docset_tests //:test_theme_importer_and_prefs_rollback //:test_light_themes_and_importer --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(config_tests|docset_tests|test_theme_importer_and_prefs_rollback|test_light_themes_and_importer)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir config_tests docset_tests test_theme_importer_and_prefs_rollback test_light_themes_and_importer --print-errorlogs`

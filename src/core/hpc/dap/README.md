@@ -25,8 +25,6 @@ Debug Adapter Protocol (DAP) coordinator implementing `IBackendCoordinator` for 
 - **IBackendCoordinator Signal Parity**:
   - Emitted stopped frames, variables, breakpoints, memory dumps, and console output conform to identical contracts as `GdbRankCoordinator`.
   - Protocol errors emit structured console diagnostics instead of silently dropping pending request tokens.
-- **Standalone Offscreen Test Verification**:
-  - Run all 9 DAP suites via `meson test -C builddir dap_parser_tests dap_commands_tests dap_breakpoints_tests dap_stacktrace_tests dap_variables_tests dap_evaluate_tests dap_lifecycle_tests dap_memory_tests dap_native_bridge_tests`.
 
 ## Maintainer & Agent Notes
 
@@ -36,3 +34,11 @@ Debug Adapter Protocol (DAP) coordinator implementing `IBackendCoordinator` for 
 - Keep `DapCoordinator` completely free of `QtWidgets` includes so headless DAP tests remain lightweight and fast.
 - Guard all pending request sequence lookups against empty/cancelled responses during adapter shutdown or sudden EOF.
 - Preserve strict `const` correctness, `override` markers on `IBackendCoordinator` overrides, and Google C++ formatting, and update this `README.md` whenever splitting DAP files.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_dap_suite --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R ^test_dap_suite$`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_dap_suite --print-errorlogs`

@@ -13,3 +13,11 @@ All C99 callbacks are mutex-protected and `noexcept`; `update_panel_rows` marsha
 
 ## 4. Integration Boundary
 Owned by `PluginHostBridge` (`api.ui`) and rendered by `MainWindowPluginSurfaces.cpp` inside `#BottomConsoleTabs`, right-rail dock widgets, non-modal `Qt::Tool` floating overlays (`GRIDLOCK_PANEL_DOCK_POPUP`), anchored editor popups, and `QStatusBar`, routing all colors through `ThemeManager::activePalette()` with `pt` font sizes.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `bazel build //...` (compile check; `plugin_abi_v2_tests` and `plugin_manager_tests` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(plugin_abi_v2_tests|plugin_manager_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir plugin_abi_v2_tests plugin_manager_tests --print-errorlogs`

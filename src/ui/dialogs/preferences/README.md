@@ -33,8 +33,6 @@ Modular `PreferencesDialog` shell with a hierarchical `QTreeWidget` category tre
   - `KeySequenceRecorderWidget` paints an opaque vertically centered recorder widget without badge bleed-through (`tests/ui/test_ui_viz_and_ux.cpp`).
 - **Selector & Persistence Parity**:
   - Preserve existing `QWidget::objectName()` strings, `QScrollArea` wrappers, page ordering, `preferencesChanged` signals, and `ConfigManager`/`ShortcutManager`/`ThemeManager` round-trips.
-- **Verification**:
-  - Run `meson test -C builddir ui_tests config_tests --print-errorlogs`.
 
 ## Maintainer & Agent Notes
 
@@ -42,3 +40,11 @@ Modular `PreferencesDialog` shell with a hierarchical `QTreeWidget` category tre
 - Reuse `PreferencesFormHelpers.hpp` helpers instead of duplicating path-browse or spinbox boilerplate across pages.
 - Verify Light/Dark theme chrome and `KeySequenceRecorderWidget` offscreen geometry via `GRIDLOCK_VERIFY_KEYBINDS_RECORDER_PNG` when modifying delegates.
 - Update this `README.md` whenever adding, moving, or splitting settings page files.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:config_tests //:test_theme_importer_and_prefs_rollback //:test_appearance_and_terminal_theme //:test_light_themes_and_importer --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(config_tests|test_theme_importer_and_prefs_rollback|test_appearance_and_terminal_theme|test_light_themes_and_importer)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir config_tests test_theme_importer_and_prefs_rollback test_appearance_and_terminal_theme test_light_themes_and_importer --print-errorlogs`

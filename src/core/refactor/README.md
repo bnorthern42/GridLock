@@ -12,3 +12,11 @@ Pure C++23 multi-language refactoring core: immutable coordinate types, optimist
 - `RefactorService.{hpp,cpp}`: High-level discovery, read-only guard, cancellation, and preflight-validated planning service.
 - `LspRefactorAdapter.{hpp,cpp}`: Async LSP 3.17 adapter mapping negotiated capabilities, UTF-8/UTF-16 positions, and multi-file `WorkspaceEdit` results into versioned `RefactorPlan` values with stale-revision rejection.
 - `languages/`: Built-in composition-based providers (`c`, `cpp`, `fortran`, `asm`) and shared `LineCommentAction`.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_refactor_validator //:test_refactor_registry //:test_refactor_languages //:test_lsp_refactor_adapter //:test_extract_refactor_engine //:test_constructor_generator //:test_special_members_generator //:test_comparison_operator_generator //:test_header_source_mover --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_refactor_validator|test_refactor_registry|test_refactor_languages|test_lsp_refactor_adapter|test_extract_refactor_engine|test_constructor_generator|test_special_members_generator|test_comparison_operator_generator|test_header_source_mover)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_refactor_validator test_refactor_registry test_refactor_languages test_lsp_refactor_adapter test_extract_refactor_engine test_constructor_generator test_special_members_generator test_comparison_operator_generator test_header_source_mover --print-errorlogs`

@@ -23,8 +23,6 @@ Floating Programmer Calculator tool with multi-radix synchronization, 64-bit int
   - `CalculatorEngine` handles shift counts `>= width`, negative shifts, and zero divisors cleanly via `EvalResult` errors without C++ undefined behavior.
 - **UI-Free Math Backend**:
   - `CalculatorEngine` compiles without `QtWidgets`, keeping numeric parsing compact and modular.
-- **Verification**:
-  - Run `meson test -C builddir ui_tests --print-errorlogs` after modifying radix sync, bit grid behavior, or evaluator rules.
 
 ## Maintainer & Agent Notes
 
@@ -38,3 +36,11 @@ Floating Programmer Calculator tool with multi-radix synchronization, 64-bit int
   - Avoid blocking modal prompts on expression evaluation errors; surface diagnostics inline inside the calculator HUD.
   - Maintain strict `< 950` lines per file and keep Google C++ style (`#pragma once`, `override`, `m_camelCase`).
   - Update this `README.md` whenever adding new math evaluators or floating tools.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:calculator_engine_tests //:ui_helpers_and_dialogs_tests --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(calculator_engine_tests|ui_helpers_and_dialogs_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir calculator_engine_tests ui_helpers_and_dialogs_tests --print-errorlogs`

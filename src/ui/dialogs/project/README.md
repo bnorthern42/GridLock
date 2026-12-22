@@ -25,3 +25,11 @@ Modal dialogs managing HPC/MPI project creation, workspace imports, target binar
 - All styling routes through `ThemeManager::activePalette()` using `pt` typography units with zero hardcoded `#hex` or `px` font rules.
 - `ProjectWizard` performs zero side-effect writes until accepted, delegating disk and `.gridlock/` TOML creation once to `ProjectScaffolder::scaffoldProject()`.
 - Every C++ source and header file remains strictly `< 800` lines.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:project_scaffolder_tests //:ui_helpers_and_dialogs_tests --test_output=errors` (`launch_config_tests` and `build_profiles_tests` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(project_scaffolder_tests|ui_helpers_and_dialogs_tests|launch_config_tests|build_profiles_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir project_scaffolder_tests ui_helpers_and_dialogs_tests launch_config_tests build_profiles_tests --print-errorlogs`

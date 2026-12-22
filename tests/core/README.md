@@ -27,8 +27,6 @@ Standalone unit and integration tests for CLI parsing, TOML/`QSettings` configur
   - All 5 targets link minimal `QtCore` / `QtSql` / `toml++` dependencies without instantiating `MainWindow`.
 - **Security Regression Discipline**:
   - Any array slicing or memory offset bug in `plotter/` or `memory/` must add a failing bounds case to `test_stride_security.cpp` alongside the fix.
-- **Verification**:
-  - Run `meson test -C builddir cliparser_tests config_tests docset_tests stride_security_tests advanced_features_tests --print-errorlogs`.
 
 ## Maintainer & Agent Notes
 
@@ -42,3 +40,11 @@ Standalone unit and integration tests for CLI parsing, TOML/`QSettings` configur
   - Keep every test `.hpp`/`.cpp` file strictly under `< 950` lines.
   - Avoid inline C++ test generation via string streams (`QTextStream`); use physical test fixtures instead.
   - Update this `README.md` whenever adding, moving, or retiring core infrastructure test suites.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:config_tests //:layout_profiles_tests //:docset_tests //:project_scaffolder_tests //:slurm_and_remote_target_tests //:caliper_preset_tests //:calculator_engine_tests //:tier1_leaf_modules_tests //:batch_lua_runner_tests //:init_lua_loader_tests //:test_editor_core //:test_file_color_highlight //:test_lsp_inlay_hints //:test_lsp_completion_popup --test_output=errors` (additional standalone `tests/core/` suites (such as `cliparser_tests`, `plugin_abi_tests`, `plugin_abi_v2_tests`, `plugin_manager_tests`, `capstone_decoder_tests`, `advanced_features_tests`, `workspace_replace_tests`, `test_snippets`, `test_code_formatter`, and `concurrency_and_marshaling_tests`) are registered in CMake and Meson; Git and Refactor core suites are registered in all three build systems)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(config_tests|layout_profiles_tests|docset_tests|cliparser_tests|advanced_features_tests|plugin_abi_tests|plugin_manager_tests|test_editor_core)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir config_tests layout_profiles_tests docset_tests cliparser_tests advanced_features_tests plugin_abi_tests plugin_manager_tests test_editor_core --print-errorlogs`

@@ -29,8 +29,6 @@ Standalone QTest suites exercising every stage of `DapCoordinator` and Debug Ada
   - All 9 targets execute deterministically under `QT_QPA_PLATFORM=offscreen` via mock byte streams without external LLDB/GDB servers.
 - **Minimal Dependency Surface**:
   - Each executable links only `DapCoordinator`, `NativeMemoryReader`, `ConfigManager`, and minimal collaborators required by that vertical slice.
-- **Verification**:
-  - Run `meson test -C builddir dap_parser_tests dap_commands_tests dap_breakpoints_tests dap_stacktrace_tests dap_variables_tests dap_evaluate_tests dap_lifecycle_tests dap_memory_tests dap_native_bridge_tests --print-errorlogs`.
 
 ## Maintainer & Agent Notes
 
@@ -38,3 +36,11 @@ Standalone QTest suites exercising every stage of `DapCoordinator` and Debug Ada
 - If `src/core/hpc/dap/DapCoordinator.cpp` is split across multiple `.cpp` files, update every `dap_*_test_src` array in `meson.build`.
 - Keep `#include "../../src/..."` paths accurate and keep each test file focused and well under `< 950` lines.
 - Update this `README.md` whenever adding new DAP protocol test targets.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_dap_suite --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R ^test_dap_suite$`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_dap_suite --print-errorlogs`

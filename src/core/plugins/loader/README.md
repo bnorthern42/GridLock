@@ -12,3 +12,11 @@ Runs on the GUI thread with `ScopedCallbackDepth` re-entrancy guards so `unloadA
 
 ## 4. Integration Boundary
 Consumed by `MainWindowPlugins`, `PluginSettingsPage`, and `PluginInstaller`; delegates all C99 vtable construction and per-subsystem resource sweeping to `PluginHostBridge`.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `bazel build //...` (compile check; `plugin_manager_tests` and `plugin_abi_v2_tests` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(plugin_manager_tests|plugin_abi_v2_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir plugin_manager_tests plugin_abi_v2_tests --print-errorlogs`

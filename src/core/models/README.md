@@ -28,8 +28,6 @@ Protocol-neutral variable AST structures and Qt `QAbstractItemModel` backing doc
   - Switching active MPI ranks invalidates prior `varobjName` / `variablesReference` caches before querying the newly focused rank (`tests/core/test_advanced_features.cpp`, `tests/dap/test_dap_variables.cpp`).
 - **Mutation Delta Highlighting**:
   - Scalar value changes across debugger steps mark nodes dirty cleanly without losing expanded parent tree paths or scroll positions.
-- **Verification**:
-  - Run `meson test -C builddir dap_variables_tests advanced_features_tests ui_tests --print-errorlogs` after editing tree structures or model roles.
 
 ## Maintainer & Agent Notes
 
@@ -41,3 +39,11 @@ Protocol-neutral variable AST structures and Qt `QAbstractItemModel` backing doc
   - `VariableTreeModel.cpp` sits at `813` lines (`< 950` ceiling); extract formatting or cross-rank comparison helpers into a separate `.cpp` file before expanding tree columns.
 - Documentation Sync:
   - Update this `README.md` and `meson.build` whenever introducing new core model classes or splitting `VariableTreeModel.cpp`.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_dap_suite //:test_hpc_core_suite --test_output=errors` (`test_models_and_teardown` and `advanced_features_tests` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_dap_suite|test_models_and_teardown|advanced_features_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_dap_suite test_models_and_teardown advanced_features_tests --print-errorlogs`

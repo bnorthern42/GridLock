@@ -11,3 +11,11 @@ Parses Lua syntax/runtime/timeout errors and GCC/Clang C99 compiler diagnostics 
 
 ## 4. Integration Boundary
 Zero `liblua` linkage in core GridLock; integrates with `PluginPlaygroundSidebarWidget`, `EditorTabManager`, and `MainWindowPluginSurfaces` under `#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND`.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `bazel build //...` (compile check; `plugin_playground_tests` is registered in CMake and Meson when Lua is enabled)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R ^plugin_playground_tests$`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir plugin_playground_tests --print-errorlogs`

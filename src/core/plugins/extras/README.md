@@ -12,3 +12,11 @@ Both stores guard internal containers with `std::mutex`, validate C99 `struct_si
 
 ## 4. Integration Boundary
 Wired into `PluginHostBridge` (`gridlock_host_api_t::marks_regs` and `gridlock_host_api_t::diag`), `SourceCodeView` (theme-aware `WaveUnderline` squiggles, hover tooltips, and gutter severity dots via `ThemeManager::activePalette()`), `EditorTabManagerPlugins` (live editor repaints on `diagnosticsChanged`), and `BuildDiagnosticsDockWidget` via `MainWindowPluginSurfaces` (non-LSP static-analysis rows synchronized on `allDiagnosticsChanged`).
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `bazel build //...` (compile check; `plugin_abi_v2_tests` and `plugin_manager_tests` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(plugin_abi_v2_tests|plugin_manager_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir plugin_abi_v2_tests plugin_manager_tests --print-errorlogs`

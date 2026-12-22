@@ -25,8 +25,6 @@ Linux `/proc` process and MPI-rank discovery scanner paired with a constant-rate
   - Outbound buffers slice cleanly into fixed MTU chunks across consecutive flush ticks without leaking packet boundaries or dropping partial payloads.
 - **Ptrace Scope Inspection**:
   - `ProcessScanner` checks `kernel.yama.ptrace_scope` explicitly so attach dialogs surface actionable guidance instead of cryptic permission failures.
-- **Verification**:
-  - Run `meson test -C builddir obfuscator_tests ui_tests --print-errorlogs` after modifying telemetry framing or process scanning logic.
 
 ## Maintainer & Agent Notes
 
@@ -39,3 +37,11 @@ Linux `/proc` process and MPI-rank discovery scanner paired with a constant-rate
 - Operational Hygiene:
   - Avoid blocking sleeps or synchronous recursive directory walks on the GUI thread when invoking `ProcessScanner`.
   - Document packet framing and padding invariants clearly, keep every translation unit well below `< 950` lines, and update this `README.md` when adding new OS probes.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_hpc_core_suite //:slurm_and_remote_target_tests --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_hpc_core_suite|slurm_and_remote_target_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_hpc_core_suite slurm_and_remote_target_tests --print-errorlogs`

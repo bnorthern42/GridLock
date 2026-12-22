@@ -28,8 +28,6 @@ Multi-scope global Search Everywhere and fuzzy command palette overlay triggered
   - `Enter` executes or opens the selected match immediately; `Ctrl+Enter` opens file/symbol hits in a split pane when supported.
 - **Bounded Interactive Latency**:
   - File indexing, symbol scanning, and grep caps run via bounded `SearchEverywhereEngine` routines.
-- **Verification**:
-  - Run `meson test -C builddir ui_tests --print-errorlogs`.
 
 ## Maintainer & Agent Notes
 
@@ -41,3 +39,11 @@ Multi-scope global Search Everywhere and fuzzy command palette overlay triggered
 - Theme & Size Hygiene:
   - Keep both `.hpp` and `.cpp` well below `< 950` lines and maintain Light/Dark theme alignment through `ThemeManager`.
   - Update this `README.md` whenever adding new search scopes, keybinding triggers, or preview formats.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_helpers_and_dialogs_tests --test_output=errors` (`workspace_replace_tests` and `ui_tests_part1`..`4` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(ui_helpers_and_dialogs_tests|workspace_replace_tests|ui_tests_part1|ui_tests_part2|ui_tests_part3|ui_tests_part4)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir ui_helpers_and_dialogs_tests workspace_replace_tests ui_tests_part1 ui_tests_part2 ui_tests_part3 ui_tests_part4 --print-errorlogs`

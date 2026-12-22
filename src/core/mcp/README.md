@@ -8,3 +8,11 @@ JSON-RPC 2.0 MCP server exposing GridLock debugging tools and resources over `st
 - `McpToolRegistry.hpp`, `McpToolRegistry.cpp`: Registers built-in and plugin-contributed tools/resources with read-only gating and validation.
 - `McpBuiltinToolSchemas.cpp`: Defines JSON schemas for GridLock's built-in debugging and diagnostic MCP tools.
 - `McpPluginBridge.hpp`, `McpPluginBridge.cpp`: Namespaces, validates, and unloads C99/Lua plugin-registered MCP tools and resources.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `bazel build //...` (compile check; `mcp_server_tests` and `mcp_plugins_and_e2e_tests` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(mcp_server_tests|mcp_plugins_and_e2e_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir mcp_server_tests mcp_plugins_and_e2e_tests --print-errorlogs`

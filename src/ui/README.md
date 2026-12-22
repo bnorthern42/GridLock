@@ -19,8 +19,6 @@ Modular `MainWindow` workstation shell, multi-pane editor tab container, MI cons
   - `#MainToolbar` hides/collapses specialized HPC (`ranks <= 1`) and reverse-engineering (outside `Binary`) controls so visible widgets fit comfortably under `1,040 px` (`tests/ui/test_ui_viz_and_ux.cpp`).
 - **Zero Dead GUI Controls**:
   - Every `QAction`, menu item, and toolbar button must have an explicit `QObject::connect(...)` binding.
-- **Verification**:
-  - Run `ninja -C builddir gridlock_ui_tests && QT_QPA_PLATFORM=offscreen ./builddir/gridlock_ui_tests`.
 
 ## Maintainer & Agent Notes
 
@@ -32,3 +30,11 @@ Modular `MainWindow` workstation shell, multi-pane editor tab container, MI cons
   - Preserve large-file routing in `EditorTabManager` (`>= 256 KB` CSV/TSV preview, `>= 512 KB` raw plain text without highlighter or `clangd`).
 - Ongoing Maintenance:
   - Update this `README.md` whenever adding, moving, or splitting top-level `src/ui/` modules or subdirectories.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_helpers_and_dialogs_tests //:ui_docks_and_terminal_tests //:test_git_detachable_panes --test_output=errors` (`ui_tests_part1`..`4` and `test_mainwindow_chrome_and_lifecycle` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(ui_tests_part1|ui_tests_part2|ui_tests_part3|ui_tests_part4|ui_helpers_and_dialogs_tests|ui_docks_and_terminal_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir ui_tests_part1 ui_tests_part2 ui_tests_part3 ui_tests_part4 ui_helpers_and_dialogs_tests ui_docks_and_terminal_tests --print-errorlogs`

@@ -20,3 +20,11 @@ cp plugins/examples/mpi_workflow_lua/init.lua /tmp/gl-sandbox/init.lua
 
 ## 4. Further Reading
 See `docs/Plugin-Authoring.md` for full ABI v2.0 tables, offline LuaRocks setup, and workspace trust rules.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:init_lua_loader_tests --test_output=errors` (`plugin_abi_v2_tests` and `plugin_manager_tests` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(plugin_abi_v2_tests|plugin_manager_tests|init_lua_loader_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir plugin_abi_v2_tests plugin_manager_tests init_lua_loader_tests --print-errorlogs`

@@ -11,3 +11,11 @@ Hook registration is mutex-protected; synchronous vetoable events (`BufWritePre`
 
 ## 4. Integration Boundary
 Wired to `EditorTabManagerPlugins` (`BufReadPost`), `SourceCodeView` (`BufWritePre`, `BufWritePost`, `CursorMoved`), `KeymapTrieEngine` (`ModeChanged`), `MainWindowWorkspace` (`BuildFinished`), and `PluginManager::notifyThemeChanged` (`ThemeChanged`).
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `bazel build //...` (compile check; `plugin_abi_v2_tests` and `plugin_manager_tests` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(plugin_abi_v2_tests|plugin_manager_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir plugin_abi_v2_tests plugin_manager_tests --print-errorlogs`

@@ -12,3 +12,11 @@ Guards buffer and extmark maps with `std::mutex` for thread-safe C99 reads/write
 
 ## 4. Integration Boundary
 Bridged to `EditorTabManager` (`EditorTabManagerPlugins.cpp`) and `SourceCodeView` (`highlightCurrentLine`, `lineNumberAreaPaintEvent`, and `paintEvent` using `ThemeManager::activePalette()`).
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `bazel build //...` (compile check; `plugin_abi_v2_tests` and `test_plugin_buf_engine_bridge` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(plugin_abi_v2_tests|test_plugin_buf_engine_bridge)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir plugin_abi_v2_tests test_plugin_buf_engine_bridge --print-errorlogs`

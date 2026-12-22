@@ -34,10 +34,6 @@ Multi-rank GDB Machine Interface v3 (`gdb --interpreter=mi3`) process launcher, 
   - Oversized payloads, deeply nested tuples/lists, and injected control characters pass through `MiSanitizer` guards (`tests/hpc/test_sanitizer.cpp`, `tests/hpc/test_coordinator.cpp`).
 - **Bounds-Checked Rank Dispatch**:
   - Every per-rank operation validates `rankId >= 0 && rankId < m_ranks.size()` before indexing rank state.
-- **Verification**:
-  - Bazel: `QT_QPA_PLATFORM=offscreen bazel test //:coordinator_tests //:test_hpc_core_suite --test_output=errors`
-  - CMake: `ctest --test-dir build-cmake -R coordinator --output-on-failure`
-  - Meson: `meson test -C builddir coordinator_tests sanitizer_tests mi_parser_tests --print-errorlogs`
 
 ## Maintainer & Agent Notes
 
@@ -46,3 +42,11 @@ Multi-rank GDB Machine Interface v3 (`gdb --interpreter=mi3`) process launcher, 
 - Never fire execution (`-exec-*`) or inspection (`-data-disassemble`, `-stack-list-frames`) commands blindly; synchronize state transitions on `*stopped` / `*running` tokens.
 - Check `meson.build` (`coordinator_test_src`, `dap_commands_test_src`, `dap_variables_test_src`, `advanced_features_test_src`) whenever adding or splitting files here, as multiple test targets compile GDB files directly.
 - Update this `README.md` whenever adding new MI helpers or splitting coordinator files.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:coordinator_tests //:test_hpc_core_suite --test_output=errors` (`mi_parser_tests` and `gdb_crash_resilience_tests` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(coordinator_tests|test_hpc_core_suite|mi_parser_tests|gdb_crash_resilience_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir coordinator_tests test_hpc_core_suite mi_parser_tests gdb_crash_resilience_tests --print-errorlogs`

@@ -57,3 +57,11 @@ python3 tests/e2e/phase0_probe.py \
   --fixture tests/e2e/fixtures/comment.cpp \
   --expected tests/e2e/expected/comment_negative_wrong.cpp
 ```
+
+## Verification
+
+Build the unchanged `gridlock` binary with any of the supported build systems, then run `tests/e2e/phase0_probe.py`:
+
+- **Bazel:** `bazel build //...` (compile check; Phase 0 external desktop E2E harness is manual (`python3 tests/e2e/phase0_probe.py`) and not registered in `BUILD.bazel`, CMake, or Meson; build the candidate binary first via `bazel build //:gridlock`)
+- **CMake (CTest):** `cmake --build build --target gridlock && python3 tests/e2e/phase0_probe.py --probe-only`
+- **Meson:** `meson compile -C builddir gridlock && python3 tests/e2e/phase0_probe.py --probe-only`

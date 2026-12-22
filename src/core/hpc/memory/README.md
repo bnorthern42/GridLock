@@ -26,8 +26,6 @@ High-speed Linux cross-process memory reader, byte-level rank differ, overflow-s
   - `MemoryExporter` preserves exact byte payloads for raw dumps and rejects under-sized input buffers before reshaping CSV matrix rows and columns.
 - **Same-Process Cross-Rank Safety**:
   - `MemoryDiffer` aligns base addresses and bounds checks before comparing remote rank byte buffers, returning clear diagnostics when lengths or PIDs mismatch.
-- **Verification**:
-  - Run `meson test -C builddir hpc_memory_tests stride_security_tests memory_export_tests dap_native_bridge_tests --print-errorlogs`.
 
 ## Maintainer & Agent Notes
 
@@ -39,3 +37,11 @@ High-speed Linux cross-process memory reader, byte-level rank differ, overflow-s
   - Keep their dependencies restricted to standard C++, Linux headers, and `QtCore` (zero `QtWidgets` includes).
 - Account for Yama `ptrace_scope` restrictions on hardened Linux kernels cleanly when invoking `process_vm_readv` in callers and tests.
 - Maintain strict `< 950` lines per file, document overflow preconditions in Doxygen headers, and update this `README.md` when adding new memory tools.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_hpc_core_suite //:mem_reg_watch_hardening_tests --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_hpc_core_suite|mem_reg_watch_hardening_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_hpc_core_suite mem_reg_watch_hardening_tests --print-errorlogs`

@@ -36,4 +36,11 @@ Top-level backend abstractions (`IBackendCoordinator`, `HpcBackend`) and domain-
 - When adding, moving, or splitting files in any `src/core/hpc/<subdir>/`, update that subdirectory's `README.md` alongside `meson.build` (`src_files`, `moc_headers`, and affected test targets).
 - `IBackendCoordinator.hpp` is `523` lines; if additional diagnostic tables push it past ~750 lines, extract a dedicated `CoordinatorTypes.hpp`.
 - Always check every signal signature override (`override`) in both `GdbRankCoordinator` and `DapCoordinator` when updating `IBackendCoordinator.hpp`.
-- Verify backend changes with `meson test -C builddir coordinator_tests lsp_tests hpc_memory_tests sanitizer_tests obfuscator_tests memory_export_tests`.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:coordinator_tests //:lsp_tests //:test_hpc_core_suite //:test_dap_suite --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(coordinator_tests|lsp_tests|test_hpc_core_suite|test_dap_suite)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir coordinator_tests lsp_tests test_hpc_core_suite test_dap_suite --print-errorlogs`

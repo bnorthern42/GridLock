@@ -17,3 +17,11 @@ All borrowed `const char*` inputs and event payload strings are valid strictly f
 
 ## 4. Integration Boundary
 Headers under `include/gridlock/` compile cleanly under `gcc -std=c99 -Wall -Wextra -Werror -pedantic` with zero C++ or Qt includes and are routed at runtime by `src/core/plugins/PluginHostBridge`.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `bazel build //...` (compile check; `plugin_abi_tests`, `plugin_abi_v2_tests`, and `struct_layouts_tests` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(plugin_abi_tests|plugin_abi_v2_tests|struct_layouts_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir plugin_abi_tests plugin_abi_v2_tests struct_layouts_tests --print-errorlogs`

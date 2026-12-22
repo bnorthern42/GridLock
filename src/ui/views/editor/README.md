@@ -15,3 +15,11 @@ Source code editor with two-lane breakpoint/Git gutter, syntax highlighting, `cl
 - `EditorRefactorController.hpp`, `EditorRefactorController.cpp`, `EditorRefactorActions.cpp`: Dynamic Refactor/Generate menu wiring, Command Palette registration, LSP rename, and atomic plan apply (`EditorRefactorController.cpp`), alongside interactive C/C++ extract, constructor, special-member, comparison-operator, and header/source move workflows (`EditorRefactorActions.cpp`).
 - `EditorSyntaxHighlighter.hpp`, `EditorSyntaxHighlighter.cpp`, `EditorSyntaxRules.hpp`, `EditorSyntaxRules.cpp`: Theme-driven multi-language syntax highlighter (C/C++, Fortran free-form & fixed-form with `!$omp`/`!$acc` directives, Nix with multi-line `/* ... */` and `'' ... ''` strings + `${...}` interpolation, JSON/JSONC with distinct object keys vs. string values and `\uXXXX` escapes, TOML, YAML, Markdown, CSV/TSV) deriving all token colors from `ThemeManager::activePalette()` with WCAG-AA contrast enforcement and live `ThemeManager::themeModeChanged` updates (bypassed for files `>= 512 KB`).
 - `CsvTablePreviewWidget.hpp`, `CsvTablePreviewWidget.cpp`: Virtualized `QTableView` + newline offset indexer for `.csv`/`.tsv` files `>= 256 KB`.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_refactor_editor_integration //:test_refactor_e2e //:test_lsp_completion_popup --test_output=errors` (`test_editor_ui_suite`, `test_source_code_view_cutover`, `test_git_gutter`, and `test_split_and_jump_history` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_refactor_editor_integration|test_refactor_e2e|test_editor_ui_suite|test_source_code_view_cutover|test_git_gutter|test_split_and_jump_history)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_refactor_editor_integration test_refactor_e2e test_editor_ui_suite test_source_code_view_cutover test_git_gutter test_split_and_jump_history --print-errorlogs`

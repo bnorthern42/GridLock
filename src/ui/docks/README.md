@@ -34,8 +34,6 @@ Dockable debugger and terminal panels integrated into `MainWindow`'s right and b
   - `Ctrl+Shift+C` and `Ctrl+Shift+V` intercept key events cleanly and interact directly with `QGuiApplication::clipboard()` without shell escape swallowing (`tests/ui/test_ui_aux.cpp`).
   - `clearTerminal()` clears scrollback/output, writes `\n` (never `\x0c`) when the PTY shell is active so `zsh`/`bash` prints a fresh prompt without triggering Zsh `Ctrl+L` variable-expansion widgets, and retains keyboard focus (`tests/ui/test_ui_aux.cpp`).
   - `enforceMonospaceOnChildren()` and `eventFilter()` skip `QMenu` and `isWindow()` popups so `#terminalContextMenu` preserves its compact `Qt::Popup` `sizeHint()` and renders `Copy`, `Paste`, `Select All`, and `Clear Terminal` with legible disabled contrast (`tests/ui/test_ui_viz_and_ux.cpp`).
-- **Verification**:
-  - Run `meson test -C builddir ui_tests --print-errorlogs` after modifying dock layouts, terminal PTY handling, or variable filtering.
 
 ## Maintainer & Agent Notes
 
@@ -49,3 +47,11 @@ Dockable debugger and terminal panels integrated into `MainWindow`'s right and b
   - Keep all frame and variable selections bounds-checked against active coordinator lists.
   - Maintain strict `< 950` lines per file and keep Google C++ conventions (`#pragma once`, `override`, `m_camelCase`).
   - Update `meson.build` and this `README.md` whenever adding or splitting dock panels.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_docks_and_terminal_tests //:test_git_dock_ui //:test_git_diff_and_conflicts //:test_git_detachable_panes --test_output=errors` (`test_ui_bottom_dock_rail` and `ui_tests_part1`..`4` are also registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(ui_docks_and_terminal_tests|test_git_dock_ui|test_git_diff_and_conflicts|test_git_detachable_panes|test_ui_bottom_dock_rail)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir ui_docks_and_terminal_tests test_git_dock_ui test_git_diff_and_conflicts test_git_detachable_panes test_ui_bottom_dock_rail --print-errorlogs`

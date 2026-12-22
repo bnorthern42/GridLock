@@ -21,5 +21,11 @@ Reusable docked and overlay widgets organized by feature domain (`mpi/`, `consol
   - Keep all widget headers and sources strictly `< 800` lines (`agent.md`).
 - **Uniform Header Chrome**:
   - Custom header strips (`MpiNetworkLogWidget`, `DifferentialGrid`, `ProjectExplorerWidget`) synchronize height and palette colors via `ThemeManager`.
-- **Verification**:
-  - Run `QT_QPA_PLATFORM=offscreen meson test -C builddir ui_tests mi_parser_tests --print-errorlogs`.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:caliper_report_tests //:html_doc_browser_tests //:ui_helpers_and_dialogs_tests --test_output=errors` (`mi_parser_tests`, `perf_hud_tests`, and `ui_tests_part1`..`4` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(caliper_report_tests|html_doc_browser_tests|ui_helpers_and_dialogs_tests|mi_parser_tests|perf_hud_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir caliper_report_tests html_doc_browser_tests ui_helpers_and_dialogs_tests mi_parser_tests perf_hud_tests --print-errorlogs`

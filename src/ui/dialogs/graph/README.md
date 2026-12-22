@@ -25,8 +25,6 @@ Interactive 2D pointer, struct, and linked-data topology visualizer backed by Su
   - Double-clicking an unexpanded card enters `(loading fields...)`, evaluates `*(expr)` for non-null pointer types, populates member rows or reports `(null pointer)` / `(no fields / opaque type)`, and enforces visited-address cycle bounds.
 - **Deterministic DAG Coordinates**:
   - Identical `PointerLayoutNode` and `PointerLayoutEdge` inputs yield repeatable layer assignments, self-loop arcs, and non-overlapping struct boxes.
-- **Verification**:
-  - Run `meson test -C builddir ui_tests --print-errorlogs` after modifying layout geometry, card interactions, or evaluator parsing.
 
 ## Maintainer & Agent Notes
 
@@ -38,3 +36,11 @@ Interactive 2D pointer, struct, and linked-data topology visualizer backed by Su
   - Reset painter states inside custom item `paint()` methods to avoid pen/brush leakage across zoomed minimap frames.
 - Line Ceiling Watch:
   - `PointerGraphLayout.cpp` sits at `921` lines (`< 950` limit); extract custom node painting into a separate unit before adding major new scene items, and update this `README.md`.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:pointer_graph_and_decompiler_tests //:ui_helpers_and_dialogs_tests --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(pointer_graph_and_decompiler_tests|ui_helpers_and_dialogs_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir pointer_graph_and_decompiler_tests ui_helpers_and_dialogs_tests --print-errorlogs`

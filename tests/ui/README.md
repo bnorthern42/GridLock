@@ -47,11 +47,6 @@ Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Me
 
 ## Expected Behavior & Invariants
 
-- **Build & Execution (Bazel, CMake, Meson)**:
-  - Bazel: `QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors`
-  - CMake: `QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure`
-  - Meson: `ninja -C builddir gridlock_ui_tests && QT_QPA_PLATFORM=offscreen meson test -C builddir ui_tests --print-errorlogs`
-  - Targeted single-slot runs work directly (e.g., `QT_QPA_PLATFORM=offscreen ./builddir/gridlock_ui_tests testWorkstationProxyStyleAndUiShowcaseCapture`).
 - **Opt-In Screenshot Regeneration (`GRIDLOCK_UPDATE_SCREENSHOTS=1`)**:
   - Routine `meson test` runs **never** write to tracked `docs/screenshots/*.png` files, keeping `git status` clean while still executing all offscreen rendering, pixel/contrast assertions, and fast `QTemporaryDir` serialization checks in memory.
   - To regenerate tracked documentation screenshots intentionally, pass `GRIDLOCK_UPDATE_SCREENSHOTS=1`:
@@ -73,3 +68,11 @@ Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Me
   - `#include` directives inside `tests/ui/` use `../../src/...` (or `src/` include root), whereas runtime `QFile` checks execute from the repository root (`meson test`) or `builddir/`.
 - **Artifact & Workspace Cleanup**:
   - Remove any temporary tutorial executables compiled during manual runs before committing, and verify `git status --short` shows zero modified PNGs under `docs/screenshots/` after `meson test`.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_helpers_and_dialogs_tests //:ui_docks_and_terminal_tests //:caliper_report_tests //:html_doc_browser_tests //:automation_harness_tests //:pointer_graph_and_decompiler_tests //:mem_reg_watch_hardening_tests //:test_theme_importer_and_prefs_rollback //:test_appearance_and_terminal_theme //:test_light_themes_and_importer //:test_git_dock_ui //:test_git_diff_and_conflicts //:test_git_detachable_panes //:test_refactor_editor_integration //:test_refactor_dialogs //:test_refactor_e2e --test_output=errors` (`ui_tests_part1`..`4` and additional standalone UI suites (`test_editor_ui_suite`, `test_vim_suite`, `test_emacs_mode`, `test_mainwindow_chrome_and_lifecycle`, `test_models_and_teardown`, `test_ui_bottom_dock_rail`, `test_view_modes`, `test_execution_control_ui`, `perf_hud_tests`, `mpi_diagnostics_timestamp_tests`, `test_disasm_breakpoint_gutter`) are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(ui_tests_part1|ui_tests_part2|ui_tests_part3|ui_tests_part4|ui_helpers_and_dialogs_tests|ui_docks_and_terminal_tests|test_appearance_and_terminal_theme|test_light_themes_and_importer)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir ui_tests_part1 ui_tests_part2 ui_tests_part3 ui_tests_part4 ui_helpers_and_dialogs_tests ui_docks_and_terminal_tests test_appearance_and_terminal_theme test_light_themes_and_importer --print-errorlogs`

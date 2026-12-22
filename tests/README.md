@@ -19,16 +19,6 @@ Domain-organized Qt Test suites spanning headless `MainWindow` UI workflows (`ui
 
 ## Expected Behavior & Invariants
 
-- **Build & Execution Commands**:
-  - Build default targets plus UI test binary (`build_by_default : false`):
-    - `ninja -C builddir && ninja -C builddir gridlock_ui_tests`
-  - Run all 22 Meson targets headlessly:
-    - `meson test -C builddir --print-errorlogs` (Meson sets `QT_QPA_PLATFORM=offscreen` on every test target).
-  - Run the UI executable directly:
-    - `QT_QPA_PLATFORM=offscreen ./builddir/gridlock_ui_tests`
-  - Optional manual developer-only CLI E2E run (not part of routine test runs or CI/release):
-    - `./scripts/e2e_cli_suite.mjs --verbose`
-    - `./scripts/e2e_cli_suite.mjs --filter tutorial/inspection_demo` (run matching subset; add `--keep-tmp` to retain the temp sandbox directory).
 - **Config & Environment Isolation**:
   - Config-mutating tests isolate paths in `QTemporaryDir` via `GRIDLOCK_TEST_CONFIG_DIR` or RAII-restored `XDG_CONFIG_HOME` wrappers so live `~/.config/gridlock/` state is never altered.
   - When launching local OpenMPI smoke binaries in restricted sandboxes, isolate `FI_PROVIDER` (e.g., `FI_PROVIDER=tcp`) as needed to avoid fabric probe stalls.
@@ -46,3 +36,11 @@ Domain-organized Qt Test suites spanning headless `MainWindow` UI workflows (`ui
 - Cleanliness & Size Limits:
   - Delete temporary compiled tutorial binaries under `tutorial/` before staging commits.
   - Keep every `.hpp`/`.cpp` file under `< 950` lines and update the matching subdirectory `README.md` on test changes.
+
+## Verification
+
+Run the full headless test suite across all supported build systems (54 Bazel test targets; 121 CMake/Meson test targets):
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`

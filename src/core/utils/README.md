@@ -35,8 +35,6 @@ Standalone infrastructure utilities for CLI argument parsing, Search Everywhere 
   - `SearchEverywhereEngine` enforces file count, binary exclusion, and result caps to keep Search Everywhere interactive.
 - **Translation Unit Line Budget**:
   - Keep all `src/core/utils/` C++ source and header files strictly under `800` lines (`agent.md`).
-- **Verification**:
-  - Run `meson test -C builddir cliparser_tests stride_security_tests lsp_tests ui_tests --print-errorlogs`.
 
 ## Maintainer & Agent Notes
 
@@ -44,3 +42,11 @@ Standalone infrastructure utilities for CLI argument parsing, Search Everywhere 
 - Keep all Search Everywhere fuzzy scoring, workspace file walking, and grep caps inside `SearchEverywhereEngine` rather than inside `CommandPaletteDialog.cpp`.
 - Route all LSP/DAP transport framing through `JsonRpcFramer` (`src/core/utils/JsonRpcFramer.hpp`).
 - Update this `README.md` and `meson.build` whenever adding or splitting utility units.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:lsp_tests //:tier1_leaf_modules_tests //:calculator_engine_tests //:caliper_preset_tests --test_output=errors` (`cliparser_tests`, `filesystem_resilience_tests`, `workspace_security_tests`, and `state_recovery_tests` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(cliparser_tests|lsp_tests|tier1_leaf_modules_tests|filesystem_resilience_tests|workspace_security_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir cliparser_tests lsp_tests tier1_leaf_modules_tests filesystem_resilience_tests workspace_security_tests --print-errorlogs`

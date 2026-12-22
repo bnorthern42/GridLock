@@ -27,7 +27,6 @@ Automated MPI collective and point-to-point deadlock analyzer alongside a determ
   - Fault-injection toggles (`setNextSubmitFails(true)`) deterministically simulate daemon errors without sleeping.
 - **Offline CI Execution**:
   - Both classes operate deterministically in `QT_QPA_PLATFORM=offscreen` environments with zero network, SLURM daemon, or MPI cluster access.
-  - Run `meson test -C builddir advanced_features_tests ui_tests --print-errorlogs`.
 
 ## Maintainer & Agent Notes
 
@@ -39,3 +38,11 @@ Automated MPI collective and point-to-point deadlock analyzer alongside a determ
 - Ongoing Maintenance:
   - Add inline comments explaining blocking primitive sets, wait-edge construction, and collective divergence rules whenever extending heuristics.
   - Maintain strict `< 950` line limits per file, update `meson.build` if adding files, and update this `README.md`.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_hpc_core_suite --test_output=errors` (`advanced_features_tests` and `mpi_collective_analyzer_tests` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_hpc_core_suite|advanced_features_tests|mpi_collective_analyzer_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_hpc_core_suite advanced_features_tests mpi_collective_analyzer_tests --print-errorlogs`

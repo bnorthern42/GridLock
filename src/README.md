@@ -15,3 +15,11 @@ Main GridLock C++23 / Qt6 Widgets source tree, entry point, and shared rank stat
 - `core/`: Non-UI debugging backends, MPI/OpenMP analyzers, configuration, LSP, MCP, and plugin infrastructure.
 - `services/`: Background editor services (formatting, tree-sitter, inline rank lens, memory-mapped file loading).
 - `ui/`: Pure Qt6 Widgets views, docks, dialogs, custom editor viewport, and main window shell.
+
+## Verification
+
+Run the full headless test suite using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`

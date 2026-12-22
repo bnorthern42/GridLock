@@ -21,3 +21,11 @@ cp builddir/plugins/gridlock_lua/libgridlock_lua.so /tmp/gl-sandbox/plugins/
 cp plugins/examples/mpi_workflow_lua/init.lua /tmp/gl-sandbox/init.lua
 ./builddir/gridlock --config-dir /tmp/gl-sandbox
 ```
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:init_lua_loader_tests //:batch_lua_runner_tests --test_output=errors` (`lua_plugin_tests` is registered in CMake and Meson when Lua is enabled)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(init_lua_loader_tests|batch_lua_runner_tests|lua_plugin_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir init_lua_loader_tests batch_lua_runner_tests lua_plugin_tests --print-errorlogs`

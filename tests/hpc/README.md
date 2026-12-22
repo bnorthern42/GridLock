@@ -29,8 +29,6 @@ Targeted unit and integration suites for multi-rank GDB/MI3 coordination, MI par
   - Because `test_mi_parser.cpp` defines its `QObject` test class directly in `.cpp`, `meson.build` must keep `sources : 'tests/hpc/test_mi_parser.cpp'` inside `qt6.compile_moc(...)`.
 - **Adversarial Input Hardening**:
   - New GDB/MI parsing or escaping fixes must add regression coverage in `test_sanitizer.cpp` or `test_coordinator.cpp`.
-- **Verification**:
-  - Run `meson test -C builddir coordinator_tests mi_parser_tests sanitizer_tests lsp_tests hpc_memory_tests memory_export_tests obfuscator_tests --print-errorlogs` (or `GRIDLOCK_ENABLE_GPU_TESTS=1 QT_QPA_PLATFORM=offscreen ./builddir/gridlock_tests testLiveRocgdbHipKernelOnGpuIfAvailable` on ROCm workstations).
 
 ## Maintainer & Agent Notes
 
@@ -42,3 +40,11 @@ Targeted unit and integration suites for multi-rank GDB/MI3 coordination, MI par
 - Paths & File Ceiling:
   - Keep `#include "../../src/..."` relative includes accurate across every file in `tests/hpc/`.
   - Maintain strict `< 950` lines per file and update this `README.md` when adding new backend test targets.
+
+## Verification
+
+Run the relevant headless test target(s) using any of the supported build systems:
+
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:coordinator_tests //:lsp_tests //:test_hpc_core_suite //:os_threads_and_deadlock_tests --test_output=errors` (`mi_parser_tests`, `libdw_dwarf_tests`, and `gdb_crash_resilience_tests` are registered in CMake and Meson)
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(coordinator_tests|lsp_tests|test_hpc_core_suite|os_threads_and_deadlock_tests|mi_parser_tests|libdw_dwarf_tests|gdb_crash_resilience_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir coordinator_tests lsp_tests test_hpc_core_suite os_threads_and_deadlock_tests mi_parser_tests libdw_dwarf_tests gdb_crash_resilience_tests --print-errorlogs`
