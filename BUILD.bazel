@@ -526,38 +526,65 @@ qt_moc_group(
     headers = PLUGINS_MOC_HEADERS,
 )
 
+GRIDLOCK_PLUGINS_SRCS = [
+    "src/core/plugins/PluginHostBridge.cpp",
+    "src/core/plugins/PluginInstaller.cpp",
+    "src/core/plugins/PluginInstallerLua.cpp",
+    "src/core/plugins/PluginVerifier.cpp",
+    "src/core/plugins/loader/PluginManifestParser.cpp",
+    "src/core/plugins/loader/PluginManager.cpp",
+    "src/core/plugins/loader/PluginDiscovery.cpp",
+    "src/core/plugins/core_api/CoreApiSubSystem.cpp",
+    "src/core/plugins/buffers/BufferExtensionStoreOps.cpp",
+    "src/core/plugins/buffers/BufferExtensionStore.cpp",
+    "src/core/plugins/keymaps/CommandRegistry.cpp",
+    "src/core/plugins/keymaps/KeymapTrieEngine.cpp",
+    "src/core/plugins/keymaps/KeymapTrieDispatch.cpp",
+    "src/core/plugins/autocmds/AutocmdDispatcher.cpp",
+    "src/core/plugins/debugger/TypeVisualizerBridge.cpp",
+    "src/core/plugins/debugger/DebuggerExtensionRegistry.cpp",
+    "src/core/plugins/debugger/DebuggerExtensionExecution.cpp",
+    "src/core/plugins/ui_surfaces/PluginPanelModel.cpp",
+    "src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp",
+    "src/core/plugins/ui_surfaces/DeclarativeUiCanvas.cpp",
+    "src/core/plugins/extras/MarksAndRegistersStore.cpp",
+    "src/core/plugins/extras/PluginDiagnosticsStore.cpp",
+]
+
 cc_library(
     name = "gridlock_plugins",
-    srcs = [
-        "src/core/plugins/PluginHostBridge.cpp",
-        "src/core/plugins/PluginInstaller.cpp",
-        "src/core/plugins/PluginInstallerLua.cpp",
-        "src/core/plugins/PluginVerifier.cpp",
-        "src/core/plugins/loader/PluginManifestParser.cpp",
-        "src/core/plugins/loader/PluginManager.cpp",
-        "src/core/plugins/loader/PluginDiscovery.cpp",
-        "src/core/plugins/core_api/CoreApiSubSystem.cpp",
-        "src/core/plugins/buffers/BufferExtensionStoreOps.cpp",
-        "src/core/plugins/buffers/BufferExtensionStore.cpp",
-        "src/core/plugins/keymaps/CommandRegistry.cpp",
-        "src/core/plugins/keymaps/KeymapTrieEngine.cpp",
-        "src/core/plugins/keymaps/KeymapTrieDispatch.cpp",
-        "src/core/plugins/autocmds/AutocmdDispatcher.cpp",
-        "src/core/plugins/debugger/TypeVisualizerBridge.cpp",
-        "src/core/plugins/debugger/DebuggerExtensionRegistry.cpp",
-        "src/core/plugins/debugger/DebuggerExtensionExecution.cpp",
-        "src/core/plugins/ui_surfaces/PluginPanelModel.cpp",
-        "src/core/plugins/ui_surfaces/DeclarativeUiRegistry.cpp",
-        "src/core/plugins/ui_surfaces/DeclarativeUiCanvas.cpp",
-        "src/core/plugins/extras/MarksAndRegistersStore.cpp",
-        "src/core/plugins/extras/PluginDiagnosticsStore.cpp",
-        ":plugins_moc_srcs",
-    ],
+    srcs = GRIDLOCK_PLUGINS_SRCS + [":plugins_moc_srcs"],
     hdrs = glob([
         "src/core/plugins/*.hpp",
         "src/core/plugins/*/*.hpp",
     ]),
     copts = HOST_COPTS,
+    includes = ["src", "include"],
+    deps = [":gridlock_hpc"],
+)
+
+qt_moc_group(
+    name = "plugin_playground_runner_moc",
+    headers = ["src/core/plugins/playground/PluginPlaygroundRunner.hpp"],
+)
+
+cc_library(
+    name = "gridlock_plugins_playground",
+    testonly = True,
+    srcs = GRIDLOCK_PLUGINS_SRCS + [
+        "src/core/plugins/playground/PluginPlaygroundRunner.cpp",
+        ":plugins_moc_srcs",
+        ":plugin_playground_runner_moc",
+    ],
+    hdrs = glob([
+        "src/core/plugins/*.hpp",
+        "src/core/plugins/*/*.hpp",
+    ]),
+    copts = HOST_COPTS + [
+        "-DGRIDLOCK_ENABLE_PLUGIN_PLAYGROUND=1",
+        '-DGRIDLOCK_PLAYGROUND_INCLUDE_DIR=\\"include\\"',
+        '-DGRIDLOCK_PLAYGROUND_LUA_SO=\\"./libgridlock_lua.so\\"',
+    ],
     includes = ["src", "include"],
     deps = [":gridlock_hpc"],
 )
@@ -669,7 +696,6 @@ UI_MOC_HEADERS = [
     "src/ui/dialogs/project/ProjectWizard.hpp",
     "src/ui/style/WorkstationProxyStyle.hpp",
     "src/ui/dialogs/search/CommandPaletteDialog.hpp",
-    "src/ui/EditorTabManager.hpp",
     "src/ui/utils/FileColorHighlightUi.hpp",
     "src/ui/utils/FileDialogHelper.hpp",
     "src/ui/views/editor/SourceCodeTypes.hpp",
@@ -753,9 +779,31 @@ qt_moc_group(
     headers = UI_MOC_HEADERS,
 )
 
-cc_library(
-    name = "gridlock_ui",
-    srcs = [
+qt_moc_group(
+    name = "ui_moc_etm_default",
+    headers = ["src/ui/EditorTabManager.hpp"],
+)
+
+genrule(
+    name = "ui_moc_etm_playground",
+    srcs = ["src/ui/EditorTabManager.hpp"],
+    outs = ["moc_ui_etm_playground_EditorTabManager.cpp"],
+    cmd = (
+        'MOC_BIN=""; for p in $$(command -v moc 2>/dev/null || true) ' +
+        '$$(command -v moc-qt6 2>/dev/null || true) ' +
+        '/usr/lib64/qt6/libexec/moc /usr/lib/qt6/libexec/moc; ' +
+        'do if [ -x "$$p" ]; then MOC_BIN="$$p"; break; fi; done; ' +
+        'test -n "$$MOC_BIN" && ' +
+        '"$$MOC_BIN" -DGRIDLOCK_ENABLE_PLUGIN_PLAYGROUND=1 -Isrc -Iinclude $(location src/ui/EditorTabManager.hpp) -o $@'
+    ),
+)
+
+qt_moc_group(
+    name = "plugin_playground_sidebar_moc",
+    headers = ["src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.hpp"],
+)
+
+GRIDLOCK_UI_SRCS = [
         "src/ui/mainwindow/MainWindow.cpp",
         "src/ui/mainwindow/MainWindowActions.cpp",
         "src/ui/mainwindow/MainWindowLifecycle.cpp",
@@ -979,7 +1027,13 @@ cc_library(
         "src/ui/widgets/editor/VimExCommandBar.cpp",
         "src/ui/views/editor/SourceCodeViewExCommands.cpp",
         "src/ui/views/editor/SourceCodeViewEventPoints.cpp",
+]
+
+cc_library(
+    name = "gridlock_ui",
+    srcs = GRIDLOCK_UI_SRCS + [
         ":ui_moc_srcs",
+        ":ui_moc_etm_default",
     ],
     hdrs = glob([
         "src/ui/*.hpp",
@@ -993,6 +1047,36 @@ cc_library(
         ":gridlock_editor_services",
         ":gridlock_editor_ui",
         ":gridlock_plugins",
+        ":qtadvancedcss",
+        ":qtawesome",
+    ],
+)
+
+cc_library(
+    name = "gridlock_ui_playground",
+    testonly = True,
+    srcs = GRIDLOCK_UI_SRCS + [
+        "src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.cpp",
+        ":ui_moc_srcs",
+        ":ui_moc_etm_playground",
+        ":plugin_playground_sidebar_moc",
+    ],
+    hdrs = glob([
+        "src/ui/*.hpp",
+        "src/ui/*/*.hpp",
+        "src/ui/*/*/*.hpp",
+    ]),
+    copts = HOST_COPTS + [
+        "-DGRIDLOCK_ENABLE_PLUGIN_PLAYGROUND=1",
+        '-DGRIDLOCK_PLAYGROUND_INCLUDE_DIR=\\"include\\"',
+        '-DGRIDLOCK_PLAYGROUND_LUA_SO=\\"./libgridlock_lua.so\\"',
+    ],
+    includes = ["src", "include"],
+    linkopts = QT6_LINKOPTS,
+    deps = [
+        ":gridlock_editor_services",
+        ":gridlock_editor_ui",
+        ":gridlock_plugins_playground",
         ":qtadvancedcss",
         ":qtawesome",
     ],
@@ -2995,4 +3079,170 @@ cc_test(
     local_defines = ['GRIDLOCK_SOURCE_DIR=\\".\\"'],
     tags = ["exclusive"],
     deps = [":gridlock_ui", ":test_disasm_breakpoint_gutter_moc"],
+)
+
+# ---------------------------------------------------------------------------
+# Batch 3: Plugin Fixtures, Playground, and MCP E2E Tests
+# ---------------------------------------------------------------------------
+
+cc_binary(
+    name = "libtest_dummy_plugin.so",
+    testonly = True,
+    srcs = ["tests/core/test_dummy_plugin.c"],
+    copts = [
+        "-std=c99",
+        "-Wall",
+        "-Wextra",
+        "-Wpedantic",
+        "-Werror",
+        "-DGRIDLOCK_MESON_PLUGIN_BUILD=1",
+    ],
+    linkshared = True,
+    deps = [":plugin_api_headers"],
+)
+
+alias(
+    name = "test_dummy_plugin",
+    testonly = True,
+    actual = ":libtest_dummy_plugin.so",
+)
+
+cc_binary(
+    name = "libtest_bad_abi_plugin.so",
+    testonly = True,
+    srcs = ["tests/core/test_dummy_plugin.c"],
+    copts = [
+        "-std=c99",
+        "-Wall",
+        "-Wextra",
+        "-Wpedantic",
+        "-Werror",
+        "-DGRIDLOCK_MESON_PLUGIN_BUILD=1",
+        "-DGRIDLOCK_TEST_BAD_ABI_PLUGIN=1",
+    ],
+    linkshared = True,
+    deps = [":plugin_api_headers"],
+)
+
+alias(
+    name = "test_bad_abi_plugin",
+    testonly = True,
+    actual = ":libtest_bad_abi_plugin.so",
+)
+
+qt_moc_cpp(
+    name = "cliparser_tests_moc",
+    src = "tests/core/test_cliparser.cpp",
+)
+
+cc_test(
+    name = "cliparser_tests",
+    srcs = ["tests/core/test_cliparser.cpp"],
+    copts = HOST_COPTS,
+    data = [
+        ":gridlock",
+        ":test_dummy_plugin",
+        ":test_bad_abi_plugin",
+    ],
+    env = {"QT_QPA_PLATFORM": "offscreen"},
+    linkopts = QT6_TEST_LINKOPTS,
+    local_defines = [
+        'GRIDLOCK_BIN_PATH=\\"./gridlock\\"',
+        'GRIDLOCK_TEST_DUMMY_PLUGIN_SO=\\"./libtest_dummy_plugin.so\\"',
+        'GRIDLOCK_TEST_BAD_ABI_PLUGIN_SO=\\"./libtest_bad_abi_plugin.so\\"',
+    ],
+    tags = ["exclusive"],
+    deps = [":gridlock_plugins", ":cliparser_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "plugin_manager_tests_moc",
+    src = "tests/core/test_plugin_manager.cpp",
+)
+
+cc_test(
+    name = "plugin_manager_tests",
+    srcs = ["tests/core/test_plugin_manager.cpp"],
+    copts = HOST_COPTS,
+    data = [
+        ":test_dummy_plugin",
+        ":test_bad_abi_plugin",
+        ":libsparse_matrix_viz.so",
+        ":libgridlock_lua.so",
+        "tests/core/test_dummy_plugin.c",
+    ] + glob(["include/**"]),
+    env = {"QT_QPA_PLATFORM": "offscreen"},
+    linkopts = QT6_TEST_LINKOPTS,
+    local_defines = [
+        'GRIDLOCK_TEST_DUMMY_PLUGIN_SO=\\"./libtest_dummy_plugin.so\\"',
+        'GRIDLOCK_TEST_BAD_ABI_PLUGIN_SO=\\"./libtest_bad_abi_plugin.so\\"',
+        'GRIDLOCK_TEST_DUMMY_PLUGIN_SRC=\\"tests/core/test_dummy_plugin.c\\"',
+        'GRIDLOCK_TEST_INCLUDE_DIR=\\"include\\"',
+        'GRIDLOCK_EXAMPLE_SPARSE_MATRIX_SO=\\"./libsparse_matrix_viz.so\\"',
+        'GRIDLOCK_LUA_PLUGIN_SO=\\"./libgridlock_lua.so\\"',
+    ],
+    deps = [":gridlock_plugins", ":plugin_manager_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "plugin_playground_tests_moc",
+    src = "tests/ui/test_ui_plugin_playground.cpp",
+)
+
+cc_test(
+    name = "plugin_playground_tests",
+    srcs = [
+        "tests/ui/test_ui_plugin_playground.cpp",
+        ":gridlock_resources_cpp",
+    ],
+    copts = QT_WIDGET_TEST_COPTS,
+    data = [":libgridlock_lua.so"] + glob([
+        "include/**",
+        "tutorial/**",
+    ]),
+    env = {"QT_QPA_PLATFORM": "offscreen"},
+    linkopts = QT6_TEST_LINKOPTS,
+    local_defines = [
+        "GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND=1",
+        'GRIDLOCK_PLAYGROUND_INCLUDE_DIR=\\"include\\"',
+        'GRIDLOCK_PLAYGROUND_LUA_SO=\\"./libgridlock_lua.so\\"',
+    ],
+    tags = ["exclusive"],
+    deps = [":gridlock_ui_playground", ":plugin_playground_tests_moc"],
+)
+
+qt_moc_cpp(
+    name = "mcp_plugins_and_e2e_tests_moc",
+    src = "tests/mcp/test_mcp_plugins_and_e2e.cpp",
+)
+
+cc_test(
+    name = "mcp_plugins_and_e2e_tests",
+    srcs = [
+        "tests/mcp/McpTestHelpers.hpp",
+        "tests/mcp/test_mcp_plugins_and_e2e.cpp",
+    ],
+    copts = HOST_COPTS,
+    data = [
+        ":gridlock",
+        ":libgridlock_lua.so",
+    ] + glob([
+        "include/**",
+        "tutorial/**",
+    ]),
+    env = {"QT_QPA_PLATFORM": "offscreen"},
+    env_inherit = ["PATH"],
+    linkopts = QT6_TEST_LINKOPTS,
+    local_defines = [
+        'GRIDLOCK_BIN_PATH=\\"./gridlock\\"',
+        'GRIDLOCK_SOURCE_DIR=\\".\\"',
+        'GRIDLOCK_PLAYGROUND_INCLUDE_DIR=\\"include\\"',
+        'GRIDLOCK_LUA_PLUGIN_SO=\\"./libgridlock_lua.so\\"',
+    ],
+    tags = ["exclusive"],
+    deps = [
+        ":gridlock_hpc",
+        ":gridlock_plugins",
+        ":mcp_plugins_and_e2e_tests_moc",
+    ],
 )

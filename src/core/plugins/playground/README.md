@@ -16,6 +16,6 @@ Zero `liblua` linkage in core GridLock; integrates with `PluginPlaygroundSidebar
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `bazel build //...` (compile check; `plugin_playground_tests` is registered in CMake and Meson when Lua is enabled)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:plugin_playground_tests --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R ^plugin_playground_tests$`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir plugin_playground_tests --print-errorlogs`

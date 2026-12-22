@@ -14,6 +14,6 @@ Non-interactive CI/CD batch runner, Lua-scriptable debugging sessions, and struc
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:batch_lua_runner_tests //:batch_mode_tests --test_output=errors` (`cliparser_tests` is registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:cliparser_tests //:batch_lua_runner_tests //:batch_mode_tests --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(cliparser_tests|batch_mode_tests|batch_lua_runner_tests)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir cliparser_tests batch_mode_tests batch_lua_runner_tests --print-errorlogs`
