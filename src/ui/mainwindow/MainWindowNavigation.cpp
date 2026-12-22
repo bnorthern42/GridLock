@@ -298,7 +298,8 @@ void MainWindow::ensureCommandPaletteDialog() {
     if (m_commandPaletteDialog) return;
     m_commandPaletteDialog = new CommandPaletteDialog(this);
     connect(m_commandPaletteDialog, &CommandPaletteDialog::openInFindInFilesRequested, this,
-            &MainWindow::openFindInFilesWithQuery);
+            qOverload<const QString&, const gridlock::core::utils::SearchMatchOptions&,
+                      gridlock::core::utils::FindFocusTarget>(&MainWindow::openFindInFilesWithQuery));
 }
 
 /** @brief Opens the unified Command Palette / Search Everywhere dialog with an optional prefix. */
@@ -332,6 +333,11 @@ void MainWindow::openFindInFilesDock(bool focusReplace) {
 }
 
 /** @brief Activates Find in Files in BottomConsoleTabs, transfers query and match flags, and triggers search. */
+void MainWindow::openFindInFilesWithQuery(const QString& query,
+                                          const gridlock::core::utils::SearchMatchOptions& options) {
+    openFindInFilesWithQuery(query, options, gridlock::core::utils::FindFocusTarget::SearchInput);
+}
+
 void MainWindow::openFindInFilesWithQuery(const QString& query,
                                           const gridlock::core::utils::SearchMatchOptions& options,
                                           gridlock::core::utils::FindFocusTarget focusTarget) {

@@ -27,6 +27,7 @@
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
+#include "../../core/utils/SearchEverywhereEngine.hpp"
 #include "../EditorTabManager.hpp"
 #include "../docks/CallStackDockWidget.hpp"
 #include "../docks/ExecutionControlDock.hpp"

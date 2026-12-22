@@ -7,6 +7,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../../core/utils/SearchEverywhereEngine.hpp"
 #include "MainWindowDocCaptureDialogs.hpp"
 #include "MainWindowDocCaptureHelpers.hpp"
 #include "MainWindowDocCapturePrefs.hpp"

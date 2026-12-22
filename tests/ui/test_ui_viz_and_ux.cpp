@@ -15,6 +15,7 @@
 #include "../../src/core/managers/ShortcutManager.hpp"
 #include "../../src/core/managers/ThemeManager.hpp"
 #include "../../src/core/lsp/ClangdLspClient.hpp"
+#include "../../src/core/utils/SearchEverywhereEngine.hpp"
 #include "../../src/ui/EditorTabManager.hpp"
 #include "../../src/ui/widgets/console/GdbConsoleWidget.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"

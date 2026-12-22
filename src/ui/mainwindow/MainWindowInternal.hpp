@@ -1,86 +1,18 @@
 /**
  * @file MainWindowInternal.hpp
- * @brief Internal forward declarations, supporting value types, and cross-TU helpers for MainWindow.
+ * @brief Supporting value types and cross-TU helpers for `MainWindow`.
  *
- * Keeps MainWindow.hpp concise and focused on the public, slot, and signal interface while
- * exposing shared helper declarations used across the modular MainWindow*.cpp translation units.
+ * Keeps `MainWindow.hpp` concise and focused on the public, slot, and signal interface while
+ * exposing shared helper declarations used across the modular `MainWindow*.cpp` translation units.
  */
 
 #pragma once
 
-#include <QString>
-#include <QStringList>
+#include "MainWindowFwd.hpp"
+
 #include <Qt>
 
-#include <cstdint>
-
-class QAction;
-class QCheckBox;
-class QCloseEvent;
-class QColor;
-class QComboBox;
-class QDockWidget;
-class QIcon;
-class QLabel;
-class QLineEdit;
-class QMenu;
-class QPlainTextEdit;
-class QPoint;
-class QPushButton;
-class QSpinBox;
-class QSplitter;
-class QTabWidget;
-class QTimer;
-class QToolBar;
-class QToolButton;
-class QVulkanInstance;
-class QWidget;
-
-namespace gridlock {
-class GdbRankCoordinator;
-class VariablesDockWidget;
-class PlainJaneTooltip;
-}  // namespace gridlock
-
-namespace gridlock::core {
-class ElfBinaryInspector;
-class HpcBackend;
-class DeadlockAnalyzer;
-}  // namespace gridlock::core
-
-namespace gridlock::core::commands {
-class IDebugCommand;
-}  // namespace gridlock::core::commands
-
 namespace gridlock::ui {
-
-class MainWindow;
-class CallStackDockWidget;
-class ServerRackView;
-class SourceCodeView;
-class EditorTabManager;
-class DisassemblyView;
-class ReferenceManualWidget;
-class DifferentialGrid;
-class TerminalDockWidget;
-class TerminalSessionContainer;
-class MpiNetworkLogWidget;
-class ProjectExplorerWidget;
-class GdbConsoleWidget;
-class MemView;
-class RegisterView;
-class SpackManager;
-class ExpressionEvaluatorWidget;
-class MpiDiagnosticsWidget;
-class OpenMpInspectorWidget;
-class ArrayPlotDialog;
-class UiShowcaseDialog;
-class CheckpointDialog;
-class CommandPaletteDialog;
-class PointerGraphDialog;
-class ProgrammerCalculatorDialog;
-class SignalCatchpointDialog;
-class StructLayoutDialog;
 
 /** @brief Unified workspace search hit record across symbols, strings, disassembly, and decompiler. */
 struct WorkspaceSearchResult {

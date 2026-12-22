@@ -13,10 +13,9 @@
 #include "../../core/hpc/DebugStepModeController.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
 #include "../../core/hpc/system/RemoteTargetConfig.hpp"
-#include "../../core/utils/SearchEverywhereEngine.hpp"
 #include "../../services/editor/InlineRankLensService.hpp"
-#include "MainWindowFwd.hpp"
 #include "MainWindowInternal.hpp"
+#include "MainWindowTypes.hpp"
 
 namespace gridlock::ui {
 
@@ -277,17 +276,8 @@ public:
 
     /// @name Perspectives, Execution Scope & Theme Propagation
     /// @{
-    /** @brief Strongly typed workstation layout perspectives. */
-    enum class WorkspacePerspective { Source, Debug, Binary };
-
-    /** @brief Deterministic central editor / disassembly view-mode state machine. */
-    enum class EditorViewMode : uint8_t {
-        SourceOnly = 0,
-        SplitSourceAsm = 1,
-        AsmCfgOnly = 2,
-        DecompilerOnly = 3,
-        BinaryHex = 4,
-    };
+    using WorkspacePerspective = gridlock::ui::WorkspacePerspective;
+    using EditorViewMode = gridlock::ui::EditorViewMode;
 
     /** @brief Transitions the central editor/disassembly workspace deterministically to @p mode. */
     void setEditorViewMode(EditorViewMode mode);
@@ -572,9 +562,10 @@ public slots:
     void refreshVcsMenuActionStates();
     /** @brief Activates Find in Files in BottomConsoleTabs, transfers query and match flags, and triggers search. */
     void openFindInFilesWithQuery(const QString& query,
+                                  const gridlock::core::utils::SearchMatchOptions& options);
+    void openFindInFilesWithQuery(const QString& query,
                                   const gridlock::core::utils::SearchMatchOptions& options,
-                                  gridlock::core::utils::FindFocusTarget focusTarget =
-                                      gridlock::core::utils::FindFocusTarget::SearchInput);
+                                  gridlock::core::utils::FindFocusTarget focusTarget);
     /** @brief Opens Search Everywhere in Files mode (Ctrl+P). */
     void openQuickOpenPalette() { openCommandPalette(QString()); }
     /** @brief Opens or raises the floating Programmer's Calculator tool window (Ctrl+Alt+C). */
@@ -916,10 +907,7 @@ private:
     QPointer<QWidget> m_disassemblyPlaceholder;
     QHash<uint64_t, QByteArray> m_savedInstBytes;
     QSet<int> m_patchedRanks;
-    struct ViewMenuCheckBinding {
-        QPointer<QAction> action;
-        std::function<bool()> isChecked;
-    };
+    using ViewMenuCheckBinding = gridlock::ui::ViewMenuCheckBinding;
     QVector<ViewMenuCheckBinding> m_viewMenuCheckBindings;
     QSet<QString> m_hiddenBottomTabs;
     QPointer<QWidget> m_docksAndPanelsGrid;
