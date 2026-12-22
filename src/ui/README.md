@@ -6,8 +6,8 @@ Modular `MainWindow` workstation shell, multi-pane editor tab container, MI cons
 
 - `mainwindow/`:
   - Modular `MainWindow` workstation shell (`MainWindow.hpp`, `MainWindowInternal.hpp`, and 14 domain-focused `MainWindow*.cpp` splits). See `src/ui/mainwindow/README.md`.
-- `EditorTabManager.hpp`, `EditorTabManager.cpp`, `EditorTabManagerSplits.cpp`, `EditorTabManagerActions.cpp`, `EditorTabManagerPlugins.cpp`:
-  - Split `QTabWidget` source container routing `.csv`/`.tsv` files `>= 256 KB` to `CsvTablePreviewWidget` and files `>= 512 KB` to fast plain-text mode, with split-pane management (`EditorTabManagerSplits.cpp`), breadcrumbs/tab menus/recovery/jump history (`EditorTabManagerActions.cpp`), and plugin hooks (`EditorTabManagerPlugins.cpp`).
+- `EditorTabManager.hpp`, `EditorTabManager.cpp`, `EditorTabManagerTabs.cpp`, `EditorTabManagerSplits.cpp`, `EditorTabManagerActions.cpp`, `EditorTabManagerPlugins.cpp`:
+  - Split `QTabWidget` source container routing `.csv`/`.tsv` files `>= 256 KB` to `CsvTablePreviewWidget` and files `>= 512 KB` to fast plain-text mode (`EditorTabManager.cpp`), tab queries, closing, saving, navigation, header/source switching, and inline value sync (`EditorTabManagerTabs.cpp`), split-pane management (`EditorTabManagerSplits.cpp`), breadcrumbs/tab menus/recovery/jump history (`EditorTabManagerActions.cpp`), and plugin hooks (`EditorTabManagerPlugins.cpp`).
 - Subdirectories: `mainwindow/`, `dialogs/`, `docks/`, `views/` (`editor/`, `disassembly/`, `memory/`, `mpi/`), `widgets/` (`mpi/`, `console/`, `explorer/`), `shaders/`, `utils/`.
 
 ## Expected Behavior & Invariants
