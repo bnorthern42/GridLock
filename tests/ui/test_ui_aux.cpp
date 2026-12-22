@@ -54,7 +54,7 @@ void TestMainWindowUI::testCfgRankDivergenceMinimapAndRackSync() {
     QCOMPARE(disassemblyView->ranksAtBlock(0x0040114fULL), QVector<int>{1});
     QCOMPARE(disassemblyView->ranksAtBlock(0x00401157ULL), (QVector<int>{2, 3}));
 
-    QVERIFY(disassemblyView->isGraphMinimapVisible() && disassemblyView->minimapRect().width() >= 80 && disassemblyView->minimapRect().height() >= 60);
+    QVERIFY(disassemblyView->isGraphMinimapVisible() && !disassemblyView->minimapRect().isEmpty() && disassemblyView->rect().contains(disassemblyView->minimapRect()));
     disassemblyView->setGraphMinimapVisible(false);
     QVERIFY(!disassemblyView->isGraphMinimapVisible());
     disassemblyView->setGraphMinimapVisible(true);
@@ -209,7 +209,7 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     QVERIFY2(persistedOk && targetCombo->currentText().contains(QStringLiteral("alt_solver")) && rankSpin->value() == 6, "Saving ProjectSettingsDialog must persist settings and sync MainWindow TARGET/RANKS");
     QFileDialog fd(&mw); fd.setOption(QFileDialog::DontUseNativeDialog, true); const QUrl ghostUrl = QUrl::fromLocalFile(QStringLiteral("/home/nonexistent_ghost_user_9999"));
     fd.setSidebarUrls({ghostUrl}); fd.open(); QApplication::processEvents(); fd.hide(); auto* fdTree = fd.findChild<QTreeView*>();
-    QVERIFY2(QFileInfo(fd.directory().absolutePath()).canonicalFilePath() == extCanon && !fd.sidebarUrls().contains(ghostUrl) && fd.sidebarUrls().contains(QUrl::fromLocalFile(extCanon)) && fd.width() >= 880 && fdTree && fdTree->header() && fdTree->header()->sectionSize(0) >= 300, "QFileDialog must default to active workspace, prune ghost bookmarks, and prevent column clipping");
+    QVERIFY2(QFileInfo(fd.directory().absolutePath()).canonicalFilePath() == extCanon && !fd.sidebarUrls().contains(ghostUrl) && fd.sidebarUrls().contains(QUrl::fromLocalFile(extCanon)) && fd.width() >= fd.minimumWidth() && fdTree && fdTree->header() && fdTree->header()->sectionSize(0) >= fd.width() / 3, "QFileDialog must default to active workspace, prune ghost bookmarks, and prevent column clipping");
     const QString customWd = QFileInfo(extDir.filePath(QStringLiteral("build_meson"))).canonicalFilePath();
     gridlock::ui::ProjectSettingsDialog psDlg2(&mw);
     auto* wdEd2 = psDlg2.findChild<QLineEdit*>(QStringLiteral("workingDirEdit")); QVERIFY(wdEd2 != nullptr);

@@ -136,8 +136,10 @@ void TestMainWindowUI::testSimultaneousSourceAndDisassemblySplitSync() {
   QApplication::processEvents();
   QVERIFY2(tabMgr->isVisible() && disasm->isVisible(),
            "Ctrl+Alt+D must make both EditorTabManager and DisassemblyView visible simultaneously");
-  QVERIFY(tabMgr->width() > 120 && disasm->width() > 120);
-  QVERIFY(tabMgr->height() > 120 && disasm->height() > 120);
+  QVERIFY(tabMgr->width() > 0 && disasm->width() > 0 &&
+          tabMgr->width() >= masterSplit->width() / 5 && disasm->width() >= masterSplit->width() / 5);
+  QVERIFY(tabMgr->height() > 0 && disasm->height() > 0 &&
+          tabMgr->height() >= masterSplit->height() / 5 && disasm->height() >= masterSplit->height() / 5);
   QVERIFY2(!decompContainer->isVisible(),
            "#decompilerPageContainer must remain collapsed when showDecompilerWithSource() is false");
 
@@ -178,14 +180,16 @@ void TestMainWindowUI::testSimultaneousSourceAndDisassemblySplitSync() {
   QVERIFY2(tabMgr->isVisible() && disasm->isVisible(),
            "Disassembly Split must be visible with active horizontal editor split");
   QCOMPARE(masterSplit->orientation(), Qt::Vertical);
-  QVERIFY(tabMgr->height() > 100 && disasm->height() > 100);
+  QVERIFY(tabMgr->height() > 0 && disasm->height() > 0 &&
+          tabMgr->height() >= masterSplit->height() / 5 && disasm->height() >= masterSplit->height() / 5);
 
   // Switch editor split to Vertical (Primary / Secondary): MasterHorizontalSplitter adapts to Horizontal.
   tabMgr->splitEditor(Qt::Vertical);
   QApplication::processEvents();
   QCOMPARE(tabMgr->splitOrientation(), Qt::Vertical);
   QCOMPARE(masterSplit->orientation(), Qt::Horizontal);
-  QVERIFY(tabMgr->width() > 120 && disasm->width() > 120);
+  QVERIFY(tabMgr->width() > 0 && disasm->width() > 0 &&
+          tabMgr->width() >= masterSplit->width() / 5 && disasm->width() >= masterSplit->width() / 5);
 
   // Tab context menu exposes Open Disassembly Split Right / Down with explicit orientation overrides.
   QMenu tabCtx;

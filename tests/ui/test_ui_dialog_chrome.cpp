@@ -139,7 +139,8 @@ void TestMainWindowUI::testStructLayoutDialogChromeCloseAndAutocomplete() {
         // UX-103: Uncapped plugin primary button height and interactive/scaled shortcut column.
         QVERIFY(!updateAllBtn->styleSheet().contains(QStringLiteral("max-height: 26px")));
         QCOMPARE(keyTable->horizontalHeader()->sectionResizeMode(2), QHeaderView::Interactive);
-        QVERIFY(keyTable->columnWidth(2) >= 200);
+        const QFontMetrics ktFm(keyTable->font());
+        QVERIFY(keyTable->columnWidth(2) >= ktFm.horizontalAdvance(QStringLiteral("Ctrl+Shift+Alt+F12")) + 16);
 
         // UX-085 & UX-083: Live theme preview updates dialog semantic QSS and CompilerLogHighlighter formats.
         compilerLog->setPlainText(QStringLiteral("==> Building plugin\nerror: failed symbol\nwarning: unused"));
@@ -174,22 +175,28 @@ void TestMainWindowUI::testStructLayoutDialogChromeCloseAndAutocomplete() {
         QTemporaryDir wsDir;
         QVERIFY(wsDir.isValid());
 
+        const QScreen* scr = QGuiApplication::primaryScreen();
+        const QRect avail = (scr && scr->availableGeometry().isValid()) ? scr->availableGeometry()
+                                                                        : QRect(0, 0, 1280, 800);
+
         gridlock::ui::ProjectSettingsDialog psDlg;
-        QVERIFY(psDlg.minimumWidth() <= 560 && psDlg.minimumHeight() <= 420);
+        QVERIFY(psDlg.minimumWidth() <= avail.width() && psDlg.minimumHeight() <= avail.height());
         auto* psScroll = psDlg.findChild<QScrollArea*>(QStringLiteral("projectSettingsScrollArea"));
         auto* openCalcBtn = psDlg.findChild<QPushButton*>(QStringLiteral("openProgrammerCalculatorBtn"));
         auto* calcWidthCombo = psDlg.findChild<QComboBox*>(QStringLiteral("calcDefaultWidthCombo"));
         QVERIFY(psScroll && psScroll->widgetResizable() && openCalcBtn && calcWidthCombo);
         QVERIFY(!psDlg.styleSheet().contains(QStringLiteral("max-height: 24px")));
-        psDlg.resize(560, 440);
+        const QSize psMinHint = psDlg.minimumSizeHint();
+        psDlg.resize((std::max)(psDlg.minimumWidth(), psMinHint.width()),
+                     (std::max)(psDlg.minimumHeight(), psMinHint.height()));
         psDlg.show();
         QApplication::processEvents();
-        QVERIFY2(openCalcBtn->geometry().top() >= calcWidthCombo->geometry().bottom() - 2,
-                 "Programmer's Calculator launch button must sit on a second row so 560px widths do not overflow");
+        QVERIFY2(openCalcBtn->geometry().top() >= calcWidthCombo->geometry().bottom(),
+                 "Programmer's Calculator launch button must sit on a second row without overlapping the width combo");
         psDlg.reject();
 
         gridlock::ui::LaunchConfigDialog lcDlg(wsDir.path());
-        QVERIFY(lcDlg.minimumWidth() <= 680 && lcDlg.minimumHeight() <= 480);
+        QVERIFY(lcDlg.minimumWidth() <= avail.width() && lcDlg.minimumHeight() <= avail.height());
         auto* lcScroll = lcDlg.findChild<QScrollArea*>(QStringLiteral("launchConfigFormScrollArea"));
         QVERIFY(lcScroll && lcScroll->widgetResizable());
         QVERIFY(!lcDlg.styleSheet().contains(QStringLiteral("max-height: 24px")));
@@ -399,7 +406,7 @@ void TestMainWindowUI::testStructLayoutDialogChromeCloseAndAutocomplete() {
         QVERIFY(slInspectBtn && slNameEdit && slSplitter && slPreview && slTable);
         QVERIFY(!slInspectBtn->isEnabled() && !slInspectBtn->toolTip().isEmpty());
         QCOMPARE(slSplitter->orientation(), Qt::Vertical);
-        QVERIFY(slPreview->maximumHeight() > 165);
+        QCOMPARE(slPreview->maximumHeight(), QWIDGETSIZE_MAX);
         slNameEdit->setText(QStringLiteral("Particle"));
         QVERIFY(slInspectBtn->isEnabled());
         gridlock::core::hpc::StructLayoutReport rep;

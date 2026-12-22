@@ -258,7 +258,7 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
   auto* row1CancelBtn = buildDock->findChild<QPushButton*>(QStringLiteral("buildDockCancelBtn"));
   auto* row2FilterEdit = buildDock->findChild<QLineEdit*>(QStringLiteral("buildFilterEdit"));
   QVERIFY(row1BuildBtn != nullptr && row1CancelBtn != nullptr && row2FilterEdit != nullptr);
-  QVERIFY2(row2FilterEdit->geometry().top() >= row1BuildBtn->geometry().bottom() - 2,
+  QVERIFY2(row2FilterEdit->geometry().top() >= row1BuildBtn->geometry().bottom(),
            "Build Diagnostics filter input must sit on the second toolbar row below Build controls");
   QVERIFY(!row1BuildBtn->toolTip().isEmpty());
   QVERIFY(!row1CancelBtn->isEnabled());
@@ -331,7 +331,7 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
     auto* waitTbl = mpiDiag.findChild<QTableWidget*>(QStringLiteral("mpiRankWaitTable"));
     QVERIFY(modeRow && statusRow && headerBar && waitTbl);
     QVERIFY(headerBar->maximumHeight() == QWIDGETSIZE_MAX);
-    QVERIFY(statusRow->geometry().top() >= modeRow->geometry().bottom() - 2);
+    QVERIFY(statusRow->geometry().top() >= modeRow->geometry().bottom());
     for (QLabel* lbl : headerBar->findChildren<QLabel*>()) {
       QVERIFY(!lbl->text().contains(QStringLiteral("MPI COLLECTIVE & WAIT-FOR GRAPH TELEMETRY")));
     }
@@ -701,10 +701,11 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
       auto* pkgTable = hpc.findChild<QTableWidget*>(QStringLiteral("packageManagerTable"));
       auto* listBrowser = hpc.findChild<QTextBrowser*>(QStringLiteral("packageManagerListBrowser"));
       QVERIFY(row1 && row2 && searchEdit && submitBtn && statusCombo && pkgTable && listBrowser);
-      QVERIFY2(row1->geometry().bottom() <= row2->geometry().top() + 2,
+      QVERIFY2(row1->geometry().bottom() <= row2->geometry().top(),
                "HpcConsoleWidget toolbar must stack into two rows");
-      QVERIFY2(searchEdit->width() >= 180,
-               qPrintable(QStringLiteral("Expected search input >= 180px in 540px dock, got %1").arg(searchEdit->width())));
+      QVERIFY2(searchEdit->width() >= hpc.width() / 3,
+               qPrintable(QStringLiteral("Expected search input >= %1px (1/3 of %2px dock), got %3")
+                              .arg(hpc.width() / 3).arg(hpc.width()).arg(searchEdit->width())));
       QCOMPARE(searchEdit->maximumHeight(), QWIDGETSIZE_MAX);
       QCOMPARE(submitBtn->maximumHeight(), QWIDGETSIZE_MAX);
 

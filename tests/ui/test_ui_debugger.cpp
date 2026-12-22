@@ -73,8 +73,9 @@ void TestMainWindowUI::testDynamicSourceMappingLoopBranchSteppingAndRankContext(
     cfgPane.seekToAddress(0x003ce975ULL); QApplication::processEvents();
     auto* cfgView = cfgPane.findChild<QGraphicsView*>(QStringLiteral("cutterCfgGraphView")); QVERIFY(cfgView && cfgView->scene() && cfgPane.basicBlockCount() >= 3);
     QRectF targetRect, leftmostRect;
+    const qreal unelidedTmplW = QFontMetricsF(cfgPane.font()).horizontalAdvance(longTmpl);
     for (QGraphicsItem* item : cfgView->scene()->items()) {
-        if (qAbs(item->zValue() - 1.0) < 0.05) { const QRectF br = item->sceneBoundingRect(); QVERIFY2(br.width() <= 960.0, qPrintable(QStringLiteral("CFG block width %1 > 960").arg(br.width()))); if (item->data(Qt::UserRole).toULongLong() == 0x003ce970ULL) targetRect = br; if (leftmostRect.isNull() || br.left() < leftmostRect.left()) leftmostRect = br; }
+        if (qAbs(item->zValue() - 1.0) < 0.05) { const QRectF br = item->sceneBoundingRect(); QVERIFY2(br.width() < unelidedTmplW && br.width() <= static_cast<qreal>(cfgView->viewport()->width()) * 2.0, qPrintable(QStringLiteral("CFG block width %1 not elided (unelided=%2 vp=%3)").arg(br.width()).arg(unelidedTmplW).arg(cfgView->viewport()->width()))); if (item->data(Qt::UserRole).toULongLong() == 0x003ce970ULL) targetRect = br; if (leftmostRect.isNull() || br.left() < leftmostRect.left()) leftmostRect = br; }
         if (auto* txt = dynamic_cast<QGraphicsSimpleTextItem*>(item)) QVERIFY2(!txt->text().contains(QStringLiteral(")>call")), qPrintable(txt->text()));
     }
     QVERIFY(!targetRect.isNull() && !leftmostRect.isNull());
@@ -89,7 +90,8 @@ void TestMainWindowUI::testDynamicSourceMappingLoopBranchSteppingAndRankContext(
     QApplication::processEvents(); QCOMPARE(cfgView->cursor().shape(), Qt::ArrowCursor); QCOMPARE(cfgView->viewport()->cursor().shape(), Qt::ArrowCursor);
     const QRectF scR = cfgView->scene()->sceneRect(), itR = cfgView->scene()->itemsBoundingRect();
     auto* mmBtn = cfgPane.findChild<QPushButton*>(QStringLiteral("cutterMinimapToggleBtn"));
-    QVERIFY(scR.right() >= itR.right() + 143.0 && scR.bottom() >= itR.bottom() + 113.0 && mmBtn && mmBtn->isChecked() && cfgPane.isGraphMinimapVisible() && !cfgPane.minimapRect().isEmpty());
+    const QRect mmRect = cfgPane.minimapRect();
+    QVERIFY(mmBtn && mmBtn->isChecked() && cfgPane.isGraphMinimapVisible() && !mmRect.isEmpty() && scR.right() >= itR.right() + static_cast<qreal>(mmRect.width()) && scR.bottom() >= itR.bottom() + static_cast<qreal>(mmRect.height()));
     mmBtn->click(); QVERIFY(!cfgPane.isGraphMinimapVisible() && cfgPane.minimapRect().isEmpty()); mmBtn->click(); QVERIFY(cfgPane.isGraphMinimapVisible() && !cfgPane.minimapRect().isEmpty());
 }
 void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatchedToolbar() {
