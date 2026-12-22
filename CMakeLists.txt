@@ -760,6 +760,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/mainwindow/MainWindowNavigation.cpp
   src/ui/mainwindow/MainWindowSessions.cpp
   src/ui/mainwindow/MainWindowBinaryNav.cpp
+  src/ui/mainwindow/MainWindowAddressNavBar.cpp
   src/ui/mainwindow/MainWindowCohesion.cpp
   src/ui/mainwindow/MainWindowPerspectives.cpp
   src/ui/mainwindow/MainWindowPerspectiveLayout.cpp
