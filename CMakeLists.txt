@@ -1178,6 +1178,7 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     tests/ui/test_ui_viz_and_ux_ext.cpp
     tests/ui/test_ui_splits.cpp
     tests/ui/test_ui_docks_dialogs.cpp
+    tests/ui/test_ui_dialog_chrome.cpp
     tests/ui/test_ui_showcase.cpp
     tests/ui/test_ui_terminal_tabs.cpp
     tests/ui/test_ui_launch_configs.cpp

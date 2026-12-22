@@ -24,8 +24,8 @@ Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / Me
   - Search Everywhere (`Double-Shift`, `Ctrl+P`, `Tab` cycling, `Esc` dismissal), `KeySequenceRecorderWidget`, `ProgrammerCalculatorDialog`, `ArrayPlotDialog`, and `PointerGraphDialog` tests.
 - `test_ui_splits.cpp`:
   - Independent secondary split `QTabWidget` lifecycle, tab-header Move/Split/Close context actions, and coordinator-switch dialog safety.
-- `test_ui_docks_dialogs.cpp`:
-  - Meta-object contracts, `StructLayoutDialog`, STAT-style Merged Parallel Stack tree, `OpenMpInspectorWidget`, and `ProjectWizard` onboarding.
+- `test_ui_docks_dialogs.cpp`, `test_ui_dialog_chrome.cpp`:
+  - `StructLayoutDialog` + `MemView` typed overlays, STAT-style Merged Parallel Stack tree, `OpenMpInspectorWidget`, `ProjectWizard` onboarding, and MPI communicator filter / Cartesian overlay (`test_ui_docks_dialogs.cpp`), plus modal dialog chrome, autocomplete, live theme polarity, responsive `QScrollArea`, and `QDialogButtonBox` footer coverage across 14 dialogs (`test_ui_dialog_chrome.cpp`).
 - `test_ui_showcase.cpp`:
   - `WorkstationProxyStyle` vector indicators, `--ui-showcase` (`UiShowcaseDialog`), `ProjectWizard` layout, Search Everywhere inline filter pills (`Aa`, `W`, `.*`), and `LspCompletionPopup` column widths.
 - `test_ui_terminal_tabs.cpp`, `test_ui_code_folding.cpp`, `test_ui_launch_configs.cpp`, `test_ui_build_diagnostics.cpp`:
