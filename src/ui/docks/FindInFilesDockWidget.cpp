@@ -7,6 +7,7 @@
 #include "../widgets/EmptyStateItemView.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 
+#include <QDir>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -114,7 +115,12 @@ FindInFilesDockWidget::FindInFilesDockWidget(QWidget* parent)
   rootLayout->addLayout(controlsGrid);
 
   m_resultsTree = new EmptyStateItemView<QTreeWidget>(
-      []() { return QObject::tr("Enter a search term above to find matches across your workspace."); },
+      [this]() {
+        if (m_hasCompletedSearch && !m_lastRequest.query.isEmpty()) {
+          return tr("No matches found for \"%1\".").arg(m_lastRequest.query);
+        }
+        return tr("Enter a search term above to find matches across your workspace.");
+      },
       this);
   m_resultsTree->setObjectName(QStringLiteral("findInFilesResultsTree"));
   m_resultsTree->setColumnCount(2);
@@ -193,6 +199,31 @@ void FindInFilesDockWidget::setWorkspaceRoot(const QString& rootPath) {
   m_workspaceRoot = rootPath.trimmed();
 }
 
+void FindInFilesDockWidget::setWorkspaceRootResolver(std::function<QString()> resolver) {
+  m_workspaceRootResolver = std::move(resolver);
+  if ((m_workspaceRoot.isEmpty() || !QDir(m_workspaceRoot).exists()) && m_workspaceRootResolver) {
+    const QString resolved = m_workspaceRootResolver().trimmed();
+    if (!resolved.isEmpty()) m_workspaceRoot = resolved;
+  }
+}
+
+QString FindInFilesDockWidget::effectiveWorkspaceRoot() const {
+  if (!m_workspaceRoot.isEmpty() && QDir(m_workspaceRoot).exists()) {
+    return m_workspaceRoot;
+  }
+  if (m_workspaceRootResolver) {
+    const QString resolved = m_workspaceRootResolver().trimmed();
+    if (!resolved.isEmpty()) return resolved;
+  }
+  return m_workspaceRoot;
+}
+
+void FindInFilesDockWidget::syncEmptyState() {
+  if (!m_resultsTree) return;
+  static_cast<EmptyStateItemView<QTreeWidget>*>(m_resultsTree)->syncEmptyStateProperty();
+  if (m_resultsTree->viewport()) m_resultsTree->viewport()->update();
+}
+
 void FindInFilesDockWidget::focusInputs(bool focusReplace, const QString& seedQuery) {
   if (!seedQuery.isEmpty() && m_queryEdit) {
     m_queryEdit->setText(seedQuery);
@@ -220,15 +251,29 @@ void FindInFilesDockWidget::runSearch() {
   const uint64_t gen = m_generation->fetch_add(1, std::memory_order_acq_rel) + 1;
   const QString query = m_queryEdit->text();
   if (query.isEmpty()) {
+    m_hasCompletedSearch = false;
     m_resultsTree->clear();
     m_lastPreview = WorkspaceReplaceResult{};
     setStatusMessage(tr("Enter a search query"), false);
+    syncEmptyState();
+    updateActionStates();
+    return;
+  }
+
+  const QString resolvedRoot = effectiveWorkspaceRoot();
+  if (!resolvedRoot.isEmpty()) m_workspaceRoot = resolvedRoot;
+  if (resolvedRoot.isEmpty() || !QDir(resolvedRoot).exists()) {
+    m_hasCompletedSearch = false;
+    m_resultsTree->clear();
+    m_lastPreview = WorkspaceReplaceResult{};
+    setStatusMessage(tr("No workspace directory open"), true);
+    syncEmptyState();
     updateActionStates();
     return;
   }
 
   WorkspaceReplaceRequest req;
-  req.workspaceRoot = m_workspaceRoot;
+  req.workspaceRoot = resolvedRoot;
   req.query = query;
   req.replacement = m_replaceEdit ? m_replaceEdit->text() : QString();
   req.includeGlobs = m_includeEdit ? m_includeEdit->text() : QString();
@@ -240,9 +285,11 @@ void FindInFilesDockWidget::runSearch() {
 
   QString err;
   if (!WorkspaceReplaceEngine::validateQuery(req.query, req.options, &err)) {
+    m_hasCompletedSearch = false;
     m_resultsTree->clear();
     m_lastPreview = WorkspaceReplaceResult{};
     setStatusMessage(tr("Invalid pattern: %1").arg(err), true);
+    syncEmptyState();
     updateActionStates();
     return;
   }
@@ -264,19 +311,24 @@ void FindInFilesDockWidget::applyResultToTree(const WorkspaceReplaceResult& resu
   m_lastPreview = result;
   m_resultsTree->clear();
   if (!result.valid) {
+    m_hasCompletedSearch = false;
     setStatusMessage(tr("Invalid pattern: %1").arg(result.errorString), true);
+    syncEmptyState();
     updateActionStates();
     return;
   }
   if (result.timedOut) {
+    m_hasCompletedSearch = false;
     setStatusMessage(tr("Search timed out: %1")
                          .arg(result.errorString.isEmpty()
                                   ? tr("regex evaluation exceeded time budget")
                                   : result.errorString),
                      true);
+    syncEmptyState();
     updateActionStates();
     return;
   }
+  m_hasCompletedSearch = true;
 
   const QFont uiF = ThemeManager::uiFont();
   const QFont codeF = ThemeManager::codeFont();
@@ -315,6 +367,7 @@ void FindInFilesDockWidget::applyResultToTree(const WorkspaceReplaceResult& resu
                        .arg(result.totalMatchCount)
                        .arg(result.files.size()),
                    false);
+  syncEmptyState();
   updateActionStates();
 }
 

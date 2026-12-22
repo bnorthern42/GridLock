@@ -69,6 +69,7 @@
 #include "../widgets/ReferenceManualWidget.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../widgets/console/HpcConsoleWidget.hpp"
+#include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../widgets/explorer/SpackManager.hpp"
 #include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
@@ -877,6 +878,14 @@ FindInFilesDockWidget* MainWindow::ensureFindInFilesDock() {
 QWidget* MainWindow::buildLazyFindInFilesDock() {
   if (m_findInFilesDock) return m_findInFilesDock;
   m_findInFilesDock = new FindInFilesDockWidget(m_bottomTabs);
+  m_findInFilesDock->setWorkspaceRootResolver([this]() -> QString {
+    QString explorerRoot = m_projectExplorerWidget ? m_projectExplorerWidget->rootPath() : QString();
+    if (explorerRoot.isEmpty() && !m_currentFile.isEmpty() && QFileInfo::exists(m_currentFile)) {
+      explorerRoot = QFileInfo(m_currentFile).absolutePath();
+    }
+    return gridlock::core::utils::SearchEverywhereEngine::resolveWorkspaceRoot(
+        m_activeWorkspaceDir, explorerRoot);
+  });
   connect(m_findInFilesDock, &FindInFilesDockWidget::navigateToMatchRequested, this,
           [this](const QString& absPath, int line, int col) { (void)openFileAtLine(absPath, line, col + 1); });
   connect(m_findInFilesDock, &FindInFilesDockWidget::filesModified, this, [this](const QStringList& paths) {

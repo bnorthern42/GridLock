@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 #include <QFutureWatcher>
@@ -40,8 +41,14 @@ class FindInFilesDockWidget : public QWidget {
   /** @brief Sets the active workspace root directory for searches and replacements. */
   void setWorkspaceRoot(const QString& rootPath);
 
+  /** @brief Registers a fallback resolver invoked when no explicit workspace root is set. */
+  void setWorkspaceRootResolver(std::function<QString()> resolver);
+
   /** @brief Returns the active workspace root directory. */
   QString workspaceRoot() const { return m_workspaceRoot; }
+
+  /** @brief Returns the active workspace root, falling back to the resolver if unset. */
+  QString effectiveWorkspaceRoot() const;
 
   /** @brief Focuses the search query input (or replace input when @p focusReplace is true). */
   void focusInputs(bool focusReplace = false, const QString& seedQuery = QString());
@@ -75,9 +82,12 @@ class FindInFilesDockWidget : public QWidget {
   void applyResultToTree(const gridlock::core::utils::WorkspaceReplaceResult& result);
   void executeReplace(bool onlyChecked);
   void setStatusMessage(const QString& text, bool isError = false);
+  void syncEmptyState();
   void updateActionStates();
 
   QString m_workspaceRoot;
+  std::function<QString()> m_workspaceRootResolver;
+  bool m_hasCompletedSearch = false;
   QLineEdit* m_queryEdit = nullptr;
   QLineEdit* m_replaceEdit = nullptr;
   QLineEdit* m_includeEdit = nullptr;

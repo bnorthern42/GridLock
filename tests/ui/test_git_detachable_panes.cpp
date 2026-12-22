@@ -13,6 +13,7 @@
 #include "ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "ui/dialogs/preferences/PreferencesGitPage.hpp"
 #include "ui/dialogs/preferences/PreferencesRefactorPage.hpp"
+#include "ui/docks/FindInFilesDockWidget.hpp"
 #include "ui/docks/git/GitCommitGraphView.hpp"
 #include "ui/docks/git/GitCommitInspectorWidget.hpp"
 #include "ui/docks/git/GitDockWidget.hpp"
@@ -31,7 +32,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QLayout>
+#include <QLineEdit>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
@@ -736,6 +739,63 @@ class TestGitDetachablePanes final : public QObject {
     QVERIFY(!reloaded.refactorPage()->preferCpp20Spaceship());
     QCOMPARE(reloaded.refactorPage()->extractDefaultPlacement(), QStringLiteral("inline_method"));
     QVERIFY(reloaded.gitPage()->localExcludePatterns().contains(QStringLiteral("*.scratch")));
+  }
+
+  void testDetachedFindInFilesSearchesWorkspaceWithoutShortcut() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    ScopedEnvGuard cfgEnv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    const QString tutFile = wsDir.filePath(QStringLiteral("tutorial/inspection_demo.cpp"));
+    QVERIFY(writeTextFile(
+        tutFile,
+        "// Tutorial fixture\nint main() {\n  // Set a breakpoint on this line\n  return 0;\n}\n"));
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 820);
+    mw.show();
+    QApplication::processEvents();
+
+    // Switch workspace while Find in Files is still lazy (not materialized yet).
+    QVERIFY(mw.switchWorkspaceDirectory(wsDir.path()));
+    QVERIFY(mw.openFileAtLine(tutFile, 3, 1));
+    QApplication::processEvents();
+
+    // Pop out Find in Files directly via DetachablePaneHost without Ctrl+Shift+F.
+    auto* ctrl = mw.findChild<gridlock::ui::PaneLayoutController*>();
+    QVERIFY(ctrl != nullptr);
+    QVERIFY(ctrl->popOutPane(QStringLiteral("search.find_in_files")).value(QStringLiteral("ok")).toBool());
+    QApplication::processEvents();
+
+    auto* host = ctrl->paneHost(QStringLiteral("search.find_in_files"));
+    QVERIFY(host != nullptr && host->isFloating());
+
+    auto* findDock = const_cast<gridlock::ui::FindInFilesDockWidget*>(
+        static_cast<const gridlock::ui::MainWindow&>(mw).findInFilesDock());
+    QVERIFY2(findDock != nullptr, "Floating search.find_in_files must materialize FindInFilesDockWidget");
+    QVERIFY2(!findDock->workspaceRoot().isEmpty(),
+             "Lazily materialized FindInFilesDockWidget must resolve active workspace root");
+
+    auto* queryEdit = findDock->findChild<QLineEdit*>(QStringLiteral("findInFilesQueryEdit"));
+    auto* findBtn = findDock->findChild<QPushButton*>(QStringLiteral("findInFilesSearchBtn"));
+    auto* statusLbl = findDock->findChild<QLabel*>(QStringLiteral("findInFilesStatusLabel"));
+    auto* tree = findDock->findChild<QTreeWidget*>(QStringLiteral("findInFilesResultsTree"));
+    QVERIFY(queryEdit && findBtn && statusLbl && tree);
+
+    queryEdit->setText(QStringLiteral("breakpoint"));
+    findBtn->click();
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() >= 1, 3000);
+    QCOMPARE(statusLbl->text(), QStringLiteral("1 matches in 1 files"));
+
+    // A completed zero-match search must replace the initial empty-state prompt.
+    queryEdit->setText(QStringLiteral("definitely_nonexistent_token_xyz"));
+    findBtn->click();
+    QTRY_COMPARE_WITH_TIMEOUT(statusLbl->text(), QStringLiteral("0 matches in 0 files"), 3000);
+    QCOMPARE(tree->topLevelItemCount(), 0);
+    QVERIFY2(tree->property("emptyStateText").toString().contains(QStringLiteral("No matches found")),
+             qPrintable(QStringLiteral("Unexpected emptyStateText: %1")
+                            .arg(tree->property("emptyStateText").toString())));
   }
 };
 
