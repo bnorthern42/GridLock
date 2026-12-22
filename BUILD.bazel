@@ -783,6 +783,7 @@ cc_library(
         "src/ui/mainwindow/MainWindowPluginMenuBuilder.cpp",
         "src/ui/mainwindow/MainWindowPluginSurfaces.cpp",
         "src/ui/views/mpi/ServerRackView.cpp",
+        "src/ui/views/mpi/ServerRackViewRendering.cpp",
         "src/ui/views/mpi/MpiCartesianGridWidget.cpp",
         "src/ui/views/editor/SourceCodeView.cpp",
         "src/ui/views/editor/SourceCodeViewTheme.cpp",
