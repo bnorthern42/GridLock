@@ -784,6 +784,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/mainwindow/MainWindowPluginLifecycle.cpp
   src/ui/mainwindow/MainWindowPluginMenuBuilder.cpp
   src/ui/mainwindow/MainWindowPluginSurfaces.cpp
+  src/ui/mainwindow/MainWindowPluginPanels.cpp
   src/ui/views/mpi/ServerRackView.cpp
   src/ui/views/mpi/ServerRackViewRendering.cpp
   src/ui/views/mpi/MpiCartesianGridWidget.cpp

@@ -16,8 +16,8 @@ Modular `MainWindow` workstation shell split by domain concern, sharing internal
   - On-demand lazy view materialization plumbing, accessors, and HPC/console view factories (`MainWindowLazyViews.cpp`) alongside binary, disassembly, register, symbol, and hierarchy view factories (`MainWindowLazyBinaryViews.cpp`).
 - `MainWindowToolbar.cpp`, `MainWindowToolbarLayout.cpp`, `MainWindowExecution.cpp`, `MainWindowDebugger.cpp`:
   - `#MainToolbar` creation, HiDPI vector toolbar icons, Launch Options popover, dynamic toolbar layout rebuilding and metric sizing, View-menu dock/toolbar registration, launch validation, stepping/execution workflows, and rank focus switching.
-- `MainWindowBuild.cpp`, `MainWindowInspection.cpp`, `MainWindowCohesion.cpp`, `MainWindowPlugins.cpp`, `MainWindowPluginLifecycle.cpp`, `MainWindowPluginMenuBuilder.cpp`, `MainWindowPluginSurfaces.cpp`:
-  - Pre-flight builds, process attach flows, inspection pivots, ELF loading, cohesion audits, native C99 plugin UI bridge wiring (`MainWindowPlugins.cpp`), restart banner, session notifications, Tools -> Plugins menu rebuild, and MCP SSE server lifecycle (`MainWindowPluginLifecycle.cpp`), plus declarative plugin menus and surfaces.
+- `MainWindowBuild.cpp`, `MainWindowInspection.cpp`, `MainWindowCohesion.cpp`, `MainWindowPlugins.cpp`, `MainWindowPluginLifecycle.cpp`, `MainWindowPluginMenuBuilder.cpp`, `MainWindowPluginSurfaces.cpp`, `MainWindowPluginPanels.cpp`:
+  - Pre-flight builds, process attach flows, inspection pivots, ELF loading, cohesion audits, native C99 plugin UI bridge wiring (`MainWindowPlugins.cpp`), restart banner, session notifications, Tools -> Plugins menu rebuild, and MCP SSE server lifecycle (`MainWindowPluginLifecycle.cpp`), plus declarative plugin menus, surface lifecycle/host sinks (`MainWindowPluginSurfaces.cpp`), and declarative panel/popup/prompt widget builders (`MainWindowPluginPanels.cpp`).
 
 ## Verification
 
