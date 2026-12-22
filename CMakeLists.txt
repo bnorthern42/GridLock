@@ -274,6 +274,7 @@ if(HAVE_LUA)
     plugins/gridlock_lua/LuaBindingsMarks.cpp
     plugins/gridlock_lua/LuaBindingsEditor.cpp
     plugins/gridlock_lua/LuaBindingsDbgUi.cpp
+    plugins/gridlock_lua/LuaBindingsUi.cpp
     plugins/gridlock_lua/LuaBindingsDbgHelpers.cpp
     plugins/gridlock_lua/LuaBindingsCanvas.cpp
     plugins/gridlock_lua/LuaBindingsMcp.cpp

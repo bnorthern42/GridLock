@@ -226,6 +226,7 @@ bool applyLuaVirtLinesOpt(lua_State* L,
                           int optsIdx);
 void registerLuaEditorBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
 void registerLuaDbgUiBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
+void registerLuaUiBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
 void registerLuaDbgHelpers(lua_State* L, int dbgTableIdx);
 void registerLuaCanvasBindings(lua_State* L, int uiTableIdx);
 void registerLuaMcpBindings(lua_State* L, int glTableIdx);
