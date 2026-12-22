@@ -22,6 +22,6 @@ Includes zero Qt headers; communicates exclusively with `PluginHostBridge` throu
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:init_lua_loader_tests //:batch_lua_runner_tests //:test_lua_git_patch_email //:test_lua_file_color_highlight --test_output=errors` (`lua_plugin_tests` and `lua_vm_lifetimes_tests` are also registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:init_lua_loader_tests //:batch_lua_runner_tests //:test_lua_git_patch_email //:test_lua_file_color_highlight //:lua_plugin_tests //:lua_vm_lifetimes_tests --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(init_lua_loader_tests|batch_lua_runner_tests|lua_plugin_tests|lua_vm_lifetimes_tests|test_lua_git_patch_email|test_lua_file_color_highlight)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir init_lua_loader_tests batch_lua_runner_tests lua_plugin_tests lua_vm_lifetimes_tests test_lua_git_patch_email test_lua_file_color_highlight --print-errorlogs`

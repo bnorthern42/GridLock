@@ -15,6 +15,6 @@ Shared MPI limits, communicator/datatype registries, collective validation, RMA 
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `bazel build //...` (compile check; `mpi_collective_analyzer_tests` and `mpi_queue_analyzer_tests` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:mpi_collective_analyzer_tests --test_output=errors` (`mpi_queue_analyzer_tests` is registered in CMake and Meson)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(mpi_collective_analyzer_tests|mpi_queue_analyzer_tests)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir mpi_collective_analyzer_tests mpi_queue_analyzer_tests --print-errorlogs`

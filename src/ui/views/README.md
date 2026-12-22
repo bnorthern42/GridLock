@@ -24,6 +24,6 @@ Domain-partitioned primary views for source editing, disassembly/CFG/decompilati
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_refactor_editor_integration //:test_lsp_completion_popup //:test_lsp_inlay_hints --test_output=errors` (`test_view_modes`, `test_editor_ui_suite`, and `ui_tests_part1`..`4` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_refactor_editor_integration //:test_lsp_completion_popup //:test_lsp_inlay_hints //:test_editor_ui_suite --test_output=errors` (`test_view_modes` and `ui_tests_part1`..`4` are registered in CMake and Meson)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_refactor_editor_integration|test_view_modes|test_editor_ui_suite|ui_tests_part1|ui_tests_part2|ui_tests_part3|ui_tests_part4)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_refactor_editor_integration test_view_modes test_editor_ui_suite ui_tests_part1 ui_tests_part2 ui_tests_part3 ui_tests_part4 --print-errorlogs`
