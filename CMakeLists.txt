@@ -669,6 +669,7 @@ set(GRIDLOCK_PLUGINS_SOURCES
   src/core/plugins/buffers/BufferExtensionStore.cpp
   src/core/plugins/keymaps/CommandRegistry.cpp
   src/core/plugins/keymaps/KeymapTrieEngine.cpp
+  src/core/plugins/keymaps/KeymapTrieDispatch.cpp
   src/core/plugins/autocmds/AutocmdDispatcher.cpp
   src/core/plugins/debugger/TypeVisualizerBridge.cpp
   src/core/plugins/debugger/DebuggerExtensionRegistry.cpp

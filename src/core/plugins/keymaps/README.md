@@ -5,7 +5,7 @@ Implements `gridlock_keymap_api_t` (`host->keymap`): named command registration/
 
 ## 2. Key Classes, Virtual Overrides & Containers
 - `CommandRegistry` (`QObject`, overrides `IPluginSubsystem::onPluginUnloading` and `clearAll`): Thread-safe `QVector<RegisteredPluginCommand>` catalog.
-- `KeymapTrieEngine` (`QObject`, overrides `IPluginSubsystem::onPluginUnloading` and `clearAll`): Owns `std::array<TrieNode, GRIDLOCK_KEYMAP_MODE_COUNT>` where each `TrieNode` holds `std::map<KeyChord, std::unique_ptr<TrieNode>>` prefix edges and `std::map<uint64_t, KeymapLeafBinding>` global/buffer-local leaves.
+- `KeymapTrieEngine` (`KeymapTrieEngine.hpp`, `KeymapTrieEngine.cpp`, `KeymapTrieDispatch.cpp`, overrides `IPluginSubsystem::onPluginUnloading` and `clearAll`): Owns `std::array<TrieNode, GRIDLOCK_KEYMAP_MODE_COUNT>` where each `TrieNode` holds `std::map<KeyChord, std::unique_ptr<TrieNode>>` prefix edges and `std::map<uint64_t, KeymapLeafBinding>` global/buffer-local leaves; `KeymapTrieEngine.cpp` handles chord parsing and binding/group registration/pruning while `KeymapTrieDispatch.cpp` handles prefix-trie dispatch, mode transitions, and C99 vtable callbacks.
 
 ## 3. Thread-Affinity & Lifecycle Guarantees
 Protects command and trie structures with `std::mutex`. Partial chord prefixes return `PendingPrefix` without firing single-key actions prematurely; switching modes resets `m_pendingPrefix` cleanly and dispatches `ModeChanged`. `onPluginUnloading()` recursively prunes owned leaves/branches and unregisters owned commands.
