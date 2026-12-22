@@ -410,6 +410,7 @@ hpc_src_files = [
   'src/core/hpc/memory/MemoryExporter.cpp',
   'src/core/hpc/memory/MemoryDiffer.cpp',
   'src/core/hpc/gdb/GdbRankCoordinator.cpp',
+  'src/core/hpc/gdb/GdbRankLaunch.cpp',
   'src/core/hpc/gdb/GdbMiParser.cpp',
   'src/core/hpc/gdb/GdbRankInspection.cpp',
   'src/core/hpc/gdb/GdbRankCommands.cpp',

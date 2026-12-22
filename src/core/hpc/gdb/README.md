@@ -7,9 +7,11 @@ Multi-rank GDB Machine Interface v3 (`gdb --interpreter=mi3`) process launcher, 
 - `GdbRankCoordinator.hpp` (`739` lines):
   - Declares `GdbRankCoordinator` implementing `IBackendCoordinator`.
   - Owns per-rank `QProcess` instances, POSIX named pipe descriptors, pending/resolved breakpoint (`^done,bkpt`, `=breakpoint-created`, `=breakpoint-modified`) and watchpoint/catchpoint tables, per-rank target architecture and GPU SIMD lane tracking (`activeArchitectureForRank()`, `activeLaneForRank()`), signal dispositions, and checkpoint records.
-- `GdbRankCoordinator.cpp` (`620` lines):
+- `GdbRankCoordinator.cpp`:
+  - Implements coordinator lifecycle, `buildGdbBaseArgs`, FIFO/`QProcess` command transport (`queueOrWriteCmd`, `writeCmd`, `handleGdbOutput`), crash handlers, and session teardown (`stopAll`).
+- `GdbRankLaunch.cpp`:
   - Launches multi-rank sessions via `mpirun`/`mpiexec` and `mkfifo` named pipes, or standalone single-rank `gdb` / `rocgdb` / `cuda-gdb`.
-  - Resolves `ConfigManager::debuggerEngine()` (`gdb`, `rocgdb`, `cuda-gdb`), probes sibling `rocgdb-py_3.x` binaries against local Python 3 runtimes (`LD_LIBRARY_PATH` + `PYTHONHOME`) when host Python exceeds the packaged `rocm-gdb` wrapper version, and handles local `/proc` attach, remote `gdbserver`/`qemu-user` connection, and process teardown.
+  - Resolves `ConfigManager::debuggerEngine()` (`gdb`, `rocgdb`, `cuda-gdb`), probes sibling `rocgdb-py_3.x` binaries against local Python 3 runtimes (`LD_LIBRARY_PATH` + `PYTHONHOME`) when host Python exceeds the packaged `rocm-gdb` wrapper version, and handles local `/proc` attach and remote `gdbserver`/`qemu-user` connections.
 - `GdbMiParser.cpp` (`483` lines):
   - Implements incremental GDB/MI3 stream parsing in `processGdbOutput`.
   - Routes `*stopped`/`*running`, `=thread-selected`/`^done,new-thread-id` GPU lane/thread switches, `214-data-list-register-names` per-architecture register name tables (for AMDGPU `amdgcn:gfx*` vector/scalar/PC registers alongside `x86_64`), hover/expression evaluations, locals, memory reads, watchpoint triggers, and inferior stdout/stderr.
@@ -33,7 +35,9 @@ Multi-rank GDB Machine Interface v3 (`gdb --interpreter=mi3`) process launcher, 
 - **Bounds-Checked Rank Dispatch**:
   - Every per-rank operation validates `rankId >= 0 && rankId < m_ranks.size()` before indexing rank state.
 - **Verification**:
-  - Run `meson test -C builddir coordinator_tests sanitizer_tests mi_parser_tests --print-errorlogs` after modifying any file here.
+  - Bazel: `QT_QPA_PLATFORM=offscreen bazel test //:coordinator_tests //:test_hpc_core_suite --test_output=errors`
+  - CMake: `ctest --test-dir build-cmake -R coordinator --output-on-failure`
+  - Meson: `meson test -C builddir coordinator_tests sanitizer_tests mi_parser_tests --print-errorlogs`
 
 ## Maintainer & Agent Notes
 
