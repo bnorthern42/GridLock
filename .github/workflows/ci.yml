@@ -1,18 +1,13 @@
 name: CI (Bazel Primary, CMake First-Class)
 
 on:
-  push:
-    branches:
-      - master
-    paths-ignore:
-      - 'docs/**'
-      - '*.md'
   pull_request:
     branches:
       - master
     paths-ignore:
+      - '**.md'
       - 'docs/**'
-      - '*.md'
+      - 'mkdocs.yml'
   workflow_dispatch:
     inputs:
       run_meson:

@@ -21,6 +21,11 @@ Follow [agent.md](agent.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for all archi
 2. **Test Layout Invariants Instead:** Assert `qt_toolbar_ext_button` non-overflow, `<= parent/window width`, `QWIDGETSIZE_MAX` for uncapped panels, splitter ratios, `QFontMetrics::horizontalAdvance()` / `fontMetrics().height()` bounds, before/after font-scaling deltas, and viewport-height-derived line counts.
 3. **Defer Exact Visual Alignment to E2E:** Reserve exact pixel/screenshot alignment checks for a pinned E2E visual harness rather than cross-distro headless unit/UI suites.
 
+## MPI & CI Rules
+
+1. **MPI Root-Safeguard Rule:** Never add `::geteuid() == 0` or `OMPI_ALLOW_RUN_AS_ROOT*` / `PRTE_ALLOW_RUN_AS_ROOT*` auto-injection in `src/`; keep those environment variables strictly in CI workflows or explicit user environment.
+2. **CI Trigger Rule:** `.github/workflows/ci.yml` runs on `pull_request` (with docs/markdown `paths-ignore`) and `workflow_dispatch` rather than every `master` push, while `.github/workflows/release.yml` runs on Bazel via `workflow_dispatch` or `v*` tag push.
+
 ## Release Version Checklist
 
 Update every current version location below on each release (do not modify frozen Plugin ABI v2.x constants in `include/gridlock/plugin_api.h` or historical entries in `CHANGELOG.md`, `docs/Roadmap*.md`, and unit-test string fixtures):
