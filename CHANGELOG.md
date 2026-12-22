@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Split the root `BUILD.bazel` into domain-focused Starlark macro files under `bazel/` (`common.bzl`, `libs_core.bzl`, `libs_ui.bzl`, `apps_and_plugins.bzl`, `tests_core.bzl`, `tests_ui.bzl`) while preserving all root `//:target` labels identically.
 - Split large translation units across `MainWindow`, editor/LSP, debugger/GDB/OpenMP, Git, Lua bindings, preferences, and test suites into focused files well below the `< 950`-line ceiling, and trimmed `MainWindow.hpp` includes via forward declarations.
+- Modularized `MainWindow.hpp` (from 937 to 707 lines) by extracting `MainWindowTypes.hpp`, moving private member state behind `std::unique_ptr<MainWindowState>` in `MainWindowState.hpp` (dropping 5 domain and 4 Qt headers from the public header), and extracting `MainWindowLazyRegistry`, `MainWindowZenController`, and `MainWindowBuildLauncher` collaborators across Bazel, CMake, and Meson.
 - Synced developer, installation, contributor, and security documentation (`docs/`, `README.md`, `CONTRIBUTING.md`, `ACCESSIBILITY.md`, `SECURITY.md`, and subdirectory `README.md` guides) with `bazel/*.bzl`, three-build-system verification, consolidated CLI/plugin references, updated tutorial checkpoints, and unclipped dark/light Caliper menu screenshots.
 - Updated `.gitignore` to ignore `bazel-*` convenience symlinks and Python bytecode caches (`__pycache__/`, `*.py[cod]`), and untracked cached `.pyc` files from `tests/scripts/`.
 
@@ -19,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed section-qualified `man` lookups in `ManPageViewerWidget` by placing `--` before the section argument.
 - Fixed stale `qt.svg` asset path warnings after isolated config-directory switches by adding `ThemeManager::ensureIconSearchPath()` to re-sync `acss/qt_material` SVGs and refresh the QSS/pixmap cache when `"icon:"` search paths change.
 - Fixed `.gridlock/workspace.toml` not-writable warnings during workspace switches by clearing stale session state in `MainWindow::resetForTestReuse()` and skipping implicit outgoing session writes to non-writable files.
+- Fixed a `MainWindow` teardown-order race where `QWidget::~QWidget()` could invoke `MenuBarDragFilter` or child `QDockWidget::visibilityChanged` callbacks after `MainWindow` state teardown by disconnecting child signals and hiding the window in `~MainWindow()` and guarding `MenuBarDragFilter` with `QPointer`.
 
 ### Testing & Reliability
 - Expanded Bazel headless test coverage from 54 to **112** `cc_test` targets alongside **121** CMake and **121** Meson test targets (including opt-in `plugin_playground_tests`), with the remaining 9 CMake/Meson-only suites covered in CI.
