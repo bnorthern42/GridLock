@@ -1927,6 +1927,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_register_simd_and_mpir PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(test_register_simd_and_mpir test_register_simd_and_mpir)
 
+  add_executable(test_elf_assembly_variables tests/core/test_elf_assembly_variables.cpp)
+  target_link_libraries(test_elf_assembly_variables PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
+  gridlock_register_offscreen_test(test_elf_assembly_variables test_elf_assembly_variables)
+
   add_executable(test_fp_diagnostics tests/core/test_fp_diagnostics.cpp)
   target_link_libraries(test_fp_diagnostics PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(test_fp_diagnostics test_fp_diagnostics)

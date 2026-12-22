@@ -2227,6 +2227,18 @@ test('test_register_simd_and_mpir', test_register_simd_and_mpir,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 
+test_elf_assembly_variables = executable('test_elf_assembly_variables',
+  ['tests/core/test_elf_assembly_variables.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_elf_assembly_variables.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_elf_assembly_variables', test_elf_assembly_variables,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
 test_fp_diagnostics = executable('test_fp_diagnostics',
   ['tests/core/test_fp_diagnostics.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_fp_diagnostics.cpp', dependencies : qt6_dep),
