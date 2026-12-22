@@ -494,6 +494,7 @@ add_library(gridlock_core STATIC
   src/core/lsp/ClangdLspCodeActions.cpp
   src/core/lsp/ClangdLspSemanticTokens.cpp
   src/core/lsp/FortlsLspClient.cpp
+  src/core/lsp/FortlsLspRequests.cpp
   src/core/lsp/FortlsLspCodeActions.cpp
   src/core/lsp/ClangdLspNavigation.cpp
   src/core/lsp/LspInlayHintTypes.cpp
