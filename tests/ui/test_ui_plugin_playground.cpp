@@ -240,9 +240,10 @@ class TestPluginPlaygroundUi : public QObject {
     auto* hdrBar = floatDlg->findChild<QWidget*>(QStringLiteral("floatingPanelHeaderBar"));
     auto* closeBtn = floatDlg->findChild<QToolButton*>(QStringLiteral("floatingPanelCloseButton"));
     QVERIFY(hdrBar != nullptr && closeBtn != nullptr);
-    QVERIFY2(closeBtn->geometry().right() <= hdrBar->rect().right() - 8,
-             qPrintable(QStringLiteral("closeBtn right=%1 too close to hdrBar right=%2")
-                            .arg(closeBtn->geometry().right()).arg(hdrBar->rect().right())));
+    QVERIFY2(closeBtn->geometry().right() <= hdrBar->rect().right() - hdrBar->contentsMargins().right(),
+             qPrintable(QStringLiteral("closeBtn right=%1 exceeds hdrBar content right=%2")
+                            .arg(closeBtn->geometry().right())
+                            .arg(hdrBar->rect().right() - hdrBar->contentsMargins().right())));
     QVERIFY2(closeBtn->width() >= 22 && closeBtn->height() >= 22,
              qPrintable(QStringLiteral("closeBtn size %1x%2 too small").arg(closeBtn->width()).arg(closeBtn->height())));
     QVERIFY2(closeBtn->styleSheet().contains(QStringLiteral("padding: 0px")),

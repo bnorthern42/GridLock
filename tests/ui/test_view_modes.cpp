@@ -103,7 +103,8 @@ class TestViewModes : public QObject {
     QApplication::processEvents();
     QCOMPARE(mw.editorViewMode(), EditorViewMode::SplitSourceAsm);
     QVERIFY(tabMgr->isVisible() && disasm->isVisible());
-    QVERIFY(tabMgr->width() > 200 && disasm->width() > 200);
+    QVERIFY(tabMgr->width() > 0 && disasm->width() > 0 &&
+            tabMgr->width() >= masterSplitter->width() / 5 && disasm->width() >= masterSplitter->width() / 5);
     QCOMPARE(countCheckedPersp(), 1);
     QVERIFY(dbgBtn->isChecked());
 

@@ -21,6 +21,7 @@
 #include <QCheckBox>
 #include <QFile>
 #include <QFileInfo>
+#include <QHeaderView>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
@@ -34,6 +35,7 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 
@@ -552,8 +554,12 @@ class TestExecutionControlDock : public QObject {
     QTableWidget* table = dock.eventPointsTable();
     QVERIFY(table != nullptr);
     QCOMPARE(table->rowCount(), 5);
-    QVERIFY2(table->height() >= 140,
-             qPrintable(QStringLiteral("Expected Event Points table height >= 140, got %1").arg(table->height())));
+    const int rowH = (std::max)(table->verticalHeader()->defaultSectionSize(), table->fontMetrics().height());
+    const int headerH = table->horizontalHeader()->isVisible() ? table->horizontalHeader()->height() : 0;
+    const int minTableH = headerH + rowH * 3;
+    QVERIFY2(table->height() >= minTableH,
+             qPrintable(QStringLiteral("Expected Event Points table height >= %1 (hdr=%2, 3*row=%3), got %4")
+                            .arg(minTableH).arg(headerH).arg(rowH * 3).arg(table->height())));
 
     // Resizing the floating popup must persist in preferredFloatingSize() across hide/show.
     dock.resize(1080, 720);

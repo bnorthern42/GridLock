@@ -412,10 +412,10 @@ class SourceCodeViewCutoverTests : public QObject {
         });
     QVERIFY(panel.fixAllButton()->isEnabled());
 
-    // 1. Real QPushButton attached via setItemWidget in Quick Fix column (>= 96 px) emits fixDiagnosticRequested.
+    // 1. Real QPushButton attached via setItemWidget in Quick Fix column fits button label and emits fixDiagnosticRequested.
     QTreeWidget* tree = panel.treeWidget();
     QVERIFY(tree != nullptr);
-    QVERIFY(tree->columnWidth(4) >= 96);
+    QVERIFY(tree->columnWidth(4) >= tree->fontMetrics().horizontalAdvance(QStringLiteral("Quick Fix")) + 16);
     QTreeWidgetItem* fileItem = tree->topLevelItem(0);
     QVERIFY(fileItem != nullptr && fileItem->childCount() == 2);
     auto* rowFixBtn = qobject_cast<QPushButton*>(tree->itemWidget(fileItem->child(0), 4));

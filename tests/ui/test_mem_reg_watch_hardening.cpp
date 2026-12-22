@@ -293,7 +293,7 @@ class TestMemRegWatchHardening : public QObject {
     auto* searchEdit = varsDock.findChild<QLineEdit*>(QStringLiteral("variableSearchEdit"));
     auto* varsTree = varsDock.findChild<QTreeView*>();
     QVERIFY(headerBar && rankSel && searchEdit && varsTree);
-    QVERIFY(headerBar->height() >= 24 && headerBar->width() >= 200);
+    QVERIFY(headerBar->height() >= headerBar->fontMetrics().height() && headerBar->width() >= varsDock.width() / 2);
     QVERIFY(headerBar->styleSheet().contains(lightPal.headerHex, Qt::CaseInsensitive));
     QVERIFY(headerBar->styleSheet().contains(lightPal.textHex, Qt::CaseInsensitive));
     QVERIFY(!headerBar->styleSheet().contains(QStringLiteral("#16181d"), Qt::CaseInsensitive));

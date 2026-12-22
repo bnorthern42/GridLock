@@ -29,6 +29,7 @@
 #include <QScopeGuard>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QStyle>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -468,9 +469,11 @@ class TestThemeImporterAndPrefsRollback : public QObject {
       QVERIFY2(catTree->viewport()->width() >= neededContentW,
                qPrintable(QStringLiteral("Sidebar viewport (%1px) clipped 'HPC Integration' (needs >= %2px)")
                               .arg(catTree->viewport()->width()).arg(neededContentW)));
-      QVERIFY2(catTree->width() <= neededContentW + 32,
-               qPrintable(QStringLiteral("Sidebar (%1px) still has excessive right dead space (needed ~%2px)")
-                              .arg(catTree->width()).arg(neededContentW)));
+      const int scrollAndFramePad =
+          catTree->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, catTree) + catTree->frameWidth() * 2 + 16;
+      QVERIFY2(catTree->width() <= neededContentW + scrollAndFramePad,
+               qPrintable(QStringLiteral("Sidebar (%1px) still has excessive right dead space (needed ~%2px, pad=%3px)")
+                              .arg(catTree->width()).arg(neededContentW).arg(scrollAndFramePad)));
 
       auto* page = dlg.editingPage();
       QVERIFY(page != nullptr);

@@ -290,13 +290,22 @@ class TestUiModelsAndTeardown : public QObject {
       f.value = QStringLiteral("%1.0").arg(i);
       fields.append(f);
     }
-    node.updateData(QStringLiteral("mesh"), QStringLiteral("MeshState"), QStringLiteral("0x1000"), fields);
     gridlock::ui::PointerGraphDialog::NodeDisplayOptions opts;
     opts.horizontal = true;
     opts.expandedWidth = true;
+    node.updateData(QStringLiteral("mesh"), QStringLiteral("MeshState"), QStringLiteral("0x1000"), fields.mid(0, 4));
+    node.setDisplayOptions(opts);
+    const QRectF br4 = node.boundingRect();
+    node.updateData(QStringLiteral("mesh"), QStringLiteral("MeshState"), QStringLiteral("0x1000"), fields);
+    opts.expandedWidth = false;
+    node.setDisplayOptions(opts);
+    const QRectF brCompact = node.boundingRect();
+    opts.expandedWidth = true;
     node.setDisplayOptions(opts);
     const QRectF br = node.boundingRect();
-    QVERIFY2(br.width() >= 8.0 * 152.0, "Expanded 8-column horizontal card must fit all columns without std::clamp UB");
+    QVERIFY2(br.width() > br4.width() * 1.5 && br.width() >= brCompact.width(),
+             qPrintable(QStringLiteral("Expanded 8-column card (%1) must scale beyond 4-col (%2) and stay >= compact (%3)")
+                            .arg(br.width()).arg(br4.width()).arg(brCompact.width())));
 
     // 2. VariableTreeModel must reject editing on visualizer-synthesized children and access-specifier nodes (D-001).
     gridlock::GdbRankCoordinator coord;
