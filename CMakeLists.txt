@@ -804,6 +804,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/editor/SourceCodeViewGutter.cpp
   src/ui/views/editor/SourceCodeViewGutterPaint.cpp
   src/ui/views/editor/SourceCodeViewOverlays.cpp
+  src/ui/views/editor/SourceCodeViewBufferSync.cpp
   src/ui/views/editor/EditorRefactorController.cpp
   src/ui/views/editor/EditorRefactorActions.cpp
   src/ui/dialogs/RefactorPreviewDialog.cpp
