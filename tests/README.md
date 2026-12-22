@@ -39,7 +39,7 @@ Domain-organized Qt Test suites spanning headless `MainWindow` UI workflows (`ui
 
 ## Verification
 
-Run the full headless test suite across all supported build systems (112 Bazel test targets; 121 CMake/Meson test targets):
+Run the full headless test suite across all supported build systems (112 Bazel test targets; 121 CMake/Meson test targets, where the extra 9 cover `ui_tests_part1`..`4` and host-toolchain/optional-library suites `mpi_queue_analyzer_tests`, `debugger_lifetimes_tests`, `gdb_crash_resilience_tests`, `libdw_dwarf_tests`, and `test_fortran_toolchain`):
 
 - **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure`

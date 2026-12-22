@@ -299,7 +299,7 @@ cmake -S . -B build-cmake -G Ninja -DBUILD_TESTING=ON
 cmake --build build-cmake -j
 ./build-cmake/gridlock
 
-# 3. Run headless CTest suites:
+# 3. Run headless CTest suites (121 test targets):
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
 ```
 
@@ -335,15 +335,17 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
 <summary><strong>Bazel (Primary CI / Fast Developer Build) &amp; Meson (Supported)</strong></summary>
 
 ```bash
-# Bazel (primary CI and fast incremental developer loop; .bazelrc configures offscreen Qt6/OpenMPI):
+# Bazel (primary CI and fast incremental developer loop; 112 headless test targets; .bazelrc configures offscreen Qt6/OpenMPI):
 bazel build //...
 bazel test //... --test_output=errors
 
-# Meson + Ninja (supported build & release packaging system):
+# Meson (supported build & release packaging system; 121 headless test targets):
 meson setup builddir
 meson compile -C builddir
 QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 ```
+
+Bazel registers 112 headless test targets; the remaining 9 targets in CMake and Meson (121 total) cover the monolithic `ui_tests_part1`..`4` splits and host-toolchain/optional-library suites (`mpi_queue_analyzer_tests`, `debugger_lifetimes_tests`, `gdb_crash_resilience_tests`, `libdw_dwarf_tests`, and `test_fortran_toolchain`).
 
 See [Installation and Building](docs/Installation-and-Building.md) for distro dependency lists, system-wide install and tutorial paths, optional LLNL Caliper runtime integration, AppImage / `.deb` packaging, and troubleshooting.
 
