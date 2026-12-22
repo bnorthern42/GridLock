@@ -84,6 +84,9 @@ public:
     /// @brief Loads persisted theme and font preferences and applies the global QSS to `qApp`.
     void initialize();
 
+    /// @brief Ensures Qt's `"icon:"` search path points to an existing, populated `acss/qt_material` directory.
+    void ensureIconSearchPath();
+
     /// @brief Returns the curated workstation theme identifiers (including high-contrast themes).
     QStringList availableThemeIds() const;
 

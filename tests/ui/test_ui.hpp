@@ -23,6 +23,8 @@ class TestMainWindowUI : public QObject {
     Q_OBJECT
 
 private slots:
+    /** @brief Installs the offscreen-only Qt stub message allow-list before UI test slots run. */
+    void initTestCase();
     /** @brief Hides and sanitizes the shared MainWindow after each UI test slot. */
     void cleanup();
     /** @brief Releases shared MainWindow resources after all UI test slots finish. */

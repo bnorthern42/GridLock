@@ -131,6 +131,7 @@ const SourceCodeView* MainWindow::getSourceCodeView() const { return sourceCodeV
  * @param parent Optional parent widget context.
  */
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+    gridlock::core::ThemeManager::instance().ensureIconSearchPath();
     if (!gridlock::core::ThemeManager::instance().currentStyleSheet().isEmpty()) {
         m_constructedThemeSignature = currentThemeStyleSignature();
     }

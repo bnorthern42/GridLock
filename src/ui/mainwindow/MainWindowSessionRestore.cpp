@@ -196,6 +196,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void MainWindow::resetForTestReuse(int width, int height) {
+    gridlock::core::ThemeManager::instance().ensureIconSearchPath();
     stopNonDebugRunProcess();
     if (m_coordinator) stopTargetWorkflow();
     setCoordinator(nullptr);

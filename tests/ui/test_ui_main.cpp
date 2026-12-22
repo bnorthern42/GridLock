@@ -39,6 +39,20 @@ namespace gridlock::tests {
 
 namespace {
 std::unique_ptr<gridlock::ui::MainWindow> g_sharedMainWindow;
+QtMessageHandler g_prevQtMsgHandler = nullptr;
+
+void offscreenUiTestMessageHandler(QtMsgType type, const QMessageLogContext& ctx, const QString& msg) {
+  if (type == QtWarningMsg &&
+      qEnvironmentVariable("QT_QPA_PLATFORM") == QLatin1String("offscreen") &&
+      (msg == QLatin1String("This plugin does not support raise()") ||
+       msg == QLatin1String("This plugin does not support propagateSizeHints()") ||
+       msg == QLatin1String("This plugin does not support grabbing the keyboard"))) {
+    return;
+  }
+  if (g_prevQtMsgHandler) {
+    g_prevQtMsgHandler(type, ctx, msg);
+  }
+}
 }  // namespace
 
 bool shouldUpdateTrackedScreenshots() {
@@ -100,6 +114,11 @@ void releaseSharedMainWindow() {
 
 }  // namespace gridlock::tests
 
+void TestMainWindowUI::initTestCase() {
+  gridlock::tests::g_prevQtMsgHandler =
+      qInstallMessageHandler(gridlock::tests::offscreenUiTestMessageHandler);
+}
+
 void TestMainWindowUI::cleanup() {
   for (QWidget* top : QApplication::topLevelWidgets()) {
     if (top && top != gridlock::tests::g_sharedMainWindow.get() && top->isVisible()) {
@@ -117,10 +136,13 @@ void TestMainWindowUI::cleanup() {
     settings.remove(QStringLiteral("MainWindow"));
     settings.sync();
   }
+  gridlock::core::ThemeManager::instance().ensureIconSearchPath();
 }
 
 void TestMainWindowUI::cleanupTestCase() {
   gridlock::tests::releaseSharedMainWindow();
+  qInstallMessageHandler(gridlock::tests::g_prevQtMsgHandler);
+  gridlock::tests::g_prevQtMsgHandler = nullptr;
 }
 
 int main(int argc, char* argv[]) {

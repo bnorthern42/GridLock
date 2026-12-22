@@ -24,6 +24,7 @@
 #include <QMainWindow>
 #include <QPainter>
 #include <QPixmap>
+#include <QPixmapCache>
 #include <QPointer>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -133,7 +134,11 @@ void syncAcssThemeSvgs(const QString& acssMaterialDir, const ThemeManager::Theme
             if (cur == desiredStamp &&
                 QFileInfo::exists(acssMaterialDir + QStringLiteral("/accent/downarrow.svg")) &&
                 QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/downarrow.svg")) &&
-                QFileInfo::exists(acssMaterialDir + QStringLiteral("/disabled/downarrow.svg"))) {
+                QFileInfo::exists(acssMaterialDir + QStringLiteral("/disabled/downarrow.svg")) &&
+                QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/sizegrip.svg")) &&
+                QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/branch-open.svg")) &&
+                QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/splitter-horizontal.svg")) &&
+                QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/splitter-vertical.svg"))) {
                 return;
             }
             const QList<QByteArray> parts = cur.split('|');
@@ -404,6 +409,28 @@ ThemeManager::~ThemeManager() = default;
 void ThemeManager::initialize() {
     gridlock::ui::WorkstationProxyStyle::ensureInstalled();
     loadPersistedTheme();
+}
+
+void ThemeManager::ensureIconSearchPath() {
+    const QString acssMaterialDir =
+        gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss/qt_material");
+    const bool pathMatches = (QDir::searchPaths(QStringLiteral("icon")) == QStringList{acssMaterialDir});
+    const bool svgsPresent =
+        QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/sizegrip.svg")) &&
+        QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/branch-open.svg")) &&
+        QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/splitter-horizontal.svg")) &&
+        QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/splitter-vertical.svg")) &&
+        QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/downarrow.svg")) &&
+        QFileInfo::exists(acssMaterialDir + QStringLiteral("/accent/downarrow.svg"));
+    if (!pathMatches || !svgsPresent) {
+        syncAcssThemeSvgs(acssMaterialDir, activePalette());
+        QDir::setSearchPaths(QStringLiteral("icon"), {acssMaterialDir});
+        if (!pathMatches && qApp && !m_currentStyleSheet.isEmpty()) {
+            QPixmapCache::clear();
+            qApp->setStyleSheet(QString());
+            qApp->setStyleSheet(m_currentStyleSheet);
+        }
+    }
 }
 
 QString ThemeManager::cachedQssFilePath(const QString& themeId) const {
