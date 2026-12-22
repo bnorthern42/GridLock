@@ -880,6 +880,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/git/GitPatchEmailDialog.cpp
   src/ui/docks/git/GitPlumbingInspectorDialog.cpp
   src/ui/docks/git/GitStagingTab.cpp
+  src/ui/docks/git/GitStagingTabOperations.cpp
   src/ui/docks/git/GitSetupConfigDialog.cpp
   src/ui/docks/git/GitWorktreesMaintenanceTab.cpp
   src/ui/widgets/CaliperReportWidget.cpp

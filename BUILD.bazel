@@ -890,6 +890,7 @@ cc_library(
         "src/ui/docks/git/GitPlumbingInspectorDialog.cpp",
         "src/ui/docks/git/GitSetupConfigDialog.cpp",
         "src/ui/docks/git/GitStagingTab.cpp",
+        "src/ui/docks/git/GitStagingTabOperations.cpp",
         "src/ui/docks/git/GitWorktreesMaintenanceTab.cpp",
         "src/ui/widgets/CaliperReportWidget.cpp",
         "src/ui/widgets/caliper/CaliperProfileModel.cpp",
