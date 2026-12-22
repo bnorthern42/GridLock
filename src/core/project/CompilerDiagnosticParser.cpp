@@ -38,6 +38,7 @@ void CompilerDiagnosticParser::setBaseDirectory(const QString& baseDirectory) {
 void CompilerDiagnosticParser::clear() {
   m_pendingRemainder.clear();
   m_diagnostics.clear();
+  m_seenDiagnostics.clear();
   m_hasPendingFortranLoc = false;
   m_hasPendingCmakeLoc = false;
 }
@@ -54,6 +55,17 @@ void CompilerDiagnosticParser::feedChunk(const QString& chunk) {
   }
 }
 
+void CompilerDiagnosticParser::flush() {
+  if (!m_pendingRemainder.isEmpty()) {
+    QString line = std::move(m_pendingRemainder);
+    m_pendingRemainder.clear();
+    if (line.endsWith(QLatin1Char('\r'))) line.chop(1);
+    feedLine(line);
+  }
+  m_hasPendingFortranLoc = false;
+  m_hasPendingCmakeLoc = false;
+}
+
 QString CompilerDiagnosticParser::resolveDiagnosticPath(const QString& rawPath) const {
   const QString trimmed = rawPath.trimmed();
   if (trimmed.isEmpty() || QDir::isAbsolutePath(trimmed) || m_baseDirectory.isEmpty()) {
@@ -65,18 +77,24 @@ QString CompilerDiagnosticParser::resolveDiagnosticPath(const QString& rawPath) 
 }
 
 void CompilerDiagnosticParser::appendDiagnostic(const CompilerDiagnostic& diag) {
-  for (const auto& existing : m_diagnostics) {
-    if (existing.filePath == diag.filePath && existing.line == diag.line &&
-        existing.column == diag.column && existing.severity == diag.severity &&
-        existing.message == diag.message) {
-      return;
-    }
-  }
+  const QString key = QStringLiteral("%1\x1F%2\x1F%3\x1F%4\x1F%5")
+                          .arg(diag.filePath)
+                          .arg(diag.line)
+                          .arg(diag.column)
+                          .arg(static_cast<int>(diag.severity))
+                          .arg(diag.message);
+  if (m_seenDiagnostics.contains(key)) return;
+  m_seenDiagnostics.insert(key);
   m_diagnostics.append(diag);
 }
 
 void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
-  const QString line = rawLine.trimmed();
+  static const QRegularExpression kAnsiEscape(QStringLiteral("\x1B\\[[0-9;?]*[ -/]*[@-~]"));
+  QString cleaned = rawLine;
+  if (cleaned.contains(QLatin1Char('\x1B'))) {
+    cleaned.remove(kAnsiEscape);
+  }
+  const QString line = cleaned.trimmed();
   if (line.isEmpty() || isBenignBuildLine(line)) return;
 
   // 1. Complete pending CMake Error/Warning block if active.
@@ -92,7 +110,7 @@ void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
     return;
   }
 
-  // 2. Complete pending GFortran location block on Error:/Warning: line.
+  // 2. Complete pending GFortran location block on Error:/Warning:/Fatal Error: line.
   if (m_hasPendingFortranLoc) {
     static const QRegularExpression kFortranMsg(QStringLiteral("^(Error|Warning|Fatal Error):\\s*(.+)$"));
     if (const auto fm = kFortranMsg.match(line); fm.hasMatch()) {
@@ -105,6 +123,10 @@ void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
       d.message = fm.captured(2).trimmed();
       appendDiagnostic(d);
       return;
+    }
+    static const QRegularExpression kFortranRuler(QStringLiteral("^(?:\\d+\\s*)?\\|"));
+    if (!kFortranRuler.match(line).hasMatch()) {
+      m_hasPendingFortranLoc = false;
     }
   }
 
@@ -199,9 +221,10 @@ void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
     return;
   }
 
-  // 6. Linker undefined reference / multiple definition: file:line: undefined reference to ...
-  static const QRegularExpression kLinkerDiag(
-      QStringLiteral("^(?:.*/ld:\\s+)?(.+?):(\\d+):\\s*(undefined reference to .+|multiple definition of .+)$"));
+  // 6. Linker undefined reference / multiple definition / missing library diagnostics.
+  static const QRegularExpression kLinkerDiag(QStringLiteral(
+      "^(?:(?:[^\\s:]+/)?(?:ld(?:\\.lld|\\.gold)?|lld|collect2):\\s+(?:error:\\s+)?)?"
+      "(.+?):(\\d+):\\s*(undefined reference to .+|multiple definition of .+|cannot find -l\\S+.*)$"));
   if (const auto lm = kLinkerDiag.match(line); lm.hasMatch()) {
     CompilerDiagnostic d;
     d.filePath = resolveDiagnosticPath(lm.captured(1));
@@ -213,7 +236,9 @@ void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
     return;
   }
 
-  static const QRegularExpression kLdBare(QStringLiteral("^(?:/.*)?ld:\\s*(undefined reference to .+)$"));
+  static const QRegularExpression kLdBare(QStringLiteral(
+      "^(?:[^\\s:]+/)?(?:ld(?:\\.lld|\\.gold)?|lld|collect2):\\s+(?:error:\\s+)?"
+      "(undefined reference to .+|multiple definition of .+|cannot find -l\\S+.*)$"));
   if (const auto lb = kLdBare.match(line); lb.hasMatch()) {
     CompilerDiagnostic d;
     d.line = 1;
@@ -226,7 +251,8 @@ void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
 
 QVector<CompilerDiagnostic> CompilerDiagnosticParser::parseOutput(const QString& text, const QString& baseDirectory) {
   CompilerDiagnosticParser parser(baseDirectory);
-  parser.feedChunk(text.endsWith(QLatin1Char('\n')) ? text : (text + QLatin1Char('\n')));
+  parser.feedChunk(text);
+  parser.flush();
   return parser.diagnostics();
 }
 

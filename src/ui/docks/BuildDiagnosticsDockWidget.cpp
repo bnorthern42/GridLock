@@ -457,7 +457,7 @@ void BuildDiagnosticsDockWidget::finishBuild(int exitCode, QProcess::ExitStatus 
   if (m_process) {
     const QString tail = QString::fromUtf8(m_process->readAllStandardOutput());
     if (!tail.isEmpty()) handleProcessOutput(tail);
-    m_parser.feedChunk(QStringLiteral("\n"));
+    m_parser.flush();
     m_allDiagnostics = m_parser.diagnostics();
     m_process->deleteLater();
     m_process.clear();

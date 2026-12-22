@@ -30,6 +30,7 @@ class TestBuildProfiles : public QObject {
   void testProfileCommandSynthesisAndDiagnosticParsing();
   void testSingleFileAssemblyBuildProfilesAndAssemblerDiagnostics();
   void testMesonRootDiscoveryWalksUpFromNestedSubdir();
+  void testDiagnosticParserAnsiFlushInterleavingLinkerAndDedup();
 };
 
 void TestBuildProfiles::testProfileCommandSynthesisAndDiagnosticParsing() {
@@ -375,6 +376,112 @@ void TestBuildProfiles::testMesonRootDiscoveryWalksUpFromNestedSubdir() {
   QCOMPARE(BuildProfileManager::findMesonProjectRoot(subPath), rootPath);
   QCOMPARE(BuildProfileManager::findMesonProjectRoot(subSrc), rootPath);
   QCOMPARE(BuildProfileManager::resolveProjectRoot(subSrc, subPath), rootPath);
+}
+
+void TestBuildProfiles::testDiagnosticParserAnsiFlushInterleavingLinkerAndDedup() {
+  QTemporaryDir wsTmp;
+  QVERIFY(wsTmp.isValid());
+
+  // 1. ANSI-colored GCC/Clang and CMake error/warning lines.
+  {
+    const QString coloredLog = QStringLiteral(
+        "\x1B[01m\x1B[Ksrc/main.cpp:10:5:\x1B[m\x1B[K \x1B[01;31m\x1B[Kerror:\x1B[m\x1B[K use of undeclared identifier 'x'\n"
+        "\x1B[1msrc/main.cpp:14:2:\x1B[0m \x1B[1;35mwarning:\x1B[0m unused variable 'y'\n"
+        "\x1B[31mCMake Error at CMakeLists.txt:27 (target_link_libraries):\x1B[0m\n"
+        "  \x1B[33mCannot specify link libraries for target \"foo\"\x1B[0m\n");
+    const auto diags = CompilerDiagnosticParser::parseOutput(coloredLog, wsTmp.path());
+    QCOMPARE(diags.size(), 3);
+    QCOMPARE(diags[0].filePath, QStringLiteral("src/main.cpp"));
+    QCOMPARE(diags[0].line, 10);
+    QCOMPARE(diags[0].column, 5);
+    QCOMPARE(diags[0].severity, DiagnosticSeverity::Error);
+    QVERIFY(diags[0].message.contains(QStringLiteral("undeclared identifier 'x'")));
+
+    QCOMPARE(diags[1].line, 14);
+    QCOMPARE(diags[1].column, 2);
+    QCOMPARE(diags[1].severity, DiagnosticSeverity::Warning);
+
+    QCOMPARE(diags[2].filePath, QStringLiteral("CMakeLists.txt"));
+    QCOMPARE(diags[2].line, 27);
+    QCOMPARE(diags[2].severity, DiagnosticSeverity::Error);
+    QVERIFY(diags[2].message.contains(QStringLiteral("Cannot specify link libraries")));
+  }
+
+  // 2. feedChunk with an unterminated trailing line followed by flush().
+  {
+    CompilerDiagnosticParser parser(wsTmp.path());
+    parser.feedChunk(QStringLiteral("src/tail.cpp:99:3: error: missing return statement\r"));
+    QCOMPARE(parser.diagnostics().size(), 0);
+    parser.flush();
+    const auto diags = parser.diagnostics();
+    QCOMPARE(diags.size(), 1);
+    QCOMPARE(diags[0].filePath, QStringLiteral("src/tail.cpp"));
+    QCOMPARE(diags[0].line, 99);
+    QCOMPARE(diags[0].column, 3);
+    QCOMPARE(diags[0].severity, DiagnosticSeverity::Error);
+    QCOMPARE(diags[0].message, QStringLiteral("missing return statement"));
+  }
+
+  // 3. Parallel-build line interleaving resets stale GFortran location header.
+  {
+    const QString interleaved = QStringLiteral(
+        "stencil.f90:7:12:\n"
+        "In file included from other.hpp:4:\n"
+        "Error: Unrelated error from another parallel job\n");
+    const auto diags = CompilerDiagnosticParser::parseOutput(interleaved, wsTmp.path());
+    QCOMPARE(diags.size(), 0);
+  }
+
+  // 4. Expanded linker diagnostics: ld.lld, lld, ld.gold, collect2, and ld (with and without file:line).
+  {
+    const QString linkLog = QStringLiteral(
+        "/usr/bin/ld.lld: error: src/a.cpp:12: undefined reference to `foo()'\n"
+        "ld.gold: src/b.cpp:25: multiple definition of `bar'\n"
+        "ld.lld: error: undefined reference to `MPI_Init'\n"
+        "collect2: error: cannot find -lfoo\n"
+        "ld: multiple definition of `baz'\n"
+        "lld: cannot find -lbar: No such file or directory\n");
+    const auto diags = CompilerDiagnosticParser::parseOutput(linkLog, wsTmp.path());
+    QCOMPARE(diags.size(), 6);
+    QCOMPARE(diags[0].filePath, QStringLiteral("src/a.cpp"));
+    QCOMPARE(diags[0].line, 12);
+    QVERIFY(diags[0].message.startsWith(QStringLiteral("undefined reference to")));
+
+    QCOMPARE(diags[1].filePath, QStringLiteral("src/b.cpp"));
+    QCOMPARE(diags[1].line, 25);
+    QVERIFY(diags[1].message.startsWith(QStringLiteral("multiple definition of")));
+
+    QCOMPARE(diags[2].filePath, QString());
+    QCOMPARE(diags[2].line, 1);
+    QVERIFY(diags[2].message.startsWith(QStringLiteral("undefined reference to")));
+
+    QCOMPARE(diags[3].filePath, QString());
+    QVERIFY(diags[3].message.startsWith(QStringLiteral("cannot find -lfoo")));
+
+    QCOMPARE(diags[4].filePath, QString());
+    QVERIFY(diags[4].message.startsWith(QStringLiteral("multiple definition of")));
+
+    QCOMPARE(diags[5].filePath, QString());
+    QVERIFY(diags[5].message.startsWith(QStringLiteral("cannot find -lbar")));
+  }
+
+  // 5. O(1) duplicate suppression and preservation when severity or line differs (plus clear() reset).
+  {
+    CompilerDiagnosticParser parser(wsTmp.path());
+    const QString dupLog = QStringLiteral(
+        "src/dup.cpp:5:1: error: bad value\n"
+        "src/dup.cpp:5:1: error: bad value\n"
+        "src/dup.cpp:5:1: warning: bad value\n"
+        "src/dup.cpp:6:1: error: bad value\n");
+    parser.feedChunk(dupLog);
+    parser.flush();
+    QCOMPARE(parser.diagnostics().size(), 3);
+
+    parser.clear();
+    parser.feedChunk(QStringLiteral("src/dup.cpp:5:1: error: bad value"));
+    parser.flush();
+    QCOMPARE(parser.diagnostics().size(), 1);
+  }
 }
 
 QTEST_MAIN(TestBuildProfiles)

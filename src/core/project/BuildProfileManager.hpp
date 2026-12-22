@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QMetaType>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -210,6 +211,9 @@ class CompilerDiagnosticParser {
   /// @param line Single complete output line without trailing newline.
   void feedLine(const QString& line);
 
+  /// @brief Processes any buffered unterminated trailing line and resets pending multi-line state.
+  void flush();
+
   /// @brief Returns all diagnostics parsed since the last `clear()`.
   /// @returns Accumulated `CompilerDiagnostic` list.
   QVector<CompilerDiagnostic> diagnostics() const { return m_diagnostics; }
@@ -227,6 +231,7 @@ class CompilerDiagnosticParser {
   QString m_baseDirectory;
   QString m_pendingRemainder;
   QVector<CompilerDiagnostic> m_diagnostics;
+  QSet<QString> m_seenDiagnostics;
 
   // Multi-line GFortran / CMake pending context.
   bool m_hasPendingFortranLoc = false;
