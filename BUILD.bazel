@@ -948,6 +948,7 @@ cc_library(
         "src/ui/dialogs/tutorial/TutorialDialog.cpp",
         "src/ui/widgets/editor/VimExCommandBar.cpp",
         "src/ui/views/editor/SourceCodeViewExCommands.cpp",
+        "src/ui/views/editor/SourceCodeViewEventPoints.cpp",
         ":ui_moc_srcs",
     ],
     hdrs = glob([

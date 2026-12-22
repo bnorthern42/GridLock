@@ -940,6 +940,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/tutorial/TutorialDialog.cpp
   src/ui/widgets/editor/VimExCommandBar.cpp
   src/ui/views/editor/SourceCodeViewExCommands.cpp
+  src/ui/views/editor/SourceCodeViewEventPoints.cpp
   # Headers with Q_OBJECT / Q_GADGET for AUTOMOC
   src/ui/mainwindow/MainWindow.hpp
   src/ui/views/mpi/ServerRackView.hpp

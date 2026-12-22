@@ -754,6 +754,7 @@ ui_src_files = [
   'src/ui/dialogs/tutorial/TutorialDialog.cpp',
   'src/ui/widgets/editor/VimExCommandBar.cpp',
   'src/ui/views/editor/SourceCodeViewExCommands.cpp',
+  'src/ui/views/editor/SourceCodeViewEventPoints.cpp',
 ] + (have_plugin_playground ? ['src/ui/widgets/plugins/PluginPlaygroundSidebarWidget.cpp'] : [])
 
 ui_moc_headers = [
