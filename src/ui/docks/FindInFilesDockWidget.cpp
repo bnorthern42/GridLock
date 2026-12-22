@@ -486,34 +486,6 @@ void FindInFilesDockWidget::reloadStyle() {
   const QColor selBgCol(pal.selectionBgHex);
   const QColor selFgCol(pal.selectionTextHex);
 
-  auto applyEditPalette = [&](QLineEdit* edit) {
-    if (!edit) return;
-    QPalette ep = edit->palette();
-    ep.setColor(QPalette::Base, QColor(pal.inputHex));
-    ep.setColor(QPalette::Text, textCol);
-    ep.setColor(QPalette::PlaceholderText, mutedCol);
-    edit->setPalette(ep);
-  };
-  applyEditPalette(m_queryEdit);
-  applyEditPalette(m_replaceEdit);
-  applyEditPalette(m_includeEdit);
-  applyEditPalette(m_excludeEdit);
-
-  if (m_resultsTree) {
-    QPalette tp = m_resultsTree->palette();
-    tp.setColor(QPalette::Base, canvasCol);
-    tp.setColor(QPalette::AlternateBase, altRowCol);
-    tp.setColor(QPalette::Window, canvasCol);
-    tp.setColor(QPalette::WindowText, textCol);
-    tp.setColor(QPalette::Text, textCol);
-    tp.setColor(QPalette::Highlight, selBgCol);
-    tp.setColor(QPalette::HighlightedText, selFgCol);
-    m_resultsTree->setPalette(tp);
-    if (m_resultsTree->viewport()) {
-      m_resultsTree->viewport()->setPalette(tp);
-    }
-  }
-
   const QString accentHoverHex =
       pal.isDark ? QColor(pal.accentHex).lighter(112).name() : QColor(pal.accentHex).darker(112).name();
   const QString qss = QStringLiteral(
@@ -557,6 +529,36 @@ void FindInFilesDockWidget::reloadStyle() {
     update();
     if (m_resultsTree && m_resultsTree->viewport()) {
       m_resultsTree->viewport()->update();
+    }
+  }
+
+  // Apply explicit child palettes after setStyleSheet/polish so Qt 6.8 QStyleSheetStyle
+  // polish passes do not overwrite QLineEdit/QTreeWidget Base/Text roles.
+  auto applyEditPalette = [&](QLineEdit* edit) {
+    if (!edit) return;
+    QPalette ep = edit->palette();
+    ep.setColor(QPalette::Base, QColor(pal.inputHex));
+    ep.setColor(QPalette::Text, textCol);
+    ep.setColor(QPalette::PlaceholderText, mutedCol);
+    edit->setPalette(ep);
+  };
+  applyEditPalette(m_queryEdit);
+  applyEditPalette(m_replaceEdit);
+  applyEditPalette(m_includeEdit);
+  applyEditPalette(m_excludeEdit);
+
+  if (m_resultsTree) {
+    QPalette tp = m_resultsTree->palette();
+    tp.setColor(QPalette::Base, canvasCol);
+    tp.setColor(QPalette::AlternateBase, altRowCol);
+    tp.setColor(QPalette::Window, canvasCol);
+    tp.setColor(QPalette::WindowText, textCol);
+    tp.setColor(QPalette::Text, textCol);
+    tp.setColor(QPalette::Highlight, selBgCol);
+    tp.setColor(QPalette::HighlightedText, selFgCol);
+    m_resultsTree->setPalette(tp);
+    if (m_resultsTree->viewport()) {
+      m_resultsTree->viewport()->setPalette(tp);
     }
   }
 }

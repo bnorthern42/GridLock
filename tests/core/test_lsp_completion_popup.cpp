@@ -410,11 +410,11 @@ void TestLspCompletionPopup::testTypedThreeCharCursorAnchoringFocusAndDismissal(
   QVERIFY(avail.contains(flipped));
 
   QString tallCode = QStringLiteral("int main() {\n  int force_bottom = 0;\n");
-  for (int i = 0; i < 31; ++i) tallCode += QStringLiteral("  int pad_%1 = %1;\n").arg(i);
+  for (int i = 0; i < 60; ++i) tallCode += QStringLiteral("  int pad_%1 = %1;\n").arg(i);
   tallCode += QStringLiteral("  \n  return force_bottom;\n}\n");
   hostWindow.setGeometry(0, avail.bottom() - 780, 1280, 780);
   editor->setSourceCode(tallCode);
-  editor->setCursorPosition(34, 2);
+  editor->setCursorPosition(63, 2);
   editor->ensureCursorVisible();
   editor->editorViewport()->setFocus();
   QCoreApplication::processEvents();

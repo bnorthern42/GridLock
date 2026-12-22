@@ -308,7 +308,7 @@ void ClangdLspClient::syncDocument(const QString& filePath, const QString& sourc
         return;
     }
     const QString rootDir = resolveEffectiveRootDir(QFileInfo(normPath).absolutePath());
-    if (!ensureServerInitialized(rootDir)) {
+    if (!ensureServerInitialized(rootDir) && !m_captureOutboundForTest) {
         return;
     }
 

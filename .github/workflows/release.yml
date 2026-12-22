@@ -60,6 +60,8 @@ jobs:
           apt-get install -y --no-install-recommends \
             build-essential \
             g++ \
+            clang \
+            clangd \
             pkg-config \
             git \
             ca-certificates \
