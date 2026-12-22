@@ -13,7 +13,7 @@ Reusable docked and overlay widgets organized by feature domain (`mpi/`, `consol
 - Standalone widgets:
   - `ExpressionEvaluatorWidget.{hpp,cpp}`: Interactive C/C++ expression evaluator across active cluster ranks.
   - `OpenMpInspectorWidget.{hpp,cpp}`: OpenMP logical region, task lineage, and barrier wait-state inspector backed by `libompd`.
-  - `ReferenceManualWidget.{hpp,cpp}`: Embedded `DocsetViewerWidget`, `ManPageViewerWidget`, and `F1` reference browser.
+  - `ReferenceManualWidget.{hpp,cpp}`, `DocsetViewerWidget.cpp`, `ManPageViewerWidget.cpp`: Embedded `DocsetViewerWidget`, `ManPageViewerWidget`, and `F1` reference browser.
 
 ## Expected Behavior & Invariants
 

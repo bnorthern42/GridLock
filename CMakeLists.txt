@@ -869,6 +869,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/disassembly/DisassemblyDecompiler.cpp
   src/ui/views/disassembly/DisassemblyDecompilerPasses.cpp
   src/ui/widgets/HtmlDocBrowser.cpp
+  src/ui/widgets/DocsetViewerWidget.cpp
   src/ui/widgets/ManPageViewerWidget.cpp
   src/ui/widgets/ReferenceManualWidget.cpp
   src/ui/widgets/mpi/DifferentialGrid.cpp
