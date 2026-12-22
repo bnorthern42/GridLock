@@ -1324,6 +1324,11 @@ gridlock_lsp_code_actions_tests = executable('gridlock_lsp_code_actions_tests', 
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('lsp_code_actions_tests', gridlock_lsp_code_actions_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
+gridlock_lsp_code_actions_ui_tests = executable('gridlock_lsp_code_actions_ui_tests', ['tests/core/test_lsp_code_actions_ui.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_lsp_code_actions_ui.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('lsp_code_actions_ui_tests', gridlock_lsp_code_actions_ui_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
 gridlock_lsp_inlay_hints_tests = executable('gridlock_lsp_inlay_hints_tests', ['tests/core/test_lsp_inlay_hints.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_lsp_inlay_hints.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)

@@ -1460,6 +1460,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(gridlock_lsp_code_actions_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(lsp_code_actions_tests gridlock_lsp_code_actions_tests)
 
+  add_executable(gridlock_lsp_code_actions_ui_tests tests/core/test_lsp_code_actions_ui.cpp)
+  target_link_libraries(gridlock_lsp_code_actions_ui_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(lsp_code_actions_ui_tests gridlock_lsp_code_actions_ui_tests)
+
   add_executable(gridlock_lsp_inlay_hints_tests tests/core/test_lsp_inlay_hints.cpp)
   target_link_libraries(gridlock_lsp_inlay_hints_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(lsp_inlay_hints_tests gridlock_lsp_inlay_hints_tests)
