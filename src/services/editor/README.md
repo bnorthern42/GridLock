@@ -8,7 +8,7 @@ Background and utility services supporting source editing, navigation, formattin
 - `HeaderSourceSwitcher.hpp`, `HeaderSourceSwitcher.cpp`: Resolves companion header/source files across project layouts and LSP hints.
 - `InlineRankLensService.hpp`, `InlineRankLensService.cpp`: Supplies inline per-rank annotation data for source lines.
 - `MappedFileLoader.hpp`, `MappedFileLoader.cpp`: Memory-mapped file reader with safe empty/unreadable/missing path handling.
-- `TreeSitterService.hpp`, `TreeSitterService.cpp`: Optional tree-sitter AST syntax/outline integration attached to `EditorViewport`.
+- `TreeSitterService.hpp`, `TreeSitterService.cpp`, `TreeSitterLexer.cpp`: Asynchronous syntax highlighting worker service attached to `EditorViewport` (`TreeSitterService.cpp`) and cluster-safe lexical highlighters for C/C++, Fortran, Lua, Assembly, and Markdown (`TreeSitterLexer.cpp`).
 
 ## Verification
 
