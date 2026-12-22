@@ -22,6 +22,8 @@ Modular `PreferencesDialog` shell with a hierarchical `QTreeWidget` category tre
   - Shortcut table, opaque centered `KeySequenceRecorderWidget` (`QFrame` + `QLabel` + clear button), and `ShortcutManager` binding persistence.
 - `TerminalDocsetsPages.hpp` (`63`), `TerminalDocsetsPages.cpp` (`203`):
   - `DocsetSettingsPage` (Dash/Zeal docset registry) and `TerminalSettingsPage` (shell, scrollback, colors).
+- `SnippetSettingsPage.hpp`, `SnippetSettingsPage.cpp`, `SnippetSettingsImportTab.cpp`, `SnippetSettingsImportActions.cpp`:
+  - `SnippetSettingsPage` snippet editor, multi-forge pack import UI and fetch lifecycle (`SnippetSettingsImportTab.cpp`), plus discovered pack inspection, metadata editing, batch install/merge, and installed pack management (`SnippetSettingsImportActions.cpp`).
 
 ## Expected Behavior & Invariants
 

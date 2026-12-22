@@ -757,6 +757,7 @@ ui_src_files = [
   'src/ui/dialogs/preferences/PluginSettingsPage.cpp',
   'src/ui/dialogs/preferences/SnippetSettingsPage.cpp',
   'src/ui/dialogs/preferences/SnippetSettingsImportTab.cpp',
+  'src/ui/dialogs/preferences/SnippetSettingsImportActions.cpp',
   'src/ui/dialogs/preferences/PreferencesGitPage.cpp',
   'src/ui/dialogs/preferences/PreferencesRefactorPage.cpp',
   'src/core/managers/ThemeManager.cpp', 'src/core/managers/ThemePalettes.cpp',
