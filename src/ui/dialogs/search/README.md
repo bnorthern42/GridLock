@@ -9,10 +9,9 @@ Multi-scope global Search Everywhere and fuzzy command palette overlay triggered
   - Declares `CommandPaletteDialog` entry points (`openWithScope`, `openWithPrefix`, `populateFromMainWindow`).
   - Exposes scope tabs (`All | Files | Symbols | Text | Actions | Ranks`), recent items state, and preview widget hooks.
 - `CommandPaletteDialog.cpp`:
-  - Implements power-prefix parsing (`>`, `@`, `#`, `/`, `theme:`) across modes.
-  - Places inline **Case Sensitive (`Aa`, `Alt+C`)**, **Whole Word (`W`, `Alt+W`)**, and **Regular Expression (`.*`, `Alt+R`)** toggle pills directly to the right of the search input with a non-blocking inline invalid-regex warning badge.
-  - Populates Recent Files and Recent Actions lists whenever the query input is empty.
-  - Integrates `Qt::AlignVCenter`-aligned top-bar scope tabs, match counter, size preset cycler (`S`/`M`/`L`/`XL`), `Preview` toggle, and `ESC` keycap close pill.
+  - Constructs the Search Everywhere overlay UI (top-bar scope tabs, match counter, size preset cycler, `Preview` toggle, `ESC` keycap close pill, inline `Aa` / `W` / `.*` filter pills, results list, and preview splitter), manages background scan cancellation and keyboard/event filtering, and dispatches selection triggers.
+- `CommandPaletteCatalog.cpp`:
+  - Implements power-prefix parsing (`>`, `@`, `#`, `/`, `theme:`), fuzzy scoring and result ranking (`refreshFilteredResults`), async workspace text search (`launchAsyncTextSearch`), and MainWindow catalog population across menus, actions, plugins, files, AST/ELF symbols, MPI ranks, and themes (`populateFromMainWindow`).
 - `CommandPaletteMatcher.{hpp,cpp}`:
   - Compiles unified `SearchQueryMatcher` instances supporting Case Sensitive, Whole Word (`\b`), and Regex (`QRegularExpression`) modes with safe invalid-regex error reporting across all Search Everywhere scopes.
 - `CommandPaletteRender.cpp`:

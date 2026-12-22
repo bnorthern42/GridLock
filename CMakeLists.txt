@@ -841,6 +841,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/project/UiShowcaseDialog.cpp
   src/ui/style/WorkstationProxyStyle.cpp
   src/ui/dialogs/search/CommandPaletteDialog.cpp
+  src/ui/dialogs/search/CommandPaletteCatalog.cpp
   src/ui/dialogs/search/CommandPaletteMatcher.cpp
   src/ui/dialogs/search/CommandPaletteRender.cpp
   src/ui/EditorTabManager.cpp
