@@ -16,6 +16,8 @@ Application-wide persistence, theming, keyboard chord routing, offline documenta
   - Per-workspace named Run/Debug `[[launch_config]]` persistence in `.gridlock/settings.toml` (target binary, args, working directory, `KEY=VALUE` env map, MPI ranks/args, build profile) with legacy `ProjectSettings` migration and active config synchronization.
 - `ThemeManager.hpp` (`122`), `ThemeManager.cpp` (`204`), `ThemePalettes.hpp` (`30`), `ThemePalettes.cpp` (`388`):
   - `ThemeManager` singleton managing runtime `QtAdvancedStylesheet` switching, `QApplication` palette/stylesheet application, font sizing, and `themeChanged` broadcasts; `ThemePalettes` owns static built-in theme palettes, theme metadata, and workstation chrome QSS overlay templates.
+- `ThemeImporter.hpp`, `ThemeImporter.cpp`, `ThemeImporterParsers.cpp`:
+  - Palette contrast finalization, format detection, and global TOML persistence/caching (`ThemeImporter.cpp`), alongside Base16 YAML, Vim colorscheme, and Emacs theme format parsers (`ThemeImporterParsers.cpp`).
 - `ShortcutManager.hpp` (`99`), `ShortcutManager.cpp`:
   - Singleton keyboard chord state machine and `ActionBinding` registry handling single-key shortcuts (`F5`, `F10`, `F11`) and multi-stroke chords (`Ctrl+W, H`).
 - `DocsetManager.hpp` (`178`), `DocsetManager.cpp` (`468`), `DocsetManagerIndex.cpp` (`487`):

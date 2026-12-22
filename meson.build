@@ -751,6 +751,7 @@ ui_src_files = [
   'src/ui/dialogs/preferences/PreferencesRefactorPage.cpp',
   'src/core/managers/ThemeManager.cpp', 'src/core/managers/ThemePalettes.cpp',
   'src/core/managers/ThemeImporter.cpp',
+  'src/core/managers/ThemeImporterParsers.cpp',
   'src/core/plugins/ui_surfaces/PluginCanvasWidget.cpp',
   'src/ui/dialogs/tutorial/TutorialDialog.cpp',
   'src/ui/widgets/editor/VimExCommandBar.cpp',

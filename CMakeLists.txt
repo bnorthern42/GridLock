@@ -937,6 +937,7 @@ set(GRIDLOCK_UI_SOURCES
   src/core/managers/ThemeManager.cpp
   src/core/managers/ThemePalettes.cpp
   src/core/managers/ThemeImporter.cpp
+  src/core/managers/ThemeImporterParsers.cpp
   src/core/plugins/ui_surfaces/PluginCanvasWidget.cpp
   src/ui/dialogs/tutorial/TutorialDialog.cpp
   src/ui/widgets/editor/VimExCommandBar.cpp
