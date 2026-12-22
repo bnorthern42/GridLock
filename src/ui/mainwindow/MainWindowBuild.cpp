@@ -596,7 +596,13 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (m_editorTabManager && !m_editorTabManager->confirmCloseAllModifiedTabs()) return false;
     struct ReentrancyGuard { bool& flag; ~ReentrancyGuard() { flag = false; } } guard{m_switchingWorkspace};
     m_switchingWorkspace = true; m_sessionRestoredEmptyBps = false;
-    if (!m_activeWorkspaceDir.isEmpty()) saveSession(false);
+    if (!m_activeWorkspaceDir.isEmpty()) {
+        const QString outSession = !m_activeSessionFilePath.isEmpty()
+                                       ? m_activeSessionFilePath
+                                       : QDir(m_activeWorkspaceDir).filePath(QStringLiteral(".gridlock/workspace.toml"));
+        const QFileInfo outInfo(outSession);
+        if (!outInfo.exists() || outInfo.isWritable()) saveSession(false);
+    }
     if (m_debugSessionActive) stopTargetWorkflow();
     if (m_editorTabManager) m_editorTabManager->clearInlineVariableValues();
     clearAllInspectionDocks(m_variablesDockWidget, m_registerView, m_callStackDockWidget, m_mpiDiagnosticsWidget, networkLog(), m_memView, m_differentialGrid);

@@ -224,6 +224,8 @@ void MainWindow::resetForTestReuse(int width, int height) {
     m_showingDecompilerFallback = false;
     m_forceDecompilerFallback = false;
     m_activeWorkspaceDir.clear();
+    m_activeSessionFilePath.clear();
+    m_sessionDirty = false;
     m_loadedBinaryPath.clear();
     setElfInspector(nullptr);
     m_dynamicLineToAddress.clear();
@@ -305,6 +307,7 @@ void MainWindow::resetForTestReuse(int width, int height) {
         m_symbolsDockWidget->setStringsMode(false);
     }
     if (m_projectExplorerWidget) {
+        const QSignalBlocker explorerBlocker(m_projectExplorerWidget);
         m_projectExplorerWidget->setSymbolsMode(false);
         m_projectExplorerWidget->setVisible(true);
         if (m_projectExplorerWidget->rootPath() != repoRoot) m_projectExplorerWidget->setRootPath(repoRoot);
