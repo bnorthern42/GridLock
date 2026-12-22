@@ -6,8 +6,9 @@ Canonical `clangd` Language Server Protocol client for code navigation, diagnost
 
 - `ClangdLspClient.hpp`, `ClangdLspClient.cpp`:
   - Manages the `clangd` child process with bounded crash-restart backoff, `JsonRpcFramer` framing (`src/core/utils/JsonRpcFramer.hpp`), `compile_commands.json` discovery, document sync (`didOpen`/`didChange`/`didClose`), hover, diagnostics, and virtual-buffer completion.
-- `ClangdLspNavigation.cpp`:
-  - Implements go-to-definition (`F12`), find references, and cross-file `WorkspaceEdit` symbol rename.
+- `ClangdLspNavigation.cpp`, `ClangdLspWorkspaceSync.cpp`:
+  - `ClangdLspNavigation.cpp` implements hover, go-to-definition (`F12`), find references, cross-file `WorkspaceEdit` symbol rename, and source/header switching.
+  - `ClangdLspWorkspaceSync.cpp` implements workspace root management, `compile_commands.json` discovery and MPI/OpenMP fallback overrides, `didOpen`/`didChange`/`didClose` document synchronization, and `publishDiagnostics` parsing and inline diagnostics.
 - `ClangdLspScopeAnalyzer.hpp`:
   - Deterministic local C++ struct/STL scope fallback used when `clangd` is absent or unresponsive.
 - `ClangdLspTextHelpers.hpp`:

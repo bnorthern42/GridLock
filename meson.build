@@ -346,6 +346,7 @@ core_src_files = [
   'src/core/lsp/FortlsLspRequests.cpp',
   'src/core/lsp/FortlsLspCodeActions.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
+  'src/core/lsp/ClangdLspWorkspaceSync.cpp',
   'src/core/lsp/LspInlayHintTypes.cpp',
   'src/core/lsp/LspHierarchyTypes.cpp',
   'src/core/lsp/LspSemanticTokenTypes.cpp',
