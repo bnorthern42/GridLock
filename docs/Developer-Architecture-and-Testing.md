@@ -1,6 +1,6 @@
 # Developer Architecture and Testing
 
-GridLock is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt 6 Widgets with **Bazel** (`BUILD.bazel`) as the primary CI and developer test runner, **CMake** (`CMakeLists.txt`) as the first-class end-user build system, and **Meson** (`meson.build`, `>= 1.3.0`) supported for builds and packaging. Every `.h`, `.hpp`, `.c`, and `.cpp` file under `include/`, `src/`, `plugins/`, and `tests/` must remain strictly under **950 lines** (see `agent.md` and `AGENTS.md`). For GridLock's required C++23 language/library idioms and Qt 6 ownership, threading, and HiDPI layout invariants, see the companion [C++23 Concepts & Qt 6 Developer Reference](Cpp23-and-Qt6-Developer-Reference).
+GridLock is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt 6 Widgets with **Bazel** (`BUILD.bazel` + `bazel/*.bzl`) as the primary CI and developer test runner, **CMake** (`CMakeLists.txt`) as the first-class end-user build system, and **Meson** (`meson.build`, `>= 1.3.0`) supported for builds and packaging. Every `.h`, `.hpp`, `.c`, and `.cpp` file under `include/`, `src/`, `plugins/`, and `tests/` must remain strictly under **950 lines** (see `agent.md` and `AGENTS.md`). For GridLock's required C++23 language/library idioms and Qt 6 ownership, threading, and HiDPI layout invariants, see the companion [C++23 Concepts & Qt 6 Developer Reference](Cpp23-and-Qt6-Developer-Reference).
 
 ---
 
@@ -8,7 +8,8 @@ GridLock is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt 6 Widgets with *
 
 ```text
 GridLock/
-├── BUILD.bazel                     # Canonical CI/dev build definition (use bazel query for live test targets)
+├── BUILD.bazel                     # Thin root Bazel entry point loading domain macros from bazel/*.bzl
+├── bazel/                          # Modular Starlark rules: common.bzl, libs_core.bzl, libs_ui.bzl, apps_and_plugins.bzl, tests_core.bzl, tests_ui.bzl
 ├── CMakeLists.txt                  # First-class end-user CMake build definition (>= 3.25)
 ├── meson.build                     # Supported Meson build & packaging definition (use meson test --list)
 ├── meson_options.txt               # Build options (-Dtreesitter, -Dlua, -Dplugin_playground, -Dcapstone, -Dlibdw, etc.)
@@ -125,7 +126,7 @@ GridLock's source and disassembly editor stack uses zero `QPlainTextEdit`, `QTex
    * Speaks JSON-RPC 2.0 (`Content-Length` framing) to `lldb-dap` (or `lldb-vscode`), mapping 0-based `rankId` to 1-based DAP `threadId`, supporting `launch`, `attach`, `setBreakpoints` (`condition`, `hitCondition`, `logMessage`), `dataBreakpointInfo` / `setDataBreakpoints`, `stackTrace`, `scopes`, `variables`, `evaluate`, `readMemory` (with `NativeMemoryReader` fast path for reads `> 1024` doubles), and `stepBack` / `reverseContinue`.
 
 > [!WARNING]
-> **Coordinator & Translation-Unit Invariants (`agent.md`):** Disassembly and register queries must never run until a `*stopped` record (with valid thread/frame context) has been parsed, and every `.h`/`.hpp`/`.c`/`.cpp` file under `src/`, `include/`, `plugins/`, and `tests/` must remain strictly under **950 lines**. Always register added/moved/removed source files in all three build systems (`BUILD.bazel`, `CMakeLists.txt`, and `meson.build`).
+> **Coordinator & Translation-Unit Invariants (`agent.md`):** Disassembly and register queries must never run until a `*stopped` record (with valid thread/frame context) has been parsed, and every `.h`/`.hpp`/`.c`/`.cpp` file under `src/`, `include/`, `plugins/`, and `tests/` must remain strictly under **950 lines**. Always register added/moved/removed source files in all three build systems (`bazel/*.bzl`, `CMakeLists.txt`, and `meson.build`).
 
 ### Startup Performance, QSS Disk Cache & Knowledge Graph
 
@@ -152,17 +153,20 @@ ninja -C /tmp/my_mesh_probe/build
 
 ---
 
-## 3. Running Bazel (Primary), Meson, Python Script Tests & Wiki Verification
+## 3. Running Bazel (Primary), CMake, Meson, Python Script Tests & Wiki Verification
 
-Use **Bazel** for primary CI and headless verification (`bazel build //...` and `bazel test //... --test_env=QT_QPA_PLATFORM=offscreen --test_output=errors`). Query configured targets dynamically instead of relying on fixed suite counts:
+Use **Bazel** for primary CI and headless verification (**112** `cc_test` targets; `.bazelrc` `--config=ci` forwards `QT_QPA_PLATFORM=offscreen` and `OMPI_ALLOW_RUN_AS_ROOT*`, and CI containers install `qt6-svg-plugins`, `fonts-dejavu-core`, and `--cap-add=SYS_PTRACE`). **CMake** and **Meson** each register **121** test targets, adding the 9 CMake/Meson-only suites (`ui_tests_part1`..`4`, `mpi_queue_analyzer_tests`, `debugger_lifetimes_tests`, `gdb_crash_resilience_tests`, `libdw_dwarf_tests`, and `test_fortran_toolchain`), which run sequentially in `.github/workflows/ci.yml` (`cmake-build-check`) and `.github/workflows/release.yml`:
 
 ```bash
-# Primary Bazel build & headless test runner:
+# Primary Bazel build & headless test runner (112 test targets):
 bazel query 'kind(".*_test", //...)'
 bazel build //...
 QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors
 
-# Optional Meson build (discover exact configured suites with --list):
+# First-class CMake build & headless CTest runner (121 test targets):
+QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
+
+# Supported Meson build (121 test targets; discover exact configured suites with --list):
 meson test -C builddir --list
 QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 

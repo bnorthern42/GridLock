@@ -25,7 +25,7 @@ On most Linux distributions, `scripts/install.sh` installs the required dependen
 > [!IMPORTANT]
 > **Prerequisite:** Install **Bazelisk** or **Bazel** on `PATH` before running the Bazel installer path (the installer does not download Bazel automatically).
 
-Use Bazel to match the project’s development and CI builds. In `auto` mode, `scripts/install.sh` checks `BUILD.bazel` first, then `CMakeLists.txt`, then `meson.build` (even though older `--help` text says `auto -> meson`). Note that Bazel compiles fixed targets (`//:gridlock`, `//:libgridlock_pmpi.so`, `//:libgridlock_pthread.so`, `//:libgridlock_lua.so`) using `HOST_COPTS` in `BUILD.bazel`, which do not map to `--preset lite` feature toggles; use CMake or Meson when you want Lite feature exclusions.
+Use Bazel to match the project’s development and CI builds. In `auto` mode, `scripts/install.sh` checks `BUILD.bazel` first, then `CMakeLists.txt`, then `meson.build` (even though older `--help` text says `auto -> meson`). Note that Bazel compiles fixed targets (`//:gridlock`, `//:libgridlock_pmpi.so`, `//:libgridlock_pthread.so`, `//:libgridlock_lua.so`) using `HOST_COPTS` in `bazel/common.bzl`, which do not map to `--preset lite` feature toggles; use CMake or Meson when you want Lite feature exclusions.
 
 ```bash
 ./scripts/install.sh --yes --preset workstation --build-system bazel --prefix ~/.local
@@ -302,7 +302,7 @@ QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors
 <details>
 <summary><strong>Bazel targets and CI configuration</strong></summary>
 
-Root `MODULE.bazel`, `BUILD.bazel`, `qt_moc.bzl`, and `.bazelrc` define GridLock's canonical Bzlmod build graph (`gridlock`, `libgridlock_pmpi.so`, `libgridlock_pthread.so`, `libgridlock_lua.so`, static `qtadvancedcss`, and the headless test targets). `.bazelrc` configures standard Fedora/Arch and Debian/Ubuntu Qt 6, LuaJIT, and OpenMPI search paths plus `QT_QPA_PLATFORM=offscreen` automatically.
+Root `MODULE.bazel`, `BUILD.bazel` (loading domain macros from `bazel/*.bzl`), `qt_moc.bzl`, and `.bazelrc` define GridLock's canonical Bzlmod build graph (`gridlock`, `libgridlock_pmpi.so`, `libgridlock_pthread.so`, `libgridlock_lua.so`, static `qtadvancedcss`, and **112** headless test targets). `.bazelrc` configures standard Fedora/Arch and Debian/Ubuntu Qt 6, LuaJIT, and OpenMPI search paths plus `QT_QPA_PLATFORM=offscreen` (and `test:ci` forwards `OMPI_ALLOW_RUN_AS_ROOT*`; headless container CI also installs `qt6-svg-plugins`, `fonts-dejavu-core`, and `--cap-add=SYS_PTRACE`).
 
 ```bash
 # Fail-fast bounded-memory CI profile:
@@ -310,7 +310,7 @@ bazel build --config=ci //...
 QT_QPA_PLATFORM=offscreen bazel test --config=ci //... --test_output=errors
 ```
 
-Default `HOST_COPTS` include `GRIDLOCK_HAS_QT_SVG=1`, `GRIDLOCK_HAS_QT_SQL=1`, `HAVE_QTERMWIDGET6=0`, `GRIDLOCK_HAS_CAPSTONE=0`, `GRIDLOCK_HAS_LIBDW=0`, `GRIDLOCK_HAS_TREESITTER=0`, and `GRIDLOCK_HAS_LUA=0`.
+Default `HOST_COPTS` (defined in `bazel/common.bzl`) include `GRIDLOCK_HAS_QT_SVG=1`, `GRIDLOCK_HAS_QT_SQL=1`, `HAVE_QTERMWIDGET6=0`, `GRIDLOCK_HAS_CAPSTONE=0`, `GRIDLOCK_HAS_LIBDW=0`, `GRIDLOCK_HAS_TREESITTER=0`, and `GRIDLOCK_HAS_LUA=0`.
 
 </details>
 

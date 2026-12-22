@@ -82,7 +82,7 @@ GridLock recognizes legacy fixed-form (`.f`, `.for`, `.f77`) and modern free-for
 * **NVIDIA `nvfortran`:** Debug (`-g -O0 -Mbounds -traceback`), Release (`-O3`), FP-Trap (`-g -O0 -Ktrap=inv,divz,ovf -traceback`).
 * **Cray `ftn`:** Debug (`-g -O0 -eD`), Release (`-O3`), FP-Trap (`-g -O0 -K trap=fp`).
 
-`CompilerDiagnosticParser` parses multi-line `gfortran` diagnostics (`file.f90:42:15:` + caret ruler), Intel `ifx`/`ifort` (`file.f90(42): error #6404:`), and NVIDIA `nvfortran` (`NVFORTRAN-S-0038-... (file.f90: 42)`) into clickable squiggles. When **`fortls`** is installed on `PATH`, GridLock automatically spawns it for Fortran workspaces (honoring `.fortls` / `.fortls.json`) to provide diagnostics, Go to Definition (`F12`), Hover, Document Symbols, and Autocomplete, falling back gracefully to local symbol/definition analysis when `fortls` is absent.
+`CompilerDiagnosticParser` (`src/core/project/CompilerDiagnosticParser.cpp`) strips ANSI CSI/SGR color codes, supports `flush()` for unterminated trailing output lines, parses GNU/Clang/LLD linker errors with O(1) deduplication, and parses multi-line `gfortran` diagnostics (`file.f90:42:15:` + caret ruler), Intel `ifx`/`ifort` (`file.f90(42): error #6404:`), and NVIDIA `nvfortran` (`NVFORTRAN-S-0038-... (file.f90: 42)`) into clickable squiggles. When **`fortls`** is installed on `PATH`, GridLock automatically spawns it for Fortran workspaces (honoring `.fortls` / `.fortls.json`) to provide diagnostics, Go to Definition (`F12`), Hover, Document Symbols, and Autocomplete, falling back gracefully to local symbol/definition analysis when `fortls` is absent.
 
 ## See Also
 

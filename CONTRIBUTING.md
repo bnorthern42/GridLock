@@ -19,11 +19,11 @@ Before making changes, review the architecture and extension guides on the [Grid
 
 ## 2. Building & Running Tests
 
-GridLock maintains three build systems registered in lockstep (`BUILD.bazel`, `CMakeLists.txt`, and `meson.build`):
+GridLock maintains three build systems registered in lockstep (`bazel/*.bzl` loaded by root `BUILD.bazel`, `CMakeLists.txt`, and `meson.build`):
 
-* **Bazel (primary CI & fast developer loop):** Canonical Bzlmod build and headless test runner.
-* **CMake (first-class user build):** Recommended source build for workstation users and IDEs (`Qt-Advanced-Stylesheets` submodule built once).
-* **Meson + Ninja (supported):** Supported source build and release packaging path (`meson >= 1.3.0`).
+* **Bazel (primary CI & fast developer loop):** Canonical Bzlmod build and headless test runner (**112** `cc_test` targets). Register libraries in `bazel/libs_core.bzl` or `bazel/libs_ui.bzl`, binaries/plugins in `bazel/apps_and_plugins.bzl`, shared flags in `bazel/common.bzl`, and tests in `bazel/tests_core.bzl` or `bazel/tests_ui.bzl`.
+* **CMake (first-class user build):** Recommended source build for workstation users and IDEs (`Qt-Advanced-Stylesheets` submodule built once; **121** CTest targets, covering the 9 CMake/Meson-only targets in CI alongside 5 smoke tests).
+* **Meson + Ninja (supported):** Supported source build and release packaging path (`meson >= 1.3.0`; **121** test targets).
 
 Requires **Qt 6** and a C++23 compiler (**GCC `13+`**, **Clang `17+`**, or Intel oneAPI **`icpx` `2024+`**).
 
@@ -65,7 +65,7 @@ All automated test suites run headlessly under `QT_QPA_PLATFORM=offscreen` and i
 # Run the Python scripts test suite (packaging & Wiki->MkDocs preprocessor):
 python3 -m unittest discover -s tests/scripts -v
 
-# Run the headless workstation UI test suite directly (Meson builddir):
+# Run the monolithic workstation UI test binary directly (sharded as ui_tests_part1..4 in CTest/Meson):
 QT_QPA_PLATFORM=offscreen ./builddir/gridlock_ui_tests
 
 # Verify a compiled native C99/C++23 plugin binary (loads native code; trusted binaries only):

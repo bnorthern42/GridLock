@@ -327,9 +327,9 @@ GridLock supports 19 dark and light themes (including High-Contrast Dark/Light) 
   2. Project headers (`"core/managers/ThemeManager.hpp"`)
   3. Qt headers (`<QComboBox>`, `<QFontMetrics>`, `<QPointer>`)
   4. C++ standard library headers (`<algorithm>`, `<cstdint>`, `<span>`, `<utility>`)
-* **File-Length Ceiling:** Every `.h`, `.hpp`, `.c`, and `.cpp` file under `include/`, `src/`, `plugins/`, and `tests/` must remain strictly **under 950 lines** (per `agent.md` and `AGENTS.md`). Split cohesive helpers into dedicated translation units and register them in all three build systems (`BUILD.bazel`, `CMakeLists.txt`, and `meson.build`) before approaching that limit.
+* **File-Length Ceiling:** Every `.h`, `.hpp`, `.c`, and `.cpp` file under `include/`, `src/`, `plugins/`, and `tests/` must remain strictly **under 950 lines** (per `agent.md` and `AGENTS.md`). Split cohesive helpers into dedicated translation units and register them in all three build systems (`bazel/*.bzl`, `CMakeLists.txt`, and `meson.build`) before approaching that limit.
 * **Headless Offscreen Testing (`QT_QPA_PLATFORM=offscreen`):**
-  * Primary CI and agent verification uses **Bazel**: `bazel build //... && QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors` (use `bazel query 'kind(".*_test", //...)'` to list targets). For optional Meson builds, list configured suites with `meson test -C builddir --list` and run `QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`.
+  * Primary CI and agent verification uses **Bazel** (**112** test targets): `bazel build //... && QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors` (use `bazel query 'kind(".*_test", //...)'` to list targets). CMake (`QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure`) and Meson (`QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`) each register **121** test targets, including the 9 CMake/Meson-only suites.
   * Isolate test config/settings via `QTemporaryDir` + `GRIDLOCK_TEST_CONFIG_DIR` (never mutate `~/.config/gridlock`), use `QSignalSpy` + `QTRY_VERIFY` instead of fixed `QTest::qWait` sleeps for async `QFutureWatcher` / `QProcess` completions, and test substantive multi-component workflows rather than trivial static labels.
 
 ---
