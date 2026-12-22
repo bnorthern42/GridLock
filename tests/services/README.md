@@ -15,6 +15,6 @@ Offscreen tests for AST outlines, inline rank lens, sticky scope headers, tree-s
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `bazel build //...` (compile check; `test_editor_services_suite` is registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_editor_services_suite --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R ^test_editor_services_suite$`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_editor_services_suite --print-errorlogs`

@@ -23,6 +23,6 @@ Modular `MainWindow` workstation shell split by domain concern, sharing internal
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_helpers_and_dialogs_tests //:ui_docks_and_terminal_tests //:test_git_detachable_panes --test_output=errors` (`test_mainwindow_chrome_and_lifecycle` and `ui_tests_part1`..`4` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_helpers_and_dialogs_tests //:ui_docks_and_terminal_tests //:test_git_detachable_panes //:test_mainwindow_chrome_and_lifecycle --test_output=errors` (`ui_tests_part1`..`4` are registered in CMake and Meson)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_mainwindow_chrome_and_lifecycle|ui_tests_part1|ui_tests_part2|ui_tests_part3|ui_tests_part4)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_mainwindow_chrome_and_lifecycle ui_tests_part1 ui_tests_part2 ui_tests_part3 ui_tests_part4 --print-errorlogs`

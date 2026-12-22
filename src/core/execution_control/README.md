@@ -18,6 +18,6 @@ Event-point registry, trigger evaluation, action pipelines, timepoint tracking, 
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_execution_control_core --test_output=errors` (`test_execution_control_ui` is registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_execution_control_core //:test_execution_control_ui --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_execution_control_core|test_execution_control_ui)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_execution_control_core test_execution_control_ui --print-errorlogs`

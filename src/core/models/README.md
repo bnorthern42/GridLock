@@ -44,6 +44,6 @@ Protocol-neutral variable AST structures and Qt `QAbstractItemModel` backing doc
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_dap_suite //:test_hpc_core_suite --test_output=errors` (`test_models_and_teardown` and `advanced_features_tests` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_dap_suite //:test_hpc_core_suite //:test_models_and_teardown //:advanced_features_tests --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_dap_suite|test_models_and_teardown|advanced_features_tests)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_dap_suite test_models_and_teardown advanced_features_tests --print-errorlogs`

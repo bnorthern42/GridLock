@@ -118,13 +118,15 @@ class EventPointActionsUiTests : public QObject {
 
     const ActionPipelineResult res = pipeline.processHit(epId, ctx, rt);
     QVERIFY(res.fired);
-    QVERIFY(res.executedActions.contains(EventActionKind::ExecuteLua));
 #if defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA
+    QVERIFY(res.executedActions.contains(EventActionKind::ExecuteLua));
     QVERIFY2(res.historyRecord.warnings.isEmpty(),
              qPrintable(res.historyRecord.warnings.join(QStringLiteral("; "))));
     QFile marker(markerPath);
     QVERIFY(marker.open(QIODevice::ReadOnly | QIODevice::Text));
     QCOMPARE(QString::fromUtf8(marker.readAll()).trimmed(), QStringLiteral("3:1"));
+#else
+    QVERIFY(!res.historyRecord.warnings.isEmpty());
 #endif
   }
 

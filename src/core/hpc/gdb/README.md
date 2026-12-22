@@ -47,6 +47,6 @@ Multi-rank GDB Machine Interface v3 (`gdb --interpreter=mi3`) process launcher, 
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:coordinator_tests //:test_hpc_core_suite --test_output=errors` (`mi_parser_tests` and `gdb_crash_resilience_tests` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:coordinator_tests //:test_hpc_core_suite //:mi_parser_tests --test_output=errors` (`gdb_crash_resilience_tests` is registered in CMake and Meson)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(coordinator_tests|test_hpc_core_suite|mi_parser_tests|gdb_crash_resilience_tests)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir coordinator_tests test_hpc_core_suite mi_parser_tests gdb_crash_resilience_tests --print-errorlogs`

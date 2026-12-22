@@ -45,6 +45,6 @@ Targeted unit and integration suites for multi-rank GDB/MI3 coordination, MI par
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:coordinator_tests //:lsp_tests //:test_hpc_core_suite //:os_threads_and_deadlock_tests --test_output=errors` (`mi_parser_tests`, `libdw_dwarf_tests`, and `gdb_crash_resilience_tests` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:coordinator_tests //:lsp_tests //:test_hpc_core_suite //:os_threads_and_deadlock_tests //:mi_parser_tests --test_output=errors` (`libdw_dwarf_tests` and `gdb_crash_resilience_tests` are registered in CMake and Meson)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(coordinator_tests|lsp_tests|test_hpc_core_suite|os_threads_and_deadlock_tests|mi_parser_tests|libdw_dwarf_tests|gdb_crash_resilience_tests)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir coordinator_tests lsp_tests test_hpc_core_suite os_threads_and_deadlock_tests mi_parser_tests libdw_dwarf_tests gdb_crash_resilience_tests --print-errorlogs`

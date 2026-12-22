@@ -35,6 +35,6 @@ Modular `MainWindow` workstation shell, multi-pane editor tab container, MI cons
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_helpers_and_dialogs_tests //:ui_docks_and_terminal_tests //:test_git_detachable_panes --test_output=errors` (`ui_tests_part1`..`4` and `test_mainwindow_chrome_and_lifecycle` are registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_helpers_and_dialogs_tests //:ui_docks_and_terminal_tests //:test_git_detachable_panes //:test_mainwindow_chrome_and_lifecycle --test_output=errors` (`ui_tests_part1`..`4` are registered in CMake and Meson)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(ui_tests_part1|ui_tests_part2|ui_tests_part3|ui_tests_part4|ui_helpers_and_dialogs_tests|ui_docks_and_terminal_tests)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir ui_tests_part1 ui_tests_part2 ui_tests_part3 ui_tests_part4 ui_helpers_and_dialogs_tests ui_docks_and_terminal_tests --print-errorlogs`

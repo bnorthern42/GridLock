@@ -14,6 +14,6 @@ ELF64 disassembly listing, 2D control-flow graph (`Space`), and pseudo-C decompi
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_light_themes_and_importer //:pointer_graph_and_decompiler_tests --test_output=errors` (`test_disasm_breakpoint_gutter` is registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_light_themes_and_importer //:pointer_graph_and_decompiler_tests //:test_disasm_breakpoint_gutter --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_light_themes_and_importer|pointer_graph_and_decompiler_tests|test_disasm_breakpoint_gutter)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_light_themes_and_importer pointer_graph_and_decompiler_tests test_disasm_breakpoint_gutter --print-errorlogs`

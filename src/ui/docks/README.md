@@ -52,6 +52,6 @@ Dockable debugger and terminal panels integrated into `MainWindow`'s right and b
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_docks_and_terminal_tests //:test_git_dock_ui //:test_git_diff_and_conflicts //:test_git_detachable_panes --test_output=errors` (`test_ui_bottom_dock_rail` and `ui_tests_part1`..`4` are also registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_docks_and_terminal_tests //:test_git_dock_ui //:test_git_diff_and_conflicts //:test_git_detachable_panes //:test_ui_bottom_dock_rail --test_output=errors` (`ui_tests_part1`..`4` are also registered in CMake and Meson)
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(ui_docks_and_terminal_tests|test_git_dock_ui|test_git_diff_and_conflicts|test_git_detachable_panes|test_ui_bottom_dock_rail)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir ui_docks_and_terminal_tests test_git_dock_ui test_git_diff_and_conflicts test_git_detachable_panes test_ui_bottom_dock_rail --print-errorlogs`

@@ -11,6 +11,6 @@ Loader and declarative settings binding layer for `<config_dir>/init.lua` user c
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:config_tests //:layout_profiles_tests //:launch_config_tests --test_output=errors` (`build_profiles_tests` is registered in CMake and Meson)
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:config_tests //:layout_profiles_tests //:launch_config_tests //:build_profiles_tests --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(config_tests|layout_profiles_tests|launch_config_tests|build_profiles_tests)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir config_tests layout_profiles_tests launch_config_tests build_profiles_tests --print-errorlogs`
