@@ -846,6 +846,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/search/CommandPaletteRender.cpp
   src/ui/EditorTabManager.cpp
   src/ui/EditorTabManagerSplits.cpp
+  src/ui/EditorTabManagerActions.cpp
   src/ui/EditorTabManagerPlugins.cpp
   src/ui/widgets/explorer/ProjectExplorerWidget.cpp
   src/ui/widgets/explorer/ProjectExplorerActions.cpp
