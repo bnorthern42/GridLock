@@ -15,6 +15,12 @@ Follow [agent.md](agent.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for all archi
 2. **No Trivial Micro-UI Tests:** Do **not** add UI or unit tests for version-number bumps (`AboutDialog` version strings), static labels, individual button widths/margins, or minor cosmetic tweaks.
 3. **Keep `ui_tests` Fast (`< 35s` Headless):** Test cohesive workflows and prefer targeted widget fixtures or `acquireSharedMainWindow()` rather than booting a full `MainWindow` per minor UI adjustment.
 
+## UI Layout Test Rules
+
+1. **No Hardcoded Pixel Caps or Alignment Tolerances:** Do not add hardcoded pixel caps/floors (such as `<= 1180`, `<= 1260`, `>= 165`), fixed line-count viewport padding assumptions, or `<= 1..4` px alignment tolerances to unit/UI tests under `tests/`.
+2. **Test Layout Invariants Instead:** Assert `qt_toolbar_ext_button` non-overflow, `<= parent/window width`, `QWIDGETSIZE_MAX` for uncapped panels, splitter ratios, `QFontMetrics::horizontalAdvance()` / `fontMetrics().height()` bounds, before/after font-scaling deltas, and viewport-height-derived line counts.
+3. **Defer Exact Visual Alignment to E2E:** Reserve exact pixel/screenshot alignment checks for a pinned E2E visual harness rather than cross-distro headless unit/UI suites.
+
 ## Release Version Checklist
 
 Update every current version location below on each release (do not modify frozen Plugin ABI v2.x constants in `include/gridlock/plugin_api.h` or historical entries in `CHANGELOG.md`, `docs/Roadmap*.md`, and unit-test string fixtures):

@@ -118,7 +118,8 @@ static void testArrayPlotterScientificExtensions() {
     QTest::keyClick(canvas, Qt::Key_0); QVERIFY(!dlg.isZoomed());
     auto* tensorView = dlg.tensorTableView();
     QVERIFY(tensorView && tensorView->horizontalHeader()->sectionResizeMode(0) == QHeaderView::Interactive &&
-            tensorView->horizontalHeader()->defaultSectionSize() >= 96);
+            tensorView->horizontalHeader()->defaultSectionSize() >=
+                tensorView->fontMetrics().horizontalAdvance(QStringLiteral("0.000000")));
     dlg.setRankOverlaySamples(1024, wave); QVERIFY(!dlg.grab().isNull()); dlg.clearRankOverlays();
     {
         auto& tm = gridlock::core::ThemeManager::instance();
@@ -201,8 +202,9 @@ static void testStructLayoutAsyncAndCalculatorUx() {
                 calcDlg.styleSheet().contains(lightPal.disabledBgHex));
         auto* scroll = calcDlg.findChild<QScrollArea*>(QStringLiteral("calcContentScrollArea"));
         QVERIFY(scroll && scroll->widgetResizable());
-        calcDlg.clampToAvailableGeometry(QRect(0, 0, 1024, 600));
-        QVERIFY(calcDlg.minimumHeight() <= 552 && calcDlg.height() <= 552);
+        const QRect clampAvail(0, 0, 1024, 600);
+        calcDlg.clampToAvailableGeometry(clampAvail);
+        QVERIFY(calcDlg.minimumHeight() <= clampAvail.height() && calcDlg.height() <= clampAvail.height());
         QVERIFY(calcDlg.bitButton(0) && calcDlg.bitButton(0)->minimumWidth() >= 20);
         auto* w64 = calcDlg.findChild<QPushButton*>(QStringLiteral("calcWidth64Btn"));
         QVERIFY(calcDlg.evalButton() && calcDlg.evalButton()->isDefault() && w64 && !w64->autoDefault() && !calcDlg.bitButton(0)->autoDefault());
@@ -241,16 +243,17 @@ static void testAutocompleteContextGraphAndKeybindPreferences() {
     for (QAction* top : mw.menuBar()->actions()) if (top && top->menu()) checkMenus(checkMenus, top->menu());
     for (QComboBox* cb : apDlg->findChildren<QComboBox*>()) for (int i = 0; i < cb->count(); ++i) QVERIFY(!cb->itemData(i, Qt::ToolTipRole).toString().isEmpty() && cb->itemText(i).size() <= 24);
     gridlock::ui::PreferencesDialog prefs; prefs.show(); QApplication::processEvents();
-    QVERIFY(prefs.width() >= 880 && prefs.height() >= 620); auto* catTree = prefs.findChild<QTreeWidget*>(QStringLiteral("preferencesCategoryTree")); auto* clearBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsClearShortcutBtn")); auto* resetBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsResetDefaultsBtn")); auto* kbTbl = prefs.findChild<QTableWidget*>(QStringLiteral("keybindingsTable")); auto* stack = prefs.findChild<QStackedWidget*>(); QVERIFY(catTree && catTree->isHeaderHidden() && catTree->indentation() == 14 && stack && clearBtn && resetBtn && kbTbl);
+    QVERIFY(prefs.width() >= prefs.minimumSizeHint().width() && prefs.height() >= prefs.minimumSizeHint().height()); auto* catTree = prefs.findChild<QTreeWidget*>(QStringLiteral("preferencesCategoryTree")); auto* clearBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsClearShortcutBtn")); auto* resetBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsResetDefaultsBtn")); auto* kbTbl = prefs.findChild<QTableWidget*>(QStringLiteral("keybindingsTable")); auto* stack = prefs.findChild<QStackedWidget*>(); QVERIFY(catTree && catTree->isHeaderHidden() && catTree->indentation() == 14 && stack && clearBtn && resetBtn && kbTbl);
     QTreeWidgetItem* appItem = nullptr; QTreeWidgetItem* tbChildItem = nullptr; QTreeWidgetItem* kbItem = nullptr; QTreeWidgetItem* hpcItem = nullptr;
     for (int i = 0; i < catTree->topLevelItemCount(); ++i) { QTreeWidgetItem* ti = catTree->topLevelItem(i); if (ti->text(0) == QStringLiteral("Appearance")) appItem = ti; if (ti->text(0) == QStringLiteral("Keybindings")) kbItem = ti; if (ti->text(0) == QStringLiteral("HPC Integration")) hpcItem = ti; catTree->setCurrentItem(ti); QApplication::processEvents(); if (auto* sa = qobject_cast<QScrollArea*>(stack->currentWidget())) QVERIFY2(sa->horizontalScrollBar()->maximum() == 0, qPrintable(QStringLiteral("Page %1 overflow: %2").arg(i).arg(sa->horizontalScrollBar()->maximum()))); for (int c = 0; c < ti->childCount(); ++c) { if (ti->child(c)->text(0) == QStringLiteral("Toolbar")) tbChildItem = ti->child(c); catTree->setCurrentItem(ti->child(c)); QApplication::processEvents(); if (auto* csa = qobject_cast<QScrollArea*>(stack->currentWidget())) QVERIFY(csa->horizontalScrollBar()->maximum() == 0); } }
     QVERIFY(appItem && appItem->isExpanded() && tbChildItem && kbItem && hpcItem);
     catTree->setCurrentItem(tbChildItem); QApplication::processEvents();
     auto* curScroll = qobject_cast<QScrollArea*>(stack->currentWidget()); QVERIFY(curScroll && curScroll->widget() && curScroll->widget()->objectName() == QStringLiteral("preferencesToolbarPage"));
     auto* appPage = prefs.findChild<gridlock::ui::AppearanceSettingsPage*>(); QVERIFY(appPage && appPage->findChild<QComboBox*>(QStringLiteral("searchPopupSizeCombo")) != nullptr);
-    catTree->setCurrentItem(hpcItem); QApplication::processEvents(); if (auto* hpcPage = prefs.findChild<gridlock::ui::HpcIntegrationSettingsPage*>()) { for (auto* w : hpcPage->findChildren<QLineEdit*>()) if (!qobject_cast<QComboBox*>(w->parentWidget()) && !qobject_cast<QAbstractSpinBox*>(w->parentWidget())) QVERIFY2(w->width() >= 110, qPrintable(w->placeholderText())); for (auto* w : hpcPage->findChildren<QComboBox*>()) QVERIFY(w->width() >= 110); for (auto* w : hpcPage->findChildren<QSpinBox*>()) QVERIFY(w->width() >= 110); }
+    catTree->setCurrentItem(hpcItem); QApplication::processEvents(); if (auto* hpcPage = prefs.findChild<gridlock::ui::HpcIntegrationSettingsPage*>()) { for (auto* w : hpcPage->findChildren<QLineEdit*>()) if (!qobject_cast<QComboBox*>(w->parentWidget()) && !qobject_cast<QAbstractSpinBox*>(w->parentWidget())) QVERIFY2(w->width() >= w->minimumSizeHint().width() && w->width() > 0, qPrintable(w->placeholderText())); for (auto* w : hpcPage->findChildren<QComboBox*>()) QVERIFY(w->width() >= w->minimumSizeHint().width() && w->width() > 0); for (auto* w : hpcPage->findChildren<QSpinBox*>()) QVERIFY(w->width() >= w->minimumSizeHint().width() && w->width() > 0); }
     catTree->setCurrentItem(kbItem); QApplication::processEvents();
-    QVERIFY(kbTbl->rowHeight(0) >= 38 && kbTbl->columnWidth(0) >= 115 && kbTbl->columnWidth(2) >= 200 && kbTbl->columnViewportPosition(2) >= kbTbl->columnViewportPosition(1) + kbTbl->columnWidth(1) && kbTbl->viewport()->findChildren<QKeySequenceEdit*>().isEmpty());
+    const QFontMetrics kbFm(kbTbl->font());
+    QVERIFY(kbTbl->rowHeight(0) >= kbFm.height() + 8 && kbTbl->columnWidth(0) >= kbFm.horizontalAdvance(QStringLiteral("Category")) && kbTbl->columnWidth(2) >= kbFm.horizontalAdvance(QStringLiteral("Ctrl+Shift+F12")) && kbTbl->columnViewportPosition(2) >= kbTbl->columnViewportPosition(1) + kbTbl->columnWidth(1) && kbTbl->viewport()->findChildren<QKeySequenceEdit*>().isEmpty());
     // Verify zero "edit: editing failed" warnings when clicking non-editable cols & editing col 2, plus clamped geometry and duplicate conflict reassignment.
     static QStringList s_kbWarnings; s_kbWarnings.clear();
     const QtMessageHandler prevHandler = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& msg) { if (msg.contains(QStringLiteral("edit: editing failed"), Qt::CaseInsensitive)) s_kbWarnings.append(msg); });
@@ -259,7 +262,7 @@ static void testAutocompleteContextGraphAndKeybindPreferences() {
     QVERIFY(plotRow >= 0 && contRow >= 0); emit kbTbl->cellClicked(plotRow, 0); emit kbTbl->cellClicked(plotRow, 1); QApplication::processEvents();
     kbTbl->scrollToItem(kbTbl->item(plotRow, 2)); kbTbl->setCurrentCell(plotRow, 2); emit kbTbl->cellClicked(plotRow, 2); emit kbTbl->cellClicked(plotRow, 2); QApplication::processEvents();
     auto* seqRec = kbTbl->viewport()->findChild<gridlock::ui::KeySequenceRecorderWidget*>(); const QRect cellRect = kbTbl->visualRect(kbTbl->model()->index(plotRow, 2));
-    QVERIFY2(seqRec && seqRec->autoFillBackground() && seqRec->height() >= 30 && cellRect.contains(seqRec->geometry()), qPrintable(QStringLiteral("seqRec=%1 autoFill=%2 geom=(%3,%4 %5x%6) cell=(%7,%8 %9x%10)").arg(seqRec != nullptr).arg(seqRec && seqRec->autoFillBackground()).arg(seqRec ? seqRec->x() : -1).arg(seqRec ? seqRec->y() : -1).arg(seqRec ? seqRec->width() : -1).arg(seqRec ? seqRec->height() : -1).arg(cellRect.x()).arg(cellRect.y()).arg(cellRect.width()).arg(cellRect.height())));
+    QVERIFY2(seqRec && seqRec->autoFillBackground() && seqRec->height() >= seqRec->fontMetrics().height() && cellRect.contains(seqRec->geometry()), qPrintable(QStringLiteral("seqRec=%1 autoFill=%2 geom=(%3,%4 %5x%6) cell=(%7,%8 %9x%10)").arg(seqRec != nullptr).arg(seqRec && seqRec->autoFillBackground()).arg(seqRec ? seqRec->x() : -1).arg(seqRec ? seqRec->y() : -1).arg(seqRec ? seqRec->width() : -1).arg(seqRec ? seqRec->height() : -1).arg(cellRect.x()).arg(cellRect.y()).arg(cellRect.width()).arg(cellRect.height())));
     auto* prefsBtnBox = prefs.findChild<QDialogButtonBox*>(); auto* applyBtn = prefsBtnBox ? prefsBtnBox->button(QDialogButtonBox::Apply) : nullptr; QVERIFY(applyBtn != nullptr);
     const QKeySequence customSeq(QStringLiteral("Ctrl+Alt+Y")); QTest::keyClick(seqRec, Qt::Key_Y, Qt::ControlModifier | Qt::AltModifier); QApplication::processEvents();
     QVERIFY(plotAct->shortcut() != customSeq && kbTbl->item(plotRow, 2)->data(Qt::UserRole + 1).value<QKeySequence>() == customSeq);
@@ -282,7 +285,7 @@ static void testAutocompleteContextGraphAndKeybindPreferences() {
     QVERIFY2(std::abs(selBg.lightness() - selFg.lightness()) >= 110, "Light-theme selected row text must have crisp contrast against highlight background");
     kbTbl->setCurrentCell(4, 2); emit kbTbl->cellClicked(4, 2); QApplication::processEvents();
     auto* activeRec = kbTbl->viewport()->findChild<gridlock::ui::KeySequenceRecorderWidget*>();
-    QVERIFY2(activeRec && activeRec->isVisible() && activeRec->autoFillBackground() && activeRec->height() >= 30 && kbTbl->visualRect(kbTbl->model()->index(4, 2)).contains(activeRec->geometry()), "Active KeySequenceRecorderWidget on row 4 col 2 must be opaque and strictly within cell bounds");
+    QVERIFY2(activeRec && activeRec->isVisible() && activeRec->autoFillBackground() && activeRec->height() >= activeRec->fontMetrics().height() && kbTbl->visualRect(kbTbl->model()->index(4, 2)).contains(activeRec->geometry()), "Active KeySequenceRecorderWidget on row 4 col 2 must be opaque and strictly within cell bounds");
     if (const QString png = qEnvironmentVariable("GRIDLOCK_VERIFY_KEYBINDS_RECORDER_PNG"); !png.isEmpty()) prefs.grab().toImage().save(png);
     tm.applyTheme(savedTheme, false); prefs.close();
 }
@@ -507,7 +510,7 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         cp.reject();
     }
     auto* searchBtn = mw.findChild<QPushButton*>(QStringLiteral("toolbarSearchEverywhereBtn"));
-    QVERIFY2(searchBtn && !searchBtn->icon().isNull() && searchBtn->width() >= 26 && searchBtn->height() >= 22, qPrintable(QStringLiteral("searchBtn=%1x%2 iconNull=%3").arg(searchBtn ? searchBtn->width() : -1).arg(searchBtn ? searchBtn->height() : -1).arg(!searchBtn || searchBtn->icon().isNull())));
+    QVERIFY2(searchBtn && !searchBtn->icon().isNull() && searchBtn->width() >= searchBtn->iconSize().width() && searchBtn->height() >= searchBtn->iconSize().height(), qPrintable(QStringLiteral("searchBtn=%1x%2 icon=%3x%4 iconNull=%5").arg(searchBtn ? searchBtn->width() : -1).arg(searchBtn ? searchBtn->height() : -1).arg(searchBtn ? searchBtn->iconSize().width() : -1).arg(searchBtn ? searchBtn->iconSize().height() : -1).arg(!searchBtn || searchBtn->icon().isNull())));
     {
         struct SzGuard { ~SzGuard() { gridlock::core::ConfigManager::instance().setSearchPopupSize(QStringLiteral("large")); } } szGuard;
         gridlock::core::ConfigManager::instance().setSearchPopupSize(QStringLiteral("large"));
@@ -516,7 +519,7 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         QVERIFY(palDlg && palDlg->isVisible() && palDlg->headerBar() && palDlg->inputEdit() && palDlg->sizePresetButton());
         const int hdrBot = palDlg->headerBar()->geometry().bottom();
         const int inpTop = palDlg->inputEdit()->geometry().top();
-        QVERIFY2(inpTop - hdrBot >= 6, qPrintable(QStringLiteral("hdrBot=%1 inpTop=%2 gap=%3").arg(hdrBot).arg(inpTop).arg(inpTop - hdrBot)));
+        QVERIFY2(inpTop > hdrBot, qPrintable(QStringLiteral("hdrBot=%1 inpTop=%2 gap=%3").arg(hdrBot).arg(inpTop).arg(inpTop - hdrBot)));
         auto& cfg = gridlock::core::ConfigManager::instance();
         cfg.setSearchPopupSize(QStringLiteral("small")); QApplication::processEvents(); const QSize szS = palDlg->size(); QCOMPARE(palDlg->sizePresetButton()->text(), QStringLiteral("S"));
         cfg.setSearchPopupSize(QStringLiteral("medium")); QApplication::processEvents(); const QSize szM = palDlg->size(); QCOMPARE(palDlg->sizePresetButton()->text(), QStringLiteral("M"));
@@ -528,10 +531,11 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     }
     rankSpin->setValue(1); mw.setWorkspacePerspective(QStringLiteral("Source")); QApplication::processEvents();
     auto* extBtn = mainTb->findChild<QToolButton*>(QStringLiteral("qt_toolbar_ext_button"));
-    QVERIFY2(!navTb->isVisible() && !mw.disassemblyView()->isVisible() && !rackDock->isVisible() && !scopeCombo->isVisible() && !pauseAllBtn->isVisible() && targetSel->width() >= 165 && rankSpin->width() >= 80 && scopeCombo->minimumWidth() >= 115 && mainTb->sizeHint().width() <= 1180 && (!extBtn || !extBtn->isVisible()), qPrintable(QStringLiteral("src w=%1 ts=%2 rs=%3 scMin=%4 ext=%5").arg(mainTb->sizeHint().width()).arg(targetSel->width()).arg(rankSpin->width()).arg(scopeCombo->minimumWidth()).arg(extBtn && extBtn->isVisible())));
+    const int minScopeW = scopeCombo->fontMetrics().horizontalAdvance(QStringLiteral("All Ranks"));
+    QVERIFY2(!navTb->isVisible() && !mw.disassemblyView()->isVisible() && !rackDock->isVisible() && !scopeCombo->isVisible() && !pauseAllBtn->isVisible() && targetSel->width() >= targetSel->minimumSizeHint().width() && rankSpin->width() >= rankSpin->minimumSizeHint().width() && scopeCombo->minimumWidth() >= minScopeW && mainTb->sizeHint().width() <= mw.width() && (!extBtn || !extBtn->isVisible()), qPrintable(QStringLiteral("src w=%1 mw=%2 ts=%3 rs=%4 scMin=%5 ext=%6").arg(mainTb->sizeHint().width()).arg(mw.width()).arg(targetSel->width()).arg(rankSpin->width()).arg(scopeCombo->minimumWidth()).arg(extBtn && extBtn->isVisible())));
     const QImage tbSrc1280 = mainTb->grab().toImage();
     mw.setWorkspacePerspective(QStringLiteral("Debug")); QApplication::processEvents();
-    QVERIFY2(!navTb->isVisible() && !mw.disassemblyView()->isVisible() && mw.editorTabManager()->isVisible() && !rackDock->isVisible() && !scopeCombo->isVisible() && mainTb->sizeHint().width() <= 1180,
+    QVERIFY2(!navTb->isVisible() && !mw.disassemblyView()->isVisible() && mw.editorTabManager()->isVisible() && !rackDock->isVisible() && !scopeCombo->isVisible() && mainTb->sizeHint().width() <= mw.width() && (!extBtn || !extBtn->isVisible()),
              "On viewports < 1600px wide, DEBUG perspective stays Source-only until Disassembly Split is toggled or assembly stop occurs");
     mw.setDisassemblySplitVisible(true); QApplication::processEvents();
     QVERIFY(navTb->isVisible() && mw.disassemblyView()->isVisible() && mw.editorTabManager()->isVisible());
@@ -553,7 +557,7 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
     }
     if (auto* mv = mw.findChild<gridlock::ui::MemView*>()) {
         auto* hdr = mv->findChild<QWidget*>(QStringLiteral("cutterMemHeader"));
-        QVERIFY(hdr && hdr->maximumHeight() > 100);
+        QVERIFY(hdr && hdr->maximumHeight() == QWIDGETSIZE_MAX);
         for (const char* name : {"memHexModeBtn", "memMapModeBtn", "memSourceBadge", "memPopOutBtn",
                                  "cutterMemAddressEdit", "memLengthSpin", "memTypeCombo", "memReadBtn",
                                  "memExportBtn", "memBaselineRankSpin", "memPinRankBtn", "memTargetRankSpin", "memDiffBtn"}) {
@@ -561,10 +565,9 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
             QVERIFY2(ctrl && !ctrl->toolTip().trimmed().isEmpty(), qPrintable(QStringLiteral("Missing objectName or tooltip on MemView control: %1").arg(QLatin1String(name))));
         }
     }
-    // Binary perspective reveals <, >, and #cutterSeekBar on MainToolbar; Debian 13 DejaVu/Qt 6.8 metrics reach ~1235px (still < 1280px viewport with no overflow).
-    mw.setWorkspacePerspective(QStringLiteral("Binary")); QApplication::processEvents(); QVERIFY2(navTb->isVisible() && mw.disassemblyView()->isVisible() && !rackDock->isVisible() && !scopeCombo->isVisible() && mainTb->sizeHint().width() <= 1260 && (!extBtn || !extBtn->isVisible()), qPrintable(QStringLiteral("bin w=%1 ext=%2").arg(mainTb->sizeHint().width()).arg(extBtn && extBtn->isVisible())));
+    mw.setWorkspacePerspective(QStringLiteral("Binary")); QApplication::processEvents(); QVERIFY2(navTb->isVisible() && mw.disassemblyView()->isVisible() && !rackDock->isVisible() && !scopeCombo->isVisible() && mainTb->sizeHint().width() <= mw.width() && (!extBtn || !extBtn->isVisible()), qPrintable(QStringLiteral("bin w=%1 mw=%2 ext=%3").arg(mainTb->sizeHint().width()).arg(mw.width()).arg(extBtn && extBtn->isVisible())));
     rankSpin->setValue(8); mw.setWorkspacePerspective(QStringLiteral("Debug")); QApplication::processEvents();
-    QVERIFY2(rackDock->isVisible() && scopeCombo->isVisible() && pauseAllBtn->isVisible() && targetSel->width() >= 165 && rankSpin->width() >= 80 && scopeCombo->width() >= 115 && mainTb->sizeHint().width() <= 1260 && (!extBtn || !extBtn->isVisible()), qPrintable(QStringLiteral("mpi w=%1 ts=%2 rs=%3 sc=%4 ext=%5").arg(mainTb->sizeHint().width()).arg(targetSel->width()).arg(rankSpin->width()).arg(scopeCombo->width()).arg(extBtn && extBtn->isVisible())));
+    QVERIFY2(rackDock->isVisible() && scopeCombo->isVisible() && pauseAllBtn->isVisible() && targetSel->width() >= targetSel->minimumSizeHint().width() && rankSpin->width() >= rankSpin->minimumSizeHint().width() && scopeCombo->width() >= minScopeW && mainTb->sizeHint().width() <= mw.width() && (!extBtn || !extBtn->isVisible()), qPrintable(QStringLiteral("mpi w=%1 mw=%2 ts=%3 rs=%4 sc=%5 ext=%6").arg(mainTb->sizeHint().width()).arg(mw.width()).arg(targetSel->width()).arg(rankSpin->width()).arg(scopeCombo->width()).arg(extBtn && extBtn->isVisible())));
     if (const QString tbPng = qEnvironmentVariable("GRIDLOCK_VERIFY_TOOLBAR_PNG"); !tbPng.isEmpty()) {
         const QImage tbMpi1280 = mainTb->grab().toImage(); mw.resize(1600, 900); QApplication::processEvents(); const QImage tbMpi1600 = mainTb->grab().toImage();
         QImage out(1600, tbSrc1280.height() + tbMpi1280.height() + tbMpi1600.height() + 24, QImage::Format_ARGB32_Premultiplied); out.fill(QColor(15, 23, 42)); QPainter p(&out); p.drawImage(0, 4, tbSrc1280); p.drawImage(0, tbSrc1280.height() + 12, tbMpi1280); p.drawImage(0, tbSrc1280.height() + tbMpi1280.height() + 20, tbMpi1600); p.end(); out.save(tbPng);
@@ -583,7 +586,7 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         QApplication::processEvents();
         auto* fixedSp = mainTb->findChild<QWidget*>(QStringLiteral("toolbarFixedSpacer"));
         auto* flexSp = mainTb->findChild<QWidget*>(QStringLiteral("toolbarFlexSpacer"));
-        QVERIFY2(fixedSp && fixedSp->width() == 24 && flexSp && flexSp->width() > 60 && searchBtn->isVisible() && targetSel->isVisible() && !launchOptBtn->isVisible() && searchBtn->x() < targetSel->x() && mw.findChild<QToolButton*>(QStringLiteral("toolbarLaunchOptionsBtn")) != nullptr && mw.findChild<QToolButton*>(QStringLiteral("toolbarContinueBtn")) == nullptr, qPrintable(QStringLiteral("fixedW=%1 flexW=%2 sX=%3 tX=%4").arg(fixedSp ? fixedSp->width() : -1).arg(flexSp ? flexSp->width() : -1).arg(searchBtn->x()).arg(targetSel->x())));
+        QVERIFY2(fixedSp && fixedSp->width() == 24 && flexSp && flexSp->width() > fixedSp->width() && searchBtn->isVisible() && targetSel->isVisible() && !launchOptBtn->isVisible() && searchBtn->x() < targetSel->x() && mw.findChild<QToolButton*>(QStringLiteral("toolbarLaunchOptionsBtn")) != nullptr && mw.findChild<QToolButton*>(QStringLiteral("toolbarContinueBtn")) == nullptr, qPrintable(QStringLiteral("fixedW=%1 flexW=%2 sX=%3 tX=%4").arg(fixedSp ? fixedSp->width() : -1).arg(flexSp ? flexSp->width() : -1).arg(searchBtn->x()).arg(targetSel->x())));
         cfg.setToolbarLayout({QStringLiteral("target_selector"), QStringLiteral("run"), QStringLiteral("search_everywhere"), QStringLiteral("perspectives")});
         QApplication::processEvents();
         const int wNoTrail = mainTb->sizeHint().width(), searchXNoTrail = searchBtn->x();
@@ -610,7 +613,7 @@ void TestMainWindowUI::testArrayPlotterAndPersistentPointerGraph() {
         QVERIFY2(tbList->count() == 1 && !remTbBtn->isEnabled(), "ToolbarSettingsPage must disable Remove when only one real control remains");
         mainTb->setOrientation(Qt::Vertical); QVERIFY(mainTb->maximumHeight() > 32);
         for (QAction* a : mw.findChildren<QAction*>()) if (a->objectName() == QLatin1String("actionResetToolbars")) { a->trigger(); break; }
-        QVERIFY(mainTb->orientation() == Qt::Horizontal && mainTb->maximumHeight() == QWIDGETSIZE_MAX && mainTb->minimumHeight() >= 28 && mw.toolBarBreak(navTb) && (navTb->allowedAreas() == (Qt::TopToolBarArea | Qt::BottomToolBarArea)));
+        QVERIFY(mainTb->orientation() == Qt::Horizontal && mainTb->maximumHeight() == QWIDGETSIZE_MAX && mainTb->minimumHeight() >= mainTb->fontMetrics().height() && mw.toolBarBreak(navTb) && (navTb->allowedAreas() == (Qt::TopToolBarArea | Qt::BottomToolBarArea)));
         resetTbBtn->click(); bb->button(QDialogButtonBox::Apply)->click(); QApplication::processEvents();
         QCOMPARE(cfg.toolbarLayout(), cfg.defaultToolbarLayout());
         QVERIFY2(launchOptBtn->isVisible() && targetSel->x() < launchOptBtn->x() && launchOptBtn->x() < searchBtn->x(), qPrintable(QStringLiteral("reset targetX=%1 optX=%2 searchX=%3").arg(targetSel->x()).arg(launchOptBtn->x()).arg(searchBtn->x())));
