@@ -13,11 +13,11 @@ GridLock aims to be usable across Linux desktop environments and tiling window m
 ### Desktop & Assistive Technology
 
 - **Native Qt6 Accessibility**: GridLock is built with Qt6, integrating with the Linux AT-SPI2 accessibility bridge via `QAccessible` on both Wayland and X11.
-- **Command-Line Interface**: Standard CLI flags (`--help`, `--version`, `--headless`) work in terminal and screen-reader environments with standard POSIX exit codes.
+- **Command-Line Interface**: Standard CLI flags (`--help`, `--version`, `--headless`, `--batch`, `--batch-script`, `--mcp-stdio`) work in terminal and screen-reader environments with standard POSIX exit codes.
 
 ### Colorblind-Safe & High-Contrast Palettes
 
-- **Built-In Dark & Light Themes**: GridLock provides curated dark and light workstation themes (`GridLock Slate`, `Obsidian Teal`, `Tokyo Night`, `Catppuccin Mocha`, `Gruvbox Dark`, `Daylight Light`, `Solarized Light`, `Catppuccin Latte`) selectable in `Preferences -> Appearance`.
+- **Built-In Dark & Light Themes**: GridLock provides **21 built-in catalog themes** (`14` dark, `7` light, including `High Contrast Dark` and `High Contrast Light`, plus `GridLock Slate`, `Obsidian Teal`, `Tokyo Night`, `Catppuccin Mocha`, `Gruvbox Industrial`, `Daylight Paper (Light)`, `Solarized Warm (Light)`, and `Catppuccin Latte (Light)`) selectable in `Preferences -> Appearance`.
 - **Memory Profiler Palettes**: The Library Memory Map Profiler (`Preferences -> Appearance -> Memory Map Color Scheme`) supports perceptually uniform and colorblind-safe palettes (`HighContrast` Okabe-Ito, `Viridis`, `Plasma`, `Ocean`, and `Distinct`) with automatic luminance-based foreground text contrast on treemap tiles.
 
 ### Typography & HiDPI Scaling
@@ -29,7 +29,7 @@ GridLock aims to be usable across Linux desktop environments and tiling window m
 ### Keyboard Navigation
 
 - **Customizable Shortcuts**: Keybindings are managed through `ShortcutManager` and customizable under `Preferences -> Shortcuts`.
-- **Execution Shortcuts**: Standard debugging actions use dedicated function keys (`F5` Continue/Run, `F9` Toggle Breakpoint, `F10` Step Over / Header-Source Switch, `F11` Step Into), alongside `F1` context-sensitive reference lookup.
+- **Execution Shortcuts**: Standard debugging actions use dedicated function keys (`F5` Continue/Run, `F9` Toggle Breakpoint, `F10` Step Over / `nexti` in `[ASM STEP]` mode, `F11` Step Into), alongside `F4` (`Switch Header/Source` in `ShortcutManager`) and `F1` context-sensitive reference lookup.
 - **Mouse Gesture Alternatives**: Gutter breakpoint actions and variable inspection actions provide explicit context-menu and keyboard alternatives.
 
 ## Known Limitations & Workarounds

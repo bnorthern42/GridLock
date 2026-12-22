@@ -67,7 +67,7 @@ Powered by a custom C++23 Piece Table and Tree-sitter architecture, independent 
 
 | Capability | Features |
 | :--- | :--- |
-| Large Files | Memory-mapped, UTF-8-aware editing of 64+ MiB and million-line files |
+| Large Files | `SafeFileLoader` caps editable text-buffer loads at `32 MiB` (larger files open in bounded `2 MiB` read-only preview mode in `EditorTabManager`, while the underlying `PieceTable` supports `QFile::map` mapped buffers directly) |
 | Editing | Split panes, multi-cursor, rectangular selection, soft word wrap, formatting and navigation history |
 | Code Intelligence | LSP 3.17, completions, diagnostics, quick fixes, inlay hints, signature help and type/call hierarchies |
 | AST Navigation | Symbol search, structural selection, code folding and sticky scope headers |
@@ -196,7 +196,7 @@ nix develop
 | :---: | :---: |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/caliper-compare-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/caliper-compare-light.png"><img alt="Caliper Multi-Run Compare view contrasting -O2 and -O0 matmul runs with signed delta table" src="docs/screenshots/caliper-compare-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/timing-plotter-dark.png"><source media="(prefers-color-scheme: light)" srcset="docs/screenshots/timing-plotter-light.png"><img alt="Pure-QPainter Array and Timing Plotter rendering Caliper region timings with PNG, SVG, and CSV export" src="docs/screenshots/timing-plotter-dark.png"></picture> |
 
-Browse the full [Screenshot Gallery](docs/Gallery.md), [LLNL Caliper Integration Guide](docs/Caliper-Integration.md), [Snippets Guide](docs/Snippets.md), and [Preferences Reference](docs/Preferences.md) for checkpoints, signals, calculator, remote target dialogs, multi-forge snippet pack import, every Preferences tab, and all 19 themes.
+Browse the full [Screenshot Gallery](docs/Gallery.md), [LLNL Caliper Integration Guide](docs/Caliper-Integration.md), [Snippets Guide](docs/Snippets.md), and [Preferences Reference](docs/Preferences.md) for checkpoints, signals, calculator, remote target dialogs, multi-forge snippet pack import, every Preferences tab, and all 21 catalog themes.
 
 </details>
 
@@ -353,7 +353,9 @@ See [Installation and Building](docs/Installation-and-Building.md) for distro de
 
 ## Roadmap
 
-GridLock is actively preparing **`v0.18.0`** on `master` (multi-language refactoring and code generation, unified detachable panes with Lua layout scripting, full asynchronous Git workbench and `VCS` menu, OS-thread deadlock/contention visibility, LSP completion and UI/UX polish, and Bazel primary CI with CMake first-class and Meson supported). Post-`v0.18.0` work focuses on additional language refactor providers (Rust, Zig, Odin, Python), optional runtime DOE/academic HPC tool integrations, and hardening toward `v1.0`. See the [v0.18.0 Roadmap](docs/Roadmap-v0.18.md), [v0.17 Roadmap](docs/Roadmap.md), and [Stability and Dependency Audit](docs/Stability-Audit.md).
+**`v0.18.0` is released** on `master` (multi-language refactoring and code generation, unified detachable panes with Lua layout scripting, full asynchronous Git workbench and `VCS` menu, OS-thread deadlock/contention visibility, LSP completion and UI/UX polish, and Bazel primary CI with CMake first-class and Meson supported).
+
+The next milestone is **`v0.18.5`**, strictly a maintenance and **E2E test harness** update under `tests/e2e/` (no major new IDE features planned). Major new feature work (such as additional language refactor providers, optional runtime HPC tool integrations, and hardening toward `v1.0`) is deferred to **`v0.19.0+`**. See [ROADMAP.md](ROADMAP.md), the [v0.18.0 & v0.18.5 Roadmap](docs/Roadmap-v0.18.md), [v0.17 Roadmap](docs/Roadmap.md), and [Stability and Dependency Audit](docs/Stability-Audit.md).
 
 ---
 
