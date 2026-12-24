@@ -98,6 +98,7 @@ void showGridFullValueDialog(DifferentialGrid* grid, int row, int col) {
 }  // namespace
 
 DifferentialGrid::DifferentialGrid(QWidget *parent) : QTableWidget(parent) {
+    setAccessibleName(tr("Watch expressions"));
     setFrameShape(QFrame::NoFrame);
     setAlternatingRowColors(true);
     setTextElideMode(Qt::ElideRight);

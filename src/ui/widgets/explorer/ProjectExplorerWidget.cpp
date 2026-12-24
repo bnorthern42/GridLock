@@ -177,6 +177,7 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   explorerFilterLayout->setSpacing(2);
   m_explorerFilterEdit = new QLineEdit(explorerFilterBar);
   m_explorerFilterEdit->setObjectName(QStringLiteral("explorerFilterEdit"));
+  m_explorerFilterEdit->setAccessibleName(tr("Filter project files"));
   m_explorerFilterEdit->setPlaceholderText(tr("Filter files..."));
   m_explorerFilterEdit->setClearButtonEnabled(true);
   explorerFilterLayout->addWidget(m_explorerFilterEdit);
@@ -251,6 +252,7 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   symbolsLayout->setSpacing(0);
   m_symbolsTable = new EmptyHintTableWidget(tr("No symbols loaded.\nOpen or build a binary target to inspect symbols."), symbolsPage);
   configureSortableTable(m_symbolsTable, QStringLiteral("symbolsTable"), {QStringLiteral("SYMBOL"), QStringLiteral("ADDRESS"), QStringLiteral("SIZE")}, {130, 88, 56});
+  m_symbolsTable->setAccessibleName(tr("Binary symbols"));
   symbolsLayout->addWidget(m_symbolsTable, 1);
   m_stack->addWidget(symbolsPage);
 
@@ -260,6 +262,7 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   stringsLayout->setSpacing(0);
   m_stringsTable = new EmptyHintTableWidget(tr("No strings loaded.\nOpen or build a binary target to inspect strings."), stringsPage);
   configureSortableTable(m_stringsTable, QStringLiteral("stringsTable"), {QStringLiteral("ADDRESS"), QStringLiteral("SECTION"), QStringLiteral("STRING")}, {88, 68, 120});
+  m_stringsTable->setAccessibleName(tr("Binary strings"));
   stringsLayout->addWidget(m_stringsTable, 1);
   m_stack->addWidget(stringsPage);
 

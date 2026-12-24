@@ -39,6 +39,7 @@ BreakpointsDockWidget::BreakpointsDockWidget(QWidget* parent) : QWidget(parent) 
 
   m_symbolEdit = new QLineEdit(this);
   m_symbolEdit->setObjectName(QStringLiteral("functionBreakpointInput"));
+  m_symbolEdit->setAccessibleName(tr("Function breakpoint symbol"));
   m_symbolEdit->setPlaceholderText(tr("Function symbol (e.g. mfem::GMRESSolver::Mult)"));
   addRow->addWidget(m_symbolEdit, 1);
 
@@ -52,6 +53,7 @@ BreakpointsDockWidget::BreakpointsDockWidget(QWidget* parent) : QWidget(parent) 
       []() { return tr("No breakpoints set.\nClick the source gutter or add a function symbol above."); },
       this);
   m_tree->setObjectName(QStringLiteral("breakpointsListWidget"));
+  m_tree->setAccessibleName(tr("Breakpoints list"));
   m_tree->setHeaderLabels({tr("Breakpoint"), tr("Scope")});
   m_tree->setRootIsDecorated(false);
   m_tree->setAlternatingRowColors(true);

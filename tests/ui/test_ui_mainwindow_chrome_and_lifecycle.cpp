@@ -27,9 +27,12 @@
 #include <QSettings>
 #include <QSpinBox>
 #include <QStatusBar>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QToolBar>
 #include <QToolButton>
+#include <QTreeView>
+#include <QTreeWidget>
 #include <QtTest/QtTest>
 
 #include <algorithm>
@@ -42,6 +45,8 @@
 #include "ui/dialogs/plotter/TimingPlotCanvasWidget.hpp"
 #include "ui/dialogs/preferences/TerminalDocsetsPages.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
+#include "ui/docks/BreakpointsDockWidget.hpp"
+#include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/widgets/caliper/CaliperProfilerView.hpp"
 #include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
@@ -497,6 +502,61 @@ class TestUiMainWindowChromeAndLifecycle : public QObject {
     cfg.setConfirmQuitEnabled(true);
     if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
     else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+  }
+
+  void testInteractiveChromeAndDockAccessibleNames() {
+    gridlock::ui::MainWindow mw;
+    mw.show();
+    QCoreApplication::processEvents();
+
+    auto assertNamed = [](QWidget* w, const char* label) {
+      QVERIFY2(w != nullptr, label);
+      QVERIFY2(!w->accessibleName().trimmed().isEmpty(), label);
+    };
+
+    // 1. Main Toolbar interactive widgets
+    auto* mainToolbar = mw.findChild<QToolBar*>(QStringLiteral("MainToolbar"));
+    QVERIFY(mainToolbar != nullptr);
+    assertNamed(mainToolbar->findChild<QToolButton*>(QStringLiteral("qt_toolbar_ext_button")),
+                "MainToolbar qt_toolbar_ext_button");
+    assertNamed(mw.findChild<QSpinBox*>(QStringLiteral("toolbarRankSpin")), "toolbarRankSpin");
+    assertNamed(mw.findChild<QPushButton*>(QStringLiteral("toolbarRecordHistoryBtn")), "toolbarRecordHistoryBtn");
+    assertNamed(mw.findChild<QPushButton*>(QStringLiteral("navBackButton")), "navBackButton");
+    assertNamed(mw.findChild<QPushButton*>(QStringLiteral("navForwardButton")), "navForwardButton");
+    assertNamed(mw.findChild<QPushButton*>(QStringLiteral("toolbarSearchEverywhereBtn")), "toolbarSearchEverywhereBtn");
+    assertNamed(mw.findChild<QLineEdit*>(QStringLiteral("cutterSeekBar")), "cutterSeekBar");
+
+    // 2. Address Space Navigation Toolbar extension button
+    auto* navToolbar = mw.findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"));
+    QVERIFY(navToolbar != nullptr);
+    assertNamed(navToolbar->findChild<QToolButton*>(QStringLiteral("qt_toolbar_ext_button")),
+                "AddressNavToolbar qt_toolbar_ext_button");
+
+    // 3. Top-level window chrome controls
+    assertNamed(mw.findChild<QToolButton*>(QStringLiteral("windowMinimizeBtn")), "windowMinimizeBtn");
+    assertNamed(mw.findChild<QToolButton*>(QStringLiteral("windowMaximizeBtn")), "windowMaximizeBtn");
+    assertNamed(mw.findChild<QToolButton*>(QStringLiteral("windowCloseBtn")), "windowCloseBtn");
+
+    // 4. Project / Files dock filter and binary tables
+    assertNamed(mw.findChild<QLineEdit*>(QStringLiteral("explorerFilterEdit")), "explorerFilterEdit");
+    assertNamed(mw.findChild<QTableWidget*>(QStringLiteral("symbolsTable")), "symbolsTable");
+    assertNamed(mw.findChild<QTableWidget*>(QStringLiteral("stringsTable")), "stringsTable");
+
+    // 5. Watch dock input and differential table
+    assertNamed(mw.findChild<QLineEdit*>(QStringLiteral("watchExpressionInput")), "watchExpressionInput");
+    assertNamed(mw.findChild<QTableWidget*>(QStringLiteral("DifferentialGrid")), "DifferentialGrid");
+
+    // 6. Variables dock search input and tree view
+    auto* varsDock = mw.variablesDockWidget();
+    QVERIFY(varsDock != nullptr);
+    assertNamed(varsDock->findChild<QLineEdit*>(QStringLiteral("variableSearchEdit")), "variableSearchEdit");
+    assertNamed(varsDock->findChild<QTreeView*>(), "VariablesDockWidget QTreeView");
+
+    // 7. Breakpoints dock symbol input and list tree
+    auto* bpsDock = mw.breakpointsDockWidget();
+    QVERIFY(bpsDock != nullptr);
+    assertNamed(bpsDock->findChild<QLineEdit*>(QStringLiteral("functionBreakpointInput")), "functionBreakpointInput");
+    assertNamed(bpsDock->findChild<QTreeWidget*>(QStringLiteral("breakpointsListWidget")), "breakpointsListWidget");
   }
 };
 

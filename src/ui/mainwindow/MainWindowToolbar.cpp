@@ -184,6 +184,9 @@ void MainWindow::setupToolbar() {
 
   QToolBar* toolbar = addToolBar(tr("Main Toolbar"));
   toolbar->setObjectName(QStringLiteral("MainToolbar"));
+  if (auto* extBtn = toolbar->findChild<QToolButton*>(QStringLiteral("qt_toolbar_ext_button"))) {
+    extBtn->setAccessibleName(tr("More Toolbar Actions"));
+  }
   toolbar->setMovable(true); toolbar->setToolButtonStyle(Qt::ToolButtonTextOnly);
   toolbar->setMinimumHeight(tbMinH); toolbar->setMaximumHeight(QWIDGETSIZE_MAX);
   toolbar->setIconSize(QSize(12, 12)); toolbar->setContentsMargins(0, 0, 0, 0);
@@ -328,6 +331,7 @@ void MainWindow::setupToolbar() {
   const int rankSpinW = (std::max)(80, selFm.horizontalAdvance(QStringLiteral("np: 256")) + 27);
   m_state->chrome.rankCountSpin = createCompactToolbarSpinBox(toolbar, rankSpinW);
   m_state->chrome.rankCountSpin->setObjectName(QStringLiteral("toolbarRankSpin"));
+  m_state->chrome.rankCountSpin->setAccessibleName(tr("MPI Rank Count"));
   m_state->chrome.rankCountSpin->setPrefix(QStringLiteral("np: "));
   m_state->chrome.rankCountSpin->setRange(1, gridlock::core::mpi::kMaxMpiRanks); m_state->chrome.rankCountSpin->setValue(8); m_state->chrome.rankCountSpin->setFont(selectorFont);
   m_state->chrome.rankCountSpin->setFixedSize(rankSpinW, tbFixedH);
@@ -477,6 +481,7 @@ void MainWindow::setupToolbar() {
   // Time-travel Record button next to stepping group (Step Back & Rev Continue stay hidden until recording is active).
   auto* recBtn = new QPushButton(QString(), toolbar);
   recBtn->setObjectName(QStringLiteral("toolbarRecordHistoryBtn")); recBtn->setCheckable(true);
+  recBtn->setAccessibleName(tr("Record Execution History"));
   auto* sbBtn = new QPushButton(tr("Back"), toolbar); sbBtn->setObjectName(QStringLiteral("toolbarStepBackBtn"));
   auto* rcBtn = new QPushButton(tr("Rev"), toolbar); rcBtn->setObjectName(QStringLiteral("toolbarReverseContinueBtn"));
   m_state->chrome.recordHistoryAct = wrapToolbarWidget(recBtn);
@@ -496,11 +501,14 @@ void MainWindow::setupToolbar() {
     return btn;
   };
   m_state->chrome.navBackBtn = makeNavBtn(QStringLiteral("<"), QStringLiteral("navBackButton"), QStringLiteral("actionToolbarNavBack"), tr("Navigate Back in Address History (Alt+Left)"), &MainWindow::navigateBack, &m_state->chrome.navBackTbAct);
+  m_state->chrome.navBackBtn->setAccessibleName(tr("Navigate Back"));
   m_state->chrome.navForwardBtn = makeNavBtn(QStringLiteral(">"), QStringLiteral("navForwardButton"), QStringLiteral("actionToolbarNavForward"), tr("Navigate Forward in Address History (Alt+Right)"), &MainWindow::navigateForward, &m_state->chrome.navForwardTbAct);
+  m_state->chrome.navForwardBtn->setAccessibleName(tr("Navigate Forward"));
 
   // Global Search Everywhere icon button (#toolbarSearchEverywhereBtn) advertising Double Shift / Ctrl+P.
   auto* searchEverywhereBtn = new QPushButton(QString(), toolbar);
   searchEverywhereBtn->setObjectName(QStringLiteral("toolbarSearchEverywhereBtn"));
+  searchEverywhereBtn->setAccessibleName(tr("Search Everywhere"));
   searchEverywhereBtn->setFixedHeight(tbFixedH);
   searchEverywhereBtn->setAttribute(Qt::WA_AlwaysShowToolTips, true);
   searchEverywhereBtn->setToolTip(tr("Search Everywhere (Double Shift / Ctrl+P)"));
@@ -517,6 +525,7 @@ void MainWindow::setupToolbar() {
   const int seekMaxW = (std::max)(150, selFm.horizontalAdvance(QStringLiteral("0x00007fff80401120")) + 24);
   m_state->chrome.seekBar = new CompactSeekLineEdit(toolbar);
   m_state->chrome.seekBar->setObjectName(QStringLiteral("cutterSeekBar"));
+  m_state->chrome.seekBar->setAccessibleName(tr("Go to Address or Symbol"));
   m_state->chrome.seekBar->setPlaceholderText(tr("Go to Address / Symbol (Ctrl+G)"));
   m_state->chrome.seekBar->setToolTip(tr("Go to Address / Symbol (Ctrl+G) - press Enter to seek disassembly and memory"));
   m_state->chrome.seekBar->setFont(selectorFont);
@@ -551,6 +560,9 @@ void MainWindow::setupToolbar() {
   addToolBarBreak(Qt::TopToolBarArea);
   QToolBar* navToolbar = addToolBar(tr("Address Space Navigation"));
   navToolbar->setObjectName(QStringLiteral("AddressNavToolbar"));
+  if (auto* extBtn = navToolbar->findChild<QToolButton*>(QStringLiteral("qt_toolbar_ext_button"))) {
+    extBtn->setAccessibleName(tr("More Address Space Navigation Actions"));
+  }
   navToolbar->setMovable(true); navToolbar->setFloatable(false);
   navToolbar->setAllowedAreas(Qt::TopToolBarArea | Qt::BottomToolBarArea);
   const int navBarH = DynamicAddressRibbonFilter::ribbonBarHeight();

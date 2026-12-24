@@ -287,6 +287,7 @@ void MainWindow::setupDocks() {
   watchInputRow->setSpacing(4);
   auto* watchInput = new QLineEdit(watchToolbar);
   watchInput->setObjectName("watchExpressionInput");
+  watchInput->setAccessibleName(tr("Watch expression"));
   watchInput->setPlaceholderText("New watch expression...");
   watchInput->setToolTip(tr("Enter a C/C++ expression to evaluate across all MPI ranks (press Enter to add)"));
   watchInput->setMinimumWidth(80);

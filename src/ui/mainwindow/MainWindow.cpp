@@ -520,6 +520,7 @@ void MainWindow::setupMenu() {
     auto* wcLay = new QHBoxLayout(m_state->chrome.windowControlsWidget); wcLay->setContentsMargins(4, 0, 2, 0); wcLay->setSpacing(2);
     auto mkWinBtn = [&](const QString& objName, const QString& tip) {
         auto* btn = new QToolButton(m_state->chrome.windowControlsWidget); btn->setObjectName(objName); btn->setToolTip(tip);
+        btn->setAccessibleName(tip);
         btn->setAutoRaise(true); btn->setFixedSize(28, 22); btn->setCursor(Qt::PointingHandCursor);
         wcLay->addWidget(btn); return btn;
     };

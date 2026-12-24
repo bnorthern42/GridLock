@@ -343,6 +343,7 @@ void VariablesDockWidget::setupUi() {
 
     m_searchEdit = new QLineEdit(headerBar);
     m_searchEdit->setObjectName(QStringLiteral("variableSearchEdit"));
+    m_searchEdit->setAccessibleName(tr("Filter variables"));
     m_searchEdit->setPlaceholderText(tr("Filter variables by name, value, or type..."));
     m_searchEdit->setClearButtonEnabled(true);
     headerStack->addWidget(m_searchEdit);
@@ -364,6 +365,7 @@ void VariablesDockWidget::setupUi() {
             return tr("No variables in scope.\nPause execution or select a stack frame to inspect locals.");
         },
         this);
+    m_variablesTree->setAccessibleName(tr("Local variables"));
     m_variablesTree->setFrameShape(QFrame::NoFrame);
     m_variablesTree->setAlternatingRowColors(true);
     m_variablesTree->setModel(m_proxyModel);
