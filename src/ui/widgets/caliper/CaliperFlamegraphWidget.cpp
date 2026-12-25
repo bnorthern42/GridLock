@@ -50,7 +50,8 @@ uint32_t fnv1aHash(const QString& s) {
 
 CaliperFlamegraphWidget::CaliperFlamegraphWidget(QWidget* parent) : QWidget(parent) {
   setObjectName(QStringLiteral("CaliperFlamegraphWidget"));
-  setMinimumSize(360, 220);
+  const int minCanvasH = (std::max)(80, fontMetrics().height() * 5);
+  setMinimumSize(240, minCanvasH);
   setFocusPolicy(Qt::StrongFocus);
   setMouseTracking(true);
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);

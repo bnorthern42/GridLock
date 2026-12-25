@@ -83,8 +83,10 @@ class CaliperProfilerView : public QWidget {
 
   ActiveMode m_activeMode = ActiveMode::Flamegraph;
   uint64_t m_primaryQueryGeneration = 0;
+  QString m_currentZoomPath;
   QVector<CaliperRun> m_runs;
 
+  QWidget* m_toolbarWidget = nullptr;
   QPushButton* m_openBtn = nullptr;
   QPushButton* m_addCompareBtn = nullptr;
   QPushButton* m_flameTabBtn = nullptr;

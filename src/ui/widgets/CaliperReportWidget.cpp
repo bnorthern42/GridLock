@@ -63,53 +63,63 @@ class NumericAwareTableItem : public QTableWidgetItem {
 CaliperReportWidget::CaliperReportWidget(QWidget* parent) : QWidget(parent) {
   setObjectName(QStringLiteral("CaliperReportWidget"));
   auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(6, 6, 6, 6);
-  root->setSpacing(6);
+  root->setContentsMargins(4, 2, 4, 4);
+  root->setSpacing(2);
 
-  auto* toolbar = new QHBoxLayout();
+  m_viewTabs = new QTabWidget(this);
+  m_viewTabs->setObjectName(QStringLiteral("caliperReportTabs"));
+  m_viewTabs->setDocumentMode(true);
+
+  auto* tablePage = new QWidget(m_viewTabs);
+  tablePage->setObjectName(QStringLiteral("caliperTablePage"));
+  auto* tableLayout = new QVBoxLayout(tablePage);
+  tableLayout->setContentsMargins(2, 4, 2, 2);
+  tableLayout->setSpacing(4);
+
+  auto* toolbarWidget = new QWidget(tablePage);
+  toolbarWidget->setObjectName(QStringLiteral("caliperTableToolbar"));
+  toolbarWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  auto* toolbar = new QHBoxLayout(toolbarWidget);
   toolbar->setContentsMargins(0, 0, 0, 0);
-  toolbar->setSpacing(6);
+  toolbar->setSpacing(4);
 
-  m_openBtn = new QPushButton(tr("Open .cali..."), this);
+  m_openBtn = new QPushButton(tr("Open .cali..."), toolbarWidget);
   m_openBtn->setObjectName(QStringLiteral("caliperOpenBtn"));
   toolbar->addWidget(m_openBtn);
 
-  m_refreshBtn = new QPushButton(tr("Refresh"), this);
+  m_refreshBtn = new QPushButton(tr("Refresh"), toolbarWidget);
   m_refreshBtn->setObjectName(QStringLiteral("caliperRefreshBtn"));
   m_refreshBtn->setEnabled(false);
   toolbar->addWidget(m_refreshBtn);
 
-  m_filterEdit = new QLineEdit(this);
+  m_filterEdit = new QLineEdit(toolbarWidget);
   m_filterEdit->setObjectName(QStringLiteral("caliperFilterEdit"));
   m_filterEdit->setPlaceholderText(tr("Filter by region path, time, or rank..."));
   m_filterEdit->setClearButtonEnabled(true);
   toolbar->addWidget(m_filterEdit, 1);
 
-  m_copyRawBtn = new QPushButton(tr("Copy Raw Output"), this);
+  m_copyRawBtn = new QPushButton(tr("Copy Raw Output"), toolbarWidget);
   m_copyRawBtn->setObjectName(QStringLiteral("caliperCopyRawBtn"));
   m_copyRawBtn->setEnabled(false);
   toolbar->addWidget(m_copyRawBtn);
 
-  m_plotReportBtn = new QPushButton(tr("Plot Report..."), this);
+  m_plotReportBtn = new QPushButton(tr("Plot Report..."), toolbarWidget);
   m_plotReportBtn->setObjectName(QStringLiteral("caliperPlotReportBtn"));
   m_plotReportBtn->setEnabled(false);
   m_plotReportBtn->setToolTip(
       tr("Open the Array & Timing Plotter for the current Caliper report (honoring any active filter)."));
   toolbar->addWidget(m_plotReportBtn);
 
-  root->addLayout(toolbar);
+  tableLayout->addWidget(toolbarWidget, 0);
 
-  m_statusLabel = new QLabel(this);
+  m_statusLabel = new QLabel(tablePage);
   m_statusLabel->setObjectName(QStringLiteral("caliperStatusBanner"));
   m_statusLabel->setWordWrap(true);
+  m_statusLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   m_statusLabel->setVisible(false);
-  root->addWidget(m_statusLabel);
+  tableLayout->addWidget(m_statusLabel, 0);
 
-  m_viewTabs = new QTabWidget(this);
-  m_viewTabs->setObjectName(QStringLiteral("caliperReportTabs"));
-  m_viewTabs->setDocumentMode(true);
-
-  m_stack = new QStackedWidget(m_viewTabs);
+  m_stack = new QStackedWidget(tablePage);
   m_emptyStateLabel = new QLabel(m_stack);
   m_emptyStateLabel->setObjectName(QStringLiteral("caliperEmptyStateLabel"));
   m_emptyStateLabel->setAlignment(Qt::AlignCenter);
@@ -130,6 +140,7 @@ CaliperReportWidget::CaliperReportWidget(QWidget* parent) : QWidget(parent) {
   m_table->horizontalHeader()->setMinimumSectionSize(84);
   m_table->setContextMenuPolicy(Qt::CustomContextMenu);
   m_stack->addWidget(m_table);
+  tableLayout->addWidget(m_stack, 1);
 
   m_profilerView = new CaliperProfilerView(m_viewTabs);
   connect(m_profilerView, &CaliperProfilerView::filterTableByRegionRequested, this,
@@ -138,7 +149,7 @@ CaliperReportWidget::CaliperReportWidget(QWidget* parent) : QWidget(parent) {
             setFilterText(regionPath);
           });
 
-  m_viewTabs->addTab(m_stack, tr("Table"));
+  m_viewTabs->addTab(tablePage, tr("Table"));
   m_viewTabs->addTab(m_profilerView, tr("Timeline && Flamegraph"));
   root->addWidget(m_viewTabs, 1);
 

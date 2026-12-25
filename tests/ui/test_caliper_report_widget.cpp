@@ -4,6 +4,7 @@
 #include <QAction>
 #include <QFile>
 #include <QFileDevice>
+#include <QFontMetrics>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
@@ -18,6 +19,7 @@
 
 #include "../../src/core/hpc/analysis/CaliperQueryParser.hpp"
 #include "../../src/ui/dialogs/plotter/TimingPlotterDialog.hpp"
+#include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/widgets/CaliperReportWidget.hpp"
 #include "../../src/ui/widgets/caliper/CaliperProfilerView.hpp"
 #include "../../src/ui/widgets/explorer/ProjectExplorerWidget.hpp"
@@ -498,6 +500,122 @@ class TestCaliperReportWidget : public QObject {
     QTest::qWait(400);
     QCOMPARE(view.loadedRuns().size(), 1);
     QCOMPARE(view.loadedRuns().first().filePath, fastFile);
+  }
+
+  void testDockedCaliperTimelineAndFlamegraphLayoutInvariantsAt1080p() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    const bool hadCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    auto restoreCfg = qScopeGuard([prevCfg, hadCfg]() {
+      if (hadCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+      else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    });
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1920, 1080);
+    mw.show();
+    QApplication::processEvents();
+
+    auto* bottomTabs = mw.findChild<QTabWidget*>(QStringLiteral("BottomConsoleTabs"));
+    QVERIFY(bottomTabs != nullptr);
+    mw.setBottomTabVisibleByName(QStringLiteral("CaliperReportWidget"), QStringLiteral("MPI"), true);
+    auto* caliper = mw.caliperReportWidget();
+    QVERIFY(caliper != nullptr);
+    mw.activateBottomTab(caliper);
+    caliper->populateFromRawOutput(QString::fromUtf8(kTraceJsonFixture), QStringLiteral("trace.cali"));
+    caliper->viewTabs()->setCurrentIndex(1);
+    QApplication::processEvents();
+    QTest::qWait(50);
+
+    auto* profView = caliper->profilerView();
+    QVERIFY(profView != nullptr);
+    QVERIFY2(caliper->isVisible(), "CaliperReportWidget must be visible in BottomConsoleTabs");
+    QVERIFY2(profView->isVisible(), "CaliperProfilerView must be visible on Timeline & Flamegraph tab");
+    auto* flame = profView->flamegraphWidget();
+    auto* timeline = profView->timelineWidget();
+    QVERIFY(flame != nullptr && timeline != nullptr);
+
+    const int dockBodyH = caliper->height();
+    const QRect flameInCaliper(flame->mapTo(caliper, QPoint(0, 0)), flame->size());
+    const int visibleFlameH = flameInCaliper.intersected(caliper->rect()).height();
+    const int stackedChromeH = flameInCaliper.top();
+    const int minUsableH = 6 * flame->fontMetrics().height();
+    auto* profSplitter = profView->findChild<QWidget*>(QStringLiteral("caliperProfSplitter"));
+    auto* profToolbar = profView->findChild<QWidget*>(QStringLiteral("caliperProfToolbar"));
+    qInfo() << "[Caliper1080p] dockBodyH=" << dockBodyH
+            << "viewTabsH=" << caliper->viewTabs()->height()
+            << "profViewH=" << profView->height()
+            << "profToolbarH=" << (profToolbar ? profToolbar->height() : -1)
+            << "profSplitterH=" << (profSplitter ? profSplitter->height() : -1)
+            << "viewStackH=" << (flame->parentWidget() ? flame->parentWidget()->height() : -1)
+            << "stackedChromeH=" << stackedChromeH
+            << "flameRawH=" << flame->height()
+            << "visibleFlameH=" << visibleFlameH
+            << "pct=" << (dockBodyH > 0 ? (100.0 * visibleFlameH / dockBodyH) : 0.0)
+            << "minUsableH=" << minUsableH;
+
+    QVERIFY2(visibleFlameH >= minUsableH,
+             qPrintable(QStringLiteral("Docked Flamegraph visible canvas too short: %1 < %2 (6x font height, dockBodyH=%3, chromeH=%4)")
+                            .arg(visibleFlameH).arg(minUsableH).arg(dockBodyH).arg(stackedChromeH)));
+    QVERIFY2(visibleFlameH > stackedChromeH,
+             qPrintable(QStringLiteral("Docked Flamegraph visible canvas (%1) must exceed stacked chrome height (%2) in dock body (%3)")
+                            .arg(visibleFlameH).arg(stackedChromeH).arg(dockBodyH)));
+
+    // Verify visible toolbar controls in CaliperProfilerView do not overlap each other.
+    QList<QWidget*> visibleControls;
+    for (QPushButton* btn : profView->findChildren<QPushButton*>()) {
+      if (!btn || !btn->isVisibleTo(profView)) continue;
+      if (btn->objectName().startsWith(QStringLiteral("caliperProf"))) {
+        visibleControls.append(btn);
+      }
+    }
+    QVERIFY(visibleControls.size() >= 6);
+    for (int i = 0; i < visibleControls.size(); ++i) {
+      const QRect ri(visibleControls[i]->mapTo(profView, QPoint(0, 0)), visibleControls[i]->size());
+      QVERIFY2(ri.width() > 0 && ri.height() > 0, qPrintable(visibleControls[i]->objectName()));
+      for (int j = i + 1; j < visibleControls.size(); ++j) {
+        const QRect rj(visibleControls[j]->mapTo(profView, QPoint(0, 0)), visibleControls[j]->size());
+        QVERIFY2(!ri.intersects(rj),
+                 qPrintable(QStringLiteral("Toolbar controls overlap: %1 and %2")
+                                .arg(visibleControls[i]->objectName(), visibleControls[j]->objectName())));
+      }
+    }
+
+    // Switch to Timeline mode and verify Timeline canvas also receives usable docked height.
+    profView->setActiveMode(gridlock::ui::CaliperProfilerView::ActiveMode::Timeline);
+    QApplication::processEvents();
+    QTest::qWait(30);
+    const QRect timelineInCaliper(timeline->mapTo(caliper, QPoint(0, 0)), timeline->size());
+    const int visibleTimelineH = timelineInCaliper.intersected(caliper->rect()).height();
+    const int timelineChromeH = timelineInCaliper.top();
+    const int timelineMinH = 6 * timeline->fontMetrics().height();
+    qInfo() << "[Caliper1080p] timelineRawH=" << timeline->height()
+            << "visibleTimelineH=" << visibleTimelineH
+            << "timelineChromeH=" << timelineChromeH
+            << "timelineMinH=" << timelineMinH;
+    QVERIFY2(visibleTimelineH >= timelineMinH,
+             qPrintable(QStringLiteral("Docked Timeline visible canvas too short: %1 < %2")
+                            .arg(visibleTimelineH).arg(timelineMinH)));
+    QVERIFY2(visibleTimelineH > timelineChromeH,
+             qPrintable(QStringLiteral("Docked Timeline visible canvas (%1) must exceed chrome height (%2)")
+                            .arg(visibleTimelineH).arg(timelineChromeH)));
+
+    // Verify popped-out / standalone mode renders full-featured with generous canvas height.
+    gridlock::ui::CaliperReportWidget floating;
+    floating.resize(960, 620);
+    floating.show();
+    floating.populateFromRawOutput(QString::fromUtf8(kTraceJsonFixture), QStringLiteral("trace.cali"));
+    floating.viewTabs()->setCurrentIndex(1);
+    QApplication::processEvents();
+    QTest::qWait(30);
+    auto* floatFlame = floating.profilerView()->flamegraphWidget();
+    QVERIFY(floatFlame != nullptr);
+    QVERIFY2(floatFlame->height() >= 10 * floatFlame->fontMetrics().height(),
+             qPrintable(QStringLiteral("Floating Flamegraph canvas too short: %1").arg(floatFlame->height())));
+    floating.hide();
+    mw.hide();
   }
 };
 

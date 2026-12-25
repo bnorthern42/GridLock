@@ -21,6 +21,7 @@
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QToolButton>
@@ -352,6 +353,59 @@ class TestUiDocksAndTerminal : public QObject {
     standaloneTerm.selectAllText();
     standaloneTerm.copySelection();
     standaloneTerm.reloadStyle();
+  }
+
+  void testFallbackTerminalRendersPromptAndCommandOutput() {
+#if !(defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6)
+    QStringList shellsToTest;
+    if (const QString zshPath = QStandardPaths::findExecutable(QStringLiteral("zsh")); !zshPath.isEmpty()) {
+      shellsToTest.append(zshPath);
+    }
+    if (const QString shPath = QStandardPaths::findExecutable(QStringLiteral("sh")); !shPath.isEmpty()) {
+      shellsToTest.append(shPath);
+    }
+    QVERIFY2(!shellsToTest.isEmpty(), "Expected at least one POSIX shell (zsh or sh) on PATH");
+
+    for (const QString& shellExe : shellsToTest) {
+      gridlock::ui::TerminalDockWidget term(QStringLiteral("Fallback"));
+      term.setShellProgram(shellExe);
+      term.resize(640, 240);
+      term.show();
+      term.ensureShellStarted();
+      QApplication::processEvents();
+
+      auto* view = term.findChild<QPlainTextEdit*>(QStringLiteral("fallbackTerminalView"));
+      QVERIFY2(view != nullptr, "Fallback terminal QPlainTextEdit must exist when HAVE_QTERMWIDGET6 == 0");
+
+      // Wait for an interactive prompt / startup text without tight unoptimized timing caps.
+      QTRY_VERIFY_WITH_TIMEOUT(!view->toPlainText().trimmed().isEmpty(), 4000);
+
+      // Verify sending a command produces visible output in the fallback view.
+      term.sendCommand(QStringLiteral("echo GRIDLOCK_TERM_OK"));
+      QTRY_VERIFY_WITH_TIMEOUT(view->toPlainText().contains(QStringLiteral("GRIDLOCK_TERM_OK")), 4000);
+
+      // Verify typing into the fallback view and pressing Return executes and renders output.
+      view->setFocus();
+      QTextCursor cur = view->textCursor();
+      cur.movePosition(QTextCursor::End);
+      cur.insertText(QStringLiteral("echo GRIDLOCK_ENTER_OK"));
+      view->setTextCursor(cur);
+      QKeyEvent enterEv(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+      QApplication::sendEvent(view, &enterEv);
+      QTRY_VERIFY_WITH_TIMEOUT(view->toPlainText().contains(QStringLiteral("GRIDLOCK_ENTER_OK")), 4000);
+
+#ifdef __linux__
+      const int pid = term.shellPid();
+      QVERIFY2(pid > 0, qPrintable(QStringLiteral("Expected live shell PID for %1").arg(shellExe)));
+      term.shutdownTerminalSession();
+      QTRY_VERIFY_WITH_TIMEOUT(!isLiveNonZombiePid(pid), 3000);
+#else
+      term.shutdownTerminalSession();
+#endif
+    }
+#else
+    QSKIP("Fallback QProcess terminal path is disabled when HAVE_QTERMWIDGET6 == 1");
+#endif
   }
 
   void testCallStackModeBarAndColumnLayoutAtStandardAndNarrowWidths() {

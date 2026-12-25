@@ -61,7 +61,8 @@ QColor spanColorForPath(const QString& path, bool isDark) {
 
 CaliperTimelineWidget::CaliperTimelineWidget(QWidget* parent) : QWidget(parent) {
   setObjectName(QStringLiteral("CaliperTimelineWidget"));
-  setMinimumSize(360, 220);
+  const int minCanvasH = (std::max)(80, fontMetrics().height() * 5);
+  setMinimumSize(240, minCanvasH);
   setMouseTracking(true);
   setFocusPolicy(Qt::StrongFocus);
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);

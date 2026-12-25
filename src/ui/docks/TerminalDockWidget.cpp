@@ -76,11 +76,39 @@ static QString stripAnsiEscapeSequences(QString text) {
     static const QRegularExpression oscRe(QStringLiteral("\\x1b\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\)"));
     static const QRegularExpression csiRe(QStringLiteral("\\x1b\\[[0-9;?]*[ -/]*[@-~]"));
     static const QRegularExpression singleEscRe(QStringLiteral("\\x1b[@-Z\\\\-_]"));
+    static const QRegularExpression pipeJobCtrlRe(
+        QStringLiteral("(^|\\n)[^\\n:]+:\\s+(?:cannot set terminal process group|no job control in this shell)[^\\n]*(?:\\n|$)"));
     text.remove(oscRe);
     text.remove(csiRe);
     text.remove(singleEscRe);
     text.remove(QLatin1Char('\r'));
+    while (text.contains(pipeJobCtrlRe)) {
+        text.replace(pipeJobCtrlRe, QStringLiteral("\\1"));
+    }
     return text;
+}
+
+static QStringList fallbackShellArguments(const QString& exePath, QProcessEnvironment& env) {
+    const QString name = QFileInfo(exePath).fileName().toLower();
+    if (name == QLatin1String("zsh")) {
+        if (!env.contains(QStringLiteral("PROMPT"))) env.insert(QStringLiteral("PROMPT"), QStringLiteral("%~ $ "));
+        if (!env.contains(QStringLiteral("PS1"))) env.insert(QStringLiteral("PS1"), QStringLiteral("%~ $ "));
+        env.insert(QStringLiteral("RPROMPT"), QString());
+        return {QStringLiteral("-f"), QStringLiteral("-i"), QStringLiteral("+Z"),
+                QStringLiteral("-o"), QStringLiteral("NO_PROMPT_SP"),
+                QStringLiteral("-o"), QStringLiteral("NO_BEEP")};
+    }
+    if (name == QLatin1String("bash")) {
+        if (!env.contains(QStringLiteral("PS1"))) env.insert(QStringLiteral("PS1"), QStringLiteral("\\w $ "));
+        env.insert(QStringLiteral("PROMPT_COMMAND"), QString());
+        return {QStringLiteral("--norc"), QStringLiteral("--noprofile"),
+                QStringLiteral("--noediting"), QStringLiteral("-i")};
+    }
+    if (name == QLatin1String("fish")) {
+        return {QStringLiteral("-i"), QStringLiteral("--no-config")};
+    }
+    if (!env.contains(QStringLiteral("PS1"))) env.insert(QStringLiteral("PS1"), QStringLiteral("$ "));
+    return {QStringLiteral("-i")};
 }
 #endif
 
@@ -213,10 +241,11 @@ TerminalDockWidget::TerminalDockWidget(const QString& title, QWidget* parent) : 
     m_fallbackView->setContextMenuPolicy(Qt::CustomContextMenu);
     m_fallbackView->installEventFilter(this);
     if (m_fallbackView->viewport()) m_fallbackView->viewport()->installEventFilter(this);
+    setFocusProxy(m_fallbackView);
 
     setEnvironment({QStringLiteral("TERM=dumb"), QStringLiteral("PAGER=cat")});
+    applyShellProgramToBackend();
     reloadStyle();
-    startFallbackShell();
 
     setContextMenuPolicy(Qt::CustomContextMenu);
     connect(this, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) { showTerminalContextMenu(mapToGlobal(pos)); });
@@ -245,11 +274,17 @@ void TerminalDockWidget::startFallbackShell() {
     m_fallbackShell = new QProcess(this);
     m_fallbackShell->setProcessChannelMode(QProcess::MergedChannels);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove(QStringLiteral("PROMPT"));
+    env.remove(QStringLiteral("PS1"));
+    env.remove(QStringLiteral("RPROMPT"));
     for (const QString& pair : m_environment) {
         if (const int eq = pair.indexOf(QLatin1Char('=')); eq > 0) {
             env.insert(pair.left(eq), pair.mid(eq + 1));
         }
     }
+    const QString exe = resolveShellExecutable(m_shellProgram);
+    m_shellProgram = exe;
+    const QStringList args = fallbackShellArguments(exe, env);
     m_fallbackShell->setProcessEnvironment(env);
     if (!m_currentWorkingDir.isEmpty() && QDir(m_currentWorkingDir).exists()) {
         m_fallbackShell->setWorkingDirectory(m_currentWorkingDir);
@@ -262,9 +297,8 @@ void TerminalDockWidget::startFallbackShell() {
             appendFallbackOutput(QByteArrayLiteral("Failed to start fallback shell.\n"));
         }
     });
-    const QString exe = resolveShellExecutable(m_shellProgram);
-    m_shellProgram = exe;
-    m_fallbackShell->start(exe, {});
+    m_fallbackShell->start(exe, args);
+    (void)m_fallbackShell->waitForStarted(1000);
 }
 
 void TerminalDockWidget::appendFallbackOutput(const QByteArray& rawBytes) {
@@ -413,7 +447,7 @@ void TerminalDockWidget::clearTerminal() {
     m_inputStartPos = 0;
     ensureShellStarted();
     if (m_fallbackShell && m_fallbackShell->state() == QProcess::Running) {
-        m_fallbackShell->write("\x0c");
+        m_fallbackShell->write("\n");
         m_lastClearSentFormFeed = true;
     }
     m_fallbackView->setFocus(Qt::OtherFocusReason);
@@ -505,6 +539,7 @@ void TerminalDockWidget::ensureShellStarted() {
 #else
     if (!m_fallbackShell || m_fallbackShell->state() == QProcess::NotRunning) startFallbackShell();
     m_shellStarted = true;
+    m_shellStartTimer.restart();
     enforceMonospaceOnChildren();
 #endif
 }
@@ -592,7 +627,14 @@ bool TerminalDockWidget::eventFilter(QObject* watched, QEvent* event) {
                     cur.insertText(QStringLiteral("\n"));
                     m_inputStartPos = cur.position();
                     m_fallbackView->setTextCursor(cur);
-                    sendCommand(cmdLine);
+                    if (cmdLine.trimmed().isEmpty()) {
+                        ensureShellStarted();
+                        if (m_fallbackShell && m_fallbackShell->state() == QProcess::Running) {
+                            m_fallbackShell->write("\n");
+                        }
+                    } else {
+                        sendCommand(cmdLine);
+                    }
                     ke->accept();
                     return true;
                 }
@@ -714,6 +756,9 @@ void TerminalDockWidget::sendCommand(const QString& command) {
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
     if (m_termWidget != nullptr && m_termWidget->getShellPID() > 0) m_termWidget->sendText(payload);
 #else
+    if (m_fallbackShell && m_fallbackShell->state() == QProcess::Starting) {
+        (void)m_fallbackShell->waitForStarted(1000);
+    }
     if (m_fallbackShell && m_fallbackShell->state() == QProcess::Running) {
         m_fallbackShell->write(payload.toUtf8());
     }
