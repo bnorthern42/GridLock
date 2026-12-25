@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Added a `[treesitter]` configuration section in `config.toml` with sparse per-language `[treesitter.languages.<id>]` highlighting overrides (`c`, `cpp`, `fortran`, `lua`, `assembly`, `markdown`, `odin`, `zig`, `rust`, plus custom language IDs), `prefer_lsp_semantic`, `on_missing_grammar` (`fallback` or `plain`), `max_file_size_kb`, live buffer refresh, and staged Tree-sitter controls in **Preferences -> Editing**.
+- Added direct in-IDE config editing via **File -> Open Global Config (`config.toml`)**, **File -> Open Workspace Config**, **Command Palette**, and **Preferences -> Open Config File...**, creating commented TOML templates on demand when missing.
+- Added safe debounced TOML autoreload (`ConfigAutoReloader`) for global and workspace config files with staged validation, `global -> workspace -> CLI` precedence preservation, internal-write loop suppression, non-blocking error notices on invalid TOML, and restart-required notices for non-hot-reloadable settings.
+- Added `setAccessibleName` labels to 20 interactive controls across main-window chrome, toolbars, **Project Explorer**, **Watch Grid**, **Variables**, and **Breakpoints** docks for improved AT-SPI2 screen-reader coverage.
+
+### Changed
+- Migrated global `config.toml` cleanly to `schema_version = 1` without automatic `v0 -> v1` migration (legacy renamed keys fall back to `v1` defaults while preserving `trusted_workspaces`, `[plugins.trusted_workspace_binaries]`, unknown tables such as `[treesitter]` and `[caliper]`, and companion files like `plugins.toml`, `snippets.toml`, `themes/`, and `init.lua`).
+- Separated runtime state (`state.toml`, `gdb_history`) into `$XDG_STATE_HOME/gridlock` (`~/.local/state/gridlock`) and regenerable caches (`plugin_cache.json`, `acss/`, `terminal_themes/`, `clangd_xdg/`) into `$XDG_CACHE_HOME/gridlock` (`~/.cache/gridlock`), while isolating all directories under `<override>/{state,cache}` when `--config-dir` or test isolation is active.
+
+### Fixed
+- Fixed the `QProcess` fallback terminal (`HAVE_QTERMWIDGET6 == 0`) rendering blank by launching shells interactively with explicit prompt/no-rc arguments (`zsh`, `bash`, `fish`, `sh`), stripping pipe job-control warnings, and handling empty Enter/Clear lines.
+- Fixed docked **Caliper Report** Timeline and Flamegraph canvas height in compact bottom panels by collapsing stacked controls into a single fixed-height toolbar row.
+- Routed 7 raw `QSettings("gridlock", ...)` call sites onto `ConfigManager::debuggerSettingsPath()`, removed redundant `workstation.conf` writes, and added automatic pruning of stale prior-version `acss/*.qss` and `terminal_themes/*.colorscheme` cache files.
+
+### Testing & Reliability
+- Fixed `QSettings` leaks into `~/.config/` during `config_tests` and UI test runs, and added headless Qt tests covering `schema_version = 1` clean-break loading, XDG/`--config-dir` isolation, `[treesitter]` configuration and Preferences rollback, debounced TOML autoreload, fallback terminal prompts, docked Caliper canvas height, and chrome/dock accessible names.
+
 ## [0.18.1] - 2026-12-22
 
 ### Changed
@@ -995,7 +1013,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Vulkan CI Crash:** Completely purged lingering `QVulkanInstance` boilerplate from `src/main.cpp` that was causing `SIGABRT` compilation failures in environments lacking Vulkan headers.
 - **Test Suite Linker Errors:** Fixed a Meson dependency issue where `gridlock_lsp_tests` failed to link against the newly implemented `ConfigManager.cpp`.
 
-[Unreleased]: https://github.com/bnorthern42/GridLock/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/bnorthern42/GridLock/compare/v0.18.1...HEAD
 [0.18.0]: https://github.com/bnorthern42/GridLock/compare/v0.17.5...v0.18.0
 [0.17.5]: https://github.com/bnorthern42/GridLock/compare/v0.17.1...v0.17.5
 [0.14.0]: https://github.com/bnorthern42/GridLock/compare/v0.13.0...v0.14.0
