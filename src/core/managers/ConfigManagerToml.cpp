@@ -46,37 +46,29 @@ void ConfigManager::loadConfig() {
   if (!dir.exists()) dir.mkpath(QStringLiteral("."));
   m_globalConfigPath = dir.filePath(QStringLiteral("config.toml"));
 
-  // Non-destructive one-time migration from legacy ~/.config/gridlock/gridlock/config.toml and ~/.config/GridLock/*.conf.
+  // Non-destructive one-time migration from legacy ~/.config/gridlock/gridlock/config.toml.
   if (!QFile::exists(m_globalConfigPath) && !hasConfigDirectoryOverride()) {
     const QString legacyNested = dir.filePath(QStringLiteral("gridlock/config.toml"));
     if (QFile::exists(legacyNested)) QFile::copy(legacyNested, m_globalConfigPath);
   }
-  if (!QFile::exists(workstationSettingsPath()) && !hasConfigDirectoryOverride()) {
-    const QString genericBase = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
-    for (const QString& legacyName : {QStringLiteral("GridLock/GridLockWorkstation.conf"), QStringLiteral("GridLock/Workstation.conf")}) {
-      const QString legacyFile = QDir(genericBase).filePath(legacyName);
-      if (!QFile::exists(legacyFile)) continue;
-      QSettings oldS(legacyFile, QSettings::IniFormat);
-      QSettings newS(workstationSettingsPath(), QSettings::IniFormat);
-      for (const QString& k : oldS.allKeys()) newS.setValue(k, oldS.value(k));
-      newS.sync();
-      break;
-    }
-  }
 
-  // Seed a default `config.toml` if none exists on disk yet.
+  // Seed a default schema v1 `config.toml` if none exists on disk yet.
   if (!QFile::exists(m_globalConfigPath)) {
     QFile file(m_globalConfigPath);
     if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
       QTextStream out(&file);
-      out << "[global]\nclangd_path = \"clangd\"\ndap_adapter_path = \"lldb-dap\"\ngdb_path = \"gdb\"\nmpi_launch_args = \"--oversubscribe\"\n\n"
+      out << "schema_version = 1\n\n"
+          << "[appearance]\ncolor_scheme_mode = \"auto\"\n\n"
+          << "[lsp]\nclangd_path = \"clangd\"\n\n"
+          << "[debugger]\ndap_adapter_path = \"lldb-dap\"\ndefault_ranks = 2\ngdb_path = \"gdb\"\nmpi_launch_args = \"--oversubscribe\"\n\n"
           << "[theme.source]\nbackground = \"#1e1e1e\"\ntext = \"#f0f0f0\"\nactive_line = \"#505000\"\n\n"
           << "[theme.assembly]\nopcode = \"#00ff7f\"\nregister = \"#ff7f50\"\naddress = \"#555555\"\n\n"
-          << "[debugger]\ndefault_ranks = 2\ngdb_path = \"gdb\"\n\n"
           << "[ui]\npreferred_monitor = \"\"\nopen_unfocused = false\nshow_menubar_window_controls = false\n";
       file.close();
     }
   }
+
+  loadState();
 
   utils::SafeFileLoadOptions cfgOpts;
   cfgOpts.maxBytes = 4LL * 1024 * 1024;
@@ -98,11 +90,15 @@ void ConfigManager::loadConfig() {
   } catch (const std::exception& err) {
     qWarning() << "[ConfigManager] Corrupt config.toml; falling back to defaults:" << err.what();
     m_tomlState->config = toml::table();
+    return;
   }
 }
 
 /** @brief Atomically serializes the in-memory `m_tomlState->config` TOML table to `m_globalConfigPath`. */
 void ConfigManager::saveGlobalConfig() {
+  if (!m_tomlState->config.contains("schema_version")) {
+    m_tomlState->config.insert_or_assign("schema_version", int64_t{1});
+  }
   std::ostringstream oss;
   oss << m_tomlState->config << "\n";
   const QByteArray payload = QByteArray::fromStdString(oss.str());
@@ -169,49 +165,49 @@ QString ConfigManager::assemblyAddress() const {
   return QString::fromStdString(m_tomlState->config["theme"]["assembly"]["address"].value_or("#555555"));
 }
 
-/** @brief Returns `[global] clangd_path` from `config.toml`. */
+/** @brief Returns `[lsp] clangd_path` from `config.toml`. */
 QString ConfigManager::globalClangdPath() const {
-  return QString::fromStdString(m_tomlState->config["global"]["clangd_path"].value_or("clangd"));
+  return QString::fromStdString(m_tomlState->config["lsp"]["clangd_path"].value_or("clangd"));
 }
 
 using detail::ensureChildTable;
 
-/** @brief Sets `[global] clangd_path` in `config.toml` and flushes to disk. */
+/** @brief Sets `[lsp] clangd_path` in `config.toml` and flushes to disk. */
 void ConfigManager::setGlobalClangdPath(const QString& path) {
-  ensureChildTable(m_tomlState->config, "global").insert_or_assign("clangd_path", path.toStdString());
+  ensureChildTable(m_tomlState->config, "lsp").insert_or_assign("clangd_path", path.toStdString());
   saveGlobalConfig();
 }
 
-/** @brief Returns `[global] dap_adapter_path` from `config.toml`. */
+/** @brief Returns `[debugger] dap_adapter_path` from `config.toml`. */
 QString ConfigManager::globalDapAdapterPath() const {
-  return QString::fromStdString(m_tomlState->config["global"]["dap_adapter_path"].value_or("lldb-dap"));
+  return QString::fromStdString(m_tomlState->config["debugger"]["dap_adapter_path"].value_or("lldb-dap"));
 }
 
-/** @brief Sets `[global] dap_adapter_path` in `config.toml` and flushes to disk. */
+/** @brief Sets `[debugger] dap_adapter_path` in `config.toml` and flushes to disk. */
 void ConfigManager::setGlobalDapAdapterPath(const QString& path) {
-  ensureChildTable(m_tomlState->config, "global").insert_or_assign("dap_adapter_path", path.toStdString());
+  ensureChildTable(m_tomlState->config, "debugger").insert_or_assign("dap_adapter_path", path.toStdString());
   saveGlobalConfig();
 }
 
-/** @brief Returns `[global] gdb_path` from `config.toml`. */
+/** @brief Returns `[debugger] gdb_path` from `config.toml`. */
 QString ConfigManager::globalGdbPath() const {
-  return QString::fromStdString(m_tomlState->config["global"]["gdb_path"].value_or("gdb"));
+  return QString::fromStdString(m_tomlState->config["debugger"]["gdb_path"].value_or("gdb"));
 }
 
-/** @brief Sets `[global] gdb_path` in `config.toml` and flushes to disk. */
+/** @brief Sets `[debugger] gdb_path` in `config.toml` and flushes to disk. */
 void ConfigManager::setGlobalGdbPath(const QString& path) {
-  ensureChildTable(m_tomlState->config, "global").insert_or_assign("gdb_path", path.toStdString());
+  ensureChildTable(m_tomlState->config, "debugger").insert_or_assign("gdb_path", path.toStdString());
   saveGlobalConfig();
 }
 
-/** @brief Returns `[global] mpi_launch_args` from `config.toml`. */
+/** @brief Returns `[debugger] mpi_launch_args` from `config.toml`. */
 QString ConfigManager::globalMpiArgs() const {
-  return QString::fromStdString(m_tomlState->config["global"]["mpi_launch_args"].value_or("--oversubscribe"));
+  return QString::fromStdString(m_tomlState->config["debugger"]["mpi_launch_args"].value_or("--oversubscribe"));
 }
 
-/** @brief Sets `[global] mpi_launch_args` in `config.toml` and flushes to disk. */
+/** @brief Sets `[debugger] mpi_launch_args` in `config.toml` and flushes to disk. */
 void ConfigManager::setGlobalMpiArgs(const QString& args) {
-  ensureChildTable(m_tomlState->config, "global").insert_or_assign("mpi_launch_args", args.toStdString());
+  ensureChildTable(m_tomlState->config, "debugger").insert_or_assign("mpi_launch_args", args.toStdString());
   saveGlobalConfig();
 }
 
@@ -311,6 +307,9 @@ QStringList normalizeToolbarTokens(const QStringList& raw) {
     const QString tok = canonicalizeToolbarToken(entry);
     if (tok.isEmpty()) continue;
     if (tok == QStringLiteral("spacer") || tok == QStringLiteral("flex_spacer") || tok == QStringLiteral("separator")) {
+      if (tok == QStringLiteral("spacer") && !out.isEmpty() && out.last() == QStringLiteral("flex_spacer")) {
+        continue;
+      }
       out.append(tok);
     } else if (kKnownControls.contains(tok)) {
       if (!seenControls.contains(tok)) {
@@ -359,17 +358,19 @@ QStringList normalizeToolbarTokens(const QStringList& raw) {
 }
 }  // namespace
 
-/** @brief Reads `[ui] toolbar_layout` from `config.toml` (falling back to `QSettings` or `defaultToolbarLayout()`). */
+/** @brief Reads `[toolbar] layout` from `config.toml` (falling back to `QSettings` or `defaultToolbarLayout()`). */
 QStringList ConfigManager::toolbarLayout() const {
-  if (const auto* uiTbl = m_tomlState->config["ui"].as_table()) {
-    if (const auto* arr = (*uiTbl)["toolbar_layout"].as_array()) {
-      QStringList raw;
-      for (const auto& node : *arr) {
-        if (auto sv = node.value<std::string>()) raw.append(QString::fromStdString(*sv));
-      }
-      const QStringList norm = normalizeToolbarTokens(raw);
-      if (!norm.isEmpty()) return norm;
+  auto readArr = [](const toml::array* arr) -> QStringList {
+    if (!arr) return {};
+    QStringList raw;
+    for (const auto& node : *arr) {
+      if (auto sv = node.value<std::string>()) raw.append(QString::fromStdString(*sv));
     }
+    return normalizeToolbarTokens(raw);
+  };
+  if (const auto* tbTbl = m_tomlState->config["toolbar"].as_table()) {
+    const QStringList norm = readArr((*tbTbl)["layout"].as_array());
+    if (!norm.isEmpty()) return norm;
   }
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("ui/toolbar_layout"))) {
@@ -379,13 +380,13 @@ QStringList ConfigManager::toolbarLayout() const {
   return defaultToolbarLayout();
 }
 
-/** @brief Persists `[ui] toolbar_layout` to `config.toml` and `QSettings`, then broadcasts `toolbarLayoutChanged()`. */
+/** @brief Persists `[toolbar] layout` to `config.toml` and `QSettings`, then broadcasts `toolbarLayoutChanged()`. */
 void ConfigManager::setToolbarLayout(const QStringList& items) {
   QStringList norm = normalizeToolbarTokens(items);
   if (norm.isEmpty()) norm = defaultToolbarLayout();
   toml::array arr;
   for (const QString& tok : norm) arr.push_back(tok.toStdString());
-  ensureChildTable(m_tomlState->config, "ui").insert_or_assign("toolbar_layout", std::move(arr));
+  ensureChildTable(m_tomlState->config, "toolbar").insert_or_assign("layout", std::move(arr));
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("ui/toolbar_layout"), norm);
@@ -573,7 +574,11 @@ void ConfigManager::saveTerminalSettings(const TerminalSettings& ts) {
   table.insert_or_assign("shell_path", trimmedShell.toStdString());
   table.insert_or_assign("font_family", trimmedFont.toStdString());
   table.insert_or_assign("font_size", safeSize);
-  table.insert_or_assign("color_scheme", trimmedScheme.toStdString());
+  if (trimmedScheme.isEmpty()) {
+    table.erase("color_scheme");
+  } else {
+    table.insert_or_assign("color_scheme", trimmedScheme.toStdString());
+  }
   saveGlobalConfig();
 
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);

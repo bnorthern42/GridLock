@@ -289,7 +289,7 @@ void MainWindow::applyPreferredScreenRouting(const QString& monitorHint, bool op
 void MainWindow::setStopAtMainOnLaunch(bool enabled) {
   m_state->debug.stopAtMainOnLaunch = enabled; m_state->debug.stopAtMainExplicit = true; m_state->debug.sessionRestoredEmptyBps = false;
   if (m_state->chrome.launchOptionsStopAtMainCheck) { QSignalBlocker b(m_state->chrome.launchOptionsStopAtMainCheck); m_state->chrome.launchOptionsStopAtMainCheck->setChecked(enabled); }
-  QSettings s(QStringLiteral("gridlock"), QStringLiteral("gridlock")); s.setValue(QStringLiteral("debugger/stopOnEntry"), enabled);
+  QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("debugger/stopOnEntry"), enabled);
 }
 
 /** @brief Applies CLI `<binary_or_workspace_dir>` and `-- <program_args...>` into the active workspace and `ProjectSettings`. */

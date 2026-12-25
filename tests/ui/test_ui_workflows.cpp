@@ -690,7 +690,7 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
     auto& dm = gridlock::core::DocsetManager::instance();
     auto& cfg = gridlock::core::ConfigManager::instance();
     const QString origTheme = tm.activeThemeId(), origDocDir = dm.docsetDirectory();
-    QSettings qset(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+    QSettings qset(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     const QString origWorkspace = cfg.workspacePath();
     const QVariant origQsetTheme = qset.value(QStringLiteral("appearance/theme"));
     const QVariant origDefaultScope = qset.value(QStringLiteral("debugger/default_bp_suspend_scope"));
@@ -701,7 +701,7 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
             gridlock::core::managers::ThemeManager::instance().applyTheme(theme, true);
             gridlock::core::DocsetManager::instance().setDocsetDirectory(docDir);
             gridlock::core::ShortcutManager::instance().resetAllToDefaults(true);
-            QSettings s(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+            QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
             if (qTheme.isValid()) s.setValue(QStringLiteral("appearance/theme"), qTheme);
             if (qScope.isValid()) s.setValue(QStringLiteral("debugger/default_bp_suspend_scope"), qScope);
             else s.remove(QStringLiteral("debugger/default_bp_suspend_scope"));

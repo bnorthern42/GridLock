@@ -98,4 +98,14 @@ private slots:
      * @brief Verifies TOML round-trip and clamping for edge column shadow, shadow color, and LSP completion start chars.
      */
     void testEdgeColumnShadowAndLspMinCharsTomlRoundTrip();
+
+    /**
+     * @brief Verifies config.toml schema_version = 1 canonical round-trip and preservation of unknown tables.
+     */
+    void testSchemaV1RoundTripAndUnknownTablePreservation();
+
+    /**
+     * @brief Verifies clean-break loading of unversioned/legacy config.toml + workstation.conf, state.toml persistence, and XDG/--config-dir isolation.
+     */
+    void testCleanBreakLegacyConfigAndXdgIsolation();
 };

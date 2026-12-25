@@ -416,7 +416,7 @@ void AttachProcessDialog::persistRemoteDialogState(bool flushToQSettings) const 
   } else {
     fallbackRemoteDialogState() = st;
     if (flushToQSettings) {
-      QSettings s(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+      QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
       s.beginGroup(QStringLiteral("RemoteTarget"));
       s.setValue(QStringLiteral("target_name"), st.targetName);
       s.setValue(QStringLiteral("endpoints"), st.endpoints);

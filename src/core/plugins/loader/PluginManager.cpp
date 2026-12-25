@@ -33,7 +33,10 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QIODevice>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
+#include <QSaveFile>
 #include <QSettings>
 
 #include "../../hpc/gdb/GdbRankCoordinator.hpp"
@@ -404,30 +407,57 @@ void PluginManager::cachePluginMetadata(const QString& canonicalPath, const Load
 
 void PluginManager::flushMetadataCache() {
   if (m_dirtyMetadataCache.isEmpty()) return;
-  QSettings s(ConfigManager::workstationSettingsPath(), QSettings::IniFormat);
-  for (auto it = m_dirtyMetadataCache.cbegin(); it != m_dirtyMetadataCache.cend(); ++it) {
-    const QString k = QStringLiteral("plugin_cache/") + QString::fromLatin1(it.key().toUtf8().toHex());
-    s.setValue(k + QStringLiteral("/id"), it.value().id); s.setValue(k + QStringLiteral("/name"), it.value().name);
-    s.setValue(k + QStringLiteral("/version"), it.value().version); s.setValue(k + QStringLiteral("/description"), it.value().description);
-    s.setValue(k + QStringLiteral("/abi_major"), it.value().abiMajor); s.setValue(k + QStringLiteral("/abi_minor"), it.value().abiMinor);
+  const QString cachePath = ConfigManager::pluginCachePath();
+  QJsonObject root;
+  {
+    QFile existing(cachePath);
+    if (existing.open(QIODevice::ReadOnly)) {
+      const QJsonDocument doc = QJsonDocument::fromJson(existing.readAll());
+      if (doc.isObject()) root = doc.object();
+    }
   }
-  s.sync();
+  for (auto it = m_dirtyMetadataCache.cbegin(); it != m_dirtyMetadataCache.cend(); ++it) {
+    if (it.value().id.isEmpty()) continue;
+    QJsonObject entry;
+    entry.insert(QStringLiteral("library_path"), it.key());
+    entry.insert(QStringLiteral("name"), it.value().name);
+    entry.insert(QStringLiteral("version"), it.value().version);
+    entry.insert(QStringLiteral("description"), it.value().description);
+    entry.insert(QStringLiteral("abi_major"), static_cast<int>(it.value().abiMajor));
+    entry.insert(QStringLiteral("abi_minor"), static_cast<int>(it.value().abiMinor));
+    root.insert(it.value().id, entry);
+  }
+  QDir().mkpath(QFileInfo(cachePath).absolutePath());
+  QSaveFile sf(cachePath);
+  if (sf.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    if (sf.write(bytes) == bytes.size()) (void)sf.commit();
+  }
   m_dirtyMetadataCache.clear();
 }
 
 bool PluginManager::lookupCachedMetadata(const QString& canonicalPath, LoadedPluginInfo* outInfo) const {
   if (m_pathMetadataCache.contains(canonicalPath)) { *outInfo = m_pathMetadataCache.value(canonicalPath); return true; }
-  QSettings s(ConfigManager::workstationSettingsPath(), QSettings::IniFormat);
-  const QString k = QStringLiteral("plugin_cache/") + QString::fromLatin1(canonicalPath.toUtf8().toHex());
-  const QString cachedId = s.value(k + QStringLiteral("/id")).toString().trimmed();
-  if (cachedId.isEmpty()) return false;
-  outInfo->id = cachedId; outInfo->name = s.value(k + QStringLiteral("/name")).toString();
-  outInfo->version = s.value(k + QStringLiteral("/version")).toString();
-  outInfo->description = s.value(k + QStringLiteral("/description")).toString();
-  outInfo->libraryPath = canonicalPath;
-  outInfo->abiMajor = s.value(k + QStringLiteral("/abi_major"), 2u).toUInt();
-  outInfo->abiMinor = s.value(k + QStringLiteral("/abi_minor"), 0u).toUInt();
-  return true;
+  QFile f(ConfigManager::pluginCachePath());
+  if (!f.open(QIODevice::ReadOnly)) return false;
+  const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+  if (!doc.isObject()) return false;
+  const QJsonObject root = doc.object();
+  for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
+    if (!it.value().isObject()) continue;
+    const QJsonObject obj = it.value().toObject();
+    if (obj.value(QStringLiteral("library_path")).toString() == canonicalPath) {
+      outInfo->id = it.key();
+      outInfo->name = obj.value(QStringLiteral("name")).toString();
+      outInfo->version = obj.value(QStringLiteral("version")).toString();
+      outInfo->description = obj.value(QStringLiteral("description")).toString();
+      outInfo->libraryPath = canonicalPath;
+      outInfo->abiMajor = static_cast<uint32_t>(obj.value(QStringLiteral("abi_major")).toInt(2));
+      outInfo->abiMinor = static_cast<uint32_t>(obj.value(QStringLiteral("abi_minor")).toInt(0));
+      return true;
+    }
+  }
+  return false;
 }
 
 void PluginManager::populateProvenance(LoadedPluginInfo& info) const {

@@ -350,9 +350,9 @@ class ConfigManager {
 
   /** @brief Returns the canonical default `#MainToolbar` ordered item token list. */
   static QStringList defaultToolbarLayout();
-  /** @brief Returns the persisted `#MainToolbar` item token list from `[ui] toolbar_layout` in `config.toml` or `QSettings`. */
+  /** @brief Returns the persisted `#MainToolbar` item token list from `[toolbar] layout` in `config.toml` or `QSettings`. */
   QStringList toolbarLayout() const;
-  /** @brief Persists @p items to `[ui] toolbar_layout` in `config.toml` and `QSettings`, then notifies listeners via `toolbarLayoutChanged()`. */
+  /** @brief Persists @p items to `[toolbar] layout` in `config.toml` and `QSettings`, then notifies listeners via `toolbarLayoutChanged()`. */
   void setToolbarLayout(const QStringList& items);
   /** @brief Broadcasts the updated toolbar layout to all live `QPointer`-guarded `MainWindow` listeners. */
   void toolbarLayoutChanged();
@@ -611,6 +611,19 @@ class ConfigManager {
     if (!qEnvironmentVariable("GRIDLOCK_CONFIG_DIR").trimmed().isEmpty()) return true;
     return !qEnvironmentVariable("GRIDLOCK_TEST_CONFIG_DIR").trimmed().isEmpty();
   }
+  /** @brief Returns the active `appearance.color_scheme_mode` (`"auto"`, `"dark"`, or `"light"`). */
+  QString colorSchemeMode() const;
+  /** @brief Persists `appearance.color_scheme_mode` (`"auto"`, `"dark"`, or `"light"`) to `config.toml`. */
+  void setColorSchemeMode(const QString& mode);
+  /** @brief Returns the active `editor.input_mode` (`"default"`, `"vim"`, or `"emacs"`). */
+  QString editorInputMode() const;
+  /** @brief Persists `editor.input_mode` (`"default"`, `"vim"`, or `"emacs"`) to `config.toml`. */
+  void setEditorInputMode(const QString& mode);
+  /** @brief Alias for `whatKeyDelayMs()` reading `[editor].which_key_delay_ms`. */
+  int whichKeyDelayMs() const { return whatKeyDelayMs(); }
+  /** @brief Alias for `setWhatKeyDelayMs()` persisting `[editor].which_key_delay_ms`. */
+  void setWhichKeyDelayMs(int delayMs) { setWhatKeyDelayMs(delayMs); }
+
   /** @brief Returns the canonical GridLock configuration directory (`--config-dir` > `GRIDLOCK_CONFIG_DIR` > `GRIDLOCK_TEST_CONFIG_DIR` > `~/.config/gridlock`). */
   static QString configDirectory() {
     if (!s_configDirOverride().isEmpty()) return s_configDirOverride();
@@ -623,10 +636,16 @@ class ConfigManager {
     const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
     return (base.isEmpty() ? (QDir::homePath() + QStringLiteral("/.config")) : base) + QStringLiteral("/gridlock");
   }
+  /** @brief Returns the XDG state directory (`<override>/state` when isolated, else `$XDG_STATE_HOME/gridlock` or `~/.local/state/gridlock`). */
+  static QString stateDirectory();
+  /** @brief Returns the XDG cache directory (`<override>/cache` when isolated, else `$XDG_CACHE_HOME/gridlock` or `~/.cache/gridlock`). */
+  static QString cacheDirectory();
+  /** @brief Returns the runtime state TOML path (`<stateDirectory>/state.toml`). */
+  static QString stateFilePath();
+  /** @brief Returns the regenerable plugin metadata cache JSON path (`<cacheDirectory>/plugin_cache.json`). */
+  static QString pluginCachePath();
   /// @brief Returns mutable reference to the process-wide `--config-dir` path override.
   static QString& s_configDirOverride() { static QString p; return p; }
-  /// @brief Returns the canonical INI path for workstation preferences (`workstation.conf`).
-  static QString workstationSettingsPath() { return configDirectory() + QStringLiteral("/workstation.conf"); }
   /// @brief Returns the canonical INI path for debugger preferences (`debugger.conf`).
   static QString debuggerSettingsPath() { return configDirectory() + QStringLiteral("/debugger.conf"); }
   /// @brief Returns the active global `config.toml` file path.
@@ -634,10 +653,10 @@ class ConfigManager {
 
   /// @brief Returns deduplicated existing recent session/workspace paths (most recent first, max 10).
   QStringList recentSessions() const;
-  /// @brief Records `path` at index 0 of `recent_sessions` in `config.toml` and flushes immediately.
+  /// @brief Records `path` at index 0 of `recent_sessions` in `state.toml` and flushes immediately.
   /// @param path Session or workspace directory path to record.
   void recordRecentSession(const QString& path);
-  /// @brief Clears all persisted recent session entries from `config.toml` and INI settings.
+  /// @brief Clears all persisted recent session entries from `state.toml` and INI settings.
   void clearRecentSessions();
 
   /// @brief Returns the persistent GDB console command history file path.
@@ -646,11 +665,8 @@ class ConfigManager {
   /// @param path Custom history file path, or empty string to restore default.
   void setGdbHistoryFilePathOverride(const QString& path) { s_gdbHistoryPathOverride() = path; }
   /// @brief Resolves the active GDB history file path without constructing `ConfigManager::instance()`.
-  /// @returns Resolved filesystem path to the GDB command history file.
-  static QString resolveGdbHistoryFilePath() {
-    if (!s_gdbHistoryPathOverride().trimmed().isEmpty()) return s_gdbHistoryPathOverride().trimmed();
-    return configDirectory() + QStringLiteral("/gdb_history");
-  }
+  /// @returns Resolved filesystem path to the GDB command history file under `stateDirectory()`.
+  static QString resolveGdbHistoryFilePath();
   /// @brief Returns mutable reference to the test-only GDB history path override.
   static QString& s_gdbHistoryPathOverride() { static QString p; return p; }
 
@@ -680,6 +696,10 @@ class ConfigManager {
 
   /** @brief Flushes the in-memory global TOML table to `m_globalConfigPath`. */
   void saveGlobalConfig();
+  /** @brief Loads runtime state (`recent_sessions`, `user_gutter_width_px`, layout states) from `stateFilePath()`. */
+  void loadState();
+  /** @brief Atomically flushes runtime state to `stateFilePath()`. */
+  void saveState();
 
  private:
   ConfigManager();
@@ -690,7 +710,7 @@ class ConfigManager {
 
   void ensureDebuggerIniCacheFresh() const;
 
-  std::unique_ptr<ConfigTomlState> m_tomlState; ///< Opaque in-memory representation of global `config.toml`.
+  std::unique_ptr<ConfigTomlState> m_tomlState; ///< Opaque in-memory representation of global `config.toml` and `state.toml`.
   mutable QString m_cachedDebuggerIniPath;
   mutable qint64 m_cachedDebuggerIniMtimeMs = -2;
   mutable qint64 m_cachedDebuggerIniSize = -1;
@@ -701,6 +721,7 @@ class ConfigManager {
   mutable int m_cachedSemanticHl = -1;
   QString m_workspacePath;    ///< Active project workspace root directory.
   QString m_globalConfigPath; ///< Absolute path to the active `config.toml` file.
+  QString m_stateFilePath;    ///< Absolute path to the active `state.toml` file.
   QString m_debuggerEngine = QStringLiteral("gdb"); ///< Active local debugger backend engine identifier.
   mutable QHash<QString, QString> m_targetProgramArgs; ///< In-memory per-target CLI arguments for standalone binaries.
   std::vector<std::pair<QPointer<QObject>, std::function<void(const QStringList&)>>> m_toolbarLayoutListeners; ///< Live toolbar layout observers.

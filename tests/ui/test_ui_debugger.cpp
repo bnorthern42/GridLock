@@ -585,7 +585,7 @@ void TestMainWindowUI::testCowCheckpointsAndProcSafety() {
 }
 
 void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
-    { QSettings s(QStringLiteral("gridlock"), QStringLiteral("debugger")); s.remove(QStringLiteral("RemoteTarget")); s.sync(); }
+    { QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat); s.remove(QStringLiteral("RemoteTarget")); s.sync(); }
     auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900); mw.show(); QApplication::processEvents();
     { gridlock::ui::AttachProcessDialog dlgCancel(&mw); dlgCancel.setRemoteTargetTabActive(true);
       dlgCancel.setRemoteTargetFields(QStringLiteral("localhost:2345..2348"), QStringLiteral("/tmp/gl_remote_host/mpi_probe"), QStringLiteral("gdb-multiarch"), true);
@@ -600,7 +600,7 @@ void TestMainWindowUI::testRemoteTargetPersistenceAndExitedRankGuard() {
       QVERIFY2(dlg2.isRemoteTargetTabActive() && dlg2.isExtendedRemoteProtocol(), "Reopened AttachProcessDialog must restore accepted active tab and protocol mode");
       QVERIFY(dlg2.remoteEndpointText() == QStringLiteral("localhost:2345..2348") && dlg2.localSymbolBinaryText() == QStringLiteral("/tmp/gl_remote_host/mpi_probe") && dlg2.gdbBinaryText() == QStringLiteral("gdb-multiarch"));
       dlg2.reject(); }
-    { QSettings s(QStringLiteral("gridlock"), QStringLiteral("debugger")); s.remove(QStringLiteral("RemoteTarget")); s.sync(); }
+    { QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat); s.remove(QStringLiteral("RemoteTarget")); s.sync(); }
     auto* editorTabs = mw.editorTabManager(); auto* rackView = mw.serverRackView();
     auto* rackDock = mw.findChild<QDockWidget*>(QStringLiteral("ServerRackDock"));
     auto* gdbConsole = mw.gdbConsoleWidget();

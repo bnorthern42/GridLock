@@ -256,10 +256,13 @@ void TestMainWindowUI::testProjectExplorerFileCrudAndBuildRegistration() {
     flushOut(); QApplication::processEvents(); QCOMPARE(outSb->value(), outSb->maximum());
     {
         QTemporaryDir xdgDir, wsA, wsB; QVERIFY(xdgDir.isValid() && wsA.isValid() && wsB.isValid());
-        struct XdgGuard { QByteArray x = qgetenv("XDG_CONFIG_HOME"), t = qgetenv("GRIDLOCK_TEST_CONFIG_DIR"); gridlock::core::ConfigManager* c; bool tm = QStandardPaths::isTestModeEnabled();
-            ~XdgGuard() { QStandardPaths::setTestModeEnabled(tm); if (x.isEmpty()) qunsetenv("XDG_CONFIG_HOME"); else qputenv("XDG_CONFIG_HOME", x); if (t.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR"); else qputenv("GRIDLOCK_TEST_CONFIG_DIR", t); c->loadConfig(); }
-        } xdgGuard{qgetenv("XDG_CONFIG_HOME"), qgetenv("GRIDLOCK_TEST_CONFIG_DIR"), &cfg, QStandardPaths::isTestModeEnabled()};
-        QStandardPaths::setTestModeEnabled(false); qunsetenv("GRIDLOCK_TEST_CONFIG_DIR"); qputenv("XDG_CONFIG_HOME", xdgDir.path().toUtf8());
+        struct XdgGuard { QByteArray x = qgetenv("XDG_CONFIG_HOME"), xs = qgetenv("XDG_STATE_HOME"), xc = qgetenv("XDG_CACHE_HOME"), t = qgetenv("GRIDLOCK_TEST_CONFIG_DIR"); gridlock::core::ConfigManager* c; bool tm = QStandardPaths::isTestModeEnabled();
+            ~XdgGuard() { QStandardPaths::setTestModeEnabled(tm); if (x.isEmpty()) qunsetenv("XDG_CONFIG_HOME"); else qputenv("XDG_CONFIG_HOME", x); if (xs.isEmpty()) qunsetenv("XDG_STATE_HOME"); else qputenv("XDG_STATE_HOME", xs); if (xc.isEmpty()) qunsetenv("XDG_CACHE_HOME"); else qputenv("XDG_CACHE_HOME", xc); if (t.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR"); else qputenv("GRIDLOCK_TEST_CONFIG_DIR", t); c->loadConfig(); }
+        } xdgGuard{qgetenv("XDG_CONFIG_HOME"), qgetenv("XDG_STATE_HOME"), qgetenv("XDG_CACHE_HOME"), qgetenv("GRIDLOCK_TEST_CONFIG_DIR"), &cfg, QStandardPaths::isTestModeEnabled()};
+        QStandardPaths::setTestModeEnabled(false); qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        qputenv("XDG_CONFIG_HOME", xdgDir.path().toUtf8());
+        qputenv("XDG_STATE_HOME", QDir(xdgDir.path()).filePath(QStringLiteral("state_home")).toUtf8());
+        qputenv("XDG_CACHE_HOME", QDir(xdgDir.path()).filePath(QStringLiteral("cache_home")).toUtf8());
         cfg.loadConfig(); cfg.setThemeName(QStringLiteral("gridlock_slate"));
         const QString expectedToml = QDir(xdgDir.path()).filePath(QStringLiteral("gridlock/config.toml"));
         QCOMPARE(QFileInfo(cfg.configFilePath()).absoluteFilePath(), QFileInfo(expectedToml).absoluteFilePath());

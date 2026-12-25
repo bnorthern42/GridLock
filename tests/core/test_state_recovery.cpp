@@ -116,7 +116,8 @@ private slots:
 
         // 4. Valid sibling keys survive while wrong-type / negative numeric values fall back to safe defaults.
         writeConfig(QByteArrayLiteral(
-            "[global]\n"
+            "schema_version = 1\n"
+            "[lsp]\n"
             "clangd_path = \"/opt/llvm/bin/clangd\"\n"
             "[debugger]\n"
             "default_ranks = -7\n"

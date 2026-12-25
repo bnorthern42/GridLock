@@ -82,6 +82,9 @@ public:
      */
     virtual QString colorScheme() const;
 
+    /** @brief Prunes stale hashed colorscheme files for @p themeId inside @p schemeDir, keeping @p keepFileName. */
+    static void pruneStaleColorSchemes(const QString& schemeDir, const QString& themeId, const QString& keepFileName);
+
     /**
      * @brief Sets an explicit terminal color scheme override (pass empty or `"auto"` to follow `ThemeManager`).
      */

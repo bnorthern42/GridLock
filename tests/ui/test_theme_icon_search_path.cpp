@@ -96,7 +96,8 @@ class ThemeIconSearchPathTests : public QObject {
     });
 
     qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
-    const QString expectedMaterialDir = cfgTmp.path() + QStringLiteral("/acss/qt_material");
+    const QString expectedMaterialDir =
+        gridlock::core::ConfigManager::cacheDirectory() + QStringLiteral("/acss/qt_material");
     auto& tm = ThemeManager::instance();
 
     // 1. Cold initialize(): no prior disk cache, no prior "icon" search path.
@@ -122,7 +123,7 @@ class ThemeIconSearchPathTests : public QObject {
     // 2. Warm initialize(): clear in-memory QSS cache, qApp stylesheet, and "icon" search path
     //    to simulate a fresh process startup loading the precompiled .qss from disk cache.
     const QString qssCachePath =
-        cfgTmp.path() + QStringLiteral("/acss/") + tm.activeThemeId() + QLatin1Char('-') +
+        gridlock::core::ConfigManager::cacheDirectory() + QStringLiteral("/acss/") + tm.activeThemeId() + QLatin1Char('-') +
         gridlock::core::Version::string() + QStringLiteral(".qss");
     QVERIFY(QFileInfo::exists(qssCachePath));
     const QDateTime pastTime = QDateTime::currentDateTimeUtc().addSecs(-60);
@@ -210,8 +211,14 @@ class ThemeIconSearchPathTests : public QObject {
     });
     qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
 
-    const QString acssDir = gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss");
+    const QString acssDir = gridlock::core::ConfigManager::cacheDirectory() + QStringLiteral("/acss");
     QVERIFY(QDir().mkpath(acssDir + QStringLiteral("/qt_material/dark_teal")));
+    const QString staleOldVerFile = acssDir + QStringLiteral("/gridlock_slate-0.8.7.qss");
+    {
+      QFile oldF(staleOldVerFile);
+      QVERIFY(oldF.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      oldF.write("/* old version cache */\n");
+    }
     const QString qssCacheFile =
         acssDir + QStringLiteral("/nord-%1.qss").arg(gridlock::core::Version::string());
     const QByteArray stalePayload =
@@ -225,6 +232,11 @@ class ThemeIconSearchPathTests : public QObject {
     auto& tm = ThemeManager::instance();
     tm.clearInMemoryStyleCache();
     tm.applyTheme(QStringLiteral("nord"), false);
+
+    QVERIFY2(!QFileInfo::exists(staleOldVerFile),
+             "ThemeManager must prune stale prior-version .qss cache files");
+    QVERIFY2(!QDir(cfgDir.filePath(QStringLiteral("acss"))).exists(),
+             "acss cache must live under cacheDirectory(), not configDirectory()");
 
     QFile updated(qssCacheFile);
     QVERIFY(updated.open(QIODevice::ReadOnly));

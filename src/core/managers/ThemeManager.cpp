@@ -90,6 +90,17 @@ bool isArrowResourceSvg(const QString& fileName) {
            fileName == QLatin1String("leftarrow2.svg") || fileName == QLatin1String("rightarrow2.svg");
 }
 
+void pruneStaleQssFiles(const QString& acssDir) {
+    const QString activeSuffix = QStringLiteral("-%1.qss").arg(gridlock::core::Version::string());
+    QDir dir(acssDir);
+    if (!dir.exists()) return;
+    for (const QFileInfo& fi : dir.entryInfoList(QStringList{QStringLiteral("*.qss")}, QDir::Files)) {
+        if (!fi.fileName().endsWith(activeSuffix)) {
+            QFile::remove(fi.absoluteFilePath());
+        }
+    }
+}
+
 QByteArray recolorAcssSvgBytes(const QByteArray& rawSvg,
                                const QString& primaryHex,
                                const QString& secondaryHex,
@@ -413,7 +424,7 @@ void ThemeManager::initialize() {
 
 void ThemeManager::ensureIconSearchPath() {
     const QString acssMaterialDir =
-        gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss/qt_material");
+        gridlock::core::ConfigManager::cacheDirectory() + QStringLiteral("/acss/qt_material");
     const bool pathMatches = (QDir::searchPaths(QStringLiteral("icon")) == QStringList{acssMaterialDir});
     const bool svgsPresent =
         QFileInfo::exists(acssMaterialDir + QStringLiteral("/primary/sizegrip.svg")) &&
@@ -434,7 +445,7 @@ void ThemeManager::ensureIconSearchPath() {
 }
 
 QString ThemeManager::cachedQssFilePath(const QString& themeId) const {
-    const QString acssDir = gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss");
+    const QString acssDir = gridlock::core::ConfigManager::cacheDirectory() + QStringLiteral("/acss");
     QString safeId = themeId.trimmed();
     safeId.remove(QRegularExpression(QStringLiteral("[^A-Za-z0-9_-]")));
     if (safeId.isEmpty()) safeId = QStringLiteral("gridlock_slate");
@@ -469,7 +480,7 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
     const QString uiFontFamily = activeUiFont.family().trimmed();
     const QString uiStack = uiFontCssStack();
     const QString codeStack = codeFontCssStack();
-    const QString acssDir = gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss");
+    const QString acssDir = gridlock::core::ConfigManager::cacheDirectory() + QStringLiteral("/acss");
 
     const QString acssTheme = m_darkMode ? QStringLiteral("dark_teal") : QStringLiteral("light_blue");
     const QString acssMaterialDir = acssDir + QStringLiteral("/qt_material");
@@ -556,6 +567,7 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
             }
         }
     }
+    pruneStaleQssFiles(acssDir);
 
     // Retint QtAdvancedStylesheet SVGs (primary/disabled/accent) to match the active theme
     // and register Qt's "icon:" resource search path before applying QSS.
@@ -630,36 +642,28 @@ void ThemeManager::setTheme(const QString& themeName, ThemePolarity polarity, Th
 void ThemeManager::savePersistedTheme() const {
     if (m_activeThemeId.trimmed().isEmpty()) return;
     const QString id = m_activeThemeId.trimmed();
-    QSettings ws(gridlock::core::ConfigManager::workstationSettingsPath(), QSettings::IniFormat);
-    ws.setValue(QStringLiteral("appearance/theme_id"), id);
-    ws.setValue(QStringLiteral("appearance/theme"), id);
-    ws.setValue(QStringLiteral("appearance/dark_mode"), m_darkMode);
-
     QSettings ds(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     ds.setValue(QStringLiteral("appearance/theme_id"), id);
     ds.setValue(QStringLiteral("appearance/theme"), id);
     ds.setValue(QStringLiteral("appearance/dark_mode"), m_darkMode);
 
-    gridlock::core::ConfigManager::instance().setThemeName(id);
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.setColorSchemeMode(m_darkMode ? QStringLiteral("dark") : QStringLiteral("light"));
+    cfg.setThemeName(id);
 }
 
 QString ThemeManager::loadPersistedTheme() {
     QString themeId = gridlock::core::ConfigManager::instance().themeName();
     if (themeId.trimmed().isEmpty()) {
-        QSettings ws(gridlock::core::ConfigManager::workstationSettingsPath(), QSettings::IniFormat);
-        QString sVal = ws.value(QStringLiteral("appearance/theme_id")).toString();
-        if (!sVal.trimmed().isEmpty()) {
-            themeId = sVal;
-        } else {
-            QSettings ds(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-            sVal = ds.value(QStringLiteral("appearance/theme_id"),
-                            ds.value(QStringLiteral("appearance/theme"), QStringLiteral("gridlock_slate"))).toString();
-            if (!sVal.trimmed().isEmpty()) themeId = sVal;
-        }
+        QSettings ds(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+        QString sVal = ds.value(QStringLiteral("appearance/theme_id"),
+                                ds.value(QStringLiteral("appearance/theme"), QStringLiteral("gridlock_slate")))
+                           .toString();
+        if (!sVal.trimmed().isEmpty()) themeId = sVal;
     }
     if (!themeId.trimmed().isEmpty()) {
         const QString acssMaterialDir =
-            gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/acss/qt_material");
+            gridlock::core::ConfigManager::cacheDirectory() + QStringLiteral("/acss/qt_material");
         if (m_activeThemeId != themeId.trimmed() || m_currentStyleSheet.isEmpty() ||
             QDir::searchPaths(QStringLiteral("icon")) != QStringList{acssMaterialDir}) {
             applyTheme(themeId, false);

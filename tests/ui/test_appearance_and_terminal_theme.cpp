@@ -192,7 +192,7 @@ void AppearanceAndTerminalThemeTests::testComboAndSpinBoxArrowsHaveNoHardcodedGr
 
   auto readSvg = [&](const QString& relPath) -> QString {
     const QString fullPath =
-        ConfigManager::configDirectory() + QStringLiteral("/acss/qt_material/") + relPath;
+        ConfigManager::cacheDirectory() + QStringLiteral("/acss/qt_material/") + relPath;
     QFile f(fullPath);
     if (!f.open(QIODevice::ReadOnly)) return QString();
     return QString::fromUtf8(f.readAll());

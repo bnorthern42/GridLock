@@ -47,16 +47,20 @@ QString ConfigManager::themeName() const {
   if (!m_workspacePath.isEmpty()) {
     try {
       auto tbl = toml::parse_file(QDir(m_workspacePath).filePath(QStringLiteral(".gridlock/workspace.toml")).toStdString());
-      if (auto* app = tbl["appearance"].as_table()) if (auto val = app->get("theme_id"); val && val->is_string()) return QString::fromStdString(val->as_string()->get());
+      if (auto* app = tbl["appearance"].as_table()) {
+        if (auto val = app->get("theme"); val && val->is_string()) return QString::fromStdString(val->as_string()->get());
+        if (auto val = app->get("theme_id"); val && val->is_string()) return QString::fromStdString(val->as_string()->get());
+      }
       if (auto* thm = tbl["theme"].as_table()) if (auto val = thm->get("name"); val && val->is_string()) return QString::fromStdString(val->as_string()->get());
     } catch (...) {}
   }
-  QSettings ws(workstationSettingsPath(), QSettings::IniFormat);
-  QString t = ws.value(QStringLiteral("appearance/theme_id"), ws.value(QStringLiteral("appearance/theme"))).toString().trimmed();
-  if (t.isEmpty()) {
-    QSettings ds(debuggerSettingsPath(), QSettings::IniFormat);
-    t = ds.value(QStringLiteral("appearance/theme_id"), ds.value(QStringLiteral("appearance/theme"), QStringLiteral("gridlock_slate"))).toString().trimmed();
+  if (const auto* app = m_tomlState->config["appearance"].as_table()) {
+    if (auto sv = (*app)["theme"].value<std::string>(); sv && !sv->empty()) {
+      return QString::fromStdString(*sv).trimmed();
+    }
   }
+  QSettings ds(debuggerSettingsPath(), QSettings::IniFormat);
+  const QString t = ds.value(QStringLiteral("appearance/theme_id"), ds.value(QStringLiteral("appearance/theme"))).toString().trimmed();
   return t.isEmpty() ? QStringLiteral("gridlock_slate") : t;
 }
 
@@ -72,10 +76,33 @@ void ConfigManager::setThemeName(const QString& name) {
       (void)writeTomlAtomically(wf, tbl);
     }
   }
-  for (const QString& iniPath : {workstationSettingsPath(), debuggerSettingsPath()}) {
-    QSettings s(iniPath, QSettings::IniFormat);
-    s.setValue(QStringLiteral("appearance/theme_id"), id); s.setValue(QStringLiteral("appearance/theme"), id); s.sync();
+  auto& app = detail::ensureChildTable(m_tomlState->config, "appearance");
+  app.insert_or_assign("theme", id.toStdString());
+  saveGlobalConfig();
+  QSettings ds(debuggerSettingsPath(), QSettings::IniFormat);
+  ds.setValue(QStringLiteral("appearance/theme_id"), id);
+  ds.setValue(QStringLiteral("appearance/theme"), id);
+  ds.sync();
+}
+
+QString ConfigManager::colorSchemeMode() const {
+  if (const auto* app = m_tomlState->config["appearance"].as_table()) {
+    if (auto sv = (*app)["color_scheme_mode"].value<std::string>()) {
+      const QString norm = QString::fromStdString(*sv).trimmed().toLower();
+      if (norm == QLatin1String("dark") || norm == QLatin1String("light") || norm == QLatin1String("auto")) {
+        return norm;
+      }
+    }
   }
+  return QStringLiteral("auto");
+}
+
+void ConfigManager::setColorSchemeMode(const QString& mode) {
+  const QString low = mode.trimmed().toLower();
+  const QString norm = (low == QLatin1String("dark") || low == QLatin1String("light")) ? low : QStringLiteral("auto");
+  auto& app = detail::ensureChildTable(m_tomlState->config, "appearance");
+  app.insert_or_assign("color_scheme_mode", norm.toStdString());
+  saveGlobalConfig();
 }
 
 QString ConfigManager::debuggerEngine() const {
@@ -218,15 +245,13 @@ QStringList ConfigManager::recentSessions() const {
     const QString norm = normalizeRecentPath(raw);
     if (!norm.isEmpty() && QFileInfo::exists(norm) && !out.contains(norm) && out.size() < 10) out.append(norm);
   };
-  if (auto* sess = m_tomlState->config["session"].as_table()) {
-    if (auto* arr = sess->get_as<toml::array>("recent_sessions")) {
-      for (const auto& elem : *arr) if (elem.is_string()) push(QString::fromStdString(elem.as_string()->get()));
-    }
+  if (const auto* arr = m_tomlState->state["recent_sessions"].as_array()) {
+    for (const auto& elem : *arr) if (elem.is_string()) push(QString::fromStdString(elem.as_string()->get()));
   }
-  QSettings ws(workstationSettingsPath(), QSettings::IniFormat);
-  for (const QString& p : ws.value(QStringLiteral("session/recent_sessions")).toStringList()) push(p);
-  QSettings ds(debuggerSettingsPath(), QSettings::IniFormat);
-  for (const QString& p : ds.value(QStringLiteral("recentSessions")).toStringList()) push(p);
+  if (out.isEmpty()) {
+    QSettings ds(debuggerSettingsPath(), QSettings::IniFormat);
+    for (const QString& p : ds.value(QStringLiteral("recentSessions")).toStringList()) push(p);
+  }
   return out;
 }
 
@@ -237,19 +262,16 @@ void ConfigManager::recordRecentSession(const QString& path) {
   entries.removeAll(norm);
   entries.prepend(norm);
   while (entries.size() > 10) entries.removeLast();
-  toml::table sessTbl; if (auto* ex = m_tomlState->config["session"].as_table()) sessTbl = *ex;
-  toml::array arr; for (const QString& e : entries) arr.push_back(e.toStdString());
-  sessTbl.insert_or_assign("recent_sessions", arr); m_tomlState->config.insert_or_assign("session", sessTbl);
-  saveGlobalConfig();
-  QSettings ws(workstationSettingsPath(), QSettings::IniFormat); ws.setValue(QStringLiteral("session/recent_sessions"), entries); ws.sync();
+  toml::array arr;
+  for (const QString& e : entries) arr.push_back(e.toStdString());
+  m_tomlState->state.insert_or_assign("recent_sessions", std::move(arr));
+  saveState();
   QSettings ds(debuggerSettingsPath(), QSettings::IniFormat); ds.setValue(QStringLiteral("recentSessions"), entries); ds.sync();
 }
 
 void ConfigManager::clearRecentSessions() {
-  toml::table sessTbl; if (auto* ex = m_tomlState->config["session"].as_table()) sessTbl = *ex;
-  sessTbl.insert_or_assign("recent_sessions", toml::array{}); m_tomlState->config.insert_or_assign("session", sessTbl);
-  saveGlobalConfig();
-  QSettings ws(workstationSettingsPath(), QSettings::IniFormat); ws.remove(QStringLiteral("session/recent_sessions")); ws.sync();
+  m_tomlState->state.insert_or_assign("recent_sessions", toml::array{});
+  saveState();
   QSettings ds(debuggerSettingsPath(), QSettings::IniFormat); ds.remove(QStringLiteral("recentSessions")); ds.sync();
 }
 
@@ -285,15 +307,21 @@ void ConfigManager::setFormatOnSaveEnabled(bool enabled) {
 }
 
 bool ConfigManager::showGitBlameGutter() const {
-  return readEditorBoolPref(m_tomlState->config, debuggerSettingsPath(),
-                            QStringLiteral("editor/show_git_blame_gutter"), "show_git_blame_gutter", false);
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor/show_git_blame_gutter"))) {
+    return s.value(QStringLiteral("editor/show_git_blame_gutter"), false).toBool();
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* gut = (*ed)["gutter"].as_table(); gut && gut->get("show_git_blame") && gut->get("show_git_blame")->is_boolean()) {
+      return gut->get("show_git_blame")->as_boolean()->get();
+    }
+  }
+  return false;
 }
 
 void ConfigManager::setShowGitBlameGutter(bool enabled) {
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("show_git_blame_gutter", enabled);
-  m_tomlState->config.insert_or_assign("editor", edTbl);
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  detail::ensureChildTable(ed, "gutter").insert_or_assign("show_git_blame", enabled);
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("editor/show_git_blame_gutter"), enabled);
@@ -339,7 +367,7 @@ int ConfigManager::whatKeyDelayMs() const {
     return std::clamp(s.value(QStringLiteral("editor/what_key_delay_ms"), 350).toInt(), 50, 3000);
   }
   if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("what_key_delay_ms"); v && v->is_integer()) {
+    if (const auto* v = ed->get("which_key_delay_ms"); v && v->is_integer()) {
       return std::clamp(static_cast<int>(v->as_integer()->get()), 50, 3000);
     }
   }
@@ -348,10 +376,8 @@ int ConfigManager::whatKeyDelayMs() const {
 
 void ConfigManager::setWhatKeyDelayMs(int delayMs) {
   const int clamped = std::clamp(delayMs, 50, 3000);
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("what_key_delay_ms", static_cast<int64_t>(clamped));
-  m_tomlState->config.insert_or_assign("editor", edTbl);
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  ed.insert_or_assign("which_key_delay_ms", static_cast<int64_t>(clamped));
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("editor/what_key_delay_ms"), clamped);
@@ -360,15 +386,21 @@ void ConfigManager::setWhatKeyDelayMs(int delayMs) {
 }
 
 bool ConfigManager::showCompletionPreviewDrawer() const {
-  return readEditorBoolPref(m_tomlState->config, debuggerSettingsPath(),
-                            QStringLiteral("editor/completion_preview_drawer"), "completion_preview_drawer", true);
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor/completion_preview_drawer"))) {
+    return s.value(QStringLiteral("editor/completion_preview_drawer"), true).toBool();
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* comp = (*ed)["completion"].as_table(); comp && comp->get("preview_drawer") && comp->get("preview_drawer")->is_boolean()) {
+      return comp->get("preview_drawer")->as_boolean()->get();
+    }
+  }
+  return true;
 }
 
 void ConfigManager::setShowCompletionPreviewDrawer(bool enabled) {
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("completion_preview_drawer", enabled);
-  m_tomlState->config.insert_or_assign("editor", edTbl);
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  detail::ensureChildTable(ed, "completion").insert_or_assign("preview_drawer", enabled);
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("editor/completion_preview_drawer"), enabled);
@@ -391,8 +423,8 @@ ConfigManager::CompletionPreviewMode ConfigManager::completionPreviewMode() cons
                              QStringLiteral("always")).toString());
   }
   if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("completion_preview_mode"); v && v->is_string()) {
-      return parseMode(QString::fromStdString(v->as_string()->get()));
+    if (const auto* comp = (*ed)["completion"].as_table(); comp && comp->get("preview_mode") && comp->get("preview_mode")->is_string()) {
+      return parseMode(QString::fromStdString(comp->get("preview_mode")->as_string()->get()));
     }
   }
   return CompletionPreviewMode::Always;
@@ -401,10 +433,8 @@ ConfigManager::CompletionPreviewMode ConfigManager::completionPreviewMode() cons
 void ConfigManager::setCompletionPreviewMode(CompletionPreviewMode mode) {
   const char* keyVal =
       (mode == CompletionPreviewMode::HoverOnly) ? "hover_only" : "always";
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("completion_preview_mode", std::string(keyVal));
-  m_tomlState->config.insert_or_assign("editor", edTbl);
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  detail::ensureChildTable(ed, "completion").insert_or_assign("preview_mode", std::string(keyVal));
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("editor/completion_preview_mode"), QString::fromLatin1(keyVal));
@@ -433,8 +463,8 @@ int ConfigManager::lspCompletionMinChars() const {
     return std::clamp(s.value(QStringLiteral("editor/lsp_completion_min_chars"), 3).toInt(), 1, 10);
   }
   if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("lsp_completion_min_chars"); v && v->is_integer()) {
-      return std::clamp(static_cast<int>(v->as_integer()->get()), 1, 10);
+    if (const auto* comp = (*ed)["completion"].as_table(); comp && comp->get("min_chars") && comp->get("min_chars")->is_integer()) {
+      return std::clamp(static_cast<int>(comp->get("min_chars")->as_integer()->get()), 1, 10);
     }
   }
   return 3;
@@ -442,10 +472,8 @@ int ConfigManager::lspCompletionMinChars() const {
 
 void ConfigManager::setLspCompletionMinChars(int minChars) {
   const int clamped = std::clamp(minChars, 1, 10);
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("lsp_completion_min_chars", static_cast<int64_t>(clamped));
-  m_tomlState->config.insert_or_assign("editor", edTbl);
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  detail::ensureChildTable(ed, "completion").insert_or_assign("min_chars", static_cast<int64_t>(clamped));
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("editor/lsp_completion_min_chars"), clamped);
@@ -454,15 +482,21 @@ void ConfigManager::setLspCompletionMinChars(int minChars) {
 }
 
 bool ConfigManager::showEdgeColumn() const {
-  return readEditorBoolPref(m_tomlState->config, debuggerSettingsPath(),
-                            QStringLiteral("editing/show_edge_column"), "show_edge_column", true);
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editing/show_edge_column"))) {
+    return s.value(QStringLiteral("editing/show_edge_column"), true).toBool();
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* g = (*ed)["guides"].as_table(); g && g->get("show_edge_column") && g->get("show_edge_column")->is_boolean()) {
+      return g->get("show_edge_column")->as_boolean()->get();
+    }
+  }
+  return true;
 }
 
 void ConfigManager::setShowEdgeColumn(bool enabled) {
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("show_edge_column", enabled);
-  m_tomlState->config.insert_or_assign("editor", edTbl);
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  detail::ensureChildTable(ed, "guides").insert_or_assign("show_edge_column", enabled);
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("editing/show_edge_column"), enabled);
@@ -476,8 +510,8 @@ int ConfigManager::edgeColumn() const {
     return std::clamp(s.value(QStringLiteral("editing/edge_column"), 80).toInt(), 1, 300);
   }
   if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("edge_column"); v && v->is_integer()) {
-      return std::clamp(static_cast<int>(v->as_integer()->get()), 1, 300);
+    if (const auto* g = (*ed)["guides"].as_table(); g && g->get("edge_column") && g->get("edge_column")->is_integer()) {
+      return std::clamp(static_cast<int>(g->get("edge_column")->as_integer()->get()), 1, 300);
     }
   }
   return 80;
@@ -485,10 +519,8 @@ int ConfigManager::edgeColumn() const {
 
 void ConfigManager::setEdgeColumn(int column) {
   const int clamped = std::clamp(column, 1, 300);
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("edge_column", static_cast<int64_t>(clamped));
-  m_tomlState->config.insert_or_assign("editor", edTbl);
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  detail::ensureChildTable(ed, "guides").insert_or_assign("edge_column", static_cast<int64_t>(clamped));
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("editing/edge_column"), clamped);
@@ -512,11 +544,10 @@ QString ConfigManager::edgeColumnLineColor() const {
     return normalizeColor(s.value(QStringLiteral("editing/edge_column_shadow_color")).toString());
   }
   if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("edge_column_line_color"); v && v->is_string()) {
-      return normalizeColor(QString::fromStdString(v->as_string()->get()));
-    }
-    if (const auto* v = ed->get("edge_column_shadow_color"); v && v->is_string()) {
-      return normalizeColor(QString::fromStdString(v->as_string()->get()));
+    if (const auto* g = (*ed)["guides"].as_table()) {
+      if (const auto* v = g->get("edge_column_shadow_color"); v && v->is_string()) {
+        return normalizeColor(QString::fromStdString(v->as_string()->get()));
+      }
     }
   }
   return QString();
@@ -531,12 +562,13 @@ void ConfigManager::setEdgeColumnLineColor(const QString& colorHex) {
       clean = c.name(c.alpha() < 255 ? QColor::HexArgb : QColor::HexRgb).toLower();
     }
   }
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("edge_column_line_color", clean.toStdString());
-  edTbl.erase("edge_column_shadow_color");
-  edTbl.erase("show_edge_column_shadow");
-  m_tomlState->config.insert_or_assign("editor", edTbl);
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  auto& g = detail::ensureChildTable(ed, "guides");
+  if (clean.isEmpty()) {
+    g.erase("edge_column_shadow_color");
+  } else {
+    g.insert_or_assign("edge_column_shadow_color", clean.toStdString());
+  }
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("editing/edge_column_line_color"), clean);

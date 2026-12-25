@@ -13,7 +13,11 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QScopeGuard>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTextStream>
 #include <iostream>
@@ -351,5 +355,267 @@ void TestConfig::testTerminalLogLevelPersistenceAndRuntimeSync() {
         QCOMPARE(logLevelToString(currentLogLevel()), lvl);
         cfg.loadConfig();
         QCOMPARE(cfg.terminalLogLevel(), lvl);
+    }
+}
+
+void TestConfig::testSchemaV1RoundTripAndUnknownTablePreservation() {
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const bool hadPrevCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    auto restore = qScopeGuard([hadPrevCfg, prevCfg]() {
+        if (hadPrevCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg); else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        gridlock::core::ConfigManager::instance().loadConfig();
+    });
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.loadConfig();
+
+    // Fresh config.toml must start at schema_version = 1.
+    const auto seeded = toml::parse_file(cfg.configFilePath().toStdString());
+    QCOMPARE(seeded["schema_version"].value_or(0), 1);
+
+    // Inject unknown [treesitter] and [caliper] tables to verify preservation across rewrites.
+    {
+        QFile f(cfg.configFilePath());
+        QVERIFY(f.open(QIODevice::Append | QIODevice::Text));
+        f.write("\n[treesitter]\nenabled = true\nmax_file_bytes = 262144\n\n[caliper]\ndefault_view = \"flamegraph\"\n");
+    }
+    cfg.loadConfig();
+
+    cfg.setThemeName(QStringLiteral("nord_dark"));
+    cfg.setColorSchemeMode(QStringLiteral("dark"));
+    cfg.setEditorInputMode(QStringLiteral("emacs"));
+    cfg.setWhichKeyDelayMs(420);
+    cfg.setRainbowBracketsEnabled(false);
+    cfg.setInlayHintsEnabled(true);
+    cfg.setHideInlayHintsInZenMode(false);
+    cfg.setInlayHintBlockEnd(false);
+    cfg.setInlayHintDefaultArguments(true);
+    cfg.setInlayHintTypeNameLimit(18);
+    cfg.setRelativeLineNumbersEnabled(true);
+    cfg.setShowGitBlameGutter(true);
+    cfg.setGutterWidthBoundsPx(52, 92);
+    cfg.setToolbarLayout({QStringLiteral("run"), QStringLiteral("flex_spacer"),
+                          QStringLiteral("spacer"), QStringLiteral("stop")});
+    gridlock::core::TerminalSettings ts;
+    ts.shellPath = QStringLiteral("/usr/bin/zsh");
+    ts.fontFamily = QStringLiteral("JetBrains Mono");
+    ts.fontSize = 11;
+    ts.colorSchemeOverride = QStringLiteral("auto");
+    cfg.saveTerminalSettings(ts);
+
+    // Reload from disk and verify canonical v1 structure and unknown table preservation.
+    cfg.loadConfig();
+    QCOMPARE(cfg.themeName(), QStringLiteral("nord_dark"));
+    QCOMPARE(cfg.colorSchemeMode(), QStringLiteral("dark"));
+    QCOMPARE(cfg.editorInputMode(), QStringLiteral("emacs"));
+    QVERIFY(!cfg.vimModeEnabled());
+    QVERIFY(cfg.emacsModeEnabled());
+    QCOMPARE(cfg.whichKeyDelayMs(), 420);
+    QCOMPARE(cfg.whatKeyDelayMs(), 420);
+    QVERIFY(!cfg.rainbowBracketsEnabled());
+    QVERIFY(cfg.inlayHintsEnabled());
+    QVERIFY(!cfg.hideInlayHintsInZenMode());
+    QVERIFY(!cfg.inlayHintBlockEnd());
+    QVERIFY(cfg.inlayHintDefaultArguments());
+    QCOMPARE(cfg.inlayHintTypeNameLimit(), 18);
+    QVERIFY(cfg.relativeLineNumbersEnabled());
+    QVERIFY(cfg.showGitBlameGutter());
+    QCOMPARE(cfg.gutterMinWidthPx(), 52);
+    QCOMPARE(cfg.gutterMaxWidthPx(), 92);
+    QCOMPARE(cfg.toolbarLayout(), (QStringList{QStringLiteral("run"), QStringLiteral("flex_spacer"), QStringLiteral("stop")}));
+
+    const auto parsed = toml::parse_file(cfg.configFilePath().toStdString());
+    QCOMPARE(parsed["schema_version"].value_or(0), 1);
+    QCOMPARE(QString::fromStdString(parsed["appearance"]["theme"].value_or(std::string{})), QStringLiteral("nord_dark"));
+    QCOMPARE(QString::fromStdString(parsed["appearance"]["color_scheme_mode"].value_or(std::string{})), QStringLiteral("dark"));
+    QCOMPARE(QString::fromStdString(parsed["editor"]["input_mode"].value_or(std::string{})), QStringLiteral("emacs"));
+    QCOMPARE(parsed["editor"]["which_key_delay_ms"].value_or(0), 420);
+    QCOMPARE(parsed["editor"]["highlighting"]["rainbow_brackets"].value_or(true), false);
+    QCOMPARE(parsed["editor"]["inlay_hints"]["hide_in_zen_mode"].value_or(true), false);
+    QCOMPARE(parsed["editor"]["inlay_hints"]["block_end"].value_or(true), false);
+    QCOMPARE(parsed["editor"]["inlay_hints"]["default_arguments"].value_or(false), true);
+    QCOMPARE(parsed["editor"]["inlay_hints"]["type_name_limit"].value_or(0), 18);
+    QCOMPARE(parsed["editor"]["gutter"]["relative_line_numbers"].value_or(false), true);
+    QCOMPARE(parsed["editor"]["gutter"]["show_git_blame"].value_or(false), true);
+    QVERIFY(!parsed["terminal"].as_table() || !parsed["terminal"].as_table()->contains("color_scheme"));
+    QVERIFY(parsed["treesitter"].is_table());
+    QCOMPARE(parsed["treesitter"]["enabled"].value_or(false), true);
+    QCOMPARE(parsed["treesitter"]["max_file_bytes"].value_or(0), 262144);
+    QVERIFY(parsed["caliper"].is_table());
+    QCOMPARE(QString::fromStdString(parsed["caliper"]["default_view"].value_or(std::string{})), QStringLiteral("flamegraph"));
+    QVERIFY2(!QFileInfo::exists(isoCfgDir.filePath(QStringLiteral("workstation.conf"))),
+             "Fresh v1 writes must never create workstation.conf");
+}
+
+void TestConfig::testCleanBreakLegacyConfigAndXdgIsolation() {
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const bool hadPrevCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    auto restore = qScopeGuard([hadPrevCfg, prevCfg]() {
+        gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+        if (hadPrevCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg); else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        gridlock::core::ConfigManager::instance().loadConfig();
+    });
+
+    const QString cfgPath = isoCfgDir.filePath(QStringLiteral("config.toml"));
+    const QString wsConfPath = isoCfgDir.filePath(QStringLiteral("workstation.conf"));
+    const QString legacyHistPath = isoCfgDir.filePath(QStringLiteral("gdb_history"));
+
+    // Write an unversioned legacy config.toml with old renamed keys plus security tables and [treesitter].
+    {
+        QFile f(cfgPath);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write(
+            "[appearance]\n"
+            "theme_id = \"tokyo_night\"\n"
+            "dark_mode = false\n"
+            "\n"
+            "[editing]\n"
+            "rainbow_brackets = false\n"
+            "\n"
+            "[editor]\n"
+            "vim_mode = true\n"
+            "what_key_delay_ms = 900\n"
+            "inlay_hint_block_end = true\n"
+            "\n"
+            "[global]\n"
+            "clangd_path = \"/opt/legacy/clangd\"\n"
+            "gdb_path = \"/opt/legacy/gdb\"\n"
+            "\n"
+            "[ui]\n"
+            "toolbar_layout = [\"run\", \"stop\"]\n"
+            "\n"
+            "[plugins]\n"
+            "disabled_ids = [\"sample.disabled\"]\n"
+            "trusted_workspaces = [\"/srv/hpc/solver\"]\n"
+            "\n"
+            "[plugins.trusted_workspace_binaries]\n"
+            "\"/srv/hpc/solver/.gridlock/plugins/demo.so\" = \"deadbeef01234567\"\n"
+            "\n"
+            "[treesitter]\n"
+            "enabled = true\n");
+    }
+
+    // Write a legacy workstation.conf and legacy config-dir gdb_history; neither should be imported or mutated.
+    {
+        QSettings ws(wsConfPath, QSettings::IniFormat);
+        ws.setValue(QStringLiteral("appearance/theme_id"), QStringLiteral("dracula"));
+        ws.setValue(QStringLiteral("session/recent_sessions"), QStringList{QStringLiteral("/tmp/ws_legacy")});
+        ws.sync();
+    }
+    const QByteArray wsConfBefore = [&]() {
+        QFile f(wsConfPath);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }();
+    {
+        QFile hf(legacyHistPath);
+        QVERIFY(hf.open(QIODevice::WriteOnly | QIODevice::Text));
+        hf.write("break main\n");
+    }
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.loadConfig();
+
+    // 1. Clean-break load: no config.toml.v0.bak created, legacy renamed keys fall back to v1 defaults.
+    QVERIFY2(!QFileInfo::exists(cfgPath + QStringLiteral(".v0.bak")),
+             "Clean-break load must not create config.toml.v0.bak");
+    QCOMPARE(cfg.themeName(), QStringLiteral("gridlock_slate"));
+    QCOMPARE(cfg.colorSchemeMode(), QStringLiteral("auto"));
+    QCOMPARE(cfg.editorInputMode(), QStringLiteral("default"));
+    QCOMPARE(cfg.whichKeyDelayMs(), 350);
+    QCOMPARE(cfg.rainbowBracketsEnabled(), true);
+    QCOMPARE(cfg.inlayHintBlockEnd(), false);
+    QCOMPARE(cfg.globalClangdPath(), QStringLiteral("clangd"));
+    QCOMPARE(cfg.globalGdbPath(), QStringLiteral("gdb"));
+    QCOMPARE(cfg.toolbarLayout(), gridlock::core::ConfigManager::defaultToolbarLayout());
+    QVERIFY(cfg.recentSessions().isEmpty());
+
+    // 2. Security trust tables and unknown [treesitter] survive load and subsequent v1 save verbatim.
+    QVERIFY(cfg.isWorkspacePluginTrusted(QStringLiteral("/srv/hpc/solver/.gridlock/plugins/demo.so"),
+                                         QStringLiteral("deadbeef01234567")));
+    QVERIFY(cfg.disabledPluginIds().contains(QStringLiteral("sample.disabled")));
+
+    cfg.setThemeName(QStringLiteral("nord_dark"));
+    cfg.loadConfig();
+    QCOMPARE(cfg.themeName(), QStringLiteral("nord_dark"));
+    QVERIFY(cfg.isWorkspacePluginTrusted(QStringLiteral("/srv/hpc/solver/.gridlock/plugins/demo.so"),
+                                         QStringLiteral("deadbeef01234567")));
+    const auto savedToml = toml::parse_file(cfgPath.toStdString());
+    QCOMPARE(savedToml["schema_version"].value_or(0), 1);
+    const auto* trustedWsArr = savedToml["plugins"]["trusted_workspaces"].as_array();
+    QVERIFY(trustedWsArr && trustedWsArr->size() == 1);
+    QCOMPARE(QString::fromStdString((*trustedWsArr)[0].value_or(std::string{})),
+             QStringLiteral("/srv/hpc/solver"));
+    QVERIFY(savedToml["treesitter"].is_table());
+    QCOMPARE(savedToml["treesitter"]["enabled"].value_or(false), true);
+
+    // 3. workstation.conf is left completely untouched.
+    {
+        QFile f(wsConfPath);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), wsConfBefore);
+    }
+
+    // 4. Runtime state persists to state.toml under stateDirectory(); gdb_history lives directly in stateDirectory() without copying legacy file.
+    QTemporaryDir wsSessionDir;
+    QVERIFY(wsSessionDir.isValid());
+    cfg.recordRecentSession(wsSessionDir.path());
+    cfg.setUserGutterWidthPx(84);
+    const QString customProfId = cfg.addLayoutProfile(
+        QStringLiteral("HPC Layout"), QStringLiteral("V0lOU1RBVEU="),
+        {QStringLiteral("Server Rack"), QStringLiteral("GDB / LLDB Console")});
+    QVERIFY(!customProfId.isEmpty());
+    QVERIFY(cfg.setActiveLayoutProfile(customProfId));
+
+    QVERIFY(QFileInfo::exists(gridlock::core::ConfigManager::stateFilePath()));
+    QVERIFY(gridlock::core::ConfigManager::stateFilePath().startsWith(gridlock::core::ConfigManager::stateDirectory()));
+    const QString histPath = gridlock::core::ConfigManager::resolveGdbHistoryFilePath();
+    QCOMPARE(histPath, gridlock::core::ConfigManager::stateDirectory() + QStringLiteral("/gdb_history"));
+    QVERIFY2(!QFileInfo::exists(histPath), "Clean-break gdb_history path must not auto-copy legacy config-dir gdb_history");
+
+    cfg.loadConfig();
+    QCOMPARE(cfg.userGutterWidthPx(), 84);
+    QCOMPARE(cfg.activeLayoutProfileId(), customProfId);
+    QVERIFY(cfg.recentSessions().contains(QFileInfo(wsSessionDir.path()).canonicalFilePath()));
+
+    // 5. plugin_cache.json lives under cacheDirectory().
+    QCOMPARE(gridlock::core::ConfigManager::pluginCachePath(),
+             gridlock::core::ConfigManager::cacheDirectory() + QStringLiteral("/plugin_cache.json"));
+
+    // 6. --config-dir override isolates config, state, and cache under the override root;
+    //    XDG env vars are respected independently when override and test mode are off.
+    QTemporaryDir cliOverrideDir, xdgRoot;
+    QVERIFY(cliOverrideDir.isValid() && xdgRoot.isValid());
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(cliOverrideDir.path());
+    QCOMPARE(gridlock::core::ConfigManager::configDirectory(), QDir::cleanPath(cliOverrideDir.path()));
+    QCOMPARE(gridlock::core::ConfigManager::stateDirectory(), QDir::cleanPath(cliOverrideDir.path() + QStringLiteral("/state")));
+    QCOMPARE(gridlock::core::ConfigManager::cacheDirectory(), QDir::cleanPath(cliOverrideDir.path() + QStringLiteral("/cache")));
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+
+    {
+        const bool prevTestMode = QStandardPaths::isTestModeEnabled();
+        const QByteArray prevXdgCfg = qgetenv("XDG_CONFIG_HOME");
+        const QByteArray prevXdgState = qgetenv("XDG_STATE_HOME");
+        const QByteArray prevXdgCache = qgetenv("XDG_CACHE_HOME");
+        auto xdgRestore = qScopeGuard([&]() {
+            QStandardPaths::setTestModeEnabled(prevTestMode);
+            if (prevXdgCfg.isEmpty()) qunsetenv("XDG_CONFIG_HOME"); else qputenv("XDG_CONFIG_HOME", prevXdgCfg);
+            if (prevXdgState.isEmpty()) qunsetenv("XDG_STATE_HOME"); else qputenv("XDG_STATE_HOME", prevXdgState);
+            if (prevXdgCache.isEmpty()) qunsetenv("XDG_CACHE_HOME"); else qputenv("XDG_CACHE_HOME", prevXdgCache);
+            qputenv("GRIDLOCK_TEST_CONFIG_DIR", isoCfgDir.path().toUtf8());
+        });
+        QStandardPaths::setTestModeEnabled(false);
+        qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        qputenv("XDG_CONFIG_HOME", xdgRoot.filePath(QStringLiteral("cfg")).toUtf8());
+        qputenv("XDG_STATE_HOME", xdgRoot.filePath(QStringLiteral("st")).toUtf8());
+        qputenv("XDG_CACHE_HOME", xdgRoot.filePath(QStringLiteral("ca")).toUtf8());
+        QCOMPARE(gridlock::core::ConfigManager::configDirectory(), QDir::cleanPath(xdgRoot.filePath(QStringLiteral("cfg/gridlock"))));
+        QCOMPARE(gridlock::core::ConfigManager::stateDirectory(), QDir::cleanPath(xdgRoot.filePath(QStringLiteral("st/gridlock"))));
+        QCOMPARE(gridlock::core::ConfigManager::cacheDirectory(), QDir::cleanPath(xdgRoot.filePath(QStringLiteral("ca/gridlock"))));
     }
 }

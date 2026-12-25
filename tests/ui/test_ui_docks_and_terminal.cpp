@@ -243,9 +243,13 @@ class TestUiDocksAndTerminal : public QObject {
     QVERIFY(tab0->colorScheme().startsWith(QStringLiteral("GridLock_")));
 
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
-    const QString generatedScheme = cfgDir.filePath(
-        QStringLiteral("terminal_themes/") + tab0->colorScheme() + QStringLiteral(".colorscheme"));
+    const QString generatedScheme =
+        gridlock::core::ConfigManager::cacheDirectory() + QStringLiteral("/terminal_themes/") +
+        tab0->colorScheme() + QStringLiteral(".colorscheme");
     QVERIFY2(QFileInfo::exists(generatedScheme), qPrintable(generatedScheme));
+    QVERIFY2(!QFileInfo::exists(cfgDir.filePath(QStringLiteral("terminal_themes/") +
+                                                tab0->colorScheme() + QStringLiteral(".colorscheme"))),
+             "terminal_themes must live under cacheDirectory(), not configDirectory()");
     {
       QFile sf(generatedScheme);
       QVERIFY(sf.open(QIODevice::ReadOnly | QIODevice::Text));
@@ -255,6 +259,25 @@ class TestUiDocksAndTerminal : public QObject {
       QVERIFY(text.contains(QStringLiteral("[Color7Intense]")));
     }
 #endif
+    {
+      const QString pruneDir =
+          gridlock::core::ConfigManager::cacheDirectory() + QStringLiteral("/terminal_themes");
+      QVERIFY(QDir().mkpath(pruneDir));
+      const QString staleHash = pruneDir + QStringLiteral("/GridLock_gridlock_slate_deadbeef.colorscheme");
+      const QString keepHash = pruneDir + QStringLiteral("/GridLock_gridlock_slate_12345678.colorscheme");
+      const QString otherTheme = pruneDir + QStringLiteral("/GridLock_nord_dark_abcdef01.colorscheme");
+      for (const QString& p : {staleHash, keepHash, otherTheme}) {
+        QFile f(p);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("[General]\nOpacity=1\n");
+      }
+      TerminalDockWidget::pruneStaleColorSchemes(
+          pruneDir, QStringLiteral("gridlock_slate"),
+          QStringLiteral("GridLock_gridlock_slate_12345678.colorscheme"));
+      QVERIFY2(!QFileInfo::exists(staleHash), "Stale colorscheme hash for same theme must be pruned");
+      QVERIFY2(QFileInfo::exists(keepHash), "Active colorscheme hash must be kept");
+      QVERIFY2(QFileInfo::exists(otherTheme), "Other themes' colorschemes must not be pruned");
+    }
 
     tm.setTheme(QStringLiteral("daylight_light"),
                 gridlock::core::managers::ThemePolarity::Light,

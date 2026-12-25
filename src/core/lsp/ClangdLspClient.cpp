@@ -365,7 +365,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
         const QString userClangdCfg = QDir(userXdg).filePath(QStringLiteral("clangd/config.yaml"));
         if (!QFileInfo::exists(userClangdCfg)) {
             const QString managedXdg =
-                QFileInfo(ConfigManager::debuggerSettingsPath()).absolutePath() + QStringLiteral("/clangd_xdg");
+                ConfigManager::cacheDirectory() + QStringLiteral("/clangd_xdg");
             const QString managedCfg = QDir(managedXdg).filePath(QStringLiteral("clangd/config.yaml"));
             ClangdCalmConfigOptions calmOpts;
             auto& cfg = ConfigManager::instance();

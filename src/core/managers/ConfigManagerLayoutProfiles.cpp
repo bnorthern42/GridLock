@@ -46,27 +46,54 @@ QString slugifyProfileId(const QString& name, const QVector<LayoutProfile>& exis
   return base + QStringLiteral("_custom");
 }
 
-void writeProfilesToToml(ConfigTomlState& state,
-                         const QString& activeId,
-                         const QVector<LayoutProfile>& profiles) {
-  toml::table rootTbl;
-  rootTbl.insert_or_assign("active", activeId.toStdString());
+bool matchesDefaultBuiltIn(const LayoutProfile& p, const QVector<LayoutProfile>& defaults) {
+  for (const auto& d : defaults) {
+    if (d.id != p.id) continue;
+    return p.name == d.name && p.visibleDocks == d.visibleDocks;
+  }
+  return false;
+}
+
+void writeProfilesToTomlAndState(ConfigTomlState& state,
+                                 const QString& activeId,
+                                 const QVector<LayoutProfile>& profiles) {
+  const QVector<LayoutProfile> defaults = defaultBuiltInProfiles();
   toml::array arr;
+  toml::table winStates;
   for (const auto& p : profiles) {
+    if (!p.windowStateBase64.isEmpty()) {
+      winStates.insert_or_assign(p.id.toStdString(), p.windowStateBase64.toStdString());
+    }
+    if (p.isBuiltIn && matchesDefaultBuiltIn(p, defaults)) {
+      continue;
+    }
     toml::table item;
     item.insert_or_assign("id", p.id.toStdString());
     item.insert_or_assign("name", p.name.toStdString());
-    item.insert_or_assign("is_built_in", p.isBuiltIn);
-    item.insert_or_assign("window_state_base64", p.windowStateBase64.toStdString());
+    if (!p.isBuiltIn) {
+      item.insert_or_assign("is_built_in", false);
+    }
     toml::array docks;
     for (const QString& d : p.visibleDocks) {
-      docks.push_back(d.toStdString());
+      const QString trimmed = d.trimmed();
+      if (!trimmed.isEmpty()) docks.push_back(trimmed.toStdString());
     }
     item.insert_or_assign("visible_docks", std::move(docks));
     arr.push_back(std::move(item));
   }
-  rootTbl.insert_or_assign("profiles", std::move(arr));
-  state.config.insert_or_assign("layout_profiles", std::move(rootTbl));
+  if (arr.empty()) {
+    state.config.erase("layout_profiles");
+  } else {
+    toml::table rootTbl;
+    rootTbl.insert_or_assign("profiles", std::move(arr));
+    state.config.insert_or_assign("layout_profiles", std::move(rootTbl));
+  }
+  state.state.insert_or_assign("active_layout_profile", activeId.toStdString());
+  if (winStates.empty()) {
+    state.state.erase("layout_profile_states");
+  } else {
+    state.state.insert_or_assign("layout_profile_states", std::move(winStates));
+  }
 }
 
 }  // namespace
@@ -74,6 +101,7 @@ void writeProfilesToToml(ConfigTomlState& state,
 QVector<LayoutProfile> ConfigManager::layoutProfiles() const {
   QVector<LayoutProfile> result;
   if (m_tomlState) {
+    const auto* stStates = m_tomlState->state["layout_profile_states"].as_table();
     if (const auto* lpTbl = m_tomlState->config["layout_profiles"].as_table()) {
       if (const auto* arr = lpTbl->get_as<toml::array>("profiles")) {
         for (const auto& elem : *arr) {
@@ -82,9 +110,14 @@ QVector<LayoutProfile> ConfigManager::layoutProfiles() const {
           LayoutProfile p;
           p.id = QString::fromStdString((*tbl)["id"].value_or(std::string()));
           p.name = QString::fromStdString((*tbl)["name"].value_or(std::string()));
-          p.isBuiltIn = (*tbl)["is_built_in"].value_or(false);
-          p.windowStateBase64 =
-              QString::fromStdString((*tbl)["window_state_base64"].value_or(std::string()));
+          const bool knownBuiltIn = (p.id == QLatin1String("source") || p.id == QLatin1String("debug") ||
+                                     p.id == QLatin1String("binary"));
+          p.isBuiltIn = (*tbl)["is_built_in"].value_or(knownBuiltIn);
+          if (stStates) {
+            if (auto sv = (*stStates)[p.id.toStdString()].value<std::string>()) {
+              p.windowStateBase64 = QString::fromStdString(*sv);
+            }
+          }
           if (const auto* dArr = tbl->get_as<toml::array>("visible_docks")) {
             for (const auto& d : *dArr) {
               if (const auto* s = d.as_string()) {
@@ -100,14 +133,21 @@ QVector<LayoutProfile> ConfigManager::layoutProfiles() const {
     }
   }
 
-  // Seed any missing built-in defaults (Source, Debug, Binary) in canonical order.
+  // Seed any missing built-in defaults (Source, Debug, Binary) in canonical order,
+  // attaching any persisted runtime window_state_base64 from state.toml.
   const QVector<LayoutProfile> defaults = defaultBuiltInProfiles();
+  const auto* stStates = m_tomlState ? m_tomlState->state["layout_profile_states"].as_table() : nullptr;
   for (int i = defaults.size() - 1; i >= 0; --i) {
-    const auto& def = defaults.at(i);
+    LayoutProfile def = defaults.at(i);
+    if (stStates) {
+      if (auto sv = (*stStates)[def.id.toStdString()].value<std::string>()) {
+        def.windowStateBase64 = QString::fromStdString(*sv);
+      }
+    }
     const bool present = std::any_of(result.cbegin(), result.cend(),
                                      [&](const LayoutProfile& p) { return p.id == def.id; });
     if (!present) {
-      result.prepend(def);
+      result.prepend(std::move(def));
     }
   }
   return result;
@@ -116,9 +156,8 @@ QVector<LayoutProfile> ConfigManager::layoutProfiles() const {
 QString ConfigManager::activeLayoutProfileId() const {
   QString active = QStringLiteral("source");
   if (m_tomlState) {
-    if (const auto* lpTbl = m_tomlState->config["layout_profiles"].as_table()) {
-      const std::string s = (*lpTbl)["active"].value_or(std::string("source"));
-      if (!s.empty()) active = QString::fromStdString(s);
+    if (auto sv = m_tomlState->state["active_layout_profile"].value<std::string>(); sv && !sv->empty()) {
+      active = QString::fromStdString(*sv);
     }
   }
   const auto profiles = layoutProfiles();
@@ -134,8 +173,9 @@ bool ConfigManager::setActiveLayoutProfile(const QString& id) {
   const bool found = std::any_of(profiles.cbegin(), profiles.cend(),
                                  [&](const LayoutProfile& p) { return p.id == id; });
   if (!found) return false;
-  writeProfilesToToml(*m_tomlState, id, profiles);
+  writeProfilesToTomlAndState(*m_tomlState, id, profiles);
   saveGlobalConfig();
+  saveState();
   return true;
 }
 
@@ -161,8 +201,9 @@ QString ConfigManager::addLayoutProfile(const QString& name,
   added.visibleDocks = visibleDocks;
   profiles.append(added);
 
-  writeProfilesToToml(*m_tomlState, activeLayoutProfileId(), profiles);
+  writeProfilesToTomlAndState(*m_tomlState, activeLayoutProfileId(), profiles);
   saveGlobalConfig();
+  saveState();
   return added.id;
 }
 
@@ -182,8 +223,9 @@ bool ConfigManager::updateLayoutProfileState(const QString& id,
     }
   }
   if (!updated) return false;
-  writeProfilesToToml(*m_tomlState, activeLayoutProfileId(), profiles);
+  writeProfilesToTomlAndState(*m_tomlState, activeLayoutProfileId(), profiles);
   saveGlobalConfig();
+  saveState();
   return true;
 }
 
@@ -208,8 +250,9 @@ bool ConfigManager::renameLayoutProfile(const QString& id, const QString& newNam
     }
   }
   if (!found) return false;
-  writeProfilesToToml(*m_tomlState, activeLayoutProfileId(), profiles);
+  writeProfilesToTomlAndState(*m_tomlState, activeLayoutProfileId(), profiles);
   saveGlobalConfig();
+  saveState();
   return true;
 }
 
@@ -228,8 +271,9 @@ bool ConfigManager::deleteLayoutProfile(const QString& id) {
   if (nextActive == id) {
     nextActive = QStringLiteral("source");
   }
-  writeProfilesToToml(*m_tomlState, nextActive, profiles);
+  writeProfilesToTomlAndState(*m_tomlState, nextActive, profiles);
   saveGlobalConfig();
+  saveState();
   return true;
 }
 
@@ -247,19 +291,17 @@ void ConfigManager::resetBuiltInLayoutProfiles() {
       profiles.prepend(def);
     }
   }
-  writeProfilesToToml(*m_tomlState, activeLayoutProfileId(), profiles);
+  writeProfilesToTomlAndState(*m_tomlState, activeLayoutProfileId(), profiles);
   saveGlobalConfig();
+  saveState();
 }
 
 int ConfigManager::userGutterWidthPx() const {
   if (!m_tomlState) return 0;
   if (m_globalConfigPath.isEmpty()) const_cast<ConfigManager*>(this)->loadConfig();
-  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("user_gutter_width_px"); v && v->is_integer()) {
-      const int raw = static_cast<int>(v->as_integer()->get());
-      if (raw <= 0) return 0;
-      return std::clamp(raw, 60, 420);
-    }
+  if (const auto* v = m_tomlState->state.get("user_gutter_width_px"); v && v->is_integer()) {
+    const int raw = static_cast<int>(v->as_integer()->get());
+    return (raw <= 0) ? 0 : std::clamp(raw, 60, 420);
   }
   return 0;
 }
@@ -268,19 +310,16 @@ void ConfigManager::setUserGutterWidthPx(int widthPx) {
   if (!m_tomlState) return;
   if (m_globalConfigPath.isEmpty()) loadConfig();
   const int clamped = (widthPx <= 0) ? 0 : std::clamp(widthPx, 60, 420);
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("user_gutter_width_px", int64_t{clamped});
-  m_tomlState->config.insert_or_assign("editor", edTbl);
-  saveGlobalConfig();
+  m_tomlState->state.insert_or_assign("user_gutter_width_px", int64_t{clamped});
+  saveState();
 }
 
 bool ConfigManager::relativeLineNumbersEnabled() const {
   if (!m_tomlState) return false;
   if (m_globalConfigPath.isEmpty()) const_cast<ConfigManager*>(this)->loadConfig();
   if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("relative_line_numbers"); v && v->is_boolean()) {
-      return v->as_boolean()->get();
+    if (const auto* gut = (*ed)["gutter"].as_table(); gut && gut->get("relative_line_numbers") && gut->get("relative_line_numbers")->is_boolean()) {
+      return gut->get("relative_line_numbers")->as_boolean()->get();
     }
   }
   return false;
@@ -289,10 +328,8 @@ bool ConfigManager::relativeLineNumbersEnabled() const {
 void ConfigManager::setRelativeLineNumbersEnabled(bool enabled) {
   if (!m_tomlState) return;
   if (m_globalConfigPath.isEmpty()) loadConfig();
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("relative_line_numbers", enabled);
-  m_tomlState->config.insert_or_assign("editor", edTbl);
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  detail::ensureChildTable(ed, "gutter").insert_or_assign("relative_line_numbers", enabled);
   saveGlobalConfig();
   const auto snap = m_relativeLineNumbersListeners;
   for (const auto& [ctx, cb] : snap) {

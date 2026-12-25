@@ -77,19 +77,24 @@ QVector<QColor> buildAnsi16FromThemePalette(const gridlock::core::managers::Them
     };
 }
 
+QString sanitizeTerminalThemeId(const QString& themeId) {
+    QString safeTheme = themeId.trimmed().toLower();
+    safeTheme.remove(QRegularExpression(QStringLiteral("[^a-z0-9_-]")));
+    if (safeTheme.isEmpty()) safeTheme = QStringLiteral("gridlock_slate");
+    return safeTheme;
+}
+
 #if defined(HAVE_QTERMWIDGET6) && HAVE_QTERMWIDGET6
 QString writeDynamicKonsoleColorScheme(const QString& themeId,
                                        const gridlock::core::managers::ThemeManager::ThemePalette& pal,
                                        const QVector<QColor>& ansi16,
                                        QString* outSchemeFilePath) {
     const QString schemeDir =
-        gridlock::core::ConfigManager::configDirectory() + QStringLiteral("/terminal_themes");
+        gridlock::core::ConfigManager::cacheDirectory() + QStringLiteral("/terminal_themes");
     QDir().mkpath(schemeDir);
     QTermWidget::addCustomColorSchemeDir(schemeDir);
 
-    QString safeTheme = themeId.trimmed().toLower();
-    safeTheme.remove(QRegularExpression(QStringLiteral("[^a-z0-9_-]")));
-    if (safeTheme.isEmpty()) safeTheme = QStringLiteral("gridlock_slate");
+    const QString safeTheme = sanitizeTerminalThemeId(themeId);
 
     QByteArray sigInput = (pal.canvasHex + QLatin1Char('|') + pal.textHex + QLatin1Char('|') +
                            pal.accentHex + QLatin1Char('|') + pal.headerHex + QLatin1Char('|') +
@@ -98,7 +103,8 @@ QString writeDynamicKonsoleColorScheme(const QString& themeId,
     const QString hash8 = QString::fromLatin1(
         QCryptographicHash::hash(sigInput, QCryptographicHash::Sha256).toHex().left(8));
     const QString schemeName = QStringLiteral("GridLock_%1_%2").arg(safeTheme, hash8);
-    const QString filePath = schemeDir + QLatin1Char('/') + schemeName + QStringLiteral(".colorscheme");
+    const QString fileName = schemeName + QStringLiteral(".colorscheme");
+    const QString filePath = schemeDir + QLatin1Char('/') + fileName;
     if (outSchemeFilePath) *outSchemeFilePath = filePath;
 
     if (!QFileInfo::exists(filePath) || QFileInfo(filePath).size() < 64) {
@@ -132,11 +138,26 @@ QString writeDynamicKonsoleColorScheme(const QString& themeId,
             }
         }
     }
+    TerminalDockWidget::pruneStaleColorSchemes(schemeDir, safeTheme, fileName);
     return schemeName;
 }
 #endif
 
 }  // namespace
+
+void TerminalDockWidget::pruneStaleColorSchemes(const QString& schemeDir,
+                                                const QString& themeId,
+                                                const QString& keepFileName) {
+    QDir dir(schemeDir);
+    if (!dir.exists()) return;
+    const QString prefix = QStringLiteral("GridLock_%1_").arg(sanitizeTerminalThemeId(themeId));
+    const QStringList entries = dir.entryList(QStringList{prefix + QStringLiteral("*.colorscheme")}, QDir::Files);
+    for (const QString& name : entries) {
+        if (name != keepFileName) {
+            QFile::remove(dir.filePath(name));
+        }
+    }
+}
 
 void TerminalDockWidget::setColorSchemeOverride(const QString& schemeOverride) {
     const QString trimmed = schemeOverride.trimmed();

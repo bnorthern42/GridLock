@@ -12,6 +12,7 @@
 #include <QScrollArea>
 #include "ConditionalBreakpointDialog.hpp"
 #include "core/lsp/ClangdLspClient.hpp"
+#include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 
 #include <algorithm>
@@ -191,7 +192,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     });
     // Stage user's preferred suspend scope when "Make Default" is clicked; persist on accept().
     {
-        QSettings settings(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+        QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
         setSuspendScope(settings.value(QStringLiteral("debugger/default_bp_suspend_scope"), QStringLiteral("All")).toString());
     }
     connect(m_makeDefaultBtn, &QPushButton::clicked, this, [this]() {
@@ -541,7 +542,7 @@ void ConditionalBreakpointDialog::setBreakpointEnabled(bool enabled) {
 
 void ConditionalBreakpointDialog::accept() {
     if (m_saveDefaultScopeOnAccept) {
-        QSettings settings(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+        QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
         settings.setValue(QStringLiteral("debugger/default_bp_suspend_scope"),
                           m_pendingDefaultSuspendScope);
         m_saveDefaultScopeOnAccept = false;

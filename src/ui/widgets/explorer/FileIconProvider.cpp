@@ -28,11 +28,7 @@ namespace {
 
 bool isColorizeEnabled() {
     QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-    if (s.contains(QStringLiteral("appearance/colorize_icons"))) {
-        return s.value(QStringLiteral("appearance/colorize_icons"), true).toBool();
-    }
-    QSettings legacy(QStringLiteral("gridlock"), QStringLiteral("debugger"));
-    return legacy.value(QStringLiteral("appearance/colorize_icons"), true).toBool();
+    return s.value(QStringLiteral("appearance/colorize_icons"), true).toBool();
 }
 
 void drawFolderVector(QPainter &p, const QColor &fill, const QColor &accent, const QString &mark) {

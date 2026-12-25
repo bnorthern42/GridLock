@@ -78,11 +78,10 @@ DebuggerSettings ConfigManager::debuggerSettings() const {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
 
   const int tomlRanks = m_tomlState->config["debugger"]["default_ranks"].value_or(2);
-  const std::string globalGdb = m_tomlState->config["global"]["gdb_path"].value_or("");
   const QString tomlGdb = QString::fromStdString(
-      !globalGdb.empty() ? globalGdb : m_tomlState->config["debugger"]["gdb_path"].value_or("gdb"));
+      m_tomlState->config["debugger"]["gdb_path"].value_or("gdb"));
   const QString tomlMpiArgs = QString::fromStdString(
-      m_tomlState->config["global"]["mpi_launch_args"].value_or("--oversubscribe"));
+      m_tomlState->config["debugger"]["mpi_launch_args"].value_or("--oversubscribe"));
 
   DebuggerSettings ds;
   ds.gdbPath = s.value("debugger/gdb_path", tomlGdb).toString();
@@ -401,7 +400,11 @@ void ConfigManager::setDocsetDirectory(const QString& path) {
 bool ConfigManager::rainbowBracketsEnabled() const {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("editing/rainbow_brackets"))) return s.value(QStringLiteral("editing/rainbow_brackets"), true).toBool();
-  if (auto* ed = m_tomlState->config["editing"].as_table()) if (auto v = ed->get("rainbow_brackets"); v && v->is_boolean()) return v->as_boolean()->get();
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* hl = (*ed)["highlighting"].as_table()) {
+      if (const auto* v = hl->get("rainbow_brackets"); v && v->is_boolean()) return v->as_boolean()->get();
+    }
+  }
   return true;
 }
 
@@ -409,14 +412,19 @@ bool ConfigManager::rainbowBracketsEnabled() const {
 bool ConfigManager::dataDocHighlightingEnabled() const {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("editing/data_doc_highlighting"))) return s.value(QStringLiteral("editing/data_doc_highlighting"), true).toBool();
-  if (auto* ed = m_tomlState->config["editing"].as_table()) if (auto v = ed->get("data_doc_highlighting"); v && v->is_boolean()) return v->as_boolean()->get();
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* hl = (*ed)["highlighting"].as_table()) {
+      if (const auto* v = hl->get("data_doc"); v && v->is_boolean()) return v->as_boolean()->get();
+    }
+  }
   return true;
 }
 
 /** @brief Sets and persists Rainbow Brackets enabled state and broadcasts a live editor rehighlight property. */
 void ConfigManager::setRainbowBracketsEnabled(bool enabled) {
-  toml::table edTbl; if (auto* ex = m_tomlState->config["editing"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("rainbow_brackets", enabled); m_tomlState->config.insert_or_assign("editing", edTbl); saveGlobalConfig();
+  detail::ensureChildTable(detail::ensureChildTable(m_tomlState->config, "editor"), "highlighting")
+      .insert_or_assign("rainbow_brackets", enabled);
+  saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("editing/rainbow_brackets"), enabled); s.sync();
   if (auto* app = QCoreApplication::instance()) {
     app->setProperty("gridlock_rainbow_brackets", enabled);
@@ -426,8 +434,9 @@ void ConfigManager::setRainbowBracketsEnabled(bool enabled) {
 
 /** @brief Sets and persists TOML/YAML/Markdown/CSV syntax highlighting and broadcasts a live editor rehighlight property. */
 void ConfigManager::setDataDocHighlightingEnabled(bool enabled) {
-  toml::table edTbl; if (auto* ex = m_tomlState->config["editing"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("data_doc_highlighting", enabled); m_tomlState->config.insert_or_assign("editing", edTbl); saveGlobalConfig();
+  detail::ensureChildTable(detail::ensureChildTable(m_tomlState->config, "editor"), "highlighting")
+      .insert_or_assign("data_doc", enabled);
+  saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("editing/data_doc_highlighting"), enabled); s.sync();
   if (auto* app = QCoreApplication::instance()) {
     app->setProperty("gridlock_data_doc_highlighting", enabled);
@@ -435,7 +444,7 @@ void ConfigManager::setDataDocHighlightingEnabled(bool enabled) {
   }
 }
 
-/** @brief Returns whether CLion-style inline variable ghost values are shown when paused (default: true). */
+/** @brief Returns whether inline variable ghost values are shown when paused (default: true). */
 bool ConfigManager::inlineVariableValuesEnabled() const {
   ensureDebuggerIniCacheFresh();
   if (m_cachedInlineVarValues >= 0) return m_cachedInlineVarValues != 0;
@@ -444,7 +453,9 @@ bool ConfigManager::inlineVariableValuesEnabled() const {
   if (s.contains(QStringLiteral("editor/inline_variable_values"))) {
     val = s.value(QStringLiteral("editor/inline_variable_values"), true).toBool();
   } else if (auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (auto v = ed->get("inline_variable_values"); v && v->is_boolean()) val = v->as_boolean()->get();
+    if (const auto* hl = (*ed)["highlighting"].as_table(); hl && hl->get("inline_variable_values") && hl->get("inline_variable_values")->is_boolean()) {
+      val = hl->get("inline_variable_values")->as_boolean()->get();
+    }
   }
   m_cachedInlineVarValues = val ? 1 : 0;
   return val;
@@ -460,17 +471,18 @@ bool ConfigManager::inlayHintsEnabled() const {
   } else if (s.contains(QStringLiteral("editor/inlay_hints"))) {
     val = s.value(QStringLiteral("editor/inlay_hints"), true).toBool();
   } else if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("inlay_hints"); v && v->is_boolean()) val = v->as_boolean()->get();
+    if (const auto* ih = (*ed)["inlay_hints"].as_table(); ih && ih->get("enabled") && ih->get("enabled")->is_boolean()) {
+      val = ih->get("enabled")->as_boolean()->get();
+    }
   }
   m_cachedInlayHints = val ? 1 : 0;
   return val;
 }
 
 void ConfigManager::setInlayHintsEnabled(bool enabled) {
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("inlay_hints", enabled);
-  m_tomlState->config.insert_or_assign("editor", edTbl);
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  if (ed.contains("inlay_hints") && !ed["inlay_hints"].is_table()) ed.erase("inlay_hints");
+  detail::ensureChildTable(ed, "inlay_hints").insert_or_assign("enabled", enabled);
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("editor.inlay_hints"), enabled);
@@ -490,18 +502,17 @@ bool ConfigManager::hideInlayHintsInZenMode() const {
     return s.value(QStringLiteral("editor/hide_inlay_hints_in_zen_mode"), true).toBool();
   }
   if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("hide_inlay_hints_in_zen_mode"); v && v->is_boolean()) {
-      return v->as_boolean()->get();
+    if (const auto* ih = (*ed)["inlay_hints"].as_table(); ih && ih->get("hide_in_zen_mode") && ih->get("hide_in_zen_mode")->is_boolean()) {
+      return ih->get("hide_in_zen_mode")->as_boolean()->get();
     }
   }
   return true;
 }
 
 void ConfigManager::setHideInlayHintsInZenMode(bool enabled) {
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("hide_inlay_hints_in_zen_mode", enabled);
-  m_tomlState->config.insert_or_assign("editor", edTbl);
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  if (ed.contains("inlay_hints") && !ed["inlay_hints"].is_table()) ed.erase("inlay_hints");
+  detail::ensureChildTable(ed, "inlay_hints").insert_or_assign("hide_in_zen_mode", enabled);
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("editor/hide_inlay_hints_in_zen_mode"), enabled);
@@ -537,8 +548,8 @@ bool ConfigManager::semanticHighlightingEnabled() const {
   } else if (s.contains(QStringLiteral("editor/semantic_highlighting"))) {
     val = s.value(QStringLiteral("editor/semantic_highlighting"), true).toBool();
   } else if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("semantic_highlighting"); v && v->is_boolean()) {
-      val = v->as_boolean()->get();
+    if (const auto* hl = (*ed)["highlighting"].as_table(); hl && hl->get("semantic") && hl->get("semantic")->is_boolean()) {
+      val = hl->get("semantic")->as_boolean()->get();
     }
   }
   m_cachedSemanticHl = val ? 1 : 0;
@@ -546,10 +557,8 @@ bool ConfigManager::semanticHighlightingEnabled() const {
 }
 
 void ConfigManager::setSemanticHighlightingEnabled(bool enabled) {
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("semantic_highlighting", enabled);
-  m_tomlState->config.insert_or_assign("editor", edTbl);
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  detail::ensureChildTable(ed, "highlighting").insert_or_assign("semantic", enabled);
   saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   s.setValue(QStringLiteral("editor.semantic_highlighting"), enabled);
@@ -574,6 +583,50 @@ void ConfigManager::registerSemanticHighlightingListener(QObject* context,
   m_semanticHighlightingListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
 }
 
+QString ConfigManager::editorInputMode() const {
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (auto sv = (*ed)["input_mode"].value<std::string>()) {
+      const QString norm = QString::fromStdString(*sv).trimmed().toLower();
+      if (norm == QLatin1String("vim") || norm == QLatin1String("emacs") || norm == QLatin1String("default")) {
+        return norm;
+      }
+    }
+  }
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.value(QStringLiteral("editor.vim_mode"), s.value(QStringLiteral("editor/vim_mode"), false)).toBool()) {
+    return QStringLiteral("vim");
+  }
+  if (s.value(QStringLiteral("editor.emacs_mode"), s.value(QStringLiteral("editor/emacs_mode"), false)).toBool()) {
+    return QStringLiteral("emacs");
+  }
+  return QStringLiteral("default");
+}
+
+void ConfigManager::setEditorInputMode(const QString& mode) {
+  const QString low = mode.trimmed().toLower();
+  const QString norm = (low == QLatin1String("vim") || low == QLatin1String("emacs")) ? low : QStringLiteral("default");
+  const bool vimOn = (norm == QLatin1String("vim"));
+  const bool emacsOn = (norm == QLatin1String("emacs"));
+
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  ed.insert_or_assign("input_mode", norm.toStdString());
+  saveGlobalConfig();
+
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor.vim_mode"), vimOn);
+  s.setValue(QStringLiteral("editor/vim_mode"), vimOn);
+  s.setValue(QStringLiteral("editor.emacs_mode"), emacsOn);
+  s.setValue(QStringLiteral("editor/emacs_mode"), emacsOn);
+  s.sync();
+
+  if (auto* app = QCoreApplication::instance()) {
+    app->setProperty("gridlock_vim_mode", vimOn);
+    app->setProperty("gridlock_emacs_mode", emacsOn);
+    app->setProperty("gridlock_vim_mode_rev", app->property("gridlock_vim_mode_rev").toInt() + 1);
+    app->setProperty("gridlock_emacs_mode_rev", app->property("gridlock_emacs_mode_rev").toInt() + 1);
+  }
+}
+
 bool ConfigManager::vimModeEnabled() const {
   if (!m_workspacePath.isEmpty()) {
     for (const QString& rel : {QStringLiteral(".gridlock.toml"), QStringLiteral(".gridlock/settings.toml")}) {
@@ -582,6 +635,9 @@ bool ConfigManager::vimModeEnabled() const {
       try {
         const toml::table wtbl = toml::parse_file(p.toStdString());
         if (const auto* ed = wtbl["editor"].as_table()) {
+          if (const auto* v = ed->get("input_mode"); v && v->is_string()) {
+            return QString::fromStdString(v->as_string()->get()).trimmed().compare(QStringLiteral("vim"), Qt::CaseInsensitive) == 0;
+          }
           if (const auto* v = ed->get("vim_mode"); v && v->is_boolean()) {
             return v->as_boolean()->get();
           }
@@ -593,33 +649,15 @@ bool ConfigManager::vimModeEnabled() const {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("editor.vim_mode"))) return s.value(QStringLiteral("editor.vim_mode"), false).toBool();
   if (s.contains(QStringLiteral("editor/vim_mode"))) return s.value(QStringLiteral("editor/vim_mode"), false).toBool();
-  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("vim_mode"); v && v->is_boolean()) return v->as_boolean()->get();
-  }
-  return false;
+  return editorInputMode() == QLatin1String("vim");
 }
 
 void ConfigManager::setVimModeEnabled(bool enabled) {
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("vim_mode", enabled);
-  if (enabled) edTbl.insert_or_assign("emacs_mode", false);
-  m_tomlState->config.insert_or_assign("editor", edTbl);
-  saveGlobalConfig();
-
-  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
-  s.setValue(QStringLiteral("editor.vim_mode"), enabled);
-  s.setValue(QStringLiteral("editor/vim_mode"), enabled);
   if (enabled) {
-    s.setValue(QStringLiteral("editor.emacs_mode"), false);
-    s.setValue(QStringLiteral("editor/emacs_mode"), false);
-  }
-  s.sync();
-
-  if (auto* app = QCoreApplication::instance()) {
-    app->setProperty("gridlock_vim_mode", enabled);
-    if (enabled) app->setProperty("gridlock_emacs_mode", false);
-    app->setProperty("gridlock_vim_mode_rev", app->property("gridlock_vim_mode_rev").toInt() + 1);
+    setEditorInputMode(QStringLiteral("vim"));
+  } else {
+    const bool keepEmacs = emacsModeEnabled();
+    setEditorInputMode(keepEmacs ? QStringLiteral("emacs") : QStringLiteral("default"));
   }
 }
 
@@ -631,6 +669,9 @@ bool ConfigManager::emacsModeEnabled() const {
       try {
         const toml::table wtbl = toml::parse_file(p.toStdString());
         if (const auto* ed = wtbl["editor"].as_table()) {
+          if (const auto* v = ed->get("input_mode"); v && v->is_string()) {
+            return QString::fromStdString(v->as_string()->get()).trimmed().compare(QStringLiteral("emacs"), Qt::CaseInsensitive) == 0;
+          }
           if (const auto* v = ed->get("emacs_mode"); v && v->is_boolean()) {
             return v->as_boolean()->get();
           }
@@ -646,34 +687,15 @@ bool ConfigManager::emacsModeEnabled() const {
   if (s.contains(QStringLiteral("editor/emacs_mode"))) {
     return s.value(QStringLiteral("editor/emacs_mode"), false).toBool();
   }
-  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("emacs_mode"); v && v->is_boolean()) return v->as_boolean()->get();
-  }
-  return false;
+  return editorInputMode() == QLatin1String("emacs");
 }
 
 void ConfigManager::setEmacsModeEnabled(bool enabled) {
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("emacs_mode", enabled);
-  if (enabled) edTbl.insert_or_assign("vim_mode", false);
-  m_tomlState->config.insert_or_assign("editor", edTbl);
-  saveGlobalConfig();
-
-  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
-  s.setValue(QStringLiteral("editor.emacs_mode"), enabled);
-  s.setValue(QStringLiteral("editor/emacs_mode"), enabled);
   if (enabled) {
-    s.setValue(QStringLiteral("editor.vim_mode"), false);
-    s.setValue(QStringLiteral("editor/vim_mode"), false);
-  }
-  s.sync();
-
-  if (auto* app = QCoreApplication::instance()) {
-    app->setProperty("gridlock_emacs_mode", enabled);
-    if (enabled) app->setProperty("gridlock_vim_mode", false);
-    app->setProperty("gridlock_emacs_mode_rev", app->property("gridlock_emacs_mode_rev").toInt() + 1);
-    app->setProperty("gridlock_vim_mode_rev", app->property("gridlock_vim_mode_rev").toInt() + 1);
+    setEditorInputMode(QStringLiteral("emacs"));
+  } else {
+    const bool keepVim = vimModeEnabled();
+    setEditorInputMode(keepVim ? QStringLiteral("vim") : QStringLiteral("default"));
   }
 }
 
@@ -703,8 +725,8 @@ int ConfigManager::gutterMinWidthPx() const {
   if (s.contains(QStringLiteral("editing/gutter_min_width_px"))) {
     raw = s.value(QStringLiteral("editing/gutter_min_width_px"), 28).toInt();
   } else if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("gutter_min_width_px"); v && v->is_integer()) {
-      raw = static_cast<int>(v->as_integer()->get());
+    if (const auto* gut = (*ed)["gutter"].as_table(); gut && gut->get("min_width_px") && gut->get("min_width_px")->is_integer()) {
+      raw = static_cast<int>(gut->get("min_width_px")->as_integer()->get());
     }
   }
   m_cachedGutterMinPx = std::clamp(raw, 20, 64);
@@ -720,8 +742,8 @@ int ConfigManager::gutterMaxWidthPx() const {
   if (s.contains(QStringLiteral("editing/gutter_max_width_px"))) {
     raw = s.value(QStringLiteral("editing/gutter_max_width_px"), 72).toInt();
   } else if (const auto* ed = m_tomlState->config["editor"].as_table()) {
-    if (const auto* v = ed->get("gutter_max_width_px"); v && v->is_integer()) {
-      raw = static_cast<int>(v->as_integer()->get());
+    if (const auto* gut = (*ed)["gutter"].as_table(); gut && gut->get("max_width_px") && gut->get("max_width_px")->is_integer()) {
+      raw = static_cast<int>(gut->get("max_width_px")->as_integer()->get());
     }
   }
   m_cachedGutterMaxPx = std::clamp(raw, minW, 160);
@@ -732,11 +754,10 @@ void ConfigManager::setGutterWidthBoundsPx(int minWidthPx, int maxWidthPx) {
   const int clampedMin = std::clamp(minWidthPx, 20, 64);
   const int clampedMax = std::clamp(maxWidthPx, clampedMin, 160);
 
-  toml::table edTbl;
-  if (const auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("gutter_min_width_px", int64_t{clampedMin});
-  edTbl.insert_or_assign("gutter_max_width_px", int64_t{clampedMax});
-  m_tomlState->config.insert_or_assign("editor", edTbl);
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  auto& gut = detail::ensureChildTable(ed, "gutter");
+  gut.insert_or_assign("min_width_px", int64_t{clampedMin});
+  gut.insert_or_assign("max_width_px", int64_t{clampedMax});
   saveGlobalConfig();
 
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
@@ -750,8 +771,9 @@ void ConfigManager::setGutterWidthBoundsPx(int minWidthPx, int maxWidthPx) {
 
 /** @brief Sets and persists whether inline variable ghost values are shown and broadcasts live update. */
 void ConfigManager::setInlineVariableValuesEnabled(bool enabled) {
-  toml::table edTbl; if (auto* ex = m_tomlState->config["editor"].as_table()) edTbl = *ex;
-  edTbl.insert_or_assign("inline_variable_values", enabled); m_tomlState->config.insert_or_assign("editor", edTbl); saveGlobalConfig();
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  detail::ensureChildTable(ed, "highlighting").insert_or_assign("inline_variable_values", enabled);
+  saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("editor/inline_variable_values"), enabled); s.sync();
   m_cachedDebuggerIniMtimeMs = -2;
   m_cachedInlineVarValues = enabled ? 1 : 0;

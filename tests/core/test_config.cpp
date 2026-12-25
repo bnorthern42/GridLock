@@ -72,8 +72,8 @@ void TestConfig::testSerialization() {
     QCOMPARE(manager.programArgs(appA), QStringLiteral("--mesh coarse.msh --steps 10"));
     QVERIFY2(manager.programArgs(appB).isEmpty(), "programArgs configured for app_a must never leak to app_b");
 
-    // Verify global QSettings does not store project/targetArguments and switching to a clean workspace starts empty.
-    QSettings globalSettings(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+    // Verify global debugger settings do not store project/targetArguments and switching to a clean workspace starts empty.
+    QSettings globalSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     QVERIFY2(!globalSettings.contains(QStringLiteral("project/targetArguments")),
              "programArgs must not be persisted globally in QSettings");
     QTemporaryDir otherWs;
@@ -188,7 +188,7 @@ void TestConfig::testFallbacks() {
         QDir::setCurrent(oldCwd);
     });
 
-    QSettings prod("gridlock", "debugger");
+    QSettings prod(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     prod.remove("debugger/default_ranks");
     prod.remove("debugger/gdb_path");
     prod.sync();
@@ -218,8 +218,25 @@ void TestConfig::testFallbacks() {
  * @brief Verifies round-trip persistence of MPI launcher settings.
  */
 void TestConfig::testMpiSettingsPersistence() {
-    // Dedicated QSettings scope for test isolation.
-    QSettings s("GridLock_Test", "Debugger_Test");
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const bool hadPrevTestCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevTestCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", tempDir.path().toUtf8());
+    QString oldCwd = QDir::currentPath();
+    auto restoreGuard = qScopeGuard([&]() {
+        if (hadPrevTestCfg) {
+            qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevTestCfg);
+        } else {
+            qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        }
+        gridlock::core::ConfigManager::instance().loadConfig();
+        QDir::setCurrent(oldCwd);
+    });
+
+    // Dedicated isolated INI file for QSettings round-trip check (never touches ~/.config).
+    const QString isolatedIni = tempDir.filePath(QStringLiteral("debugger_test.ini"));
+    QSettings s(isolatedIni, QSettings::IniFormat);
     s.clear();
     s.setValue("debugger/mpi_executable", QString("mpirun"));
     s.setValue("debugger/mpi_args",       QString("--hostfile hosts.txt"));
@@ -227,17 +244,14 @@ void TestConfig::testMpiSettingsPersistence() {
     s.setValue("debugger/gdb_path",       QString("/usr/local/bin/gdb"));
     s.sync();
 
-    // Reload via the same key space.
-    QSettings r("GridLock_Test", "Debugger_Test");
+    // Reload via the same isolated INI file.
+    QSettings r(isolatedIni, QSettings::IniFormat);
     QCOMPARE(r.value("debugger/mpi_executable").toString(), QString("mpirun"));
     QCOMPARE(r.value("debugger/mpi_args").toString(),       QString("--hostfile hosts.txt"));
     QCOMPARE(r.value("debugger/default_ranks").toInt(),     7);
     QCOMPARE(r.value("debugger/gdb_path").toString(),       QString("/usr/local/bin/gdb"));
 
-    // Verify ConfigManager::saveDebuggerSettings round-trip in temp environment.
-    QTemporaryDir tempDir;
-    QVERIFY(tempDir.isValid());
-    QString oldCwd = QDir::currentPath();
+    // Verify ConfigManager::saveDebuggerSettings round-trip in isolated temp environment.
     QDir::setCurrent(tempDir.path());
 
     auto &mgr = gridlock::core::ConfigManager::instance();
@@ -250,27 +264,11 @@ void TestConfig::testMpiSettingsPersistence() {
     ds.defaultRanks  = 8;
     mgr.saveDebuggerSettings(ds);
 
-    // Re-read through the accessor: must reflect what was saved.
-    // Assert all debugger configurations match what was serialized into settings.
     const auto loaded = mgr.debuggerSettings();
     QCOMPARE(loaded.gdbPath,       QString("/custom/gdb"));
     QCOMPARE(loaded.mpiExecutable, QString("srun"));
     QCOMPARE(loaded.mpiArgs,       QString("--nodes=4"));
     QCOMPARE(loaded.defaultRanks,  8);
-
-    // Clean up production QSettings written above.
-    // Clear key paths to avoid leaking test state to user configuration files.
-    QSettings prod("GridLock", "Debugger");
-    prod.remove("debugger/gdb_path");
-    prod.remove("debugger/mpi_executable");
-    prod.remove("debugger/mpi_args");
-    prod.remove("debugger/default_ranks");
-    prod.sync();
-
-    // Restore original current working directory.
-    QDir::setCurrent(oldCwd);
-    s.clear();
-    s.sync();
 }
 
 /**
@@ -280,7 +278,19 @@ void TestConfig::testSettingValidation() {
     // Sandbox test execution in an isolated temporary directory.
     QTemporaryDir tempDir;
     QVERIFY(tempDir.isValid());
+    const bool hadPrevTestCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevTestCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", tempDir.path().toUtf8());
     QString oldCwd = QDir::currentPath();
+    auto restoreGuard = qScopeGuard([&]() {
+        if (hadPrevTestCfg) {
+            qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevTestCfg);
+        } else {
+            qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        }
+        gridlock::core::ConfigManager::instance().loadConfig();
+        QDir::setCurrent(oldCwd);
+    });
     QDir::setCurrent(tempDir.path());
 
     // Load initial default configuration settings into manager.
@@ -293,7 +303,6 @@ void TestConfig::testSettingValidation() {
     mgr.saveDebuggerSettings(bad);
 
     // ConfigManager must clamp to at least 1 so the backend never receives invalid rank count.
-    // Assert recovered rank count is at least 1.
     const auto recovered = mgr.debuggerSettings();
     QVERIFY2(recovered.defaultRanks >= 1,
              "defaultRanks must be >= 1 after clamping an invalid value");
@@ -310,13 +319,6 @@ void TestConfig::testSettingValidation() {
     good.defaultRanks = 4;
     mgr.saveDebuggerSettings(good);
     QCOMPARE(mgr.debuggerSettings().defaultRanks, 4);
-
-    // Clean up production QSettings.
-    QSettings prod("GridLock", "Debugger");
-    prod.remove("debugger/default_ranks");
-    prod.sync();
-
-    QDir::setCurrent(oldCwd);
 }
 
 #include "../../src/core/managers/SessionManager.hpp"
@@ -646,9 +648,11 @@ void TestConfig::testEdgeColumnShadowAndLspMinCharsTomlRoundTrip() {
         QFile tomlFile(cfg.configFilePath());
         QVERIFY(tomlFile.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString text = QString::fromUtf8(tomlFile.readAll());
-        QVERIFY(text.contains(QStringLiteral("edge_column_line_color = '#382b4c7e'")) ||
-                text.contains(QStringLiteral("edge_column_line_color = \"#382b4c7e\"")));
-        QVERIFY(text.contains(QStringLiteral("lsp_completion_min_chars = 5")));
+        QVERIFY(text.contains(QStringLiteral("[editor.guides]")));
+        QVERIFY(text.contains(QStringLiteral("edge_column_shadow_color = '#382b4c7e'")) ||
+                text.contains(QStringLiteral("edge_column_shadow_color = \"#382b4c7e\"")));
+        QVERIFY(text.contains(QStringLiteral("[editor.completion]")));
+        QVERIFY(text.contains(QStringLiteral("min_chars = 5")));
     }
 
     // Remove INI keys and reload from config.toml to verify pure TOML round-trip.

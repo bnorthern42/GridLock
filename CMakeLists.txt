@@ -467,6 +467,7 @@ add_library(gridlock_core STATIC
   src/core/managers/ConfigManager.cpp
   src/core/managers/ConfigManagerPreferences.cpp
   src/core/managers/ConfigManagerToml.cpp
+  src/core/managers/ConfigManagerState.cpp
   src/core/managers/ConfigManagerTomlTools.cpp
   src/core/managers/ConfigManagerLayoutProfiles.cpp
   src/core/managers/ConfigManagerWorkspace.cpp

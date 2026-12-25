@@ -327,36 +327,60 @@ void ConfigManager::saveCaliperConfig(const CaliperConfig& cfg) {
 }
 
 bool ConfigManager::inlayHintBlockEnd() const {
-  if (m_tomlState) if (const auto* ed = m_tomlState->config["editor"].as_table()) if (const auto* v = ed->get("inlay_hint_block_end"); v && v->is_boolean()) return v->as_boolean()->get();
+  if (m_tomlState) {
+    if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+      if (const auto* ih = (*ed)["inlay_hints"].as_table(); ih && ih->get("block_end") && ih->get("block_end")->is_boolean()) {
+        return ih->get("block_end")->as_boolean()->get();
+      }
+    }
+  }
   return QSettings(debuggerSettingsPath(), QSettings::IniFormat).value(QStringLiteral("editor/inlay_hint_block_end"), false).toBool();
 }
 
 void ConfigManager::setInlayHintBlockEnd(bool enabled) {
-  toml::table ed; if (const auto* ex = m_tomlState->config["editor"].as_table()) ed = *ex;
-  ed.insert_or_assign("inlay_hint_block_end", enabled); m_tomlState->config.insert_or_assign("editor", ed); saveGlobalConfig();
+  auto& ed = ensureChildTable(m_tomlState->config, "editor");
+  if (ed.contains("inlay_hints") && !ed["inlay_hints"].is_table()) ed.erase("inlay_hints");
+  ensureChildTable(ed, "inlay_hints").insert_or_assign("block_end", enabled);
+  saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("editor/inlay_hint_block_end"), enabled); s.sync();
 }
 
 bool ConfigManager::inlayHintDefaultArguments() const {
-  if (m_tomlState) if (const auto* ed = m_tomlState->config["editor"].as_table()) if (const auto* v = ed->get("inlay_hint_default_arguments"); v && v->is_boolean()) return v->as_boolean()->get();
+  if (m_tomlState) {
+    if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+      if (const auto* ih = (*ed)["inlay_hints"].as_table(); ih && ih->get("default_arguments") && ih->get("default_arguments")->is_boolean()) {
+        return ih->get("default_arguments")->as_boolean()->get();
+      }
+    }
+  }
   return QSettings(debuggerSettingsPath(), QSettings::IniFormat).value(QStringLiteral("editor/inlay_hint_default_arguments"), false).toBool();
 }
 
 void ConfigManager::setInlayHintDefaultArguments(bool enabled) {
-  toml::table ed; if (const auto* ex = m_tomlState->config["editor"].as_table()) ed = *ex;
-  ed.insert_or_assign("inlay_hint_default_arguments", enabled); m_tomlState->config.insert_or_assign("editor", ed); saveGlobalConfig();
+  auto& ed = ensureChildTable(m_tomlState->config, "editor");
+  if (ed.contains("inlay_hints") && !ed["inlay_hints"].is_table()) ed.erase("inlay_hints");
+  ensureChildTable(ed, "inlay_hints").insert_or_assign("default_arguments", enabled);
+  saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("editor/inlay_hint_default_arguments"), enabled); s.sync();
 }
 
 int ConfigManager::inlayHintTypeNameLimit() const {
-  if (m_tomlState) if (const auto* ed = m_tomlState->config["editor"].as_table()) if (const auto* v = ed->get("inlay_hint_type_name_limit"); v && v->is_integer()) return static_cast<int>(v->as_integer()->get());
+  if (m_tomlState) {
+    if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+      if (const auto* ih = (*ed)["inlay_hints"].as_table(); ih && ih->get("type_name_limit") && ih->get("type_name_limit")->is_integer()) {
+        return static_cast<int>(ih->get("type_name_limit")->as_integer()->get());
+      }
+    }
+  }
   return QSettings(debuggerSettingsPath(), QSettings::IniFormat).value(QStringLiteral("editor/inlay_hint_type_name_limit"), 24).toInt();
 }
 
 void ConfigManager::setInlayHintTypeNameLimit(int limit) {
   const int clamped = std::clamp(limit, 0, 128);
-  toml::table ed; if (const auto* ex = m_tomlState->config["editor"].as_table()) ed = *ex;
-  ed.insert_or_assign("inlay_hint_type_name_limit", static_cast<int64_t>(clamped)); m_tomlState->config.insert_or_assign("editor", ed); saveGlobalConfig();
+  auto& ed = ensureChildTable(m_tomlState->config, "editor");
+  if (ed.contains("inlay_hints") && !ed["inlay_hints"].is_table()) ed.erase("inlay_hints");
+  ensureChildTable(ed, "inlay_hints").insert_or_assign("type_name_limit", static_cast<int64_t>(clamped));
+  saveGlobalConfig();
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("editor/inlay_hint_type_name_limit"), clamped); s.sync();
 }
 

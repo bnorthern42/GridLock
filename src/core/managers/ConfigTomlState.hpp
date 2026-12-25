@@ -18,6 +18,8 @@ namespace gridlock::core {
 struct ConfigTomlState {
   /// @brief In-memory root TOML table synchronized with `ConfigManager::configFilePath()`.
   toml::table config;
+  /// @brief In-memory runtime state table synchronized with `ConfigManager::stateFilePath()`.
+  toml::table state;
 };
 
 namespace detail {
@@ -28,6 +30,11 @@ inline toml::table& ensureChildTable(toml::table& parent, std::string_view key) 
   if (auto* tbl = parent[key].as_table()) return *tbl;
   parent.insert_or_assign(key, toml::table{});
   return *parent[key].as_table();
+}
+
+inline const toml::table* findChildTable(const toml::table& parent, std::string_view key) {
+  if (const auto* node = parent.get(key)) return node->as_table();
+  return nullptr;
 }
 }  // namespace detail
 

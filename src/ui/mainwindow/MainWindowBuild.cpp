@@ -407,7 +407,7 @@ bool MainWindow::reconfigureTargetWorkflow() {
 }
 
 void MainWindow::loadRemoteTargetDialogState() {
-    QSettings s(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     s.beginGroup(QStringLiteral("RemoteTarget"));
     if (!s.contains(QStringLiteral("endpoints")) && s.childKeys().isEmpty()) { s.endGroup(); return; }
     RemoteTargetDialogState st;
@@ -434,7 +434,7 @@ void MainWindow::loadRemoteTargetDialogState() {
 void MainWindow::saveRemoteTargetDialogState(const RemoteTargetDialogState& state) {
     m_state->dialogs.remoteDialogState = state;
     m_state->dialogs.remoteDialogState.initialized = true;
-    QSettings s(QStringLiteral("gridlock"), QStringLiteral("debugger"));
+    QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
     s.beginGroup(QStringLiteral("RemoteTarget"));
     s.setValue(QStringLiteral("target_name"), m_state->dialogs.remoteDialogState.targetName);
     s.setValue(QStringLiteral("endpoints"), m_state->dialogs.remoteDialogState.endpoints);
