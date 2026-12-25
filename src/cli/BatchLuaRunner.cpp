@@ -3,6 +3,7 @@
 
 #include "BatchLuaInternal.hpp"
 
+#include <QFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QScopeGuard>
@@ -62,16 +63,72 @@ void batchWatchdogHook(lua_State* L, lua_Debug* /*ar*/) {
   auto* vm = getVm(L);
   if (!vm || vm->watchdogPaused) return;
   if (vm->session && vm->session->isCancelled()) {
+    lua_sethook(L, &batchWatchdogHook, LUA_MASKCOUNT, 1);
     luaL_error(L, "batch script cancelled");
   }
   vm->turnInstructions += kWatchdogStep;
   if (vm->turnInstructions >= vm->options.maxInstructionsPerTurn ||
       vm->turnTimer.elapsed() >= vm->options.watchdogTimeoutMs) {
     if (vm->result) vm->result->timedOut = true;
+    // Re-arm at instruction count 1 so nested pcall() cannot trap and keep spinning.
+    lua_sethook(L, &batchWatchdogHook, LUA_MASKCOUNT, 1);
     luaL_error(L, "batch script watchdog limit exceeded (%lld ms / %lld instructions)",
                static_cast<long long>(vm->turnTimer.elapsed()),
                static_cast<long long>(vm->turnInstructions));
   }
+}
+
+void openBatchSafeLib(lua_State* L, const char* name, lua_CFunction fn) {
+#if LUA_VERSION_NUM >= 502
+  luaL_requiref(L, name, fn, 1);
+  lua_pop(L, 1);
+#else
+  lua_pushcfunction(L, fn);
+  lua_pushstring(L, name);
+  lua_call(L, 1, 0);
+#endif
+}
+
+void openRestrictedBatchStdlib(lua_State* L) {
+#if LUA_VERSION_NUM >= 502
+  openBatchSafeLib(L, "_G", &luaopen_base);
+#else
+  openBatchSafeLib(L, "", &luaopen_base);
+#endif
+  openBatchSafeLib(L, LUA_TABLIBNAME, &luaopen_table);
+  openBatchSafeLib(L, LUA_STRLIBNAME, &luaopen_string);
+  openBatchSafeLib(L, LUA_MATHLIBNAME, &luaopen_math);
+#if defined(LUA_UTF8LIBNAME)
+  openBatchSafeLib(L, LUA_UTF8LIBNAME, &luaopen_utf8);
+#endif
+#if defined(LUAJIT_VERSION) && defined(LUA_BITLIBNAME)
+  openBatchSafeLib(L, LUA_BITLIBNAME, &luaopen_bit);
+#elif LUA_VERSION_NUM == 502 && defined(LUA_BITLIBNAME)
+  openBatchSafeLib(L, LUA_BITLIBNAME, &luaopen_bit32);
+#endif
+
+  // Strip unsafe code-loading, GC, environment, and privileged stdlib globals.
+  for (const char* blocked : {"dofile", "loadfile", "load", "loadstring", "collectgarbage",
+                              "getfenv", "setfenv", "module", "newproxy", "require",
+                              "os", "io", "package", "debug", "jit", "ffi"}) {
+    lua_pushnil(L);
+    lua_setglobal(L, blocked);
+  }
+
+  // Strip string.dump and seal the string metatable against tampering.
+  lua_getglobal(L, "string");
+  if (lua_istable(L, -1)) {
+    lua_pushnil(L);
+    lua_setfield(L, -2, "dump");
+  }
+  lua_pop(L, 1);
+  lua_pushliteral(L, "");
+  if (lua_getmetatable(L, -1)) {
+    lua_pushboolean(L, 0);
+    lua_setfield(L, -2, "__metatable");
+    lua_pop(L, 1);
+  }
+  lua_pop(L, 1);
 }
 
 int batchErrorHandler(lua_State* L) {
@@ -84,16 +141,7 @@ int batchErrorHandler(lua_State* L) {
     if (luaL_callmeta(L, 1, "__tostring") && lua_type(L, -1) == LUA_TSTRING) return 1;
     msg = "(non-string Lua error object)";
   }
-  lua_getfield(L, LUA_REGISTRYINDEX, kBatchTracebackKey);
-  if (lua_isfunction(L, -1)) {
-    lua_pushstring(L, msg);
-    lua_pushinteger(L, 2);
-    if (lua_pcall(L, 2, 1, 0) == 0 && lua_type(L, -1) == LUA_TSTRING) return 1;
-    lua_pop(L, 1);
-  } else {
-    lua_pop(L, 1);
-  }
-  lua_pushstring(L, msg);
+  luaL_traceback(L, L, msg, 1);
   return 1;
 }
 
@@ -475,18 +523,11 @@ BatchLuaResult BatchLuaRunner::run(const BatchLuaOptions& options) {
   }
   auto luaCleanup = qScopeGuard([L]() { lua_close(L); });
 
-  luaL_openlibs(L);
+  openRestrictedBatchStdlib(L);
 #ifdef LUAJIT_VERSION
   // Keep interpreter active so LUA_MASKCOUNT watchdog deterministically interrupts tight loops.
   luaJIT_setmode(L, 0, LUAJIT_MODE_ENGINE | LUAJIT_MODE_OFF);
 #endif
-
-  lua_getglobal(L, "debug");
-  if (lua_istable(L, -1)) {
-    lua_getfield(L, -1, "traceback");
-    lua_setfield(L, LUA_REGISTRYINDEX, detail::kBatchTracebackKey);
-  }
-  lua_pop(L, 1);
 
   detail::BatchVmContext vm;
   vm.session = &session;
@@ -510,8 +551,39 @@ BatchLuaResult BatchLuaRunner::run(const BatchLuaOptions& options) {
 
   registerBatchApi(L);
 
-  const QByteArray pathUtf8 = scriptInfo.absoluteFilePath().toUtf8();
-  const int loadRc = luaL_loadfile(L, pathUtf8.constData());
+  QFile scriptFile(scriptInfo.absoluteFilePath());
+  constexpr qint64 kMaxBatchScriptBytes = 8LL * 1024 * 1024;
+  if (!scriptFile.open(QIODevice::ReadOnly)) {
+    result.ok = false;
+    result.exitCode = 1;
+    result.errorMessage = QStringLiteral("Failed to open batch script: %1").arg(scriptInfo.absoluteFilePath());
+    emitErr(QStringLiteral("gridlock: ") + result.errorMessage);
+    result.report = session.report();
+    return result;
+  }
+  if (scriptFile.size() > kMaxBatchScriptBytes) {
+    result.ok = false;
+    result.exitCode = 1;
+    result.errorMessage = QStringLiteral("Batch script exceeds 8 MiB size limit: %1").arg(scriptInfo.absoluteFilePath());
+    emitErr(QStringLiteral("gridlock: ") + result.errorMessage);
+    result.report = session.report();
+    return result;
+  }
+  const QByteArray scriptBytes = scriptFile.readAll();
+  scriptFile.close();
+  if (!scriptBytes.isEmpty() && static_cast<unsigned char>(scriptBytes.at(0)) == 0x1Bu) {
+    result.ok = false;
+    result.exitCode = 1;
+    result.errorMessage = QStringLiteral("Refusing binary Lua bytecode chunk in batch script: %1")
+                              .arg(scriptInfo.absoluteFilePath());
+    emitErr(QStringLiteral("gridlock: ") + result.errorMessage);
+    result.report = session.report();
+    return result;
+  }
+
+  const QByteArray chunkName = QByteArrayLiteral("@") + scriptInfo.absoluteFilePath().toUtf8();
+  const int loadRc = luaL_loadbuffer(L, scriptBytes.constData(), static_cast<size_t>(scriptBytes.size()),
+                                     chunkName.constData());
   if (loadRc != 0) {
     result.ok = false;
     result.exitCode = 1;

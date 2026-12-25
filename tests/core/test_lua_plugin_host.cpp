@@ -771,6 +771,104 @@ class TestLuaPluginHost : public QObject {
              "canvas_on_key must receive table {key, code, shift}");
     mgr.unloadAll();
   }
+
+  void testUntrustedGlAllowlistReadOnlyProxiesBytecodeAndWatchdog() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    ScopedEnvGuard cfgEnv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    gridlock::core::ConfigManager::instance().setWorkspace(wsDir.path());
+    auto restoreWs = qScopeGuard([&]() { gridlock::core::ConfigManager::instance().setWorkspace(prevWs); });
+
+    // Trusted user init.lua must still retain full privileged gl.* and stdlib access.
+    const QByteArray trustedInit =
+        "assert(type(gl.git) == 'table' and type(gl.git.format_patch) == 'function')\n"
+        "assert(type(gl.dbg.send_mi_async) == 'function')\n"
+        "assert(type(gl.mcp.register_tool) == 'function')\n"
+        "assert(type(os) == 'table' and type(io) == 'table' and type(package) == 'table')\n"
+        "gl.api.log('info', 'trusted_surface:OK')\n";
+    QVERIFY(writeTextFile(cfgDir.filePath(QStringLiteral("init.lua")), trustedInit));
+
+    // Untrusted workspace .gridlock/init.lua audits every gl.* entry and escape vector.
+    const QByteArray untrustedAudit =
+        "local allow = {\n"
+        "  core = { log = true, is_workspace_trusted = true },\n"
+        "  api = { log = true, is_workspace_trusted = true },\n"
+        "  buf = { active = true, line_count = true, get_cursor = true },\n"
+        "  dbg = { active_rank = true, rank_count = true, rank_state = true },\n"
+        "  mpi = { active_rank = true, rank_count = true, rank_state = true },\n"
+        "  ui = { get_active_pane = true },\n"
+        "  mcp = { status = true },\n"
+        "  layout = { list_panes = true, get_pane_location = true },\n"
+        "  colors = { is_enabled = true, get = true, list = true },\n"
+        "}\n"
+        "assert(gl.git == nil, 'gl.git must be nil')\n"
+        "assert(gl.keymap == nil and gl.autocmd == nil and gl.regs == nil, 'mutating subtables must be nil')\n"
+        "assert(gl.diag == nil and gl.marks == nil and gl.editor == nil, 'editor/diag/marks must be nil')\n"
+        "assert(gl.dbg.send_mi_async == nil and gl.dbg.eval == nil and gl.dbg.read_memory == nil, 'dbg mutators must be nil')\n"
+        "assert(gl.mcp.register_tool == nil and gl.mcp.unregister_tool == nil, 'mcp mutators must be nil')\n"
+        "assert(gl.core.defer_fn == nil and gl.ui.create_panel == nil and gl.buf.set_lines == nil, 'privileged apis must be nil')\n"
+        "assert(gl.api.is_workspace_trusted() == false, 'workspace must report untrusted')\n"
+        "local total = 0\n"
+        "for subName, subTbl in pairs(gl) do\n"
+        "  assert(allow[subName] ~= nil, 'unexpected gl subtable: ' .. tostring(subName))\n"
+        "  assert(getmetatable(subTbl) == false, 'subtable metatable must be hidden: ' .. tostring(subName))\n"
+        "  for fnName, fnVal in pairs(subTbl) do\n"
+        "    assert(allow[subName][fnName] == true, 'unexpected gl entry: ' .. tostring(subName) .. '.' .. tostring(fnName))\n"
+        "    assert(type(fnVal) == 'function', 'expected function for ' .. tostring(subName) .. '.' .. tostring(fnName))\n"
+        "    total = total + 1\n"
+        "  end\n"
+        "end\n"
+        "assert(total == 20, 'expected exact allowlist count 20, got ' .. tostring(total))\n"
+        "assert(getmetatable(gl) == false, 'gl metatable must be hidden')\n"
+        "assert(getmetatable('') == false, 'string metatable must be hidden')\n"
+        "local w1 = pcall(function() gl.git = {} end)\n"
+        "local w2 = pcall(function() gl.api.log = nil end)\n"
+        "local w3 = pcall(function() string.evil = 1 end)\n"
+        "assert((not w1) and (not w2) and (not w3), 'sandbox tables must be read-only')\n"
+        "for _, blocked in ipairs({'os','io','package','require','debug','dofile','loadfile','load','loadstring',\n"
+        "                          'collectgarbage','getfenv','setfenv','rawget','rawset','rawequal','setmetatable','jit','ffi'}) do\n"
+        "  assert(_G[blocked] == nil, 'blocked global leaked: ' .. blocked)\n"
+        "end\n"
+        "assert(string.dump == nil and ('').dump == nil, 'string.dump must be blocked')\n"
+        "gl.api.log('info', 'sandbox_audit:OK:' .. tostring(total))\n";
+    QVERIFY(writeTextFile(wsDir.filePath(QStringLiteral(".gridlock/init.lua")), untrustedAudit));
+
+    // Untrusted workspace plugin with raw Lua/LuaJIT binary bytecode header must be rejected.
+    const QByteArray fakeBytecode("\x1bLJ\x02\x00\x00\x00", 7);
+    QVERIFY(writeTextFile(wsDir.filePath(QStringLiteral(".gridlock/plugins/01_evil_bc/init.lua")), fakeBytecode));
+
+    // Untrusted workspace plugin with pcall-trapped infinite loop must be aborted by watchdog.
+    const QByteArray evilLoop = "while true do pcall(function() while true do end end) end\n";
+    QVERIFY(writeTextFile(wsDir.filePath(QStringLiteral(".gridlock/plugins/02_evil_loop/init.lua")), evilLoop));
+
+    gridlock::GdbRankCoordinator coord;
+    gridlock::core::plugins::PluginManager mgr(&coord);
+    QStringList infoLogs;
+    QStringList errorLogs;
+    QObject::connect(mgr.hostBridge(), &gridlock::core::plugins::PluginHostBridge::pluginLogReceived,
+                     &coord, [&](const QString&, int lvl, const QString& msg) {
+                       if (lvl >= GRIDLOCK_LOG_ERROR) errorLogs.append(msg);
+                       else infoLogs.append(msg);
+                     });
+
+    QVERIFY(mgr.loadPluginFromPath(QStringLiteral(GRIDLOCK_LUA_PLUGIN_SO)));
+    QVERIFY2(infoLogs.contains(QStringLiteral("trusted_surface:OK")),
+             "Trusted user init.lua must retain full gl.* and stdlib access");
+    QVERIFY2(infoLogs.contains(QStringLiteral("sandbox_audit:OK:20")),
+             qPrintable(QStringLiteral("Untrusted sandbox audit failed; errors: %1").arg(errorLogs.join(QStringLiteral(" | ")))));
+
+    bool sawBytecodeReject = false;
+    bool sawBudgetAbort = false;
+    for (const QString& e : errorLogs) {
+      if (e.contains(QStringLiteral("bytecode"), Qt::CaseInsensitive)) sawBytecodeReject = true;
+      if (e.contains(QStringLiteral("budget"), Qt::CaseInsensitive)) sawBudgetAbort = true;
+    }
+    QVERIFY2(sawBytecodeReject, "Untrusted binary Lua bytecode chunk must be rejected");
+    QVERIFY2(sawBudgetAbort, "Untrusted infinite loop must be aborted by instruction watchdog");
+    mgr.unloadAll();
+  }
 };
 
 QTEST_GUILESS_MAIN(TestLuaPluginHost)

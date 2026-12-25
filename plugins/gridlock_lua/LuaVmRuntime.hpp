@@ -237,4 +237,7 @@ void registerLuaColorsBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
 void cleanupLuaColorsBindings(LuaVmRuntime* rt) noexcept;
 void registerLuaLayoutBindings(lua_State* L, LuaVmRuntime* rt, int glTableIdx);
 
+bool isBinaryLuaChunk(std::string_view source) noexcept;
+void hardenGlobalStringMetatable(lua_State* L);
+
 }  // namespace gridlock::lua_host

@@ -54,39 +54,6 @@ uintptr_t allocateHandleLocked(GlobalHandleRegistry& reg) noexcept {
   return h;
 }
 
-void copyGlobalIfPresent(lua_State* L, int envIdx, const char* name) {
-  lua_getglobal(L, name);
-  if (!lua_isnil(L, -1)) {
-    lua_setfield(L, envIdx, name);
-  } else {
-    lua_pop(L, 1);
-  }
-}
-
-void copySafeSubtable(lua_State* L,
-                      int envIdx,
-                      const char* tableName,
-                      std::initializer_list<const char*> allowedKeys) {
-  lua_getglobal(L, tableName);
-  if (!lua_istable(L, -1)) {
-    lua_pop(L, 1);
-    return;
-  }
-  const int srcIdx = lua_gettop(L);
-  lua_newtable(L);
-  const int dstIdx = lua_gettop(L);
-  for (const char* key : allowedKeys) {
-    lua_getfield(L, srcIdx, key);
-    if (!lua_isnil(L, -1)) {
-      lua_setfield(L, dstIdx, key);
-    } else {
-      lua_pop(L, 1);
-    }
-  }
-  lua_setfield(L, envIdx, tableName);
-  lua_pop(L, 1);
-}
-
 int luaPrintBridge(lua_State* L) {
   LuaVmRuntime* rt = LuaVmRuntime::fromLua(L);
   if (!rt) return 0;
@@ -286,27 +253,6 @@ void LuaVmRuntime::seedOfflineLuaRocksPaths() {
   }
 }
 
-void LuaVmRuntime::pushSandboxedEnvTable() {
-  lua_newtable(m_L);
-  const int envIdx = lua_gettop(m_L);
-
-  for (const char* g : {"assert", "error", "ipairs", "next", "pairs", "pcall", "xpcall",
-                        "select", "tonumber", "tostring", "type", "unpack",
-                        "table", "string", "math", "utf8", "bit", "print", "gl"}) {
-    copyGlobalIfPresent(m_L, envIdx, g);
-  }
-  // Safe os subset: strip execute, remove, rename, exit, setlocale, tmpname.
-  copySafeSubtable(m_L, envIdx, "os", {"clock", "date", "difftime", "time"});
-  // Safe io stub: strip popen, open, lines, input, output, tmpfile completely.
-  lua_newtable(m_L);
-  lua_setfield(m_L, envIdx, "io");
-  // Safe package subset: strip loadlib and cpath to block native code loading from untrusted workspace.
-  copySafeSubtable(m_L, envIdx, "package", {"config", "loaded", "path"});
-
-  lua_pushvalue(m_L, envIdx);
-  lua_setfield(m_L, envIdx, "_G");
-}
-
 bool LuaVmRuntime::loadAndRunFile(const std::string& filePath, bool sandboxed) {
   if (!m_L || filePath.empty()) return false;
   std::error_code ec;
@@ -321,6 +267,11 @@ bool LuaVmRuntime::loadAndRunFile(const std::string& filePath, bool sandboxed) {
   ss << in.rdbuf();
   const std::string source = ss.str();
   const std::string chunkName = "@" + filePath;
+
+  if (sandboxed && isBinaryLuaChunk(source)) {
+    log(GRIDLOCK_LOG_ERROR, "[gridlock_lua] Refusing binary Lua bytecode chunk in untrusted script: " + filePath);
+    return false;
+  }
 
   if (luaL_loadbuffer(m_L, source.data(), source.size(), chunkName.c_str()) != 0) {
     const char* err = lua_tostring(m_L, -1);
@@ -369,6 +320,7 @@ void LuaVmRuntime::createVmState() {
   lua_pushcfunction(m_L, &luaPrintBridge);
   lua_setglobal(m_L, "print");
 
+  hardenGlobalStringMetatable(m_L);
   seedOfflineLuaRocksPaths();
   registerGlobalGlTable();
 }
@@ -575,7 +527,9 @@ bool LuaVmRuntime::reloadInitScripts() {
     }
     std::sort(pluginDirs.begin(), pluginDirs.end());
     for (const auto& dir : pluginDirs) {
-      prependPluginLuaPath(dir.string());
+      if (!sandboxed) {
+        prependPluginLuaPath(dir.string());
+      }
       if (!loadAndRunFile((dir / "init.lua").string(), sandboxed)) ok = false;
     }
     return ok;

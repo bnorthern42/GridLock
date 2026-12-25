@@ -12,6 +12,7 @@ lua_git_patch_moc = qt6.compile_moc(
 gridlock_lua_plugin = shared_module('gridlock_lua',
   [
     'LuaPluginMain.cpp',
+    'LuaSandbox.cpp',
     'LuaVmRuntime.cpp',
     'LuaBindingsCore.cpp',
     'LuaBindingsBuffers.cpp',

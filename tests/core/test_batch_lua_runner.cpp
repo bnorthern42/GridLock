@@ -190,6 +190,59 @@ class TestBatchLuaRunner : public QObject {
     QVERIFY(res.errorMessage.contains(QStringLiteral("watchdog"), Qt::CaseInsensitive));
   }
 
+  void testRestrictedStdlibBytecodeRejectionAndNestedPcallWatchdog() {
+#if !defined(GRIDLOCK_HAS_LUA) || !GRIDLOCK_HAS_LUA
+    QSKIP("Lua runtime disabled in this build");
+#endif
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+
+    // 1. Unsafe stdlib globals are nil, string.dump is stripped, and safe stdlib + batch.* work.
+    const QString stdlibScript = QDir(tmp.path()).filePath(QStringLiteral("stdlib_check.lua"));
+    QVERIFY(writeFile(
+        stdlibScript,
+        QStringLiteral(
+            "for _, name in ipairs({'os','io','package','debug','require','dofile','loadfile',\n"
+            "                       'load','loadstring','collectgarbage','getfenv','setfenv','jit','ffi'}) do\n"
+            "  assert(_G[name] == nil, 'blocked global exposed in BatchLuaRunner: ' .. name)\n"
+            "end\n"
+            "assert(string.dump == nil and ('').dump == nil, 'string.dump must be blocked')\n"
+            "assert(getmetatable('') == false, 'string metatable must be sealed')\n"
+            "local t = { 'alpha', 'beta' }\n"
+            "local joined = table.concat(t, ':')\n"
+            "local val = math.floor(math.sqrt(81) + 0.5)\n"
+            "batch.print(string.format('%s=%d', joined, val))\n")));
+
+    BatchLuaRunner runner;
+    const auto okRes = runner.run(makeCapturedOpts(stdlibScript));
+    QVERIFY2(okRes.ok, qPrintable(okRes.errorMessage + QLatin1Char('\n') + okRes.stderrText));
+    QCOMPARE(okRes.exitCode, 0);
+    QVERIFY(okRes.stdoutText.contains(QStringLiteral("alpha:beta=9")));
+
+    // 2. Binary bytecode chunks (\x1bLua / \x1bLJ) are rejected cleanly.
+    const QString bcPath = QDir(tmp.path()).filePath(QStringLiteral("binary.luac"));
+    {
+      QFile f(bcPath);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      f.write("\x1bLua\x51\x00\x01\x04", 8);
+    }
+    const auto bcRes = runner.run(makeCapturedOpts(bcPath));
+    QVERIFY(!bcRes.ok);
+    QVERIFY(bcRes.exitCode != 0);
+    QVERIFY(bcRes.errorMessage.contains(QStringLiteral("bytecode"), Qt::CaseInsensitive));
+
+    // 3. Watchdog cannot be defeated by trapping errors inside nested pcall().
+    const QString trappedSpinPath = QDir(tmp.path()).filePath(QStringLiteral("trapped_spin.lua"));
+    QVERIFY(writeFile(trappedSpinPath, QStringLiteral("while true do pcall(function() while true do end end) end\n")));
+    BatchLuaOptions spinOpts = makeCapturedOpts(trappedSpinPath);
+    spinOpts.watchdogTimeoutMs = 300;
+    spinOpts.maxInstructionsPerTurn = 150'000;
+    const auto spinRes = runner.run(spinOpts);
+    QVERIFY(!spinRes.ok);
+    QVERIFY(spinRes.timedOut);
+    QVERIFY(spinRes.errorMessage.contains(QStringLiteral("watchdog"), Qt::CaseInsensitive));
+  }
+
   void testBreakpointInspectionStopExitAndCallbackError() {
 #if !defined(GRIDLOCK_HAS_LUA) || !GRIDLOCK_HAS_LUA
     QSKIP("Lua runtime disabled in this build");

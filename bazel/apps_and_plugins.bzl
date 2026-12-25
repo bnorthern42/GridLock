@@ -95,6 +95,7 @@ def define_apps_and_plugins():
         name = "libgridlock_lua.so",
         srcs = [
             "plugins/gridlock_lua/LuaPluginMain.cpp",
+            "plugins/gridlock_lua/LuaSandbox.cpp",
             "plugins/gridlock_lua/LuaVmRuntime.cpp",
             "plugins/gridlock_lua/LuaBindingsCore.cpp",
             "plugins/gridlock_lua/LuaBindingsBuffers.cpp",
