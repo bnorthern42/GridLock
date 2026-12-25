@@ -14,6 +14,7 @@
 #include <QWidget>
 
 #include <cstdint>
+#include <optional>
 
 class QCheckBox;
 class QComboBox;
@@ -61,6 +62,12 @@ class GitStagingTab final : public QWidget {
   void openFileRequested(const QString& absFilePath);
 
  private:
+  enum class PreviewSource {
+    None,
+    FileDiff,
+    StashPatch,
+  };
+
   struct ParsedPatchHunk {
     QString header;
     QString fullPatch;
@@ -72,7 +79,10 @@ class GitStagingTab final : public QWidget {
                    QPointer<QProcess>* slot = nullptr);
   void refreshStatus();
   void updateMergeBannerState();
-  void loadDiffForSelectedFile(bool cached);
+  void clearFileDiffPreview();
+  void loadDiffForSelectedFile(bool cached,
+                               std::optional<int> preservedScroll = std::nullopt,
+                               std::optional<int> preferredHunkIndex = std::nullopt);
   void stageOrUnstageFile(const QString& relPath, bool unstage);
   void stageOrUnstageSelectedHunk(bool unstage);
   void openSelectedFileInEditor();
@@ -94,6 +104,8 @@ class GitStagingTab final : public QWidget {
   QPointer<QProcess> m_diffProc;
   QPointer<QProcess> m_mutProc;
   QVector<ParsedPatchHunk> m_currentHunks;
+  PreviewSource m_previewSource = PreviewSource::None;
+  QString m_previewFilePath;
   bool m_showingCachedDiff = false;
   bool m_statusIsError = false;
   int m_conflictCount = 0;

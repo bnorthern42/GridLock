@@ -13,21 +13,25 @@
 #include "ui/docks/git/GitStagingTab.hpp"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QFrame>
+#include <QItemSelectionModel>
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <chrono>
 
 namespace {
@@ -458,6 +462,241 @@ class TestGitDiffAndConflicts : public QObject {
     QVERIFY(runGit(repoDir.path(), {QStringLiteral("status"), QStringLiteral("--porcelain=v1")}, &porcelain));
     QVERIFY2(!porcelain.contains(QStringLiteral("UU ")), qPrintable(porcelain));
     QVERIFY2(porcelain.contains(QStringLiteral("M  conflict.txt")), qPrintable(porcelain));
+  }
+
+  void testRefreshStatusPreservesFileSelectionAndScrollAcrossRowShift() {
+    if (QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+      QSKIP("git executable not available");
+    }
+    QTemporaryDir repoDir;
+    QVERIFY(repoDir.isValid());
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("init")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("t@gridlock.local")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Tester")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("commit.gpgsign"), QStringLiteral("false")}));
+
+    QString baseLines;
+    for (int i = 1; i <= 60; ++i) {
+      baseLines += QStringLiteral("int line_%1 = %1;\n").arg(i);
+    }
+    const QString aPath = QDir(repoDir.path()).filePath(QStringLiteral("a_inserted.cpp"));
+    const QString bPath = QDir(repoDir.path()).filePath(QStringLiteral("b_middle.cpp"));
+    const QString cPath = QDir(repoDir.path()).filePath(QStringLiteral("c_tail.cpp"));
+    QVERIFY(writeTextFile(aPath, QStringLiteral("int a_val = 0;\n")));
+    QVERIFY(writeTextFile(bPath, baseLines));
+    QVERIFY(writeTextFile(cPath, QStringLiteral("int c_val = 1;\n")));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("a_inserted.cpp"),
+                                    QStringLiteral("b_middle.cpp"), QStringLiteral("c_tail.cpp")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("initial")}));
+
+    auto makeModifiedB = [](const QString& tag) {
+      QString text;
+      for (int i = 1; i <= 60; ++i) {
+        text += QStringLiteral("int line_%1 = %2; // %3\n").arg(i).arg(i + 1000).arg(tag);
+      }
+      return text;
+    };
+    QVERIFY(writeTextFile(bPath, makeModifiedB(QStringLiteral("B_ORIG"))));
+    QVERIFY(writeTextFile(cPath, QStringLiteral("int c_val = 2;\n")));
+
+    gridlock::ui::GitStagingTab staging;
+    staging.resize(900, 420);
+    staging.show();
+    staging.setRepositoryRoot(repoDir.path(), true);
+    QVERIFY(waitUntil([&]() { return staging.filesTable()->rowCount() == 2; }));
+
+    auto findRowByRelPath = [&](const QString& relPath) {
+      for (int r = 0; r < staging.filesTable()->rowCount(); ++r) {
+        if (staging.filesTable()->item(r, 2)->data(Qt::UserRole).toString() == relPath) {
+          return r;
+        }
+      }
+      return -1;
+    };
+
+    const int origBRow = findRowByRelPath(QStringLiteral("b_middle.cpp"));
+    QCOMPARE(origBRow, 0);
+    staging.filesTable()->setCurrentCell(origBRow, 2);
+    emit staging.filesTable()->cellClicked(origBRow, 2);
+    QVERIFY(waitUntil([&]() {
+      return staging.hunkPreview()->toPlainText().contains(QStringLiteral("B_ORIG"));
+    }));
+
+    QScrollBar* sb = staging.hunkPreview()->verticalScrollBar();
+    QVERIFY(sb != nullptr);
+    QVERIFY(waitUntil([&]() { return sb->maximum() > 10; }));
+    const int desiredScroll = (std::min)(15, sb->maximum());
+    sb->setValue(desiredScroll);
+    QCOMPARE(sb->value(), desiredScroll);
+
+    // Watch for any spurious empty selection signal during table rebuild.
+    bool sawEmptySelection = false;
+    QSignalSpy selChangedSpy(staging.filesTable(), &QTableWidget::itemSelectionChanged);
+    connect(staging.filesTable(), &QTableWidget::itemSelectionChanged, this, [&]() {
+      if (staging.filesTable()->selectedItems().isEmpty()) sawEmptySelection = true;
+    });
+    if (auto* selModel = staging.filesTable()->selectionModel()) {
+      connect(selModel, &QItemSelectionModel::selectionChanged, this, [&]() {
+        if (selModel->selectedRows().isEmpty()) sawEmptySelection = true;
+      });
+    }
+
+    // Modify tracked a_inserted.cpp (sorts above b_middle.cpp) and update b_middle.cpp.
+    QVERIFY(writeTextFile(aPath, QStringLiteral("int a_val = 1;\n")));
+    QVERIFY(writeTextFile(bPath, makeModifiedB(QStringLiteral("B_SHIFTED_SENTINEL"))));
+
+    staging.refreshAll();
+    QVERIFY(waitUntil([&]() {
+      return staging.filesTable()->rowCount() == 3 &&
+             staging.hunkPreview()->toPlainText().contains(QStringLiteral("B_SHIFTED_SENTINEL"));
+    }));
+
+    const int shiftedBRow = findRowByRelPath(QStringLiteral("b_middle.cpp"));
+    QCOMPARE(shiftedBRow, 1);
+    QCOMPARE(staging.filesTable()->currentRow(), shiftedBRow);
+    QVERIFY(!staging.filesTable()->selectedItems().isEmpty());
+    QCOMPARE(staging.filesTable()->item(staging.filesTable()->currentRow(), 2)->data(Qt::UserRole).toString(),
+             QStringLiteral("b_middle.cpp"));
+    QVERIFY2(!sawEmptySelection, "Mid-rebuild empty selection must not be emitted");
+    QCOMPARE(selChangedSpy.count(), 0);
+    QCOMPARE(sb->value(), desiredScroll);
+  }
+
+  void testRefreshStatusPreservesSelectionOnHunkStageAndClampsScroll() {
+    if (QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+      QSKIP("git executable not available");
+    }
+    QTemporaryDir repoDir;
+    QVERIFY(repoDir.isValid());
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("init")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("t@gridlock.local")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Tester")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("commit.gpgsign"), QStringLiteral("false")}));
+
+    QStringList lines;
+    for (int i = 1; i <= 90; ++i) {
+      lines << QStringLiteral("line %1 original").arg(i);
+    }
+    const QString hunksPath = QDir(repoDir.path()).filePath(QStringLiteral("hunks.txt"));
+    QVERIFY(writeTextFile(hunksPath, lines.join(QLatin1Char('\n')) + QLatin1Char('\n')));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("hunks.txt")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("base")}));
+
+    // Create two separated hunks: small hunk at line 2, long scrollable hunk at lines 35..85.
+    QStringList modLines = lines;
+    modLines[1] = QStringLiteral("line 2 HUNK_ONE_MARKER");
+    for (int i = 34; i < 85; ++i) {
+      modLines[i] = QStringLiteral("line %1 HUNK_TWO_LONG_MARKER").arg(i + 1);
+    }
+    QVERIFY(writeTextFile(hunksPath, modLines.join(QLatin1Char('\n')) + QLatin1Char('\n')));
+
+    gridlock::ui::GitStagingTab staging;
+    staging.resize(900, 420);
+    staging.show();
+    staging.setRepositoryRoot(repoDir.path(), true);
+    QVERIFY(waitUntil([&]() { return staging.filesTable()->rowCount() == 1; }));
+
+    auto* hunkCombo = staging.findChild<QComboBox*>(QStringLiteral("gitHunkSelector"));
+    auto* stageHunkBtn = staging.findChild<QPushButton*>(QStringLiteral("gitStageHunkBtn"));
+    QVERIFY(hunkCombo != nullptr);
+    QVERIFY(stageHunkBtn != nullptr);
+
+    staging.filesTable()->setCurrentCell(0, 2);
+    emit staging.filesTable()->cellClicked(0, 2);
+    QVERIFY(waitUntil([&]() {
+      return hunkCombo->count() == 2 &&
+             staging.hunkPreview()->toPlainText().contains(QStringLiteral("HUNK_ONE_MARKER"));
+    }));
+
+    // Stage hunk 1; selection must remain on hunks.txt and preview must show remaining hunk 2.
+    stageHunkBtn->click();
+    QVERIFY(waitUntil([&]() {
+      return hunkCombo->count() == 1 &&
+             staging.hunkPreview()->toPlainText().contains(QStringLiteral("HUNK_TWO_LONG_MARKER"));
+    }));
+    QCOMPARE(staging.filesTable()->currentRow(), 0);
+    QCOMPARE(staging.filesTable()->item(0, 2)->data(Qt::UserRole).toString(),
+             QStringLiteral("hunks.txt"));
+
+    // Scroll to the bottom of the long remaining hunk, then shorten the diff and refresh.
+    QScrollBar* sb = staging.hunkPreview()->verticalScrollBar();
+    QVERIFY(sb != nullptr);
+    QVERIFY(waitUntil([&]() { return sb->maximum() >= 15; }));
+    const int tallMax = sb->maximum();
+    sb->setValue(tallMax);
+    QCOMPARE(sb->value(), tallMax);
+
+    // Replace the 51-line second hunk with a short 2-line change so the new diff has a smaller max.
+    QStringList shortLines = lines;
+    shortLines[1] = QStringLiteral("line 2 HUNK_ONE_MARKER");
+    shortLines[40] = QStringLiteral("line 41 SHORTENED_HUNK_SENTINEL");
+    shortLines[41] = QStringLiteral("line 42 SHORTENED_HUNK_SENTINEL");
+    QVERIFY(writeTextFile(hunksPath, shortLines.join(QLatin1Char('\n')) + QLatin1Char('\n')));
+
+    staging.refreshAll();
+    QVERIFY(waitUntil([&]() {
+      return staging.hunkPreview()->toPlainText().contains(QStringLiteral("SHORTENED_HUNK_SENTINEL"));
+    }));
+    QCOMPARE(staging.filesTable()->currentRow(), 0);
+    QVERIFY(sb->maximum() < tallMax);
+    QCOMPARE(sb->value(), sb->maximum());
+  }
+
+  void testRefreshStatusHandlesVanishedSelectionCleanly() {
+    if (QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+      QSKIP("git executable not available");
+    }
+    QTemporaryDir repoDir;
+    QVERIFY(repoDir.isValid());
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("init")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("t@gridlock.local")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Tester")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("commit.gpgsign"), QStringLiteral("false")}));
+
+    const QString alphaPath = QDir(repoDir.path()).filePath(QStringLiteral("alpha.cpp"));
+    const QString betaPath = QDir(repoDir.path()).filePath(QStringLiteral("beta.cpp"));
+    QVERIFY(writeTextFile(alphaPath, QStringLiteral("int alpha() { return 1; }\n")));
+    QVERIFY(writeTextFile(betaPath, QStringLiteral("int beta() { return 1; }\n")));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("alpha.cpp"), QStringLiteral("beta.cpp")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("init")}));
+
+    QVERIFY(writeTextFile(alphaPath, QStringLiteral("int alpha() { return 2; } // ALPHA_MARKER\n")));
+    QVERIFY(writeTextFile(betaPath, QStringLiteral("int beta() { return 2; } // BETA_MARKER\n")));
+
+    gridlock::ui::GitStagingTab staging;
+    staging.resize(900, 420);
+    staging.show();
+    staging.setRepositoryRoot(repoDir.path(), true);
+    QVERIFY(waitUntil([&]() { return staging.filesTable()->rowCount() == 2; }));
+
+    // Select beta.cpp (row 1) and verify its diff is shown.
+    QCOMPARE(staging.filesTable()->item(1, 2)->data(Qt::UserRole).toString(),
+             QStringLiteral("beta.cpp"));
+    staging.filesTable()->setCurrentCell(1, 2);
+    emit staging.filesTable()->cellClicked(1, 2);
+    QVERIFY(waitUntil([&]() {
+      return staging.hunkPreview()->toPlainText().contains(QStringLiteral("BETA_MARKER"));
+    }));
+
+    // Revert beta.cpp so it disappears while alpha.cpp remains: clamps to surviving row 0.
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("checkout"), QStringLiteral("--"), QStringLiteral("beta.cpp")}));
+    staging.refreshAll();
+    QVERIFY(waitUntil([&]() {
+      return staging.filesTable()->rowCount() == 1 &&
+             staging.hunkPreview()->toPlainText().contains(QStringLiteral("ALPHA_MARKER"));
+    }));
+    QCOMPARE(staging.filesTable()->currentRow(), 0);
+    QCOMPARE(staging.filesTable()->item(0, 2)->data(Qt::UserRole).toString(),
+             QStringLiteral("alpha.cpp"));
+    QVERIFY(!staging.hunkPreview()->toPlainText().contains(QStringLiteral("BETA_MARKER")));
+
+    // Revert alpha.cpp so the table becomes completely empty: selection and preview clear cleanly.
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("checkout"), QStringLiteral("--"), QStringLiteral("alpha.cpp")}));
+    staging.refreshAll();
+    QVERIFY(waitUntil([&]() { return staging.filesTable()->rowCount() == 0; }));
+    QCOMPARE(staging.filesTable()->currentRow(), -1);
+    QVERIFY(staging.filesTable()->selectedItems().isEmpty());
+    QVERIFY(staging.hunkPreview()->toPlainText().isEmpty());
   }
 };
 

@@ -17,11 +17,13 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -53,27 +55,77 @@ GitStagingTab::GitStagingTab(QWidget* parent)
                  const core::git::GitOpResult& res) {
             m_stashListInFlight = false;
             if (!m_stashesTable) return;
-            m_stashesTable->setRowCount(0);
+            QString prevSelector;
+            int prevRow = m_stashesTable->currentRow();
+            const int prevCol = std::clamp(
+                m_stashesTable->currentColumn(), 0,
+                (std::max)(0, m_stashesTable->columnCount() - 1));
+            if (prevRow < 0 && m_stashesTable->selectionModel()) {
+              const auto selected = m_stashesTable->selectionModel()->selectedRows();
+              if (!selected.isEmpty()) prevRow = selected.first().row();
+            }
+            if (prevRow >= 0 && prevRow < m_stashesTable->rowCount()) {
+              if (QTableWidgetItem* it = m_stashesTable->item(prevRow, 0)) {
+                prevSelector = it->text().trimmed();
+              }
+            }
+            const bool hadSelection = (prevRow >= 0 && !prevSelector.isEmpty());
+
+            int matchedRow = -1;
+            {
+              const QSignalBlocker tableBlocker(m_stashesTable);
+              QItemSelectionModel* selModel = m_stashesTable->selectionModel();
+              std::optional<QSignalBlocker> selBlocker;
+              if (selModel) selBlocker.emplace(selModel);
+
+              m_stashesTable->setRowCount(0);
+              if (res.ok) {
+                for (const auto& s : entries) {
+                  const int row = m_stashesTable->rowCount();
+                  m_stashesTable->insertRow(row);
+                  m_stashesTable->setItem(row, 0, new QTableWidgetItem(s.selector));
+                  m_stashesTable->setItem(row, 1, new QTableWidgetItem(s.branch));
+                  m_stashesTable->setItem(row, 2, new QTableWidgetItem(s.summary));
+                  m_stashesTable->setItem(row, 3, new QTableWidgetItem(s.dateIso));
+                  if (hadSelection && matchedRow < 0 && s.selector.trimmed() == prevSelector) {
+                    matchedRow = row;
+                  }
+                }
+                if (hadSelection && m_stashesTable->rowCount() > 0) {
+                  const int targetRow =
+                      (matchedRow >= 0)
+                          ? matchedRow
+                          : std::clamp(prevRow, 0, m_stashesTable->rowCount() - 1);
+                  const QModelIndex idx = m_stashesTable->model()->index(targetRow, prevCol);
+                  if (selModel && idx.isValid()) {
+                    selModel->setCurrentIndex(
+                        idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                  } else {
+                    m_stashesTable->setCurrentCell(targetRow, prevCol);
+                    m_stashesTable->selectRow(targetRow);
+                  }
+                }
+              }
+            }
+            m_stashesTable->viewport()->update();
             if (!res.ok) {
               setStatusText(res.errorMessage, true);
               return;
             }
-            for (const auto& s : entries) {
-              const int row = m_stashesTable->rowCount();
-              m_stashesTable->insertRow(row);
-              m_stashesTable->setItem(row, 0, new QTableWidgetItem(s.selector));
-              m_stashesTable->setItem(row, 1, new QTableWidgetItem(s.branch));
-              m_stashesTable->setItem(row, 2, new QTableWidgetItem(s.summary));
-              m_stashesTable->setItem(row, 3, new QTableWidgetItem(s.dateIso));
+            if (m_previewSource == PreviewSource::StashPatch && m_stashesTable->rowCount() == 0) {
+              m_previewSource = PreviewSource::None;
+              if (m_hunkPreview) m_hunkPreview->clear();
             }
           });
 
   connect(m_powerOps, &core::git::GitPowerOpsService::stashPatchReady, this,
           [this](quint64, const QString&, const QString& patch, const core::git::GitOpResult& res) {
-            if (res.ok && m_hunkPreview) {
-              m_hunkPreview->setPlainText(patch.left(kMaxStashPatchPreviewBytes));
-            } else if (!res.ok) {
+            if (!res.ok) {
               setStatusText(res.errorMessage, true);
+              return;
+            }
+            if (m_previewSource == PreviewSource::StashPatch && m_hunkPreview) {
+              m_hunkPreview->setPlainText(patch.left(kMaxStashPatchPreviewBytes));
             }
           });
 
@@ -393,7 +445,10 @@ void GitStagingTab::setupUi() {
   m_stashesTable->setAlternatingRowColors(true);
   m_stashesTable->horizontalHeader()->setStretchLastSection(true);
   connect(m_stashesTable, &QTableWidget::cellClicked, this, [this](int, int) {
-    if (!m_repoRoot.isEmpty()) m_powerOps->stashShowPatch(m_repoRoot, selectedStashSelector());
+    if (m_repoRoot.isEmpty()) return;
+    clearFileDiffPreview();
+    m_previewSource = PreviewSource::StashPatch;
+    m_powerOps->stashShowPatch(m_repoRoot, selectedStashSelector());
   });
   root->addWidget(m_stashesTable, 1);
 

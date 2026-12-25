@@ -13,14 +13,19 @@
 #include <QComboBox>
 #include <QDir>
 #include <QFileInfo>
+#include <QItemSelectionModel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QScrollBar>
+#include <QSignalBlocker>
 #include <QTableWidget>
 #include <QTimer>
+
+#include <algorithm>
 
 namespace gridlock::ui {
 
@@ -43,6 +48,66 @@ QString normalizePorcelainPath(const QString& rawPath) {
     p = p.mid(1, p.size() - 2);
   }
   return p;
+}
+
+int selectedTableRow(const QTableWidget* table) {
+  if (!table) return -1;
+  const int cur = table->currentRow();
+  if (cur >= 0 && cur < table->rowCount()) return cur;
+  if (const QItemSelectionModel* sel = table->selectionModel()) {
+    const auto rows = sel->selectedRows();
+    if (!rows.isEmpty()) return rows.first().row();
+  }
+  return -1;
+}
+
+QString filePathAtTableRow(const QTableWidget* table, int row) {
+  if (!table || row < 0 || row >= table->rowCount()) return QString();
+  const QTableWidgetItem* it = table->item(row, 2);
+  if (!it) return QString();
+  const QString stored = it->data(Qt::UserRole).toString().trimmed();
+  return stored.isEmpty() ? normalizePorcelainPath(it->text()) : stored;
+}
+
+struct FilesTableSelectionSnapshot {
+  QString filePath;
+  int row = -1;
+  int col = 2;
+  bool hadSelection = false;
+  bool previewWasFileDiff = false;
+  int previewScrollValue = 0;
+  int hunkIndex = -1;
+};
+
+FilesTableSelectionSnapshot captureFilesTableSelection(const QTableWidget* filesTable,
+                                                       const QPlainTextEdit* hunkPreview,
+                                                       const QComboBox* hunkCombo,
+                                                       bool previewIsFileDiff,
+                                                       const QString& previewFilePath) {
+  FilesTableSelectionSnapshot snap;
+  snap.previewWasFileDiff = previewIsFileDiff;
+  snap.row = selectedTableRow(filesTable);
+  if (filesTable) {
+    const int maxCol = (std::max)(0, filesTable->columnCount() - 1);
+    const int curCol = filesTable->currentColumn();
+    snap.col = (curCol >= 0) ? std::clamp(curCol, 0, maxCol) : (std::min)(2, maxCol);
+    snap.filePath = filePathAtTableRow(filesTable, snap.row);
+  }
+  snap.hadSelection = (snap.row >= 0 && !snap.filePath.isEmpty());
+  if (!snap.hadSelection && previewIsFileDiff && !previewFilePath.isEmpty()) {
+    snap.filePath = previewFilePath;
+    snap.row = 0;
+    snap.hadSelection = true;
+  }
+  if (hunkPreview) {
+    if (const QScrollBar* sb = hunkPreview->verticalScrollBar()) {
+      snap.previewScrollValue = sb->value();
+    }
+  }
+  if (hunkCombo) {
+    snap.hunkIndex = hunkCombo->currentIndex();
+  }
+  return snap;
 }
 
 QVector<QPair<QString, QString>> splitPatchIntoHunks(const QString& diffText) {
@@ -132,11 +197,20 @@ void GitStagingTab::setRepositoryRoot(const QString& repoRoot, bool loadNow) {
   m_refreshScheduled = false;
   m_stashListInFlight = false;
   m_conflictCount = 0;
-  m_currentHunks.clear();
-  if (m_filesTable) m_filesTable->setRowCount(0);
-  if (m_stashesTable) m_stashesTable->setRowCount(0);
-  if (m_hunkCombo) m_hunkCombo->clear();
-  if (m_hunkPreview) m_hunkPreview->clear();
+  m_previewSource = PreviewSource::None;
+  clearFileDiffPreview();
+  if (m_filesTable) {
+    const QSignalBlocker tableBlocker(m_filesTable);
+    std::optional<QSignalBlocker> selBlocker;
+    if (auto* sel = m_filesTable->selectionModel()) selBlocker.emplace(sel);
+    m_filesTable->setRowCount(0);
+  }
+  if (m_stashesTable) {
+    const QSignalBlocker tableBlocker(m_stashesTable);
+    std::optional<QSignalBlocker> selBlocker;
+    if (auto* sel = m_stashesTable->selectionModel()) selBlocker.emplace(sel);
+    m_stashesTable->setRowCount(0);
+  }
   updateMergeBannerState();
   if (m_repoRoot.isEmpty()) {
     setStatusText(tr("No Git repository open"));
@@ -165,52 +239,128 @@ void GitStagingTab::refreshAll() {
   }
 }
 
+void GitStagingTab::clearFileDiffPreview() {
+  cancelProc(m_diffProc);
+  m_currentHunks.clear();
+  m_previewFilePath.clear();
+  if (m_previewSource == PreviewSource::FileDiff) {
+    m_previewSource = PreviewSource::None;
+  }
+  if (m_hunkCombo) {
+    const QSignalBlocker comboBlocker(m_hunkCombo);
+    m_hunkCombo->clear();
+  }
+  if (m_hunkPreview && m_previewSource != PreviewSource::StashPatch) {
+    m_hunkPreview->clear();
+  }
+}
+
 void GitStagingTab::refreshStatus() {
   runGitAsync(QStringLiteral("status"),
               {QStringLiteral("status"), QStringLiteral("--porcelain=v1")}, {},
               [this](bool ok, const QString& out, const QString& err) {
                 if (!m_filesTable) return;
-                m_filesTable->setRowCount(0);
+                const FilesTableSelectionSnapshot snap = captureFilesTableSelection(
+                    m_filesTable, m_hunkPreview, m_hunkCombo,
+                    m_previewSource == PreviewSource::FileDiff, m_previewFilePath);
                 m_conflictCount = 0;
+                int matchedRow = -1;
+                int restoredRow = -1;
+                {
+                  const QSignalBlocker tableBlocker(m_filesTable);
+                  QItemSelectionModel* selModel = m_filesTable->selectionModel();
+                  std::optional<QSignalBlocker> selBlocker;
+                  if (selModel) selBlocker.emplace(selModel);
+
+                  m_filesTable->setRowCount(0);
+                  if (ok) {
+                    const auto pal = core::ThemeManager::activePalette();
+                    for (const QString& line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                      if (line.size() < 4) continue;
+                      const QString idxCol = line.mid(0, 1);
+                      const QString wtCol = line.mid(1, 1);
+                      const QString rawPath = line.mid(3).trimmed();
+                      const QString relPath = normalizePorcelainPath(rawPath);
+                      const bool conflicted =
+                          core::git::GitConflictResolver::isConflictedPorcelainCode(idxCol + wtCol);
+                      const int row = m_filesTable->rowCount();
+                      m_filesTable->insertRow(row);
+                      auto* idxItem = new QTableWidgetItem(idxCol);
+                      auto* wtItem = new QTableWidgetItem(wtCol);
+                      auto* pathItem = new QTableWidgetItem(
+                          conflicted ? tr("[CONFLICT] %1").arg(rawPath) : rawPath);
+                      pathItem->setData(Qt::UserRole, relPath);
+                      pathItem->setData(Qt::UserRole + 1, conflicted);
+                      if (conflicted) {
+                        ++m_conflictCount;
+                        const QColor errColor(pal.errorHex);
+                        QFont boldF = m_filesTable->font();
+                        boldF.setBold(true);
+                        const QString tip =
+                            tr("Unmerged conflict (%1%2). Right-click or click Resolve Conflict.")
+                                .arg(idxCol, wtCol);
+                        for (QTableWidgetItem* it : {idxItem, wtItem, pathItem}) {
+                          it->setForeground(errColor);
+                          it->setFont(boldF);
+                          it->setToolTip(tip);
+                        }
+                      }
+                      m_filesTable->setItem(row, 0, idxItem);
+                      m_filesTable->setItem(row, 1, wtItem);
+                      m_filesTable->setItem(row, 2, pathItem);
+                      if (snap.hadSelection && matchedRow < 0 && relPath == snap.filePath) {
+                        matchedRow = row;
+                      }
+                    }
+                    if (snap.hadSelection && m_filesTable->rowCount() > 0) {
+                      restoredRow =
+                          (matchedRow >= 0)
+                              ? matchedRow
+                              : std::clamp(snap.row, 0, m_filesTable->rowCount() - 1);
+                      const QModelIndex idx = m_filesTable->model()->index(restoredRow, snap.col);
+                      if (selModel && idx.isValid()) {
+                        selModel->setCurrentIndex(
+                            idx, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                      } else {
+                        m_filesTable->setCurrentCell(restoredRow, snap.col);
+                        m_filesTable->selectRow(restoredRow);
+                      }
+                    }
+                  }
+                }
+                m_filesTable->viewport()->update();
+                if (restoredRow >= 0) {
+                  if (QTableWidgetItem* it = m_filesTable->item(restoredRow, snap.col)) {
+                    m_filesTable->scrollToItem(it, QAbstractItemView::EnsureVisible);
+                  }
+                }
+
                 if (!ok) {
+                  if (m_previewSource == PreviewSource::FileDiff) {
+                    clearFileDiffPreview();
+                  }
                   updateMergeBannerState();
                   setStatusText(err, true);
                   return;
                 }
-                const auto pal = core::ThemeManager::activePalette();
-                for (const QString& line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
-                  if (line.size() < 4) continue;
-                  const QString idxCol = line.mid(0, 1);
-                  const QString wtCol = line.mid(1, 1);
-                  const QString rawPath = line.mid(3).trimmed();
-                  const QString relPath = normalizePorcelainPath(rawPath);
-                  const bool conflicted =
-                      core::git::GitConflictResolver::isConflictedPorcelainCode(idxCol + wtCol);
-                  const int row = m_filesTable->rowCount();
-                  m_filesTable->insertRow(row);
-                  auto* idxItem = new QTableWidgetItem(idxCol);
-                  auto* wtItem = new QTableWidgetItem(wtCol);
-                  auto* pathItem = new QTableWidgetItem(
-                      conflicted ? tr("[CONFLICT] %1").arg(rawPath) : rawPath);
-                  pathItem->setData(Qt::UserRole, relPath);
-                  pathItem->setData(Qt::UserRole + 1, conflicted);
-                  if (conflicted) {
-                    ++m_conflictCount;
-                    const QColor errColor(pal.errorHex);
-                    QFont boldF = m_filesTable->font();
-                    boldF.setBold(true);
-                    const QString tip = tr("Unmerged conflict (%1%2). Right-click or click Resolve Conflict.")
-                                            .arg(idxCol, wtCol);
-                    for (QTableWidgetItem* it : {idxItem, wtItem, pathItem}) {
-                      it->setForeground(errColor);
-                      it->setFont(boldF);
-                      it->setToolTip(tip);
-                    }
+
+                if (m_previewSource != PreviewSource::StashPatch) {
+                  if (matchedRow >= 0) {
+                    const std::optional<int> preferredHunk =
+                        (snap.previewWasFileDiff && m_previewFilePath == snap.filePath &&
+                         snap.hunkIndex >= 0)
+                            ? std::optional<int>(snap.hunkIndex)
+                            : std::nullopt;
+                    loadDiffForSelectedFile(m_showingCachedDiff, snap.previewScrollValue,
+                                            preferredHunk);
+                  } else if (snap.hadSelection && restoredRow >= 0) {
+                    clearFileDiffPreview();
+                    loadDiffForSelectedFile(m_showingCachedDiff);
+                  } else if (snap.hadSelection || snap.previewWasFileDiff) {
+                    clearFileDiffPreview();
                   }
-                  m_filesTable->setItem(row, 0, idxItem);
-                  m_filesTable->setItem(row, 1, wtItem);
-                  m_filesTable->setItem(row, 2, pathItem);
                 }
+
                 updateMergeBannerState();
                 if (m_conflictCount > 0) {
                   setStatusText(
@@ -225,33 +375,72 @@ void GitStagingTab::refreshStatus() {
               &m_statusProc);
 }
 
-void GitStagingTab::loadDiffForSelectedFile(bool cached) {
+void GitStagingTab::loadDiffForSelectedFile(bool cached,
+                                            std::optional<int> preservedScroll,
+                                            std::optional<int> preferredHunkIndex) {
   m_showingCachedDiff = cached;
   const QString path = selectedFilePath();
-  m_currentHunks.clear();
-  if (m_hunkCombo) m_hunkCombo->clear();
-  if (m_repoRoot.isEmpty() || path.isEmpty()) return;
+  if (m_repoRoot.isEmpty() || path.isEmpty()) {
+    clearFileDiffPreview();
+    return;
+  }
+  m_previewSource = PreviewSource::FileDiff;
+  m_previewFilePath = path;
 
   QStringList args = {QStringLiteral("diff"), QStringLiteral("--no-color")};
   if (cached) args << QStringLiteral("--cached");
   args << QStringLiteral("--") << path;
-  runGitAsync(QStringLiteral("diff"), args, {}, [this](bool ok, const QString& out, const QString& err) {
-    if (!ok) {
-      setStatusText(err, true);
-      return;
-    }
-    const auto hunks = splitPatchIntoHunks(out);
-    for (int i = 0; i < hunks.size(); ++i) {
-      m_currentHunks.append(ParsedPatchHunk{hunks[i].first, hunks[i].second});
-      if (m_hunkCombo) {
-        m_hunkCombo->addItem(tr("Hunk %1: %2").arg(i + 1).arg(hunks[i].first));
-      }
-    }
-    if (m_hunkPreview) {
-      m_hunkPreview->setPlainText(m_currentHunks.isEmpty() ? out : m_currentHunks.first().fullPatch);
-    }
-  },
-  &m_diffProc);
+  runGitAsync(QStringLiteral("diff"), args, {},
+              [this, path, preservedScroll, preferredHunkIndex](
+                  bool ok, const QString& out, const QString& err) {
+                if (m_previewSource != PreviewSource::FileDiff) return;
+                if (!ok) {
+                  setStatusText(err, true);
+                  return;
+                }
+                m_previewFilePath = path;
+                m_currentHunks.clear();
+                const auto hunks = splitPatchIntoHunks(out);
+                int targetHunkIdx = -1;
+                if (m_hunkCombo) {
+                  const QSignalBlocker comboBlocker(m_hunkCombo);
+                  m_hunkCombo->clear();
+                  for (int i = 0; i < hunks.size(); ++i) {
+                    m_currentHunks.append(ParsedPatchHunk{hunks[i].first, hunks[i].second});
+                    m_hunkCombo->addItem(tr("Hunk %1: %2").arg(i + 1).arg(hunks[i].first));
+                  }
+                  if (!m_currentHunks.isEmpty()) {
+                    targetHunkIdx = preferredHunkIndex.has_value()
+                                        ? std::clamp(*preferredHunkIndex, 0,
+                                                     static_cast<int>(m_currentHunks.size()) - 1)
+                                        : 0;
+                    m_hunkCombo->setCurrentIndex(targetHunkIdx);
+                  }
+                } else {
+                  for (const auto& h : hunks) {
+                    m_currentHunks.append(ParsedPatchHunk{h.first, h.second});
+                  }
+                  if (!m_currentHunks.isEmpty()) {
+                    targetHunkIdx = preferredHunkIndex.has_value()
+                                        ? std::clamp(*preferredHunkIndex, 0,
+                                                     static_cast<int>(m_currentHunks.size()) - 1)
+                                        : 0;
+                  }
+                }
+                if (m_hunkPreview) {
+                  const QString previewText =
+                      (targetHunkIdx >= 0 && targetHunkIdx < m_currentHunks.size())
+                          ? m_currentHunks[targetHunkIdx].fullPatch
+                          : out;
+                  m_hunkPreview->setPlainText(previewText);
+                  if (preservedScroll.has_value()) {
+                    if (QScrollBar* sb = m_hunkPreview->verticalScrollBar()) {
+                      sb->setValue(std::clamp(*preservedScroll, sb->minimum(), sb->maximum()));
+                    }
+                  }
+                }
+              },
+              &m_diffProc);
 }
 
 void GitStagingTab::stageOrUnstageFile(const QString& relPath, bool unstage) {
@@ -285,7 +474,6 @@ void GitStagingTab::stageOrUnstageSelectedHunk(bool unstage) {
                 }
                 setStatusText(unstage ? tr("Unstaged selected hunk") : tr("Staged selected hunk"));
                 refreshAll();
-                loadDiffForSelectedFile(m_showingCachedDiff);
               });
 }
 
@@ -322,18 +510,11 @@ void GitStagingTab::onCommitClicked() {
 }
 
 QString GitStagingTab::selectedFilePath() const {
-  if (!m_filesTable) return QString();
-  const int row = m_filesTable->currentRow();
-  if (row < 0) return QString();
-  QTableWidgetItem* it = m_filesTable->item(row, 2);
-  if (!it) return QString();
-  const QString stored = it->data(Qt::UserRole).toString().trimmed();
-  return stored.isEmpty() ? normalizePorcelainPath(it->text()) : stored;
+  return filePathAtTableRow(m_filesTable, selectedTableRow(m_filesTable));
 }
 
 bool GitStagingTab::selectedFileIsConflicted() const {
-  if (!m_filesTable) return false;
-  const int row = m_filesTable->currentRow();
+  const int row = selectedTableRow(m_filesTable);
   if (row < 0) return false;
   QTableWidgetItem* it = m_filesTable->item(row, 2);
   return it ? it->data(Qt::UserRole + 1).toBool() : false;
