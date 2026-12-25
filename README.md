@@ -204,13 +204,15 @@ Browse the full [Screenshot Gallery](docs/Gallery.md), [LLNL Caliper Integration
 
 ## Supported Languages & Backends
 
-| Language | Support | Compilers & Capabilities |
+GridLock's primary focus is on widely used HPC languages (**C**, **C++**, and **Fortran**, alongside **Assembly** for binary-level inspection), where most testing, MPI/OpenMP tuning, and new feature development are concentrated. **Rust**, **Odin**, and **Zig** are included as secondary compiled languages: they are treated as assumed working for standard DWARF debugging and core workflows based on current testbed checks, while bug-fix priority and deeper feature work stay focused on C, C++, and Fortran (community bug reports and PRs are welcome).
+
+| Language | Support Tier | Compilers & Capabilities |
 | :--- | :--- | :--- |
-| **C** | First-class | GCC, Clang, Intel `icx`; multi-rank MPI debugging, `T[N]` introspection, row-major array plotting, and pointer graphs. |
-| **C++** | First-class | GCC, Clang, Intel `icpx`; STL introspection (`std::array`, `std::vector`, `std::span`, `std::valarray`), `libstdc++` pretty-printers, and `clangd` LSP. |
-| **Fortran** | First-class | GFortran, Intel `ifx`, NVIDIA `nvfortran`, Cray `ftn`; `fortls` LSP (`F77`–`F2018`), `FortranArrayDescriptorResolver` (`gfortran` element-stride & `ifx`/`CFI_cdesc_t` byte-stride decoding with custom `lbound`), 1-based inclusive slicing (`arr(1:16)`, `mat(2:5, 1:4)`), and column-major heatmaps ([Fortran + OpenMP Tutorial](docs/Tutorial-Fortran-OpenMP.md)). |
-| **Assembly (`x86_64`, `i386`, `AArch64`, `ARM`)** | First-class | GCC/Clang/GNU `as`; single-file `.s`/`.S`/`.asm` builds (`-g -no-pie`, automatic `-nostartfiles` for `_start`, `mpicc -g` for MPI assembly, assembler diagnostics), automatic `Disassembly`/`Registers`/`MemView ($rsp/$sp)` focus, instruction-level stepping (`stepi`/`nexti`), and `[Registers & ELF Symbols]` inspection in **Variables** ([x86-64 Assembly Tutorial](docs/Tutorials-Walkthrough.md#tutorial-9-x86-64-assembly-registers--stack-inspection-tutorialx86_64_asm_demos)). |
-| **Rust, Zig, Odin** | Experimental | Standard DWARF debugging via `rustc`/`cargo` (`rsmpi`), `zig build -Doptimize=Debug -fllvm`, and `odin build . -debug`. |
+| **C** | Primary Focus | GCC, Clang, Intel `icx`; multi-rank MPI debugging, `T[N]` introspection, row-major array plotting, and pointer graphs. |
+| **C++** | Primary Focus | GCC, Clang, Intel `icpx`; STL introspection (`std::array`, `std::vector`, `std::span`, `std::valarray`), `libstdc++` pretty-printers, and `clangd` LSP. |
+| **Fortran** | Primary Focus | GFortran, Intel `ifx`, NVIDIA `nvfortran`, Cray `ftn`; `fortls` LSP (`F77`-`F2018`), `FortranArrayDescriptorResolver` (`gfortran` element-stride & `ifx`/`CFI_cdesc_t` byte-stride decoding with custom `lbound`), 1-based inclusive slicing (`arr(1:16)`, `mat(2:5, 1:4)`), and column-major heatmaps ([Fortran + OpenMP Tutorial](docs/Tutorial-Fortran-OpenMP.md)). |
+| **Assembly (`x86_64`, `i386`, `AArch64`, `ARM`)** | Primary Focus | GCC/Clang/GNU `as`; single-file `.s`/`.S`/`.asm` builds (`-g -no-pie`, automatic `-nostartfiles` for `_start`, `mpicc -g` for MPI assembly, assembler diagnostics), automatic `Disassembly`/`Registers`/`MemView ($rsp/$sp)` focus, instruction-level stepping (`stepi`/`nexti`), and `[Registers & ELF Symbols]` inspection in **Variables** ([x86-64 Assembly Tutorial](docs/Tutorials-Walkthrough.md#tutorial-9-x86-64-assembly-registers--stack-inspection-tutorialx86_64_asm_demos)). |
+| **Rust, Odin, Zig** | Secondary (Assumed working) | Standard DWARF debugging and build workflows via `cargo`/`rustc`, `odin build . -debug`, and `zig build -Doptimize=Debug`; treated as assumed working from current testbed checks without promising full feature or parallel-runtime parity with C/C++/Fortran. |
 
 **Backends & Platforms:** GDB `10+` (`GDB/MI3`), `cuda-gdb`, `rocgdb`, LLDB (`lldb-dap`); OpenMPI, MPICH, and OpenMP; native Linux `x86_64` and `aarch64` (Wayland, X11, and `--batch` / `--mcp-stdio` headless modes).
 
@@ -350,6 +352,10 @@ Bazel registers **113** headless `cc_test` targets and drives official `.deb` an
 See [Installation and Building](docs/Installation-and-Building.md) for distro dependency lists, system-wide install and tutorial paths, optional LLNL Caliper runtime integration, AppImage / `.deb` packaging, and troubleshooting.
 
 </details>
+
+### Testbed & Validation
+
+Companion polyglot and HPC validation fixtures live in [`bnorthern42/GridLock-Testbed`](https://github.com/bnorthern42/GridLock-Testbed). It provides reproducible debug-built targets across C, C++, Fortran, Assembly, Rust, Odin, and Zig, along with runtime matrix scripts, a SQLite QA orchestrator, and headless AT-SPI2 GUI E2E harnesses tracking ongoing serial, threading, and MPI regression coverage.
 
 ---
 
