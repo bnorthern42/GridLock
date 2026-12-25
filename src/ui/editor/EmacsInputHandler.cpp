@@ -320,6 +320,74 @@ bool EmacsInputHandler::handle_pending_cx(QKeyEvent* event, core::editor::Buffer
   return true;
 }
 
+bool EmacsInputHandler::is_emacs_binding_key(const QKeyEvent* event,
+                                             bool include_cx_prefix) noexcept {
+  if (!event) return false;
+  const int key = event->key();
+  if (key == Qt::Key_Control || key == Qt::Key_Shift || key == Qt::Key_Alt ||
+      key == Qt::Key_Meta || key == Qt::Key_AltGr) {
+    return false;
+  }
+
+  const Qt::KeyboardModifiers mods = event->modifiers();
+  const bool ctrl = mods.testFlag(Qt::ControlModifier);
+  const bool alt = mods.testFlag(Qt::AltModifier);
+  const bool shift = mods.testFlag(Qt::ShiftModifier);
+  const bool meta = mods.testFlag(Qt::MetaModifier);
+  if (meta) return false;
+
+  if (ctrl && !alt) {
+    if (key == Qt::Key_G && !shift) return true;
+    if (key == Qt::Key_Space || key == Qt::Key_At || (shift && key == Qt::Key_2)) return true;
+    if (key == Qt::Key_X && !shift) return include_cx_prefix;
+    if (key == Qt::Key_Slash || key == Qt::Key_Underscore || (shift && key == Qt::Key_Minus)) {
+      return true;
+    }
+    if (!shift) {
+      switch (key) {
+        case Qt::Key_F:
+        case Qt::Key_B:
+        case Qt::Key_N:
+        case Qt::Key_P:
+        case Qt::Key_A:
+        case Qt::Key_E:
+        case Qt::Key_V:
+        case Qt::Key_L:
+        case Qt::Key_D:
+        case Qt::Key_K:
+        case Qt::Key_W:
+        case Qt::Key_Y:
+        case Qt::Key_S:
+        case Qt::Key_R:
+          return true;
+        default:
+          break;
+      }
+    }
+    return false;
+  }
+
+  if (alt && !ctrl) {
+    if (key == Qt::Key_Less || (shift && key == Qt::Key_Comma)) return true;
+    if (key == Qt::Key_Greater || (shift && key == Qt::Key_Period)) return true;
+    if (!shift) {
+      switch (key) {
+        case Qt::Key_F:
+        case Qt::Key_B:
+        case Qt::Key_V:
+        case Qt::Key_D:
+        case Qt::Key_Backspace:
+        case Qt::Key_W:
+        case Qt::Key_Y:
+          return true;
+        default:
+          break;
+      }
+    }
+  }
+  return false;
+}
+
 bool EmacsInputHandler::handle_key_press(QKeyEvent* event, core::editor::BufferEngine* engine,
                                          EditorViewport* viewport, bool read_only) {
   if (!m_enabled || !event || !engine) return false;

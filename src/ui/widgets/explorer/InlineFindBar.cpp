@@ -458,7 +458,8 @@ bool InlineFindBar::eventFilter(QObject* watched, QEvent* event) {
         } else if (event->type() == QEvent::KeyPress) {
             auto* ke = static_cast<QKeyEvent*>(event);
             const auto mods = ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
-            if (mods == Qt::ControlModifier && ke->key() == Qt::Key_F) {
+            if (mods == Qt::ControlModifier && ke->key() == Qt::Key_F &&
+                !(m_sourceView && m_sourceView->isEmacsModeEnabled())) {
                 openAndFocus();
                 return true;
             }

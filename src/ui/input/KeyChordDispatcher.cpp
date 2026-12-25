@@ -12,6 +12,7 @@
 #include "../../core/plugins/PluginHostBridge.hpp"
 #include "../EditorTabManager.hpp"
 #include "../dialogs/preferences/KeybindingsSettingsPage.hpp"
+#include "../editor/EmacsInputHandler.hpp"
 #include "../mainwindow/MainWindow.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 
@@ -28,6 +29,15 @@
 #include <algorithm>
 
 namespace gridlock::ui {
+
+namespace {
+
+bool isTargetInsideEditor(QWidget* targetWidget, const SourceCodeView* editor) {
+  return editor != nullptr && targetWidget != nullptr &&
+         (targetWidget == editor || editor->isAncestorOf(targetWidget));
+}
+
+}  // namespace
 
 KeyChordDispatcher::KeyChordDispatcher(MainWindow* mainWindow, QObject* parent)
     : QObject(parent ? parent : static_cast<QObject*>(mainWindow)),
@@ -182,6 +192,10 @@ bool KeyChordDispatcher::eventFilter(QObject* watched, QEvent* event) {
     SourceCodeView* ed = resolveActiveEditor(widget);
     const bool allowLeader = isLeaderAllowedForTarget(widget, ed);
     const bool allowEmacs = isEmacsAllowedForTarget(widget, ed);
+    if (allowEmacs && isTargetInsideEditor(widget, ed) &&
+        editor::EmacsInputHandler::is_emacs_binding_key(ke, /*include_cx_prefix=*/false)) {
+      return false;
+    }
     const auto probe = m_trie.evaluate({ks}, allowLeader, allowEmacs);
     if (probe.disposition != core::input::KeyChordDisposition::NoMatch) {
       event->accept();
@@ -221,6 +235,10 @@ bool KeyChordDispatcher::processKeyEvent(QKeyEvent* event, QWidget* targetWidget
       hasPendingPrefix() ? m_pendingAllowLeader : isLeaderAllowedForTarget(targetWidget, editor);
   const bool allowEmacs =
       hasPendingPrefix() ? m_pendingAllowEmacs : isEmacsAllowedForTarget(targetWidget, editor);
+  if (!hasPendingPrefix() && allowEmacs && isTargetInsideEditor(targetWidget, editor) &&
+      editor::EmacsInputHandler::is_emacs_binding_key(event, /*include_cx_prefix=*/false)) {
+    return false;
+  }
 
   QVector<core::input::KeyStroke> candidate = m_pendingSequence;
   candidate.append(ks);

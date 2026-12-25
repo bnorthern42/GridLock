@@ -53,6 +53,12 @@ class EmacsInputHandler {
   bool handle_key_press(QKeyEvent* event, core::editor::BufferEngine* engine,
                         EditorViewport* viewport, bool read_only);
 
+  /// @brief Returns true when `event` matches a direct Emacs keybinding handled by `EmacsInputHandler`.
+  ///        When `include_cx_prefix` is false, `Ctrl+X` is excluded so `KeyChordDispatcher` can route
+  ///        `+Emacs` `Ctrl+X ...` What-Key chords.
+  [[nodiscard]] static bool is_emacs_binding_key(const QKeyEvent* event,
+                                                 bool include_cx_prefix = false) noexcept;
+
   /// @brief Resets transient mark, pending `C-x` prefix, and yank/kill continuation state (`C-g`).
   void keyboard_quit(core::editor::BufferEngine* engine);
 

@@ -53,8 +53,9 @@ enum class KeyChordDisposition : uint8_t {
 struct KeyChordLeaf {
   bool valid = false;
   bool isSnippet = false;
-  bool leaderScoped = false;  ///< True when active only in Vim Normal/Visual mode.
-  bool emacsScoped = false;   ///< True when active only in Emacs editing mode.
+  bool leaderScoped = false;     ///< True when active only in Vim Normal/Visual mode.
+  bool emacsScoped = false;      ///< True when active only in Emacs editing mode.
+  bool suppressInEmacs = false;  ///< True when shadowed by standard Emacs editor bindings (e.g. `Ctrl+K`).
   QString commandId;
   QString args;
   QString snippetPrefix;
@@ -101,7 +102,8 @@ class KeyChordTrie {
                    const QString& category = QString(),
                    const QString& args = QString(),
                    bool leaderScoped = false,
-                   bool emacsScoped = false);
+                   bool emacsScoped = false,
+                   bool suppressInEmacs = false);
 
   void bindSnippet(const QString& chordNotation,
                    const QString& snippetPrefix,

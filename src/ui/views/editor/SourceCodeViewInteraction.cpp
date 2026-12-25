@@ -545,6 +545,20 @@ bool SourceCodeView::handleShortcutOverrideKey(QKeyEvent* ke) {
         }
         return false;
     }
+    if (m_editorController && m_editorController->is_emacs_mode_enabled()) {
+        if (m_editorController->emacs_handler().has_pending_cx_prefix()) {
+            const int key = ke->key();
+            if (key != Qt::Key_Control && key != Qt::Key_Shift && key != Qt::Key_Alt &&
+                key != Qt::Key_Meta && key != Qt::Key_AltGr) {
+                ke->accept(); return true;
+            }
+            return false;
+        }
+        if (editor::EmacsInputHandler::is_emacs_binding_key(ke, /*include_cx_prefix=*/true)) {
+            ke->accept(); return true;
+        }
+        return false;
+    }
     if (m_editorMode == GRIDLOCK_KEYMAP_MODE_NORMAL && nm == Qt::NoModifier && !ke->text().isEmpty() && ke->text().at(0).isPrint()) {
         ke->accept(); return true;
     }
@@ -689,9 +703,10 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
             event->accept(); return true;
         }
     }
+    const bool emacsMode = isEmacsModeEnabled();
     if ((event->modifiers() & Qt::ControlModifier) && !(event->modifiers() & Qt::AltModifier) &&
         !(event->modifiers() & Qt::ShiftModifier)) {
-        if (event->key() == Qt::Key_W) {
+        if (!emacsMode && event->key() == Qt::Key_W) {
             m_pendingCtrlW = true;
             event->accept(); return true;
         }
@@ -705,7 +720,7 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
         }
     }
     if ((event->modifiers() & Qt::AltModifier) && !(event->modifiers() & Qt::ControlModifier)) {
-        if (event->key() == Qt::Key_B) {
+        if (!emacsMode && event->key() == Qt::Key_B) {
             toggleGitBlameGutter();
             event->accept(); return true;
         }
@@ -714,7 +729,7 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
             event->accept(); return true;
         }
     }
-    if ((event->modifiers() & Qt::ControlModifier) && event->key() == Qt::Key_Space) {
+    if (!emacsMode && (event->modifiers() & Qt::ControlModifier) && event->key() == Qt::Key_Space) {
         const int ln1 = currentLineNumber();
         triggerCompletionPopupAtCursor(lineText(ln1).left(cursorColumnZeroBased()), ln1, true);
         event->accept(); return true;

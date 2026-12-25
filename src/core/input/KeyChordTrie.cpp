@@ -309,7 +309,8 @@ void KeyChordTrie::bindCommand(const QString& chordNotation,
                                const QString& category,
                                const QString& args,
                                bool leaderScoped,
-                               bool emacsScoped) {
+                               bool emacsScoped,
+                               bool suppressInEmacs) {
   const bool usesLeader =
       leaderScoped || chordNotation.contains(QStringLiteral("<leader>"), Qt::CaseInsensitive);
   const auto seq = KeyStroke::parseSequence(chordNotation, m_leaderStrokes);
@@ -318,6 +319,7 @@ void KeyChordTrie::bindCommand(const QString& chordNotation,
     n->leaf.isSnippet = false;
     n->leaf.leaderScoped = usesLeader;
     n->leaf.emacsScoped = emacsScoped;
+    n->leaf.suppressInEmacs = suppressInEmacs;
     n->leaf.commandId = commandId.trimmed();
     n->leaf.args = args;
     n->leaf.snippetPrefix.clear();
@@ -478,12 +480,12 @@ void KeyChordTrie::populateDefaults(const QString& leaderNotation, const QString
   bindCommand(QStringLiteral("<leader> w o"), QStringLiteral("window.only_current"),
               QStringLiteral("Only Current Pane"), QStringLiteral("+Window"), {}, true);
 
-  // Global modifier chord: Ctrl+K ...
+  // Global modifier chord: Ctrl+K ... (suppressed when Emacs mode is active so Ctrl+K runs kill-line)
   registerGroup(QStringLiteral("Ctrl+K"), QStringLiteral("+Chord"), false);
   bindCommand(QStringLiteral("Ctrl+K Ctrl+F"), QStringLiteral("code.format_selection"),
-              QStringLiteral("Format Selection"), QStringLiteral("+Chord"), {}, false);
+              QStringLiteral("Format Selection"), QStringLiteral("+Chord"), {}, false, false, true);
   bindCommand(QStringLiteral("Ctrl+K Ctrl+C"), QStringLiteral("code.comment_selection"),
-              QStringLiteral("Comment Selection"), QStringLiteral("+Chord"), {}, false);
+              QStringLiteral("Comment Selection"), QStringLiteral("+Chord"), {}, false, false, true);
 
   // Emacs-mode prefix chords: Ctrl+X ... (active only when Emacs editing mode is enabled)
   registerGroup(QStringLiteral("Ctrl+X"), QStringLiteral("+Emacs"), false, true);
@@ -525,7 +527,8 @@ bool KeyChordTrie::subtreeHasAllowedLeaf(const Node& node,
   for (const auto& [ks, child] : node.children) {
     (void)ks;
     if (child->leaf.valid && (allowLeaderChords || !child->leaf.leaderScoped) &&
-        (allowEmacsChords || !child->leaf.emacsScoped)) {
+        (allowEmacsChords || !child->leaf.emacsScoped) &&
+        (!allowEmacsChords || !child->leaf.suppressInEmacs)) {
       return true;
     }
     if (subtreeHasAllowedLeaf(*child, allowLeaderChords, allowEmacsChords)) return true;
@@ -552,7 +555,8 @@ KeyChordEvalResult KeyChordTrie::evaluate(const QVector<KeyStroke>& seq,
     bool matchesNonLeaderRoot = false;
     if (const auto rootIt = m_root.children.find(seq.first()); rootIt != m_root.children.end()) {
       if ((rootIt->second->leaf.valid && !rootIt->second->leaf.leaderScoped &&
-           (allowEmacsChords || !rootIt->second->leaf.emacsScoped)) ||
+           (allowEmacsChords || !rootIt->second->leaf.emacsScoped) &&
+           (!allowEmacsChords || !rootIt->second->leaf.suppressInEmacs)) ||
           subtreeHasAllowedLeaf(*rootIt->second, false, allowEmacsChords)) {
         matchesNonLeaderRoot = true;
       }
@@ -566,7 +570,8 @@ KeyChordEvalResult KeyChordTrie::evaluate(const QVector<KeyStroke>& seq,
   res.breadcrumb = formatBreadcrumb(seq);
   const bool leafAllowed = node->leaf.valid &&
                            (allowLeaderChords || !node->leaf.leaderScoped) &&
-                           (allowEmacsChords || !node->leaf.emacsScoped);
+                           (allowEmacsChords || !node->leaf.emacsScoped) &&
+                           (!allowEmacsChords || !node->leaf.suppressInEmacs);
   const bool hasChildren = subtreeHasAllowedLeaf(*node, allowLeaderChords, allowEmacsChords);
 
   if (leafAllowed && !hasChildren) {
@@ -581,7 +586,8 @@ KeyChordEvalResult KeyChordTrie::evaluate(const QVector<KeyStroke>& seq,
   for (const auto& [ks, child] : node->children) {
     const bool childLeafOk = child->leaf.valid &&
                              (allowLeaderChords || !child->leaf.leaderScoped) &&
-                             (allowEmacsChords || !child->leaf.emacsScoped);
+                             (allowEmacsChords || !child->leaf.emacsScoped) &&
+                             (!allowEmacsChords || !child->leaf.suppressInEmacs);
     const bool childSubtreeOk = subtreeHasAllowedLeaf(*child, allowLeaderChords, allowEmacsChords);
     if (!childLeafOk && !childSubtreeOk) continue;
 

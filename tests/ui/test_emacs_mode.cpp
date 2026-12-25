@@ -17,12 +17,17 @@
 #include "ui/input/KeyChordDispatcher.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 
+#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFile>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
+#include <QKeySequence>
+#include <QMainWindow>
+#include <QMenu>
+#include <QMenuBar>
 #include <QPointer>
 #include <QScopeGuard>
 #include <QStandardPaths>
@@ -52,6 +57,7 @@ class EmacsModeTests : public QObject {
   void testMovementChords();
   void testMarkRegionKillCopyYankAndCycle();
   void testCtrlGCancelsMarkAndPendingCxChord();
+  void testEmacsShortcutRoutingAgainstMainWindowAndChords();
   void testMutualExclusivityWithVimMode();
   void testMultiByteUtf8EmojiAndCrlfKillRingMath();
   void testEditorViewportImeCompositionCancelAndCommit();
@@ -195,6 +201,116 @@ void EmacsModeTests::testCtrlGCancelsMarkAndPendingCxChord() {
   QVERIFY(dispatcher.processKeyEvent(&hEv, view.editorViewport()));
   QCOMPARE(view.bufferEngine().selections().primary().start_byte(), size_t{0});
   QCOMPARE(view.bufferEngine().selections().primary().end_byte(), view.bufferEngine().byte_length());
+}
+
+void EmacsModeTests::testEmacsShortcutRoutingAgainstMainWindowAndChords() {
+  QMainWindow hostWindow;
+  auto* view = new SourceCodeView(&hostWindow);
+  view->setPlainText(QStringLiteral("first line\nsecond line\n"));
+  hostWindow.setCentralWidget(view);
+
+  int selectAllTriggered = 0;
+  int redoTriggered = 0;
+  int saveTriggered = 0;
+  int findTriggered = 0;
+  int formatSelTriggered = 0;
+
+  QMenu* fileMenu = hostWindow.menuBar()->addMenu(QStringLiteral("&File"));
+  QAction* saveAct = fileMenu->addAction(QStringLiteral("&Save"));
+  saveAct->setShortcut(QKeySequence::Save);
+  QObject::connect(saveAct, &QAction::triggered, &hostWindow, [&]() { ++saveTriggered; });
+
+  QMenu* editMenu = hostWindow.menuBar()->addMenu(QStringLiteral("&Edit"));
+  QAction* selectAllAct = editMenu->addAction(QStringLiteral("Select &All"));
+  selectAllAct->setShortcut(QKeySequence::SelectAll);
+  QObject::connect(selectAllAct, &QAction::triggered, &hostWindow, [&]() {
+    ++selectAllTriggered;
+    view->bufferEngine().select_all();
+  });
+  QAction* redoAct = editMenu->addAction(QStringLiteral("&Redo"));
+  redoAct->setShortcut(QKeySequence::Redo);
+  QObject::connect(redoAct, &QAction::triggered, &hostWindow, [&]() { ++redoTriggered; });
+  QAction* findAct = editMenu->addAction(QStringLiteral("&Find"));
+  findAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_F));
+  QObject::connect(findAct, &QAction::triggered, &hostWindow, [&]() { ++findTriggered; });
+  QAction* fmtSelAct = editMenu->addAction(QStringLiteral("Format Selection"));
+  fmtSelAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+K, Ctrl+F")));
+  QObject::connect(fmtSelAct, &QAction::triggered, &hostWindow, [&]() { ++formatSelTriggered; });
+
+  KeyChordDispatcher dispatcher(nullptr, &hostWindow);
+  dispatcher.setStandaloneEditor(view);
+  dispatcher.setWhatKeyDelayMs(30);
+
+  hostWindow.resize(800, 500);
+  hostWindow.show();
+  hostWindow.activateWindow();
+  QWidget* target = view->editorViewport();
+  QVERIFY(target != nullptr);
+  target->setFocus(Qt::ActiveWindowFocusReason);
+  QApplication::processEvents();
+
+  // 1. Emacs mode ON: Ctrl+E, Ctrl+A, Ctrl+K, Ctrl+Y, Ctrl+F, Ctrl+S must route to EmacsInputHandler.
+  view->setEmacsModeEnabled(true);
+  view->bufferEngine().set_cursor(0);
+
+  QTest::keyClick(target, Qt::Key_E, Qt::ControlModifier);
+  QCOMPARE(view->bufferEngine().selections().primary().active_byte, size_t{10});
+
+  QTest::keyClick(target, Qt::Key_A, Qt::ControlModifier);
+  QCOMPARE(selectAllTriggered, 0);
+  QCOMPARE(view->bufferEngine().selections().primary().active_byte, size_t{0});
+  QVERIFY(view->bufferEngine().selections().primary().is_caret());
+
+  QTest::keyClick(target, Qt::Key_K, Qt::ControlModifier);
+  QVERIFY2(!dispatcher.hasPendingPrefix(),
+           "Ctrl+K must not enter global +Chord prefix when Emacs mode is active");
+  QCOMPARE(formatSelTriggered, 0);
+  QCOMPARE(view->toPlainText(), QStringLiteral("\nsecond line\n"));
+
+  QTest::keyClick(target, Qt::Key_Y, Qt::ControlModifier);
+  QCOMPARE(redoTriggered, 0);
+  QCOMPARE(view->toPlainText(), QStringLiteral("first line\nsecond line\n"));
+
+  // Ctrl+F moves forward 1 char (does not trigger Find QAction) and Ctrl+S does not trigger Save QAction.
+  view->bufferEngine().set_cursor(0);
+  QTest::keyClick(target, Qt::Key_F, Qt::ControlModifier);
+  QCOMPARE(findTriggered, 0);
+  QCOMPARE(view->bufferEngine().selections().primary().active_byte, size_t{1});
+
+  QTest::keyClick(target, Qt::Key_S, Qt::ControlModifier);
+  QCOMPARE(saveTriggered, 0);
+  view->closeFindBar();
+  target->setFocus(Qt::ActiveWindowFocusReason);
+  QApplication::processEvents();
+
+  // Ctrl+Space + Ctrl+E + Ctrl+W marks and kills region without triggering SourceCodeView Ctrl+W split prefix.
+  view->bufferEngine().set_cursor(0);
+  QTest::keyClick(target, Qt::Key_Space, Qt::ControlModifier);
+  QTest::keyClick(target, Qt::Key_E, Qt::ControlModifier);
+  QTest::keyClick(target, Qt::Key_W, Qt::ControlModifier);
+  QCOMPARE(view->toPlainText(), QStringLiteral("\nsecond line\n"));
+  QTest::keyClick(target, Qt::Key_Y, Qt::ControlModifier);
+  QCOMPARE(view->toPlainText(), QStringLiteral("first line\nsecond line\n"));
+
+  // Ctrl+X still enters +Emacs prefix in KeyChordDispatcher and cancels cleanly on Ctrl+G.
+  QTest::keyClick(target, Qt::Key_X, Qt::ControlModifier);
+  QVERIFY(dispatcher.hasPendingPrefix());
+  QTest::keyClick(target, Qt::Key_G, Qt::ControlModifier);
+  QVERIFY(!dispatcher.hasPendingPrefix());
+
+  // 2. Non-Emacs mode: Ctrl+A triggers Select All QAction and Ctrl+K enters global +Chord prefix.
+  view->setEmacsModeEnabled(false);
+  view->bufferEngine().set_cursor(5);
+  QTest::keyClick(target, Qt::Key_A, Qt::ControlModifier);
+  QCOMPARE(selectAllTriggered, 1);
+  QCOMPARE(view->bufferEngine().selections().primary().start_byte(), size_t{0});
+  QCOMPARE(view->bufferEngine().selections().primary().end_byte(), view->bufferEngine().byte_length());
+
+  QTest::keyClick(target, Qt::Key_K, Qt::ControlModifier);
+  QVERIFY2(dispatcher.hasPendingPrefix(),
+           "Ctrl+K must enter global +Chord prefix in non-Emacs mode");
+  QTest::keyClick(target, Qt::Key_Escape, Qt::NoModifier);
+  QVERIFY(!dispatcher.hasPendingPrefix());
 }
 
 void EmacsModeTests::testMutualExclusivityWithVimMode() {
