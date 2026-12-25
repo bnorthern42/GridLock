@@ -179,7 +179,9 @@ public:
     enum class InlineCreateKind { SourceFile, HeaderFile, Folder };
 
     /** @brief Opens an inline editable row inside the FILES tree to create a new file or folder. */
-    void beginInlineCreate(const QString& parentDir, InlineCreateKind kind);
+    void beginInlineCreate(const QString& parentDir,
+                           InlineCreateKind kind,
+                           const QString& defaultExtension = QString());
 
     /** @brief Cancels and removes any active inline creation editor without touching disk. */
     void cancelInlineCreate();
@@ -348,6 +350,7 @@ private:
     QPointer<QLineEdit> m_inlineCreateEdit;
     QString m_inlineCreateParentDir;
     InlineCreateKind m_inlineCreateKind = InlineCreateKind::SourceFile;
+    QString m_inlineCreateDefaultExt;
     QPersistentModelIndex m_inlineCreatePrevIndex;
     bool m_inlineCreateFinishing = false;
     QVector<std::pair<QString, QString>> m_indexedFiles;

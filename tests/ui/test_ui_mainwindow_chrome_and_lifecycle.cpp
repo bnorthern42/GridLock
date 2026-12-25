@@ -56,6 +56,7 @@
 #include "ui/views/editor/SourceCodeView.hpp"
 #include "ui/widgets/caliper/CaliperProfilerView.hpp"
 #include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
+#include "ui/widgets/explorer/ProjectLanguageDetector.hpp"
 
 class TestUiMainWindowChromeAndLifecycle : public QObject {
   Q_OBJECT
@@ -732,6 +733,160 @@ class TestUiMainWindowChromeAndLifecycle : public QObject {
     QTest::keyClick(focusTarget, Qt::Key_O, Qt::ControlModifier);
     QApplication::processEvents();
     QCOMPARE(openFileShortcutTriggered, 1);
+  }
+
+  void testProjectExplorerLanguageAwareContextMenuAndCreation() {
+    using gridlock::ui::ExplorerProjectLanguage;
+    using gridlock::ui::detectDirectoryLanguage;
+    using gridlock::ui::resolveNewFileName;
+    using gridlock::ui::starterTemplateForFile;
+
+    auto writeEmpty = [](const QString& path) {
+      QFileInfo fi(path);
+      QDir().mkpath(fi.absolutePath());
+      QFile f(path);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write("\n");
+    };
+
+    // 1. Folder-first detection across all 6 languages + polyglot root + unknown/empty.
+    QTemporaryDir polyTmp;
+    QVERIFY(polyTmp.isValid());
+    const QString root = polyTmp.path();
+    writeEmpty(root + QStringLiteral("/CMakeLists.txt"));
+    writeEmpty(root + QStringLiteral("/odin_manifest/ols.json"));
+    QDir().mkpath(root + QStringLiteral("/odin_manifest/src"));
+    writeEmpty(root + QStringLiteral("/odin_src/main.odin"));
+    writeEmpty(root + QStringLiteral("/zig_manifest/build.zig"));
+    writeEmpty(root + QStringLiteral("/zig_zon/build.zig.zon"));
+    writeEmpty(root + QStringLiteral("/zig_src/main.zig"));
+    writeEmpty(root + QStringLiteral("/rust_manifest/Cargo.toml"));
+    writeEmpty(root + QStringLiteral("/rust_src/lib.rs"));
+    writeEmpty(root + QStringLiteral("/fortran_manifest/fpm.toml"));
+    writeEmpty(root + QStringLiteral("/fortran_src/solver.f90"));
+    writeEmpty(root + QStringLiteral("/fortran_upper/KERNEL.F90"));
+    writeEmpty(root + QStringLiteral("/c_only/mod.c"));
+    writeEmpty(root + QStringLiteral("/c_only/mod.h"));
+    writeEmpty(root + QStringLiteral("/cpp_only/app.cpp"));
+    writeEmpty(root + QStringLiteral("/cpp_only/app.hpp"));
+    writeEmpty(root + QStringLiteral("/cpp_with_h/engine.cpp"));
+    writeEmpty(root + QStringLiteral("/cpp_with_h/engine.h"));
+    QDir().mkpath(root + QStringLiteral("/empty_dir"));
+    writeEmpty(root + QStringLiteral("/docs_only/README.md"));
+    writeEmpty(root + QStringLiteral("/mixed_tie/a.odin"));
+    writeEmpty(root + QStringLiteral("/mixed_tie/b.rs"));
+
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/odin_manifest"), root), ExplorerProjectLanguage::Odin);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/odin_manifest/src"), root), ExplorerProjectLanguage::Odin);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/odin_src"), root), ExplorerProjectLanguage::Odin);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/zig_manifest"), root), ExplorerProjectLanguage::Zig);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/zig_zon"), root), ExplorerProjectLanguage::Zig);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/zig_src"), root), ExplorerProjectLanguage::Zig);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/rust_manifest"), root), ExplorerProjectLanguage::Rust);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/rust_src"), root), ExplorerProjectLanguage::Rust);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/fortran_manifest"), root), ExplorerProjectLanguage::Fortran);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/fortran_src"), root), ExplorerProjectLanguage::Fortran);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/fortran_upper"), root), ExplorerProjectLanguage::Fortran);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/c_only"), root), ExplorerProjectLanguage::C);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/cpp_only"), root), ExplorerProjectLanguage::Cpp);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/cpp_with_h"), root), ExplorerProjectLanguage::Cpp);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/empty_dir"), root), ExplorerProjectLanguage::Unknown);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/docs_only"), root), ExplorerProjectLanguage::Unknown);
+    QCOMPARE(detectDirectoryLanguage(root + QStringLiteral("/mixed_tie"), root), ExplorerProjectLanguage::Unknown);
+    QCOMPARE(detectDirectoryLanguage(root, root), ExplorerProjectLanguage::Unknown);
+
+    // 2. Extension-resolution rules (bare names, explicit extensions, dotfiles, generic mode).
+    QCOMPARE(resolveNewFileName(QStringLiteral("foo"), QStringLiteral(".odin")), QStringLiteral("foo.odin"));
+    QCOMPARE(resolveNewFileName(QStringLiteral("foo"), QStringLiteral(".zig")), QStringLiteral("foo.zig"));
+    QCOMPARE(resolveNewFileName(QStringLiteral("foo"), QStringLiteral(".rs")), QStringLiteral("foo.rs"));
+    QCOMPARE(resolveNewFileName(QStringLiteral("foo"), QStringLiteral(".f90")), QStringLiteral("foo.f90"));
+    QCOMPARE(resolveNewFileName(QStringLiteral("foo"), QStringLiteral(".c")), QStringLiteral("foo.c"));
+    QCOMPARE(resolveNewFileName(QStringLiteral("foo"), QStringLiteral(".cpp")), QStringLiteral("foo.cpp"));
+    QCOMPARE(resolveNewFileName(QStringLiteral("foo"), QString()), QStringLiteral("foo"));
+    QCOMPARE(resolveNewFileName(QStringLiteral("ffi.c"), QStringLiteral(".odin")), QStringLiteral("ffi.c"));
+    QCOMPARE(resolveNewFileName(QStringLiteral("build.zig.zon"), QStringLiteral(".zig")), QStringLiteral("build.zig.zon"));
+    QCOMPARE(resolveNewFileName(QStringLiteral("kernel.f95"), QStringLiteral(".f90")), QStringLiteral("kernel.f95"));
+    QCOMPARE(resolveNewFileName(QStringLiteral(".editorconfig"), QStringLiteral(".odin")), QStringLiteral(".editorconfig"));
+    QCOMPARE(resolveNewFileName(QStringLiteral(".gitignore"), QStringLiteral(".cpp")), QStringLiteral(".gitignore"));
+
+    // 3. Context-menu action labels per language subtree + escape-hatch submenu.
+    gridlock::ui::ProjectExplorerWidget explorer;
+    explorer.setRootPath(root);
+    explorer.resize(320, 420);
+    explorer.show();
+    QCoreApplication::processEvents();
+
+    auto checkMenuForSubdir = [&](const QString& relDir, const QString& expectedPrimary,
+                                  const QString& expectedHeader) {
+      const QString absDir = root + QLatin1Char('/') + relDir;
+      const QModelIndex idx = explorer.modelIndexForFilePath(absDir);
+      QVERIFY2(idx.isValid(), qPrintable(QStringLiteral("Missing model index for %1").arg(absDir)));
+      QMenu menu;
+      explorer.populateTreeContextMenu(&menu, idx);
+      auto* primaryAct = menu.findChild<QAction*>(QStringLiteral("explorerNewSourceFileAction"));
+      auto* headerAct = menu.findChild<QAction*>(QStringLiteral("explorerNewHeaderFileAction"));
+      auto* langSubMenu = menu.findChild<QMenu*>(QStringLiteral("explorerNewByLanguageMenu"));
+      auto* folderAct = menu.findChild<QAction*>(QStringLiteral("explorerNewFolderAction"));
+      QVERIFY(primaryAct != nullptr && langSubMenu != nullptr && folderAct != nullptr);
+      QCOMPARE(primaryAct->text(), expectedPrimary);
+      if (expectedHeader.isEmpty()) {
+        QVERIFY2(headerAct == nullptr, qPrintable(QStringLiteral("Unexpected C/C++ header slot in %1").arg(relDir)));
+        QVERIFY(!primaryAct->text().contains(QStringLiteral(".cpp"), Qt::CaseInsensitive));
+      } else {
+        QVERIFY(headerAct != nullptr);
+        QCOMPARE(headerAct->text(), expectedHeader);
+      }
+    };
+
+    checkMenuForSubdir(QStringLiteral("odin_manifest"), QStringLiteral("New Odin File (.odin)"), QString());
+    checkMenuForSubdir(QStringLiteral("zig_manifest"), QStringLiteral("New Zig File (.zig)"), QString());
+    checkMenuForSubdir(QStringLiteral("rust_manifest"), QStringLiteral("New Rust File (.rs)"), QString());
+    checkMenuForSubdir(QStringLiteral("fortran_manifest"), QStringLiteral("New Fortran File (.f90)"), QString());
+    checkMenuForSubdir(QStringLiteral("c_only"), QStringLiteral("New C File (.c)"), QStringLiteral("New Header File (.h)"));
+    checkMenuForSubdir(QStringLiteral("cpp_only"), QStringLiteral("New Source File (.cpp)"), QStringLiteral("New Header File (.hpp)"));
+    checkMenuForSubdir(QStringLiteral("empty_dir"), QStringLiteral("New File..."), QString());
+
+    // 4. Live inline creation in Odin folder: bare name appends .odin, explicit ffi.c stays ffi.c, dotfile stays intact.
+    const QString odinDir = root + QStringLiteral("/odin_manifest");
+    const QModelIndex odinIdx = explorer.modelIndexForFilePath(odinDir);
+    QMenu odinMenu;
+    explorer.populateTreeContextMenu(&odinMenu, odinIdx);
+    auto* newOdinAct = odinMenu.findChild<QAction*>(QStringLiteral("explorerNewSourceFileAction"));
+    QVERIFY(newOdinAct != nullptr);
+
+    auto runInline = [&](const QString& inputText) {
+      newOdinAct->trigger();
+      QCoreApplication::processEvents();
+      QLineEdit* edit = explorer.inlineCreateLineEdit();
+      QVERIFY(edit != nullptr);
+      edit->setText(inputText);
+      QTest::keyClick(edit, Qt::Key_Return);
+      QCoreApplication::processEvents();
+      QVERIFY(!explorer.isInlineCreateActive());
+    };
+
+    runInline(QStringLiteral("math_util"));
+    const QString createdOdin = odinDir + QStringLiteral("/math_util.odin");
+    QVERIFY(QFileInfo::exists(createdOdin));
+    QFile odinF(createdOdin);
+    QVERIFY(odinF.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString odinContent = QString::fromUtf8(odinF.readAll());
+    QVERIFY(odinContent.startsWith(QStringLiteral("package odin_manifest")));
+    QVERIFY(!odinContent.contains(QStringLiteral("#include")));
+
+    runInline(QStringLiteral("ffi.c"));
+    QVERIFY(QFileInfo::exists(odinDir + QStringLiteral("/ffi.c")));
+    QVERIFY(!QFileInfo::exists(odinDir + QStringLiteral("/ffi.c.odin")));
+
+    runInline(QStringLiteral(".editorconfig"));
+    QVERIFY(QFileInfo::exists(odinDir + QStringLiteral("/.editorconfig")));
+    QVERIFY(!QFileInfo::exists(odinDir + QStringLiteral("/.editorconfig.odin")));
+
+    // 5. Starter templates never emit C++ #include into Zig/Rust/Fortran/text files.
+    QVERIFY(!starterTemplateForFile(QFileInfo(QStringLiteral("/tmp/a.zig"))).contains("#include"));
+    QVERIFY(!starterTemplateForFile(QFileInfo(QStringLiteral("/tmp/a.rs"))).contains("#include"));
+    QVERIFY(starterTemplateForFile(QFileInfo(QStringLiteral("/tmp/a.f90"))).startsWith("! a.f90"));
+    QVERIFY(starterTemplateForFile(QFileInfo(QStringLiteral("/tmp/notes.txt"))).isEmpty());
   }
 };
 

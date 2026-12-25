@@ -8,6 +8,7 @@
  */
 
 #include "ProjectExplorerWidget.hpp"
+#include "ProjectLanguageDetector.hpp"
 
 #include <QAbstractItemView>
 #include <QBrush>
@@ -553,7 +554,9 @@ void ProjectExplorerWidget::setShowHiddenFiles(bool show) {
   }
 }
 
-void ProjectExplorerWidget::beginInlineCreate(const QString& parentDir, InlineCreateKind kind) {
+void ProjectExplorerWidget::beginInlineCreate(const QString& parentDir,
+                                              InlineCreateKind kind,
+                                              const QString& defaultExtension) {
   if (!m_treeView || !m_fileSystemModel) return;
   cancelInlineCreate();
   setSymbolsMode(false);
@@ -565,6 +568,16 @@ void ProjectExplorerWidget::beginInlineCreate(const QString& parentDir, InlineCr
                                   : parentDir.trimmed();
   m_inlineCreateParentDir = resolvedDir;
   m_inlineCreateKind = kind;
+  QString normExt;
+  if (kind != InlineCreateKind::Folder) {
+    const QString trimmedExt = defaultExtension.trimmed();
+    if (!trimmedExt.isEmpty()) {
+      normExt = trimmedExt.startsWith(QLatin1Char('.')) ? trimmedExt : (QLatin1Char('.') + trimmedExt);
+    } else if (kind == InlineCreateKind::HeaderFile) {
+      normExt = QStringLiteral(".hpp");
+    }
+  }
+  m_inlineCreateDefaultExt = normExt;
   m_inlineCreateFinishing = false;
   m_inlineCreatePrevIndex = m_treeView->currentIndex();
 
@@ -590,10 +603,16 @@ void ProjectExplorerWidget::beginInlineCreate(const QString& parentDir, InlineCr
   edit->setObjectName(QStringLiteral("explorerInlineCreateEdit"));
   edit->setAccessibleName(kind == InlineCreateKind::Folder ? tr("New folder name") : tr("New file name"));
   edit->setPlaceholderText(kind == InlineCreateKind::Folder ? tr("Folder name...") : tr("File name..."));
-  const QString defaultName = (kind == InlineCreateKind::Folder)
-                                  ? QStringLiteral("kernels")
-                                  : (kind == InlineCreateKind::HeaderFile ? QStringLiteral("new_kernel.hpp")
-                                                                          : QStringLiteral("new_kernel.cpp"));
+  QString defaultName;
+  if (kind == InlineCreateKind::Folder) {
+    defaultName = QStringLiteral("kernels");
+  } else if (normExt == QLatin1String(".cpp")) {
+    defaultName = QStringLiteral("new_kernel.cpp");
+  } else if (normExt == QLatin1String(".hpp")) {
+    defaultName = QStringLiteral("new_kernel.hpp");
+  } else if (!normExt.isEmpty()) {
+    defaultName = QStringLiteral("new_file") + normExt;
+  }
   edit->setText(defaultName);
   const int dotIdx = defaultName.lastIndexOf(QLatin1Char('.'));
   if (kind != InlineCreateKind::Folder && dotIdx > 0) {
@@ -688,14 +707,18 @@ void ProjectExplorerWidget::commitInlineCreate() {
     showInlineError(tr("Name cannot contain path separators or '..'."));
     return;
   }
-  if (QFileInfo::exists(QDir(m_inlineCreateParentDir).filePath(name))) {
-    showInlineError(tr("'%1' already exists.").arg(name));
+  const QString resolvedName = (m_inlineCreateKind == InlineCreateKind::Folder)
+                                   ? name
+                                   : resolveNewFileName(name, m_inlineCreateDefaultExt);
+  if (QFileInfo::exists(QDir(m_inlineCreateParentDir).filePath(resolvedName))) {
+    showInlineError(tr("'%1' already exists.").arg(resolvedName));
     return;
   }
 
   m_inlineCreateFinishing = true;
   const QString targetDir = m_inlineCreateParentDir;
   const InlineCreateKind kind = m_inlineCreateKind;
+  m_inlineCreateDefaultExt.clear();
   if (m_treeView && m_treeView->viewport()) m_treeView->viewport()->removeEventFilter(this);
   if (m_inlineCreateEdit) m_inlineCreateEdit->removeEventFilter(this);
   if (m_inlineCreateRow) {
@@ -706,11 +729,11 @@ void ProjectExplorerWidget::commitInlineCreate() {
   m_inlineCreateIcon.clear();
   m_inlineCreateEdit.clear();
 
-  const bool created = (kind == InlineCreateKind::Folder) ? createNewFolder(targetDir, name)
-                                                          : createNewFile(targetDir, name);
+  const bool created = (kind == InlineCreateKind::Folder) ? createNewFolder(targetDir, resolvedName)
+                                                          : createNewFile(targetDir, resolvedName);
   if (!created && m_treeView) {
     QToolTip::showText(m_treeView->mapToGlobal(QPoint(12, 24)),
-                       tr("Could not create '%1'.").arg(name), m_treeView);
+                       tr("Could not create '%1'.").arg(resolvedName), m_treeView);
   }
   if (m_treeView) m_treeView->setFocus(Qt::OtherFocusReason);
 }

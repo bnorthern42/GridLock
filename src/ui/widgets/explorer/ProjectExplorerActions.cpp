@@ -35,6 +35,7 @@
 #include "../../utils/FileColorHighlightUi.hpp"
 #include "../../utils/FileDialogHelper.hpp"
 #include "FileIconProvider.hpp"
+#include "ProjectLanguageDetector.hpp"
 
 namespace gridlock::ui {
 
@@ -271,11 +272,7 @@ bool ProjectExplorerWidget::createNewFile(const QString& parentDir, const QStrin
 
   QFile file(fullPath);
   if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly | QIODevice::Text)) return false;
-  const QString ext = targetInfo.suffix().toLower();
-  const QByteArray payload = (ext == QStringLiteral("hpp") || ext == QStringLiteral("hxx") ||
-                              ext == QStringLiteral("hh") || ext == QStringLiteral("h"))
-                                 ? QStringLiteral("#pragma once\n\n// %1\n").arg(targetInfo.fileName()).toUtf8()
-                                 : QStringLiteral("#include <cstdint>\n\n// %1\n").arg(targetInfo.fileName()).toUtf8();
+  const QByteArray payload = starterTemplateForFile(targetInfo);
   const bool writeOk = (file.write(payload) == payload.size() && file.flush() && file.error() == QFileDevice::NoError);
   file.close();
   if (!writeOk) return false;
@@ -421,10 +418,96 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
     });
   }
 
-  QAction* newCppAct = menu->addAction(tr("New Source File (.cpp)"));
-  newCppAct->setObjectName(QStringLiteral("explorerNewSourceFileAction"));
-  QAction* newHppAct = menu->addAction(tr("New Header File (.hpp)"));
-  newHppAct->setObjectName(QStringLiteral("explorerNewHeaderFileAction"));
+  const ExplorerProjectLanguage detectedLang = detectDirectoryLanguage(targetDir, m_rootPath);
+  auto addNewByLanguageSubmenu = [&](QMenu* parentMenu) {
+    QMenu* langMenu = parentMenu->addMenu(tr("New Source File"));
+    langMenu->setObjectName(QStringLiteral("explorerNewByLanguageMenu"));
+    QAction* genericAct = langMenu->addAction(tr("New File..."));
+    genericAct->setObjectName(QStringLiteral("explorerNewGenericFileAction"));
+    connect(genericAct, &QAction::triggered, this, [this, targetDir]() {
+      beginInlineCreate(targetDir, InlineCreateKind::SourceFile, QString());
+    });
+    langMenu->addSeparator();
+    const struct LangChoice {
+      QString label;
+      QString objectName;
+      InlineCreateKind kind;
+      QString ext;
+    } choices[] = {
+        {tr("Odin (.odin)"), QStringLiteral("explorerNewOdinFileAction"), InlineCreateKind::SourceFile, QStringLiteral(".odin")},
+        {tr("Zig (.zig)"), QStringLiteral("explorerNewZigFileAction"), InlineCreateKind::SourceFile, QStringLiteral(".zig")},
+        {tr("Zig Package (.zon)"), QStringLiteral("explorerNewZonFileAction"), InlineCreateKind::SourceFile, QStringLiteral(".zon")},
+        {tr("Rust (.rs)"), QStringLiteral("explorerNewRustFileAction"), InlineCreateKind::SourceFile, QStringLiteral(".rs")},
+        {tr("Fortran (.f90)"), QStringLiteral("explorerNewFortranFileAction"), InlineCreateKind::SourceFile, QStringLiteral(".f90")},
+        {tr("C Source (.c)"), QStringLiteral("explorerNewCFileAction"), InlineCreateKind::SourceFile, QStringLiteral(".c")},
+        {tr("C Header (.h)"), QStringLiteral("explorerNewCHeaderFileAction"), InlineCreateKind::HeaderFile, QStringLiteral(".h")},
+        {tr("C++ Source (.cpp)"), QStringLiteral("explorerNewCppFileAction"), InlineCreateKind::SourceFile, QStringLiteral(".cpp")},
+        {tr("C++ Header (.hpp)"), QStringLiteral("explorerNewCppHeaderFileAction"), InlineCreateKind::HeaderFile, QStringLiteral(".hpp")},
+    };
+    for (const auto& c : choices) {
+      QAction* act = langMenu->addAction(c.label);
+      act->setObjectName(c.objectName);
+      connect(act, &QAction::triggered, this, [this, targetDir, kind = c.kind, ext = c.ext]() {
+        beginInlineCreate(targetDir, kind, ext);
+      });
+    }
+  };
+
+  QString primaryLabel = tr("New File...");
+  QString primaryExt;
+  QString secondaryHeaderLabel;
+  QString secondaryHeaderExt;
+  switch (detectedLang) {
+    case ExplorerProjectLanguage::Odin:
+      primaryLabel = tr("New Odin File (.odin)");
+      primaryExt = QStringLiteral(".odin");
+      break;
+    case ExplorerProjectLanguage::Zig:
+      primaryLabel = tr("New Zig File (.zig)");
+      primaryExt = QStringLiteral(".zig");
+      break;
+    case ExplorerProjectLanguage::Rust:
+      primaryLabel = tr("New Rust File (.rs)");
+      primaryExt = QStringLiteral(".rs");
+      break;
+    case ExplorerProjectLanguage::Fortran:
+      primaryLabel = tr("New Fortran File (.f90)");
+      primaryExt = QStringLiteral(".f90");
+      break;
+    case ExplorerProjectLanguage::C:
+      primaryLabel = tr("New C File (.c)");
+      primaryExt = QStringLiteral(".c");
+      secondaryHeaderLabel = tr("New Header File (.h)");
+      secondaryHeaderExt = QStringLiteral(".h");
+      break;
+    case ExplorerProjectLanguage::Cpp:
+      primaryLabel = tr("New Source File (.cpp)");
+      primaryExt = QStringLiteral(".cpp");
+      secondaryHeaderLabel = tr("New Header File (.hpp)");
+      secondaryHeaderExt = QStringLiteral(".hpp");
+      break;
+    case ExplorerProjectLanguage::Unknown:
+    default:
+      break;
+  }
+
+  QAction* newPrimaryAct = menu->addAction(primaryLabel);
+  newPrimaryAct->setObjectName(QStringLiteral("explorerNewSourceFileAction"));
+  connect(newPrimaryAct, &QAction::triggered, this, [this, targetDir, primaryExt]() {
+    beginInlineCreate(targetDir, InlineCreateKind::SourceFile, primaryExt);
+  });
+
+  const bool hasSecondaryHeader = !secondaryHeaderLabel.isEmpty();
+  if (hasSecondaryHeader) {
+    QAction* newHdrAct = menu->addAction(secondaryHeaderLabel);
+    newHdrAct->setObjectName(QStringLiteral("explorerNewHeaderFileAction"));
+    connect(newHdrAct, &QAction::triggered, this, [this, targetDir, secondaryHeaderExt]() {
+      beginInlineCreate(targetDir, InlineCreateKind::HeaderFile, secondaryHeaderExt);
+    });
+  } else {
+    addNewByLanguageSubmenu(menu);
+  }
+
   QAction* newFolderAct = menu->addAction(tr("New Folder"));
   newFolderAct->setObjectName(QStringLiteral("explorerNewFolderAction"));
   menu->addSeparator();
@@ -432,13 +515,11 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
   QAction* deleteAct = menu->addAction(tr("Delete..."));
   renameAct->setEnabled(idx.isValid());
   deleteAct->setEnabled(idx.isValid());
+  if (hasSecondaryHeader) {
+    menu->addSeparator();
+    addNewByLanguageSubmenu(menu);
+  }
 
-  connect(newCppAct, &QAction::triggered, this, [this, targetDir]() {
-    beginInlineCreate(targetDir, InlineCreateKind::SourceFile);
-  });
-  connect(newHppAct, &QAction::triggered, this, [this, targetDir]() {
-    beginInlineCreate(targetDir, InlineCreateKind::HeaderFile);
-  });
   connect(newFolderAct, &QAction::triggered, this, [this, targetDir]() {
     beginInlineCreate(targetDir, InlineCreateKind::Folder);
   });
