@@ -588,6 +588,42 @@ void TestDapLifecycle::testReverseStepUnsupportedAndWatchpointFailureHandling() 
     QCOMPARE(wpHitSpy.count(), 0);
 }
 
+void TestDapLifecycle::testLaunchEnvironmentNewlineParsing() {
+    const QString rawEnv = QStringLiteral("FOO=bar baz\nEQ=a=b\nEMPTY=\n\n# ignored\nBADLINE\r\n");
+    const QJsonArray parsed = DapCoordinator::buildLaunchEnvArray(rawEnv);
+    QCOMPARE(parsed, (QJsonArray{QStringLiteral("EMPTY="), QStringLiteral("EQ=a=b"), QStringLiteral("FOO=bar baz")}));
+
+    // End-to-end check: `initialize` response builds `launch` JSON with newline-parsed `arguments.env`.
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString prevWs = cfg.workspacePath();
+    cfg.setWorkspace(wsDir.path());
+    auto ps = cfg.loadProjectSettings();
+    ps.targetBinary = wsDir.filePath(QStringLiteral("demo_bin")).toStdString();
+    ps.environmentVariables = rawEnv.toStdString();
+    cfg.saveProjectSettings(ps);
+
+    MockDapCoordinatorLifecycle dap;
+    dap.allWrittenData.clear();
+    const QByteArray initResp =
+        "{\"type\":\"response\",\"request_seq\":1,\"success\":true,\"command\":\"initialize\",\"body\":{}}";
+    const QByteArray framed =
+        "Content-Length: " + QByteArray::number(initResp.size()) + "\r\n\r\n" + initResp;
+    dap.processRawData(framed);
+
+    cfg.setWorkspace(prevWs);
+
+    QVERIFY(!dap.allWrittenData.isEmpty());
+    const QByteArray& rawOut = dap.allWrittenData.last();
+    const int hdrEnd = rawOut.indexOf("\r\n\r\n");
+    QVERIFY(hdrEnd > 0);
+    const QJsonObject launchReq = QJsonDocument::fromJson(rawOut.mid(hdrEnd + 4)).object();
+    QCOMPARE(launchReq[QStringLiteral("command")].toString(), QStringLiteral("launch"));
+    const QJsonArray envArr = launchReq[QStringLiteral("arguments")].toObject()[QStringLiteral("env")].toArray();
+    QCOMPARE(envArr, (QJsonArray{QStringLiteral("EMPTY="), QStringLiteral("EQ=a=b"), QStringLiteral("FOO=bar baz")}));
+}
+
 int run_dap_lifecycle(int argc, char** argv) {
   TestDapLifecycle tc;
   return QTest::qExec(&tc, argc, argv);

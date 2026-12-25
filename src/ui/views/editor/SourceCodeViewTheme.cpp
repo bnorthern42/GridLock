@@ -124,7 +124,7 @@ void SourceCodeView::syncLspDocument() {
         const QString src = toPlainText();
         if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
             core::FortlsLspClient::instance().syncDocument(m_currentFilePath, src);
-        } else {
+        } else if (core::ClangdLspClient::isSupportedFile(m_currentFilePath)) {
             core::ClangdLspClient::instance().syncDocument(m_currentFilePath, src);
             if (core::ConfigManager::instance().semanticHighlightingEnabled()) {
                 m_latestSemanticTokensGen =

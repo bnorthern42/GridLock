@@ -225,11 +225,14 @@ void SourceCodeView::probeCodeActionsForDiagnosticLine(
   }
 
   const core::LspRange range = diagnosticRangeForLine(lineOneBased, lineText(lineOneBased), diags);
-  const quint64 seq = core::FortlsLspClient::isFortranFile(m_currentFilePath)
-                          ? core::FortlsLspClient::instance().requestCodeActionsAsync(
-                                m_currentFilePath, fullText, range, diags, QPoint())
-                          : core::ClangdLspClient::instance().requestCodeActionsAsync(
-                                m_currentFilePath, fullText, range, diags, QPoint());
+  quint64 seq = 0;
+  if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
+    seq = core::FortlsLspClient::instance().requestCodeActionsAsync(
+        m_currentFilePath, fullText, range, diags, QPoint());
+  } else if (core::ClangdLspClient::isSupportedFile(m_currentFilePath)) {
+    seq = core::ClangdLspClient::instance().requestCodeActionsAsync(
+        m_currentFilePath, fullText, range, diags, QPoint());
+  }
   if (seq != 0) {
     m_pendingProbeZeroLineBySeq.insert(seq, zeroLine);
   }
@@ -274,10 +277,11 @@ bool SourceCodeView::triggerCodeActionsAtCursor() {
   const auto diags = diagnostics();
 
   m_latestCodeActionIsRefactorOnly = false;
+  m_latestCodeActionSeq = 0;
   if (core::FortlsLspClient::isFortranFile(path)) {
     m_latestCodeActionSeq = core::FortlsLspClient::instance().requestCodeActionsAsync(
         path, src, range, diags, anchorGlobal);
-  } else {
+  } else if (core::ClangdLspClient::isSupportedFile(path)) {
     m_latestCodeActionSeq = core::ClangdLspClient::instance().requestCodeActionsAsync(
         path, src, range, diags, anchorGlobal);
   }
@@ -310,10 +314,11 @@ bool SourceCodeView::triggerCodeActionsAtLine(int lineOneBased, const QPoint& gl
   const QString src = toPlainText();
 
   m_latestCodeActionIsRefactorOnly = false;
+  m_latestCodeActionSeq = 0;
   if (core::FortlsLspClient::isFortranFile(path)) {
     m_latestCodeActionSeq = core::FortlsLspClient::instance().requestCodeActionsAsync(
         path, src, range, diags, anchorGlobal);
-  } else {
+  } else if (core::ClangdLspClient::isSupportedFile(path)) {
     m_latestCodeActionSeq = core::ClangdLspClient::instance().requestCodeActionsAsync(
         path, src, range, diags, anchorGlobal);
   }
@@ -364,10 +369,11 @@ bool SourceCodeView::triggerRefactorAtRange(const core::LspRange& range,
   const auto effectiveDiags = !diags.isEmpty() ? diags : diagnostics();
 
   m_latestCodeActionIsRefactorOnly = true;
+  m_latestCodeActionSeq = 0;
   if (core::FortlsLspClient::isFortranFile(path)) {
     m_latestCodeActionSeq = core::FortlsLspClient::instance().requestCodeActionsAsync(
         path, src, range, effectiveDiags, anchorGlobal, refactorOnlyKinds());
-  } else {
+  } else if (core::ClangdLspClient::isSupportedFile(path)) {
     m_latestCodeActionSeq = core::ClangdLspClient::instance().requestCodeActionsAsync(
         path, src, range, effectiveDiags, anchorGlobal, refactorOnlyKinds());
   }
@@ -694,7 +700,7 @@ void SourceCodeView::requestVisibleInlayHints() {
   if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
     m_latestInlayHintGen = core::FortlsLspClient::instance().requestInlayHintsAsync(
         m_currentFilePath, src, visRange);
-  } else {
+  } else if (core::ClangdLspClient::isSupportedFile(m_currentFilePath)) {
     m_latestInlayHintGen = core::ClangdLspClient::instance().requestInlayHintsAsync(
         m_currentFilePath, src, visRange);
   }

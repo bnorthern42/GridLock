@@ -295,12 +295,32 @@ void ClangdLspClient::setWorkspaceRoot(const QString& rootDir) {
     ensureServerInitialized(cleanRoot);
 }
 
+QString ClangdLspClient::languageIdForFile(const QString& filePath) {
+    const QString ext = QFileInfo(filePath.trimmed()).suffix().toLower();
+    if (ext == QLatin1String("c")) return QStringLiteral("c");
+    if (ext == QLatin1String("cpp") || ext == QLatin1String("cc") || ext == QLatin1String("cxx") ||
+        ext == QLatin1String("c++") || ext == QLatin1String("cp") || ext == QLatin1String("hpp") ||
+        ext == QLatin1String("hh") || ext == QLatin1String("hxx") || ext == QLatin1String("h++") ||
+        ext == QLatin1String("h") || ext == QLatin1String("inl") || ext == QLatin1String("tpp") ||
+        ext == QLatin1String("ipp")) {
+        return QStringLiteral("cpp");
+    }
+    if (ext == QLatin1String("m")) return QStringLiteral("objective-c");
+    if (ext == QLatin1String("mm")) return QStringLiteral("objective-cpp");
+    if (ext == QLatin1String("cu") || ext == QLatin1String("cuh")) return QStringLiteral("cuda");
+    return QString();
+}
+
 /**
  * @brief Synchronizes an open editor buffer with clangd via `textDocument/didOpen` or `textDocument/didChange`.
  */
 void ClangdLspClient::syncDocument(const QString& filePath, const QString& sourceText) {
     const QString normPath = normalizeLocalPath(filePath);
     if (normPath.isEmpty() || QFileInfo(normPath).isDir()) {
+        return;
+    }
+    const QString langId = languageIdForFile(normPath);
+    if (langId.isEmpty()) {
         return;
     }
     if (m_restartScheduled) {
@@ -334,7 +354,7 @@ void ClangdLspClient::syncDocument(const QString& filePath, const QString& sourc
             {QStringLiteral("params"), QJsonObject{
                 {QStringLiteral("textDocument"), QJsonObject{
                     {QStringLiteral("uri"), docUri},
-                    {QStringLiteral("languageId"), QStringLiteral("cpp")},
+                    {QStringLiteral("languageId"), langId},
                     {QStringLiteral("version"), version},
                     {QStringLiteral("text"), sourceText}
                 }}

@@ -215,6 +215,19 @@ public:
     static QStringList detectFallbackCompileFlags(const QString& workspaceRoot = QString());
 
     /**
+     * @brief Returns the LSP `languageId` handled by `clangd` for `filePath` (`"c"`, `"cpp"`,
+     *        `"objective-c"`, `"objective-cpp"`, or `"cuda"`), or empty string if unsupported.
+     */
+    static QString languageIdForFile(const QString& filePath);
+
+    /**
+     * @brief Returns true when `filePath` is a C/C++/ObjC/CUDA source or header handled by `clangd`.
+     */
+    static bool isSupportedFile(const QString& filePath) {
+        return !languageIdForFile(filePath).isEmpty();
+    }
+
+    /**
      * @brief Synchronizes an open editor buffer with clangd via `textDocument/didOpen` or `textDocument/didChange`.
      * @param filePath Local file path of the translation unit or header.
      * @param sourceText Full current text of the editor buffer.

@@ -102,6 +102,13 @@ class GdbRankCoordinator : public IBackendCoordinator {
   /// @brief Builds base GDB CLI arguments ending with `--interpreter=mi3`, including `--nx` by default unless `loadUserGdbInit` is true.
   static QStringList buildGdbBaseArgs(bool loadUserGdbInit = false);
 
+  /// @brief Merges newline-delimited HPC and launch-config environment overrides (`projectEnvRaw` takes precedence over `hpcEnvRaw`).
+  static QHash<QString, QString> mergeUserLaunchEnvironment(const QString& hpcEnvRaw,
+                                                            const QString& projectEnvRaw);
+
+  /// @brief Formats sorted `-gdb-set environment KEY=VALUE` MI commands for `envMap`, skipping unsafe control-character entries.
+  static QStringList buildGdbSetEnvironmentCommands(const QHash<QString, QString>& envMap);
+
   /// @brief Returns the bounded GDB/MI session transcript recorder.
   core::GdbMiTranscriptRecorder& miTranscriptRecorder() noexcept { return m_miTranscript; }
   /// @brief Returns the transcript recorder (const overload).

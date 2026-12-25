@@ -24,6 +24,7 @@
 
 #include "../memory/NativeMemoryReader.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include "core/managers/LaunchConfigManager.hpp"
 #include <algorithm>
 #include <utility>
 
@@ -38,6 +39,18 @@ DapCoordinator::DapCoordinator(QObject* parent)
   connect(this, &DapCoordinator::localsUpdated, this, &IBackendCoordinator::dapLocalsUpdated);
   connect(this, &DapCoordinator::scopesUpdated, this, &IBackendCoordinator::dapScopesUpdated);
   bindProcessSignals();
+}
+
+QJsonArray DapCoordinator::buildLaunchEnvArray(const QString& rawEnv) {
+  const QHash<QString, QString> envMap = gridlock::core::LaunchConfigManager::parseEnvironmentLines(rawEnv);
+  QStringList keys = envMap.keys();
+  std::sort(keys.begin(), keys.end());
+  QJsonArray envArray;
+  for (const QString& key : keys) {
+    if (key.isEmpty()) continue;
+    envArray.append(QStringLiteral("%1=%2").arg(key, envMap.value(key)));
+  }
+  return envArray;
 }
 
 void DapCoordinator::bindProcessSignals() {
@@ -523,8 +536,7 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
       QJsonArray argsArray;
       for (const QString& arg : QProcess::splitCommand(rawArgs)) argsArray.append(arg);
       launchArgs["args"] = argsArray;
-      QJsonArray envArray;
-      for (const QString& envVar : QString::fromStdString(settings.environmentVariables).split(" ", Qt::SkipEmptyParts)) envArray.append(envVar);
+      const QJsonArray envArray = buildLaunchEnvArray(QString::fromStdString(settings.environmentVariables));
       if (!envArray.isEmpty()) launchArgs["env"] = envArray;
       QString cwd = workingDirectory().trimmed();
       if (cwd.isEmpty()) cwd = QString::fromStdString(settings.workingDirectory).trimmed();

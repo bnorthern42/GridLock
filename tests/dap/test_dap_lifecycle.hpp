@@ -69,4 +69,9 @@ private slots:
      * @brief Verifies DAP reverse-stepping unsupported errors and conditional data-watchpoint failure handling.
      */
     void testReverseStepUnsupportedAndWatchpointFailureHandling();
+
+    /**
+     * @brief Verifies newline-delimited launch environment parsing preserves spaces, '=', and empty values in DAP `launch` arguments.
+     */
+    void testLaunchEnvironmentNewlineParsing();
 };

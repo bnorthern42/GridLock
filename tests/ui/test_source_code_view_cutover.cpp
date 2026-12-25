@@ -514,6 +514,88 @@ class SourceCodeViewCutoverTests : public QObject {
     QCOMPARE(panel.visibleDiagnosticRowCount(), 0);
     QVERIFY(!panel.fixAllButton()->isEnabled());
   }
+
+  void testPolyglotLspRoutingSkipsClangdForNonCppFiles() {
+    using gridlock::core::ClangdLspClient;
+
+    // 1. Supported C/C++/ObjC/CUDA extensions map to exact clangd language IDs.
+    QCOMPARE(ClangdLspClient::languageIdForFile(QStringLiteral("/tmp/app.c")), QStringLiteral("c"));
+    QCOMPARE(ClangdLspClient::languageIdForFile(QStringLiteral("/tmp/app.cpp")), QStringLiteral("cpp"));
+    QCOMPARE(ClangdLspClient::languageIdForFile(QStringLiteral("/tmp/app.h")), QStringLiteral("cpp"));
+    QCOMPARE(ClangdLspClient::languageIdForFile(QStringLiteral("/tmp/app.hpp")), QStringLiteral("cpp"));
+    QCOMPARE(ClangdLspClient::languageIdForFile(QStringLiteral("/tmp/kernel.cu")), QStringLiteral("cuda"));
+    QCOMPARE(ClangdLspClient::languageIdForFile(QStringLiteral("/tmp/bridge.mm")), QStringLiteral("objective-cpp"));
+    QVERIFY(ClangdLspClient::isSupportedFile(QStringLiteral("/tmp/app.c")));
+    QVERIFY(ClangdLspClient::isSupportedFile(QStringLiteral("/tmp/app.hpp")));
+
+    // 2. Non-C/C++ polyglot files must NEVER map to clangd.
+    const QStringList unsupported = {
+        QStringLiteral("/tmp/main.odin"), QStringLiteral("/tmp/main.zig"),
+        QStringLiteral("/tmp/build.zon"), QStringLiteral("/tmp/lib.rs"),
+        QStringLiteral("/tmp/tool.py"),   QStringLiteral("/tmp/init.lua"),
+        QStringLiteral("/tmp/README.md"), QStringLiteral("/tmp/config.toml"),
+        QStringLiteral("/tmp/boot.s"),    QStringLiteral("/tmp/boot.S"),
+        QStringLiteral("/tmp/boot.asm"),  QStringLiteral("/tmp/solver.f90"),
+        QStringLiteral("/tmp/data.json"), QStringLiteral("/tmp/ci.yaml"),
+    };
+    for (const QString& p : unsupported) {
+      QVERIFY2(!ClangdLspClient::isSupportedFile(p), qPrintable(QStringLiteral("Unexpected clangd support for: ") + p));
+      QCOMPARE(ClangdLspClient::languageIdForFile(p), QString());
+    }
+
+    // 3. SourceCodeView::syncLspDocument + ClangdLspClient::syncDocument emit didOpen with exact languageId
+    //    for C/C++ files and emit zero clangd messages for polyglot files.
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    auto& clangd = ClangdLspClient::instance();
+    struct CaptureGuard {
+      ClangdLspClient& c;
+      ~CaptureGuard() { c.setOutboundCaptureEnabledForTest(false); }
+    } guard{clangd};
+    clangd.setOutboundCaptureEnabledForTest(true);
+    (void)clangd.takeCapturedOutboundMessagesForTest();
+
+    auto writeTmp = [&](const QString& name, const QByteArray& body) {
+      const QString full = tmpDir.filePath(name);
+      QFile f(full);
+      if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        f.write(body);
+        f.close();
+      }
+      return full;
+    };
+
+    SourceCodeView view;
+    for (const QString& name : {QStringLiteral("main.odin"), QStringLiteral("main.zig"), QStringLiteral("lib.rs"),
+                                QStringLiteral("tool.py"), QStringLiteral("init.lua"), QStringLiteral("notes.md"),
+                                QStringLiteral("settings.toml"), QStringLiteral("kernel.s")}) {
+      const QString p = writeTmp(name, "sample content\n");
+      view.setCurrentFile(p);
+      view.setSourceCode(QStringLiteral("sample content\n"));
+      clangd.syncDocument(p, QStringLiteral("sample content\n"));
+    }
+    const QVector<QJsonObject> polyglotOutbound = clangd.takeCapturedOutboundMessagesForTest();
+    QVERIFY2(polyglotOutbound.isEmpty(), "Polyglot non-C/C++ files must not send any messages to clangd");
+
+    const QString cPath = writeTmp(QStringLiteral("unit.c"), "int main(void) { return 0; }\n");
+    const QString cppPath = writeTmp(QStringLiteral("unit.cpp"), "int main() { return 0; }\n");
+    clangd.syncDocument(cPath, QStringLiteral("int main(void) { return 0; }\n"));
+    clangd.syncDocument(cppPath, QStringLiteral("int main() { return 0; }\n"));
+    const QVector<QJsonObject> cOutbound = clangd.takeCapturedOutboundMessagesForTest();
+    QString cLangId;
+    QString cppLangId;
+    for (const QJsonObject& msg : cOutbound) {
+      if (msg.value(QStringLiteral("method")).toString() != QLatin1String("textDocument/didOpen")) continue;
+      const QJsonObject td = msg.value(QStringLiteral("params")).toObject().value(QStringLiteral("textDocument")).toObject();
+      const QString uri = td.value(QStringLiteral("uri")).toString();
+      if (uri.endsWith(QLatin1String("/unit.c"))) cLangId = td.value(QStringLiteral("languageId")).toString();
+      if (uri.endsWith(QLatin1String("/unit.cpp"))) cppLangId = td.value(QStringLiteral("languageId")).toString();
+    }
+    QCOMPARE(cLangId, QStringLiteral("c"));
+    QCOMPARE(cppLangId, QStringLiteral("cpp"));
+    clangd.closeDocument(cPath);
+    clangd.closeDocument(cppPath);
+  }
 };
 
 }  // namespace

@@ -587,9 +587,15 @@ void EventPointEditorDialog::applyCapabilityConstraints() {
       for (int i = 0; i < model->rowCount(); ++i) {
         const auto kind = static_cast<CatchpointEventKind>(m_catchKindCombo->itemData(i).toInt());
         bool ok = true;
-        if (kind == CatchpointEventKind::Syscall) ok = caps.syscallCatchpoints;
-        else if (kind == CatchpointEventKind::Fork || kind == CatchpointEventKind::Exec) {
+        if (kind == CatchpointEventKind::CppThrow || kind == CatchpointEventKind::CppRethrow ||
+            kind == CatchpointEventKind::CppCatch) {
+          ok = caps.cppExceptionCatchpoints;
+        } else if (kind == CatchpointEventKind::Syscall) {
+          ok = caps.syscallCatchpoints;
+        } else if (kind == CatchpointEventKind::Fork || kind == CatchpointEventKind::Exec) {
           ok = caps.forkExecCatchpoints;
+        } else if (kind == CatchpointEventKind::LoadLib || kind == CatchpointEventKind::UnloadLib) {
+          ok = caps.libraryCatchpoints;
         }
         if (auto* item = model->item(i)) {
           item->setFlags(ok ? (item->flags() | Qt::ItemIsEnabled)

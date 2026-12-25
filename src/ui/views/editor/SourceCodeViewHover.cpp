@@ -142,7 +142,9 @@ bool SourceCodeView::triggerGoToDefinition() {
     const auto loc = !m_currentFilePath.isEmpty()
                          ? (core::FortlsLspClient::isFortranFile(m_currentFilePath)
                                 ? core::FortlsLspClient::instance().findDefinition(m_currentFilePath, toPlainText(), curLine0, curCol0)
-                                : core::ClangdLspClient::instance().findDefinition(m_currentFilePath, toPlainText(), curLine0, curCol0))
+                                : (core::ClangdLspClient::isSupportedFile(m_currentFilePath)
+                                       ? core::ClangdLspClient::instance().findDefinition(m_currentFilePath, toPlainText(), curLine0, curCol0)
+                                       : core::ClangdLspClient::LspLocation{}))
                          : core::ClangdLspClient::instance().findDefinition(toPlainText(), curLine0 + 1, curCol0);
     if (loc.line <= 0) return false;
     if (!m_currentFilePath.isEmpty() && !loc.filePath.isEmpty() && QFileInfo::exists(loc.filePath)) {
@@ -159,7 +161,8 @@ bool SourceCodeView::triggerGoToDefinition() {
 bool SourceCodeView::renameSymbolAtCursor(const QString& newName) {
     const int curLine0 = cursorLineZeroBased();
     const int curCol0 = cursorColumnZeroBased();
-    if (!m_currentFilePath.isEmpty() && QFileInfo::exists(m_currentFilePath)) {
+    if (!m_currentFilePath.isEmpty() && QFileInfo::exists(m_currentFilePath) &&
+        core::ClangdLspClient::isSupportedFile(m_currentFilePath)) {
         const auto edits = core::ClangdLspClient::instance().renameSymbol(m_currentFilePath, toPlainText(), curLine0, curCol0, newName);
         const QString curCanon = QFileInfo(m_currentFilePath).canonicalFilePath();
         if (edits.contains(curCanon) && edits.value(curCanon) != toPlainText()) {
@@ -220,7 +223,7 @@ void SourceCodeView::dismissSignaturePopup() {
   if (!m_currentFilePath.isEmpty()) {
     if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
       (void)core::FortlsLspClient::instance().cancelSignatureHelpForFile(m_currentFilePath);
-    } else {
+    } else if (core::ClangdLspClient::isSupportedFile(m_currentFilePath)) {
       (void)core::ClangdLspClient::instance().cancelSignatureHelpForFile(m_currentFilePath);
     }
   }
@@ -246,10 +249,11 @@ bool SourceCodeView::triggerSignatureHelpAtCursor(core::LspSignatureTriggerKind 
                   : std::nullopt;
   const core::LspPosition pos{zeroLine, zeroCol};
 
+  m_latestSignatureHelpGen = 0;
   if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
     m_latestSignatureHelpGen = core::FortlsLspClient::instance().requestSignatureHelpAsync(
         m_currentFilePath, src, pos, triggerKind, triggerChar, isRetrigger, activeHelp);
-  } else {
+  } else if (core::ClangdLspClient::isSupportedFile(m_currentFilePath)) {
     m_latestSignatureHelpGen = core::ClangdLspClient::instance().requestSignatureHelpAsync(
         m_currentFilePath, src, pos, triggerKind, triggerChar, isRetrigger, activeHelp);
   }

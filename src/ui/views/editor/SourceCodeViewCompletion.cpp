@@ -261,7 +261,7 @@ void SourceCodeView::triggerCompletionPopupAtCursor(const QString& linePrefix,
             reqSeq = core::FortlsLspClient::instance().requestDocumentCompletionAsync(
                 m_currentFilePath, fullText, (std::max)(0, lineOneBased - 1),
                 (std::max)(0, zeroCol), linePrefix.right(1));
-        } else {
+        } else if (core::ClangdLspClient::isSupportedFile(m_currentFilePath)) {
             reqSeq = core::ClangdLspClient::instance().requestDocumentCompletionAsync(
                 m_currentFilePath, fullText, (std::max)(0, lineOneBased - 1),
                 (std::max)(0, zeroCol), linePrefix.right(1));

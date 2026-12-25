@@ -413,6 +413,8 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     if (spawnedFromStopped && !m_openDocumentTexts.isEmpty()) {
         const QHash<QString, QString> docs = m_openDocumentTexts;
         for (auto it = docs.constBegin(); it != docs.constEnd(); ++it) {
+            const QString langId = languageIdForFile(it.key());
+            if (langId.isEmpty()) continue;
             applyFallbackCompileDbOverride(it.key(), it.value());
             const QString docUri = QUrl::fromLocalFile(it.key()).toString();
             const int version = m_documentVersion++;
@@ -422,7 +424,7 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
                 {QStringLiteral("method"), QStringLiteral("textDocument/didOpen")},
                 {QStringLiteral("params"), QJsonObject{
                     {QStringLiteral("textDocument"), QJsonObject{
-                        {QStringLiteral("uri"), docUri}, {QStringLiteral("languageId"), QStringLiteral("cpp")},
+                        {QStringLiteral("uri"), docUri}, {QStringLiteral("languageId"), langId},
                         {QStringLiteral("version"), version}, {QStringLiteral("text"), it.value()}
                     }}
                 }}

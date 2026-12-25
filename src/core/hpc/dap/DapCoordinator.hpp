@@ -317,6 +317,8 @@ class DapCoordinator : public IBackendCoordinator {
   }
   /// @brief Pre-validates `lldb-dap`/`lldb-vscode` (and MPI launcher when `ranks > 1`).
   bool validateLaunchEnvironment(int ranks, QString* outError = nullptr) const override;
+  /// @brief Parses newline-delimited `KEY=VALUE` environment settings into the sorted `["KEY=VALUE", ...]` JSON array expected by `lldb-dap`.
+  static QJsonArray buildLaunchEnvArray(const QString& rawEnv);
   /// @brief Writes raw `data` bytes to `address` via base64-encoded DAP `writeMemory`.
   void writeMemory(int rankId, uint64_t address, const QByteArray& data) override {
     Q_UNUSED(rankId);

@@ -29,13 +29,14 @@ BackendCapabilityFlags BackendCapabilities::query(DebuggerBackendKind backend,
     return caps;
   }
 
-  // `LLDB` (`lldb-dap`): supports breakpoints, watchpoints, C++ throw/catch, tracepoints, MPI events,
-  // and debugger commands, but does NOT support GDB CoW `checkpoint` or Linux `catch syscall`/`fork`/`exec`.
+  // `LLDB` (`lldb-dap`): supports source breakpoints, watchpoints, tracepoints, MPI events, and
+  // debugger commands, but `DapCoordinator` does NOT implement pending symbolic breakpoints,
+  // catchpoints (`throw`/`syscall`/`fork`/`exec`/`load`), CoW checkpoints, or signal dispositions.
   caps.sourceBreakpoints = true;
-  caps.symbolicPendingBreakpoints = true;
+  caps.symbolicPendingBreakpoints = false;
   caps.hardwareWatchpoints = true;
   caps.readWatchpoints = true;
-  caps.cppExceptionCatchpoints = true;
+  caps.cppExceptionCatchpoints = false;
   caps.syscallCatchpoints = false;
   caps.forkExecCatchpoints = false;
   caps.libraryCatchpoints = false;
@@ -44,7 +45,7 @@ BackendCapabilityFlags BackendCapabilities::query(DebuggerBackendKind backend,
   caps.cowProcessCheckpoints = false;
   caps.debuggerCommandLists = true;
   caps.luaActionExecution = ctx.hasLuaHost;
-  caps.signalDispositionMatrix = true;
+  caps.signalDispositionMatrix = false;
   return caps;
 }
 
@@ -57,7 +58,9 @@ CapabilityValidation BackendCapabilities::validateEventType(EventPointType type,
     case EventPointType::Timepoint:
       return {caps.sourceBreakpoints, {}, {}};
     case EventPointType::SymbolicBreakpoint:
-      return {caps.symbolicPendingBreakpoints, {}, {}};
+      return caps.symbolicPendingBreakpoints
+                 ? CapabilityValidation{true, {}, {}}
+                 : CapabilityValidation{false, QStringLiteral("Symbolic pending breakpoints require GDB/MI3."), {}};
     case EventPointType::Watchpoint:
       if (spec.watchAccess != IBackendCoordinator::WatchpointAccessMode::Write &&
           !caps.readWatchpoints) {
@@ -71,7 +74,7 @@ CapabilityValidation BackendCapabilities::validateEventType(EventPointType type,
         case CatchpointEventKind::CppCatch:
           return caps.cppExceptionCatchpoints
                      ? CapabilityValidation{true, {}, {}}
-                     : CapabilityValidation{false, QStringLiteral("C++ exception catchpoints unsupported."), {}};
+                     : CapabilityValidation{false, QStringLiteral("C++ exception catchpoints require GDB/MI3."), {}};
         case CatchpointEventKind::Syscall:
           return caps.syscallCatchpoints
                      ? CapabilityValidation{true, {}, {}}

@@ -8,6 +8,7 @@
 #include "../threads/OsThreadTracker.hpp"
 #include "../../managers/BreakpointManager.hpp"
 #include "../../managers/ConfigManager.hpp"
+#include "../../managers/LaunchConfigManager.hpp"
 #include "../../utils/ErrorLog.hpp"
 #include "../../utils/SourcePathMapper.hpp"
 #include "../analysis/MpiQueueAnalyzer.hpp"
@@ -181,6 +182,42 @@ void applyResolvedGdbEnv(QProcessEnvironment* env, const ResolvedGdbBinary& reso
   if (!resolved.pythonHome.isEmpty()) env->insert(QStringLiteral("PYTHONHOME"), resolved.pythonHome);
 }
 }  // namespace
+
+QHash<QString, QString> GdbRankCoordinator::mergeUserLaunchEnvironment(const QString& hpcEnvRaw,
+                                                                       const QString& projectEnvRaw) {
+  QHash<QString, QString> merged = core::LaunchConfigManager::parseEnvironmentLines(hpcEnvRaw);
+  const QHash<QString, QString> projEnv = core::LaunchConfigManager::parseEnvironmentLines(projectEnvRaw);
+  for (auto it = projEnv.constBegin(); it != projEnv.constEnd(); ++it) {
+    merged.insert(it.key(), it.value());
+  }
+  return merged;
+}
+
+QStringList GdbRankCoordinator::buildGdbSetEnvironmentCommands(const QHash<QString, QString>& envMap) {
+  QStringList keys = envMap.keys();
+  std::sort(keys.begin(), keys.end());
+  QStringList cmds;
+  cmds.reserve(keys.size());
+  for (const QString& rawKey : keys) {
+    const QString key = rawKey.trimmed();
+    const QString val = envMap.value(rawKey);
+    if (key.isEmpty() || key.contains(QLatin1Char('=')) || key.contains(QLatin1Char('\n')) ||
+        key.contains(QLatin1Char('\r')) || key.contains(QChar('\0')) ||
+        val.contains(QLatin1Char('\n')) || val.contains(QLatin1Char('\r')) || val.contains(QChar('\0'))) {
+      continue;
+    }
+    bool hasSpace = false;
+    for (const QChar ch : key) {
+      if (ch.isSpace()) {
+        hasSpace = true;
+        break;
+      }
+    }
+    if (hasSpace) continue;
+    cmds.append(QStringLiteral("-gdb-set environment %1=%2\n").arg(key, val));
+  }
+  return cmds;
+}
 
 void GdbRankCoordinator::launchParallelSession(const QString& executable, int explicitRankCount) {
   launchParallelSession(executable, explicitRankCount, core::ConfigManager::instance().mpiArgs());
@@ -367,8 +404,12 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     env.insert(QStringLiteral("LD_LIBRARY_PATH"), resolvedLd);
   }
   applyResolvedGdbEnv(&env, resolvedGdb);
-  for (const QString& pair : hs.envVars.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
-    if (const int eq = pair.indexOf(QLatin1Char('=')); eq > 0) env.insert(pair.left(eq).trimmed(), pair.mid(eq + 1).trimmed());
+  const QHash<QString, QString> userEnv = mergeUserLaunchEnvironment(
+      hs.envVars, QString::fromStdString(projCfg.environmentVariables));
+  for (auto it = userEnv.constBegin(); it != userEnv.constEnd(); ++it) {
+    env.insert(it.key(), it.value());
+  }
+  const QStringList userEnvMiCmds = buildGdbSetEnvironmentCommands(userEnv);
   core::applyCaliperEnv(env, core::ConfigManager::instance().caliperConfig());
 
   QStringList pluginWrapperArgs;
@@ -429,7 +470,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   }
 
   const uint64_t sessionGen = m_sessionGeneration;
-  const auto bootstrapRankGdb = [this, sessionGen, effectiveExecArgs, workDir, pmpiSo, pthreadSo, pluginLdPreload](int id) {
+  const auto bootstrapRankGdb = [this, sessionGen, effectiveExecArgs, workDir, pmpiSo, pthreadSo, pluginLdPreload, userEnvMiCmds](int id) {
     writeCmd(id, "-gdb-set pagination off\n"); writeCmd(id, "-gdb-set confirm off\n");
     writeCmd(id, "-gdb-set non-stop off\n"); writeCmd(id, "-gdb-set breakpoint pending on\n");
     for (const char* sig : {"SIGPIPE", "SIGUSR1", "SIGUSR2", "SIG32", "SIG33", "SIG34"})
@@ -441,6 +482,9 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
                             it.value().print ? QStringLiteral("print") : QStringLiteral("noprint"),
                             it.value().pass ? QStringLiteral("pass") : QStringLiteral("nopass")));
     writeCmd(id, "-gdb-set max-value-size unlimited\n");
+    for (const QString& envCmd : userEnvMiCmds) {
+      writeCmd(id, envCmd);
+    }
     const auto caliCfg = core::ConfigManager::instance().caliperConfig();
     if (caliCfg.preset != core::CaliperPreset::Off) {
       const QString caliVal = core::buildCaliConfigValue(caliCfg);

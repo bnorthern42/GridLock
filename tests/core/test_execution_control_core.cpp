@@ -343,8 +343,11 @@ class TestExecutionControlCore : public QObject {
     SessionRuntimeContext gdbAttached{DebuggerBackendKind::GdbMi3, true, false, true, 8};
     const auto gdbCaps = BackendCapabilities::query(DebuggerBackendKind::GdbMi3, gdbAttached);
     QVERIFY(gdbCaps.cowProcessCheckpoints);
+    QVERIFY(gdbCaps.symbolicPendingBreakpoints);
+    QVERIFY(gdbCaps.cppExceptionCatchpoints);
     QVERIFY(gdbCaps.syscallCatchpoints);
     QVERIFY(gdbCaps.forkExecCatchpoints);
+    QVERIFY(gdbCaps.signalDispositionMatrix);
 
     // 2. GDB/MI3 WITHOUT attached rank PID (or remote target) & LLDB reject `CreateCheckpoint` cleanly!
     SessionRuntimeContext gdbDetached{DebuggerBackendKind::GdbMi3, false, false, true, 0};
@@ -355,8 +358,26 @@ class TestExecutionControlCore : public QObject {
 
     SessionRuntimeContext lldbAttached{DebuggerBackendKind::LldbDap, true, false, true, 4};
     const auto lldbCaps = BackendCapabilities::query(DebuggerBackendKind::LldbDap, lldbAttached);
+    QVERIFY(lldbCaps.sourceBreakpoints);
+    QVERIFY(lldbCaps.hardwareWatchpoints);
     QVERIFY(!lldbCaps.cowProcessCheckpoints);
+    QVERIFY(!lldbCaps.symbolicPendingBreakpoints);
+    QVERIFY(!lldbCaps.cppExceptionCatchpoints);
     QVERIFY(!lldbCaps.syscallCatchpoints);
+    QVERIFY(!lldbCaps.forkExecCatchpoints);
+    QVERIFY(!lldbCaps.libraryCatchpoints);
+    QVERIFY(!lldbCaps.signalDispositionMatrix);
+
+    const EventPointSpec symBp = makeSampleSpec(EventPointType::SymbolicBreakpoint, QStringLiteral("MPI_Send"));
+    const auto lldbSymVal = BackendCapabilities::validateEventType(EventPointType::SymbolicBreakpoint, symBp, lldbAttached);
+    QVERIFY(!lldbSymVal.supported);
+    QVERIFY(!lldbSymVal.reason.isEmpty());
+
+    EventPointSpec cpThrow = makeSampleSpec(EventPointType::Catchpoint, QStringLiteral("throw"));
+    cpThrow.catchKind = CatchpointEventKind::CppThrow;
+    const auto lldbThrowVal = BackendCapabilities::validateEventType(EventPointType::Catchpoint, cpThrow, lldbAttached);
+    QVERIFY(!lldbThrowVal.supported);
+    QVERIFY(!lldbThrowVal.reason.isEmpty());
 
     EventPointSpec cpSyscall = makeSampleSpec(EventPointType::Catchpoint, QStringLiteral("openat"));
     cpSyscall.catchKind = CatchpointEventKind::Syscall;

@@ -538,4 +538,23 @@ void TestGdbCoordinator::testProcessAttachComparatorCatchpointIdsAndStepBroadcas
   }
   QCOMPARE(rank0Steps, 1);
   QCOMPARE(rank1Steps, 1);
+
+  // 4. Launch environment parsing preserves spaces, '=', and empty values and lets project env override HPC env.
+  const auto mergedEnv = GdbRankCoordinator::mergeUserLaunchEnvironment(
+      QStringLiteral("FOO=from_hpc\nHPC_ONLY=hello hpc\n# comment\n"),
+      QStringLiteral("FOO=bar baz\nEQ=a=b\nEMPTY=\n\nBADLINE\r\n"));
+  QCOMPARE(mergedEnv.value(QStringLiteral("FOO")), QStringLiteral("bar baz"));
+  QCOMPARE(mergedEnv.value(QStringLiteral("EQ")), QStringLiteral("a=b"));
+  QVERIFY(mergedEnv.contains(QStringLiteral("EMPTY")));
+  QCOMPARE(mergedEnv.value(QStringLiteral("EMPTY")), QString());
+  QCOMPARE(mergedEnv.value(QStringLiteral("HPC_ONLY")), QStringLiteral("hello hpc"));
+  QVERIFY(!mergedEnv.contains(QStringLiteral("BADLINE")));
+
+  const QStringList gdbEnvCmds = GdbRankCoordinator::buildGdbSetEnvironmentCommands(mergedEnv);
+  QCOMPARE(gdbEnvCmds, (QStringList{
+                           QStringLiteral("-gdb-set environment EMPTY=\n"),
+                           QStringLiteral("-gdb-set environment EQ=a=b\n"),
+                           QStringLiteral("-gdb-set environment FOO=bar baz\n"),
+                           QStringLiteral("-gdb-set environment HPC_ONLY=hello hpc\n"),
+                       }));
 }
