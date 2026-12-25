@@ -357,6 +357,8 @@ core_src_files = [
   'src/core/lsp/WorkspaceEditApplier.cpp',
   'src/core/lsp/WorkspaceEditParser.cpp',
   'src/core/project/BuildProfileManager.cpp',
+  'src/core/project/MakeAutotoolsDetector.cpp',
+  'src/core/project/MakeAutotoolsRunner.cpp',
   'src/core/project/CompilerDiagnosticParser.cpp',
   'src/core/project/CustomProjectTemplateLoader.cpp',
   'src/core/project/ProjectScaffolder.cpp',
@@ -702,7 +704,7 @@ ui_src_files = [
   'src/ui/dialogs/debugger/EventPointEditorDialog.cpp', 'src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp',
   'src/ui/widgets/debugger/ActionPipelineEditorWidget.cpp',
   'src/ui/dialogs/debugger/XrefInspectorDialog.cpp',
-  'src/ui/dialogs/project/ProjectSettingsDialog.cpp', 'src/ui/dialogs/project/LaunchConfigDialog.cpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.cpp', 'src/ui/dialogs/project/AboutDialog.cpp', 'src/ui/dialogs/project/ProjectWizard.cpp', 'src/ui/dialogs/project/ProjectWizardMpi.cpp', 'src/ui/dialogs/project/UiShowcaseDialog.cpp',
+  'src/ui/dialogs/project/ProjectSettingsDialog.cpp', 'src/ui/dialogs/project/MakeAutotoolsDialog.cpp', 'src/ui/dialogs/project/LaunchConfigDialog.cpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.cpp', 'src/ui/dialogs/project/AboutDialog.cpp', 'src/ui/dialogs/project/ProjectWizard.cpp', 'src/ui/dialogs/project/ProjectWizardMpi.cpp', 'src/ui/dialogs/project/UiShowcaseDialog.cpp',
   'src/ui/style/WorkstationProxyStyle.cpp',
   'src/ui/dialogs/search/CommandPaletteDialog.cpp', 'src/ui/dialogs/search/CommandPaletteCatalog.cpp', 'src/ui/dialogs/search/CommandPaletteMatcher.cpp', 'src/ui/dialogs/search/CommandPaletteRender.cpp',
   'src/ui/EditorTabManager.cpp', 'src/ui/EditorTabManagerTabs.cpp', 'src/ui/EditorTabManagerSplits.cpp', 'src/ui/EditorTabManagerActions.cpp', 'src/ui/EditorTabManagerPlugins.cpp',
@@ -787,7 +789,7 @@ ui_moc_headers = [
   'src/ui/widgets/debugger/ActionPipelineEditorWidget.hpp',
   'src/ui/dialogs/debugger/SignalCatchpointDialog.hpp', 'src/ui/dialogs/debugger/XrefInspectorDialog.hpp',
   'src/ui/dialogs/project/AboutDialog.hpp', 'src/ui/dialogs/project/UiShowcaseDialog.hpp',
-  'src/ui/dialogs/project/ProjectSettingsDialog.hpp', 'src/ui/dialogs/project/LaunchConfigDialog.hpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.hpp', 'src/ui/dialogs/project/ProjectWizard.hpp',
+  'src/ui/dialogs/project/ProjectSettingsDialog.hpp', 'src/ui/dialogs/project/MakeAutotoolsDialog.hpp', 'src/ui/dialogs/project/LaunchConfigDialog.hpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.hpp', 'src/ui/dialogs/project/ProjectWizard.hpp',
   'src/ui/style/WorkstationProxyStyle.hpp',
   'src/ui/dialogs/search/CommandPaletteDialog.hpp',
   'src/ui/EditorTabManager.hpp', 'src/ui/utils/FileColorHighlightUi.hpp', 'src/ui/utils/FileDialogHelper.hpp', 'src/ui/views/editor/SourceCodeTypes.hpp',
@@ -1402,6 +1404,11 @@ gridlock_build_profiles_tests = executable('gridlock_build_profiles_tests', ['te
   qt6.compile_moc(sources : 'tests/core/test_build_profiles.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('build_profiles_tests', gridlock_build_profiles_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_make_autotools_tests = executable('gridlock_make_autotools_tests', ['tests/core/test_make_autotools.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_make_autotools.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
+test('make_autotools_tests', gridlock_make_autotools_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_plugin_abi_tests = executable('gridlock_plugin_abi_tests',
   ['tests/core/test_plugin_abi.cpp'],

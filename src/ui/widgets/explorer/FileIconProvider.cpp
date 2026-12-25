@@ -213,7 +213,11 @@ QString FileIconProvider::iconKeyForName(QStringView fileName, bool isDir) {
     if (name == QLatin1String("meson.build") || name == QLatin1String("meson_options.txt") ||
         name == QLatin1String("cmakelists.txt") || name == QLatin1String("makefile") ||
         name == QLatin1String("gnumakefile") || name == QLatin1String("build.ninja") ||
-        ext == QLatin1String("cmake") || ext == QLatin1String("mk")) {
+        name == QLatin1String("configure.ac") || name == QLatin1String("configure.in") ||
+        name == QLatin1String("makefile.am") || name == QLatin1String("makefile.in") ||
+        name == QLatin1String("aclocal.m4") || name == QLatin1String("config.status") ||
+        name == QLatin1String("config.h.in") ||
+        ext == QLatin1String("cmake") || ext == QLatin1String("mk") || ext == QLatin1String("m4")) {
         return QStringLiteral("build");
     }
     if (ext == QLatin1String("cpp") || ext == QLatin1String("cc") || ext == QLatin1String("cxx"))

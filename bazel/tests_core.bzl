@@ -703,6 +703,20 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "make_autotools_tests_moc",
+        src = "tests/core/test_make_autotools.cpp",
+    )
+
+    cc_test(
+        name = "make_autotools_tests",
+        srcs = ["tests/core/test_make_autotools.cpp"],
+        copts = HOST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":make_autotools_tests_moc"],
+    )
+
+    qt_moc_cpp(
         name = "mi_parser_tests_moc",
         src = "tests/hpc/test_mi_parser.cpp",
     )

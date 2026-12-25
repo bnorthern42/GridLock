@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFrame>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QImage>
@@ -24,6 +25,7 @@
 #include <QScrollArea>
 #include <QSettings>
 #include <QStackedWidget>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTreeView>
 #include <QUrl>
@@ -34,6 +36,7 @@
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/dialogs/project/AboutDialog.hpp"
+#include "ui/dialogs/project/MakeAutotoolsDialog.hpp"
 #include "ui/dialogs/project/ProjectWizard.hpp"
 #include "ui/dialogs/tutorial/TutorialDialog.hpp"
 #include "ui/utils/FileDialogHelper.hpp"
@@ -479,6 +482,52 @@ class TestUiHelpersAndDialogs : public QObject {
     QCOMPARE(wiz.selectedCustomTemplateId(), QStringLiteral("wizard_custom_demo"));
     QCOMPARE(wiz.scaffoldSpec().customTemplateId, QStringLiteral("wizard_custom_demo"));
     QVERIFY(previewEdit->toPlainText().contains(QStringLiteral("src/hello.txt")));
+  }
+
+  void testMakeAutotoolsDialogTrustGateAndStaticBrowse() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    ScopedEnvGuard cfgGuard("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(cfgDir.path());
+    auto resetCfg = qScopeGuard([]() {
+      gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+      gridlock::core::ConfigManager::instance().loadConfig();
+    });
+    gridlock::core::ConfigManager::instance().loadConfig();
+
+    {
+      QFile f(QDir(wsDir.path()).filePath(QStringLiteral("Makefile")));
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write(".PHONY: all clean\nall:\n\t@true\nclean:\n\t@true\n");
+    }
+
+    gridlock::ui::MakeAutotoolsDialog dlg(wsDir.path());
+    auto* modeBadge = dlg.findChild<QLabel*>(QStringLiteral("makeAutotoolsModeBadge"));
+    auto* trustBanner = dlg.findChild<QFrame*>(QStringLiteral("makeAutotoolsTrustBanner"));
+    auto* trustBtn = dlg.findChild<QPushButton*>(QStringLiteral("makeAutotoolsTrustBtn"));
+    auto* introBtn = dlg.findChild<QPushButton*>(QStringLiteral("makeAutotoolsIntrospectBtn"));
+    auto* buildBtn = dlg.findChild<QPushButton*>(QStringLiteral("makeAutotoolsBuildBtn"));
+    auto* dbBtn = dlg.findChild<QPushButton*>(QStringLiteral("makeAutotoolsCompileDbBtn"));
+    auto* table = dlg.findChild<QTableWidget*>(QStringLiteral("makeAutotoolsTargetTable"));
+    QVERIFY(modeBadge && trustBanner && trustBtn && introBtn && buildBtn && dbBtn && table);
+
+    // Untrusted: static targets visible, subprocess buttons disabled, trust banner visible.
+    QVERIFY(modeBadge->text().contains(QStringLiteral("Plain Make")));
+    QVERIFY(!dlg.isWorkspaceTrusted());
+    QVERIFY(!trustBanner->isHidden());
+    QVERIFY(!introBtn->isEnabled());
+    QVERIFY(!buildBtn->isEnabled());
+    QVERIFY(!dbBtn->isEnabled());
+    QCOMPARE(table->rowCount(), 2);
+
+    // Trusting workspace unlocks subprocess buttons and hides trust banner.
+    trustBtn->click();
+    QVERIFY(dlg.isWorkspaceTrusted());
+    QVERIFY(trustBanner->isHidden());
+    QVERIFY(introBtn->isEnabled());
+    QVERIFY(buildBtn->isEnabled());
+    QVERIFY(dbBtn->isEnabled());
   }
 };
 

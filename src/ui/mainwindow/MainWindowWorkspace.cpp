@@ -103,6 +103,8 @@ void MainWindow::setupDocks() {
           &MainWindow::openCaliperReport);
   connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::runCaliQueryInTerminalRequested, this,
           &MainWindow::runCaliQueryInTerminal);
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::makeAutotoolsProjectRequested, this,
+          &MainWindow::openMakeAutotoolsDialog);
   connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::openFileRequested, this,
           [this](const QString& filePath) { if (m_state->chrome.editorTabManager) loadSourceFile(filePath); });
   connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::splitFileRequested, this,

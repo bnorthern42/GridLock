@@ -145,6 +145,54 @@ void ConfigManager::revokeWorkspacePluginTrust(const QString& canonicalPath) {
   }
 }
 
+QStringList ConfigManager::trustedWorkspaces() const {
+  QStringList out;
+  const auto* plugTbl = m_tomlState->config["plugins"].as_table();
+  const auto* arr = plugTbl ? (*plugTbl)["trusted_workspaces"].as_array() : nullptr;
+  if (!arr) return out;
+  for (const auto& node : *arr) {
+    if (auto sv = node.value<std::string>()) {
+      const QString key = resolveCanonicalPathKey(QString::fromStdString(*sv));
+      if (!key.isEmpty() && !out.contains(key)) out.append(key);
+    }
+  }
+  return out;
+}
+
+bool ConfigManager::isWorkspaceTrusted(const QString& workspacePath) const {
+  const QString candidate = workspacePath.trimmed().isEmpty() ? m_workspacePath : workspacePath.trimmed();
+  const QString pathKey = resolveCanonicalPathKey(candidate);
+  if (pathKey.isEmpty()) return false;
+  for (const QString& trusted : trustedWorkspaces()) {
+    if (pathKey == trusted || pathKey.startsWith(trusted + QLatin1Char('/'))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void ConfigManager::trustWorkspace(const QString& workspacePath) {
+  const QString pathKey = resolveCanonicalPathKey(workspacePath);
+  if (pathKey.isEmpty()) return;
+  QStringList list = trustedWorkspaces();
+  if (!list.contains(pathKey)) list.append(pathKey);
+  toml::array arr;
+  for (const QString& entry : list) arr.push_back(entry.toStdString());
+  ensureChildTable(m_tomlState->config, "plugins").insert_or_assign("trusted_workspaces", std::move(arr));
+  saveGlobalConfig();
+}
+
+void ConfigManager::revokeWorkspaceTrust(const QString& workspacePath) {
+  const QString pathKey = resolveCanonicalPathKey(workspacePath);
+  if (pathKey.isEmpty()) return;
+  QStringList list = trustedWorkspaces();
+  if (!list.removeAll(pathKey)) return;
+  toml::array arr;
+  for (const QString& entry : list) arr.push_back(entry.toStdString());
+  ensureChildTable(m_tomlState->config, "plugins").insert_or_assign("trusted_workspaces", std::move(arr));
+  saveGlobalConfig();
+}
+
 QByteArray ConfigManager::eventPointsJson(const QString& targetExecutable) const {
   QString targetKey = targetExecutable;
   if (!m_workspacePath.isEmpty()) {

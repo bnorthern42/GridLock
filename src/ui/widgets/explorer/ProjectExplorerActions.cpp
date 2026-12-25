@@ -418,6 +418,14 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
     });
   }
 
+  const QString lowerName = selInfo.fileName().toLower();
+  const bool isMakeOrAutotoolsFile =
+      idx.isValid() && selInfo.isFile() &&
+      (lowerName == QLatin1String("makefile") || lowerName == QLatin1String("gnumakefile") ||
+       lowerName == QLatin1String("configure.ac") || lowerName == QLatin1String("configure.in") ||
+       lowerName == QLatin1String("makefile.am") || lowerName == QLatin1String("makefile.in") ||
+       lowerName == QLatin1String("config.status") || lowerName.endsWith(QLatin1String(".mk")));
+
   const ExplorerProjectLanguage detectedLang = detectDirectoryLanguage(targetDir, m_rootPath);
   auto addNewByLanguageSubmenu = [&](QMenu* parentMenu) {
     QMenu* langMenu = parentMenu->addMenu(tr("New Source File"));
@@ -536,6 +544,15 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
   if (idx.isValid() && selInfo.exists()) {
     (void)populateHighlightColorMenu(menu, selInfo.absoluteFilePath(), this,
                                      [this](const QString& cfgPath) { emit openFileRequested(cfgPath); });
+  }
+  if (isMakeOrAutotoolsFile) {
+    const QString absBuildFile = selInfo.absoluteFilePath();
+    menu->addSeparator();
+    QAction* makeAutoAct = menu->addAction(tr("Make && Autotools Project..."));
+    makeAutoAct->setObjectName(QStringLiteral("explorerMakeAutotoolsAction"));
+    connect(makeAutoAct, &QAction::triggered, this, [this, absBuildFile]() {
+      emit makeAutotoolsProjectRequested(absBuildFile);
+    });
   }
 
   menu->addSeparator();

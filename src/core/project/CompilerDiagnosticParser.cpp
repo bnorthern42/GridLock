@@ -36,6 +36,7 @@ void CompilerDiagnosticParser::setBaseDirectory(const QString& baseDirectory) {
 }
 
 void CompilerDiagnosticParser::clear() {
+  m_directoryStack.clear();
   m_pendingRemainder.clear();
   m_diagnostics.clear();
   m_seenDiagnostics.clear();
@@ -68,7 +69,17 @@ void CompilerDiagnosticParser::flush() {
 
 QString CompilerDiagnosticParser::resolveDiagnosticPath(const QString& rawPath) const {
   const QString trimmed = rawPath.trimmed();
-  if (trimmed.isEmpty() || QDir::isAbsolutePath(trimmed) || m_baseDirectory.isEmpty()) {
+  if (trimmed.isEmpty() || QDir::isAbsolutePath(trimmed)) {
+    return QDir::cleanPath(trimmed);
+  }
+  if (!m_directoryStack.isEmpty()) {
+    const QString stackCand = QDir::cleanPath(QDir(m_directoryStack.last()).filePath(trimmed));
+    if (QFileInfo::exists(stackCand) || m_baseDirectory.isEmpty() ||
+        !QFileInfo::exists(QDir(m_baseDirectory).filePath(trimmed))) {
+      return stackCand;
+    }
+  }
+  if (m_baseDirectory.isEmpty()) {
     return QDir::cleanPath(trimmed);
   }
   const QString cand = QDir(m_baseDirectory).filePath(trimmed);
@@ -95,7 +106,33 @@ void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
     cleaned.remove(kAnsiEscape);
   }
   const QString line = cleaned.trimmed();
-  if (line.isEmpty() || isBenignBuildLine(line)) return;
+  if (line.isEmpty()) return;
+
+  // Track GNU Make `-w` (`--print-directory`) directory enter/leave stack before filtering benign make lines.
+  static const QRegularExpression kMakeEnterRe(
+      QStringLiteral("^(?:[^\\s:]+/)?g?make(?:\\[\\d+\\])?:\\s+Entering directory\\s+[`'](.+)'\\s*$"));
+  if (const auto enterMatch = kMakeEnterRe.match(line); enterMatch.hasMatch()) {
+    const QString entered = QDir::cleanPath(enterMatch.captured(1).trimmed());
+    if (!entered.isEmpty()) m_directoryStack.append(entered);
+    return;
+  }
+  static const QRegularExpression kMakeLeaveRe(
+      QStringLiteral("^(?:[^\\s:]+/)?g?make(?:\\[\\d+\\])?:\\s+Leaving directory\\s+[`'](.+)'\\s*$"));
+  if (const auto leaveMatch = kMakeLeaveRe.match(line); leaveMatch.hasMatch()) {
+    const QString left = QDir::cleanPath(leaveMatch.captured(1).trimmed());
+    if (!m_directoryStack.isEmpty()) {
+      if (m_directoryStack.last() == left) {
+        m_directoryStack.removeLast();
+      } else if (const int idx = m_directoryStack.lastIndexOf(left); idx >= 0) {
+        m_directoryStack.removeAt(idx);
+      } else {
+        m_directoryStack.removeLast();
+      }
+    }
+    return;
+  }
+
+  if (isBenignBuildLine(line)) return;
 
   // 1. Complete pending CMake Error/Warning block if active.
   if (m_hasPendingCmakeLoc) {

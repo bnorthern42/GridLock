@@ -171,6 +171,8 @@ def define_core_libs():
             "src/core/lsp/WorkspaceEditApplier.cpp",
             "src/core/lsp/WorkspaceEditParser.cpp",
             "src/core/project/BuildProfileManager.cpp",
+            "src/core/project/MakeAutotoolsDetector.cpp",
+            "src/core/project/MakeAutotoolsRunner.cpp",
             "src/core/project/CompilerDiagnosticParser.cpp",
             "src/core/project/CustomProjectTemplateLoader.cpp",
             "src/core/project/ProjectScaffolder.cpp",

@@ -310,6 +310,9 @@ signals:
     /** @brief Emitted when "Run cali-query in Terminal" is chosen on a `.cali` file. */
     void runCaliQueryInTerminalRequested(const QString& filePath);
 
+    /** @brief Emitted when "Make & Autotools Project..." is chosen on a Makefile/Autotools file. */
+    void makeAutotoolsProjectRequested(const QString& filePath);
+
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 

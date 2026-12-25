@@ -388,6 +388,11 @@ void BuildDiagnosticsDockWidget::startBuildCommand(const core::BuildCommandSpec&
   env.insert(QStringLiteral("PATH"),
              QStringLiteral("/usr/lib64/openmpi/bin:/usr/lib/openmpi/bin:/usr/lib64/mpich/bin:/usr/lib/mpich/bin:/usr/bin:/usr/local/bin:") +
                  env.value(QStringLiteral("PATH")));
+  for (auto it = spec.environmentOverrides.constBegin(); it != spec.environmentOverrides.constEnd(); ++it) {
+    if (!it.key().trimmed().isEmpty()) {
+      env.insert(it.key().trimmed(), it.value());
+    }
+  }
   proc->setProcessEnvironment(env);
   proc->setProcessChannelMode(QProcess::MergedChannels);
   if (!spec.workingDirectory.isEmpty()) proc->setWorkingDirectory(spec.workingDirectory);

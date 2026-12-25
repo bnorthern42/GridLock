@@ -706,6 +706,10 @@ void MainWindow::setupMenu() {
     reconfAction->setObjectName(QStringLiteral("actionReconfigureBuildDir"));
     connect(reconfAction, &QAction::triggered, this, &MainWindow::reconfigureTargetWorkflow);
 
+    QAction* makeAutoAction = toolsMenu->addAction(tr("&Make && Autotools Project..."));
+    makeAutoAction->setObjectName(QStringLiteral("actionMakeAutotoolsManager"));
+    connect(makeAutoAction, &QAction::triggered, this, [this]() { openMakeAutotoolsDialog(); });
+
     QAction* runTestsAction = toolsMenu->addAction(tr("Run &Tests"));
     connect(runTestsAction, &QAction::triggered, this, &MainWindow::runTargetRequested);
 

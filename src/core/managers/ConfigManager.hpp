@@ -612,6 +612,15 @@ class ConfigManager {
   /** @brief Removes @p canonicalPath from `[plugins.trusted_workspace_binaries]` in `config.toml`. */
   void revokeWorkspacePluginTrust(const QString& canonicalPath);
 
+  /** @brief Returns the canonical paths of all workspaces trusted in `[plugins] trusted_workspaces`. */
+  QStringList trustedWorkspaces() const;
+  /** @brief Returns true when @p workspacePath (or active workspace if empty) is trusted in global `config.toml`. */
+  bool isWorkspaceTrusted(const QString& workspacePath = QString()) const;
+  /** @brief Marks @p workspacePath trusted under `[plugins] trusted_workspaces` in global `config.toml`. */
+  void trustWorkspace(const QString& workspacePath);
+  /** @brief Removes @p workspacePath from `[plugins] trusted_workspaces` in global `config.toml`. */
+  void revokeWorkspaceTrust(const QString& workspacePath);
+
   /** @brief Sets an explicit process-wide config directory override (from `--config-dir <path>`). */
   static void setConfigDirectoryOverride(const QString& path) {
     const QString trimmed = path.trimmed();

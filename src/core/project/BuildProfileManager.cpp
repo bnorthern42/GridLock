@@ -4,6 +4,8 @@
  */
 
 #include "BuildProfileManager.hpp"
+#include "MakeAutotoolsDetector.hpp"
+#include "MakeAutotoolsRunner.hpp"
 #include "../utils/WorkspaceSecurityGuard.hpp"
 
 #include <QDir>
@@ -344,7 +346,11 @@ BuildToolKind BuildProfileManager::detectBuildSystem(const QString& targetPath, 
     const QDir d(dirStr);
     if (d.exists(QStringLiteral("meson.build"))) return BuildToolKind::Meson;
     if (d.exists(QStringLiteral("CMakeLists.txt"))) return BuildToolKind::CMake;
-    if (d.exists(QStringLiteral("Makefile")) || d.exists(QStringLiteral("GNUmakefile"))) return BuildToolKind::Make;
+    if (d.exists(QStringLiteral("configure.ac")) || d.exists(QStringLiteral("configure.in")) ||
+        d.exists(QStringLiteral("GNUmakefile")) || d.exists(QStringLiteral("makefile")) ||
+        d.exists(QStringLiteral("Makefile")) || d.exists(QStringLiteral("config.status"))) {
+      return BuildToolKind::Make;
+    }
   }
   return BuildToolKind::SingleFileMPI;
 }
@@ -422,7 +428,9 @@ QString BuildProfileManager::resolveProjectRoot(const QString& targetPath, const
       return !mesonRoot.isEmpty() ? mesonRoot : dirStr;
     }
     if (d.exists(QStringLiteral("CMakeLists.txt")) ||
-        d.exists(QStringLiteral("Makefile")) || d.exists(QStringLiteral("GNUmakefile"))) {
+        d.exists(QStringLiteral("configure.ac")) || d.exists(QStringLiteral("configure.in")) ||
+        d.exists(QStringLiteral("GNUmakefile")) || d.exists(QStringLiteral("makefile")) ||
+        d.exists(QStringLiteral("Makefile"))) {
       return dirStr;
     }
   }
@@ -453,6 +461,14 @@ QString BuildProfileManager::resolveBuildDirectory(BuildToolKind kind,
       }
     }
     return QDir::cleanPath(root.filePath(QStringLiteral("build")));
+  }
+  if (kind == BuildToolKind::Make) {
+    const auto maSettings = MakeAutotoolsDetector::loadWorkspaceSettings(projectRoot);
+    const QString effBuildDir = !configuredBuildDir.trimmed().isEmpty()
+                                    ? configuredBuildDir
+                                    : maSettings.buildDirectory;
+    const auto det = MakeAutotoolsDetector::detectProject(projectRoot, projectRoot, effBuildDir);
+    if (!det.buildDirectory.isEmpty()) return det.buildDirectory;
   }
   return QDir::cleanPath(projectRoot);
 }
@@ -564,10 +580,12 @@ BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
     return spec;
   }
   if (kind == BuildToolKind::Make) {
-    spec.program = QStringLiteral("make");
-    spec.arguments = {QStringLiteral("-C"), root, QStringLiteral("-j")};
-    spec.shellCommand = QStringLiteral("make -C %1 -j").arg(quoteShellArg(root));
-    return spec;
+    const auto maSettings = MakeAutotoolsDetector::loadWorkspaceSettings(root);
+    const QString effBuildDir = !configuredBuildDir.trimmed().isEmpty()
+                                    ? configuredBuildDir
+                                    : maSettings.buildDirectory;
+    const auto det = MakeAutotoolsDetector::detectProject(targetPath, root, effBuildDir);
+    return MakeAutotoolsRunner::buildMakeCommand(det, maSettings);
   }
 
   QString singleSrc = targetPath.trimmed();
@@ -649,10 +667,12 @@ BuildCommandSpec BuildProfileManager::cleanCommand(const QString& targetPath,
     return spec;
   }
   if (kind == BuildToolKind::Make) {
-    spec.program = QStringLiteral("make");
-    spec.arguments = {QStringLiteral("clean"), QStringLiteral("-C"), root};
-    spec.shellCommand = QStringLiteral("make clean -C %1").arg(quoteShellArg(root));
-    return spec;
+    const auto maSettings = MakeAutotoolsDetector::loadWorkspaceSettings(root);
+    const QString effBuildDir = !configuredBuildDir.trimmed().isEmpty()
+                                    ? configuredBuildDir
+                                    : maSettings.buildDirectory;
+    const auto det = MakeAutotoolsDetector::detectProject(targetPath, root, effBuildDir);
+    return MakeAutotoolsRunner::buildMakeCommand(det, maSettings, QStringLiteral("clean"));
   }
 
   QString singleSrc = targetPath.trimmed();

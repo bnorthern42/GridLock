@@ -29,6 +29,7 @@
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../dialogs/debugger/AttachProcessDialog.hpp"
 #include "../dialogs/preferences/HpcSettingsPages.hpp"
+#include "../dialogs/project/MakeAutotoolsDialog.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../utils/FileDialogHelper.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
@@ -61,6 +62,7 @@
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStandardPaths>
+#include <QStatusBar>
 #include <QTabWidget>
 
 #if defined(__unix__) || defined(__APPLE__)
@@ -454,6 +456,54 @@ void MainWindow::saveRemoteTargetDialogState(const RemoteTargetDialogState& stat
     s.endArray();
     s.endGroup();
     s.sync();
+}
+
+void MainWindow::openMakeAutotoolsDialog(const QString& targetPath) {
+    const QString wsRoot = !m_state->debug.activeWorkspaceDir.trimmed().isEmpty()
+                               ? m_state->debug.activeWorkspaceDir
+                               : (!gridlock::core::ConfigManager::instance().workspacePath().trimmed().isEmpty()
+                                      ? gridlock::core::ConfigManager::instance().workspacePath()
+                                      : QDir::currentPath());
+    auto* dlg = new MakeAutotoolsDialog(wsRoot, targetPath, this);
+    dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+    connect(dlg, &MakeAutotoolsDialog::jumpToFileLineRequested, this, [this](const QString& filePath, int line) {
+        (void)openFileAtLine(filePath, line, 1);
+    });
+    connect(dlg, &MakeAutotoolsDialog::runBuildCommandRequested, this,
+            [this, dlgGuard = QPointer<MakeAutotoolsDialog>(dlg)](
+                const gridlock::core::BuildCommandSpec& spec, const QString& statusLabel,
+                const QString& compileDbDirOnSuccess) {
+                if (!m_state->chrome.buildDiagnosticsDock) return;
+                activateBottomTab(m_state->chrome.buildDiagnosticsDock);
+                auto conn = std::make_shared<QMetaObject::Connection>();
+                *conn = connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildFinished,
+                                this, [this, dlgGuard, compileDbDirOnSuccess, conn](
+                                          bool ok, int, const gridlock::core::BuildCommandSpec&) {
+                                    if (*conn) QObject::disconnect(*conn);
+                                    if (ok && !compileDbDirOnSuccess.isEmpty()) {
+                                        auto& lsp = gridlock::core::ClangdLspClient::instance();
+                                        lsp.setCompileCommandsDir(compileDbDirOnSuccess);
+                                        if (lsp.isRunning()) {
+                                            (void)lsp.restart();
+                                        } else if (!m_state->debug.activeWorkspaceDir.isEmpty()) {
+                                            (void)lsp.start(m_state->debug.activeWorkspaceDir);
+                                        }
+                                        if (statusBar()) {
+                                            statusBar()->showMessage(
+                                                tr("Updated compile_commands.json in %1 and reloaded clangd.")
+                                                    .arg(compileDbDirOnSuccess),
+                                                5000);
+                                        }
+                                    }
+                                    if (dlgGuard) dlgGuard->refreshProjectState();
+                                });
+                m_state->chrome.buildDiagnosticsDock->startBuildCommand(spec, statusLabel);
+                updateDebugToolbarState();
+                updateStatusTelemetry(m_state->debug.currentSeekOrPc, statusLabel);
+            });
+    dlg->show();
+    dlg->raise();
+    dlg->activateWindow();
 }
 
 }  // namespace gridlock::ui

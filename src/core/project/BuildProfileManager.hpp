@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QMap>
 #include <QMetaType>
 #include <QSet>
 #include <QString>
@@ -84,6 +85,8 @@ struct BuildCommandSpec {
   QString shellCommand;
   /// @brief Resolved build output directory (for Meson/CMake out-of-tree builds).
   QString resolvedBuildDir;
+  /// @brief Optional environment variable overrides applied to the build subprocess (e.g. Autotools CC/CFLAGS).
+  QMap<QString, QString> environmentOverrides;
 };
 
 /// @brief Synthesizes configure, reconfigure, build, and clean commands for GridLock build profiles.
@@ -229,6 +232,7 @@ class CompilerDiagnosticParser {
   void appendDiagnostic(const CompilerDiagnostic& diag);
 
   QString m_baseDirectory;
+  QStringList m_directoryStack;
   QString m_pendingRemainder;
   QVector<CompilerDiagnostic> m_diagnostics;
   QSet<QString> m_seenDiagnostics;
