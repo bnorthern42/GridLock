@@ -510,6 +510,21 @@ class IBackendCoordinator : public QObject {
     Q_UNUSED(address);
     Q_UNUSED(data);
   }
+  /// @brief Configures GDB thread scheduler-locking mode (`"off"`, `"on"`, `"step"`, or `"replay"`).
+  virtual bool setSchedulerLockingMode(const QString& mode, QString* outError = nullptr) {
+    Q_UNUSED(mode);
+    if (outError) *outError = QStringLiteral("Scheduler locking is unsupported by the active debugger backend (requires GDB/MI3).");
+    return false;
+  }
+  /// @brief Loads a post-mortem core dump file (with optional symbol binary) for inspection.
+  virtual bool loadCoreDump(const QString& coreFilePath,
+                            const QString& executablePath = QString(),
+                            QString* outError = nullptr) {
+    Q_UNUSED(coreFilePath);
+    Q_UNUSED(executablePath);
+    if (outError) *outError = QStringLiteral("Core dump loading is unsupported by the active debugger backend (requires GDB/MI3).");
+    return false;
+  }
   /// @brief Returns the active stack-frame source language resolved for `rank`.
   virtual gridlock::SourceLanguage activeLanguageForRank(int rank) const {
     Q_UNUSED(rank);

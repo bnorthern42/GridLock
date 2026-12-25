@@ -224,6 +224,24 @@ void GdbRankCoordinator::sendDebuggerCommand(int rank, const QString& command) {
   else sendToSingleRank(rank);
 }
 
+bool GdbRankCoordinator::setSchedulerLockingMode(const QString& mode, QString* outError) {
+  const QString clean = mode.trimmed().toLower();
+  if (clean != QLatin1String("off") && clean != QLatin1String("on") &&
+      clean != QLatin1String("step") && clean != QLatin1String("replay")) {
+    if (outError) {
+      *outError = QStringLiteral("Invalid scheduler-locking mode '%1' (expected off, on, step, or replay).")
+                      .arg(mode.trimmed());
+    }
+    return false;
+  }
+  m_schedulerLockingMode = clean;
+  const QString cmd = QStringLiteral("-gdb-set scheduler-locking %1\n").arg(clean);
+  for (int r = 0; r < static_cast<int>(m_processes.size()); ++r) {
+    if (m_processes[r]) queueOrWriteCmd(r, cmd);
+  }
+  return true;
+}
+
 void GdbRankCoordinator::setReverseRecordingEnabled(int rank, bool enabled) {
   const int start = (rank < 0) ? 0 : rank;
   const int end = (rank < 0) ? static_cast<int>(m_processes.size()) - 1 : rank;

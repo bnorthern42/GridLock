@@ -87,6 +87,14 @@ class GdbRankCoordinator : public IBackendCoordinator {
   bool attachToProcesses(const QList<ProcessEntry>& targets);
   /// @brief Connects parallel GDB/MI3 sessions to remote `gdbserver` `targets`.
   bool attachToRemoteTargets(const QList<RemoteTargetSpec>& targets);
+  /// @brief Loads a post-mortem core dump via GDB/MI3 `-target-select core`.
+  bool loadCoreDump(const QString& coreFilePath,
+                    const QString& executablePath = QString(),
+                    QString* outError = nullptr) override;
+  /// @brief Configures GDB thread scheduler-locking (`off`, `on`, `step`, `replay`) across ranks.
+  bool setSchedulerLockingMode(const QString& mode, QString* outError = nullptr) override;
+  /// @brief Returns the currently configured scheduler-locking mode.
+  QString schedulerLockingMode() const { return m_schedulerLockingMode; }
   /// @brief Returns `"gdb"`.
   QString activeEngineName() const override { return QStringLiteral("gdb"); }
   /// @brief Pre-validates `gdb` and MPI launcher availability prior to spawning ranks.
@@ -772,6 +780,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   QHash<int, QHash<QString, QSet<int>>> m_rankSlidBreakpointIds;
   std::vector<PendingWatchpoint> m_pendingWatchpoints;
   QString m_fifoTempDir, m_currentBinaryPath, m_lastLaunchCommandSummary, m_pmpiShmPrefix, m_pthreadTraceFile;
+  QString m_schedulerLockingMode = QStringLiteral("off");
   QHash<int, QHash<QString, QString>> m_varNameMap, m_varNameRevMap;
   QHash<int, qint64> m_rankPids;
   QHash<int, QVector<StackFrameEntry>> m_rankFrames;

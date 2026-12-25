@@ -253,7 +253,14 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
     if (m_state->dialogs.pointerGraphDialog) m_state->dialogs.pointerGraphDialog->setCoordinator(m_state->debug.coordinator);
     if (m_state->dialogs.signalCatchpointDialog) m_state->dialogs.signalCatchpointDialog->setCoordinator(m_state->debug.coordinator);
     if (m_state->dialogs.checkpointDialog) m_state->dialogs.checkpointDialog->setCoordinator(m_state->debug.coordinator);
-    if (m_state->chrome.executionControlDock) m_state->chrome.executionControlDock->setCoordinator(m_state->debug.coordinator);
+    if (m_state->chrome.executionControlDock) {
+        m_state->chrome.executionControlDock->setCoordinator(m_state->debug.coordinator);
+        const auto kind = (dynamic_cast<DapCoordinator*>(m_state->debug.coordinator) != nullptr)
+                              ? gridlock::core::execution::DebuggerBackendKind::LldbDap
+                              : gridlock::core::execution::DebuggerBackendKind::GdbMi3;
+        m_state->chrome.executionControlDock->setBackendAndRankSummary(
+            kind, m_state->debug.coordinator ? m_state->debug.coordinator->processCount() : 0);
+    }
     if (m_state->chrome.expressionEvaluatorWidget && m_state->debug.coordinator && m_state->debug.coordinator->processCount() > 0)
         m_state->chrome.expressionEvaluatorWidget->setAvailableRankCount(m_state->debug.coordinator->processCount());
     if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
@@ -409,28 +416,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                 [self](int rankId, int threadId, const QString& reason, const QString& file, int line, const QString& func, uint64_t pc) {
                     if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
                     if (self->handleNonGdbTimepointStop(rankId, file, line)) return;
-                    const QString rLow = reason.toLower();
-                    if (rLow.contains(QStringLiteral("watchpoint")) || rLow.contains(QStringLiteral("catchpoint")) ||
-                        rLow.contains(QStringLiteral("exception"))) {
-                        auto& reg = gridlock::core::execution::EventPointRegistry::instance();
-                        const auto wantType = rLow.contains(QStringLiteral("watchpoint"))
-                                                  ? gridlock::core::execution::EventPointType::Watchpoint
-                                                  : gridlock::core::execution::EventPointType::Catchpoint;
-                        bool hitAny = false;
-                        for (const auto& ep : reg.allEventPoints()) {
-                            if (!ep.enabled || ep.type != wantType || !ep.scope.matchesRank(rankId)) continue;
-                            const uint64_t hitNum = reg.incrementHitCount(ep.id);
-                            gridlock::core::execution::HitHistoryRecord rec;
-                            rec.eventPointId = ep.id; rec.displayCode = ep.displayCode; rec.type = ep.type;
-                            rec.target = ep.effectiveTargetLabel(); rec.rank = rankId; rec.threadId = (std::max)(1, threadId);
-                            rec.hitNumber = hitNum; rec.timestampMs = QDateTime::currentMSecsSinceEpoch(); rec.suspended = true;
-                            (void)gridlock::core::execution::HitHistoryStore::instance().append(std::move(rec));
-                            hitAny = true;
-                        }
-                        if (hitAny && self->m_state->chrome.executionControlDock && self->m_state->chrome.executionControlDock->isUiBuilt()) {
-                            self->m_state->chrome.executionControlDock->refreshFromRegistry();
-                        }
-                    }
+                    if (self->handleLiveEventPointStop(rankId, threadId, reason, file, line, func)) return;
                     if (rankId == self->m_state->debug.focusedRank && pc != 0ULL) {
                         if (gridlock::mi::isMissingSourceFile(file)) {
                             self->focusDisassemblyFallbackForStop(rankId, pc, func);

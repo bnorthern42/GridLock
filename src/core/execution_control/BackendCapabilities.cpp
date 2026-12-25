@@ -26,6 +26,7 @@ BackendCapabilityFlags BackendCapabilities::query(DebuggerBackendKind backend,
     caps.debuggerCommandLists = true;
     caps.luaActionExecution = ctx.hasLuaHost;
     caps.signalDispositionMatrix = true;
+    caps.schedulerLocking = true;
     return caps;
   }
 
@@ -46,6 +47,7 @@ BackendCapabilityFlags BackendCapabilities::query(DebuggerBackendKind backend,
   caps.debuggerCommandLists = true;
   caps.luaActionExecution = ctx.hasLuaHost;
   caps.signalDispositionMatrix = false;
+  caps.schedulerLocking = false;
   return caps;
 }
 

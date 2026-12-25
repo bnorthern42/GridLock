@@ -23,6 +23,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QStatusBar>
 #include <QTabWidget>
 #include <QToolBar>
 
@@ -402,7 +403,10 @@ bool MainWindow::attachToRunningProcesses(const QList<qint64>& explicitPids) {
     }
     if (m_state->debug.debugSessionActive || m_state->debug.remoteAttachSession) stopTargetWorkflow();
     m_state->debug.remoteAttachSession = false;
-    syncCoordinatorWithConfig(); if (!m_state->debug.coordinator) return false;
+    if (!m_state->debug.coordinator || m_state->debug.coordinator == m_state->debug.ownedCoordinator) {
+        syncCoordinatorWithConfig();
+    }
+    if (!m_state->debug.coordinator) return false;
 
     const QString exePath = targets.first().executablePath.trimmed();
     if (!exePath.isEmpty() && QFileInfo::exists(exePath) && QFileInfo(exePath).isFile()) {
@@ -512,6 +516,68 @@ bool MainWindow::attachToRemoteTargets(const QList<RemoteTargetSpec>& explicitTa
     updateDebugToolbarState(); syncRankCountChrome(rankCount); syncExecutionScopeUi();
     updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("REMOTE (%1)").arg(explicitTargets.first().endpoint));
     refreshStatusBarMemoryTelemetry(); return true;
+}
+
+bool MainWindow::loadCoreDumpWorkflow(const QString& coreFilePath,
+                                      const QString& executablePath,
+                                      QString* outError) {
+    const QString cleanCore = coreFilePath.trimmed();
+    const QFileInfo coreFi(cleanCore);
+    if (cleanCore.isEmpty() || !coreFi.exists() || !coreFi.isFile() || !coreFi.isReadable()) {
+        const QString err = QStringLiteral("Invalid core dump path (file does not exist or is not readable): %1").arg(cleanCore);
+        if (outError) *outError = err;
+        m_state->debug.lastCliAutomationError = err;
+        appendProgramOutput(-1, QStringLiteral("[Core Dump] %1").arg(err), true);
+        flushProgramOutputBatch();
+        if (statusBar()) statusBar()->showMessage(err, 5000);
+        return false;
+    }
+    if (m_state->debug.debugSessionActive || m_state->debug.remoteAttachSession) stopTargetWorkflow();
+    m_state->debug.remoteAttachSession = false;
+    if (!m_state->debug.coordinator || m_state->debug.coordinator == m_state->debug.ownedCoordinator) {
+        syncCoordinatorWithConfig();
+    }
+    if (!m_state->debug.coordinator) {
+        const QString err = QStringLiteral("No debugger coordinator available for core dump inspection.");
+        if (outError) *outError = err;
+        m_state->debug.lastCliAutomationError = err;
+        if (statusBar()) statusBar()->showMessage(err, 5000);
+        return false;
+    }
+    QString effectiveExe = executablePath.trimmed();
+    if (effectiveExe.isEmpty()) effectiveExe = m_state->debug.loadedBinaryPath.trimmed();
+    if (effectiveExe.isEmpty()) {
+        effectiveExe = QString::fromStdString(gridlock::core::ConfigManager::instance().loadProjectSettings().targetBinary).trimmed();
+    }
+    if (!effectiveExe.isEmpty() && QFileInfo::exists(effectiveExe) && QFileInfo(effectiveExe).isFile()) {
+        loadBinaryTarget(effectiveExe);
+    }
+    QString err;
+    if (!m_state->debug.coordinator->loadCoreDump(coreFi.absoluteFilePath(), effectiveExe, &err)) {
+        if (err.isEmpty()) err = QStringLiteral("Failed to load core dump: %1").arg(coreFi.fileName());
+        if (outError) *outError = err;
+        m_state->debug.lastCliAutomationError = err;
+        appendProgramOutput(-1, QStringLiteral("[Core Dump] %1").arg(err), true);
+        flushProgramOutputBatch();
+        if (statusBar()) statusBar()->showMessage(err, 5000);
+        return false;
+    }
+    m_state->debug.debugSessionActive = true;
+    m_state->debug.focusedRank = 0;
+    m_state->debug.latestStates.clear();
+    RankState st;
+    st.rankId = 0;
+    st.currentState = gridlock::RankExecutionState::Stopped;
+    m_state->debug.latestStates[0] = st;
+    if (m_state->zen.workspacePerspective == WorkspacePerspective::Source) {
+        setWorkspacePerspective(WorkspacePerspective::Debug);
+    }
+    if (m_state->chrome.gdbConsoleWidget) m_state->chrome.gdbConsoleWidget->ensureRankCount(1);
+    updateDebugToolbarState();
+    syncRankCountChrome(1);
+    syncExecutionScopeUi();
+    updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("CORE DUMP (%1)").arg(coreFi.fileName()));
+    return true;
 }
 
 void MainWindow::teardownMpiQueueRoutes() {

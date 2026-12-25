@@ -16,19 +16,24 @@
 #include "../widgets/mpi/MpiMessageQueueWidget.hpp"
 #include "../EditorTabManager.hpp"
 #include "../../core/execution_control/ActionPipeline.hpp"
+#include "../../core/execution_control/CheckpointManager.hpp"
 #include "../../core/execution_control/TimepointTracker.hpp"
+#include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/managers/BreakpointManager.hpp"
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/hpc/gdb/MiSanitizer.hpp"
 
 #include <algorithm>
 
+#include <QDateTime>
 #include <QDockWidget>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QScopedValueRollback>
 #include <QScreen>
 #include <QStatusBar>
+#include <QTimer>
 
 namespace gridlock::ui {
 
@@ -191,6 +196,8 @@ void MainWindow::setupExecutionControlDock() {
           this, &MainWindow::openProcessCheckpoints);
   connect(m_state->chrome.executionControlDock, &ExecutionControlDock::executionScopePolicyChanged, this,
           [this](bool allRanks) { setExecutionScopeAllRanks(allRanks); });
+  connect(m_state->chrome.executionControlDock, &ExecutionControlDock::schedulerLockingModeChanged, this,
+          [this](const QString& mode) { (void)applySchedulerLockingMode(mode); });
   connect(m_state->chrome.executionControlDock, &ExecutionControlDock::newEventPointRequested, this,
           [this](gridlock::core::execution::EventPointType preferred) {
             openCreateEventPointDialog(static_cast<int>(preferred));
@@ -540,6 +547,211 @@ void MainWindow::loadPersistedTimepoints(const QString& targetBinary) {
   if (m_state->chrome.executionControlDock && m_state->chrome.executionControlDock->isUiBuilt()) {
     m_state->chrome.executionControlDock->refreshFromRegistry();
   }
+}
+
+bool MainWindow::applySchedulerLockingMode(const QString& mode, QString* outError) {
+  const QString clean = mode.trimmed().toLower();
+  if (clean != QLatin1String("off") && clean != QLatin1String("on") &&
+      clean != QLatin1String("step") && clean != QLatin1String("replay")) {
+    const QString err = QStringLiteral("Invalid scheduler-locking mode '%1' (expected off, on, step, or replay).").arg(mode);
+    if (outError) *outError = err;
+    if (m_state->chrome.executionControlDock && m_state->chrome.executionControlDock->isUiBuilt()) {
+      m_state->chrome.executionControlDock->setSchedulerLockingModeUi(m_state->debug.activeSchedulerLockingMode, err);
+    }
+    if (statusBar()) statusBar()->showMessage(err, 4000);
+    return false;
+  }
+
+  if (!m_state->debug.coordinator) {
+    const QString eng = gridlock::core::ConfigManager::instance().debuggerEngine().toLower();
+    if (eng.contains(QLatin1String("lldb"))) {
+      const QString err = QStringLiteral("Scheduler locking is unsupported on LLDB-DAP (requires GDB/MI3).");
+      if (outError) *outError = err;
+      if (m_state->chrome.executionControlDock && m_state->chrome.executionControlDock->isUiBuilt()) {
+        m_state->chrome.executionControlDock->setSchedulerLockingModeUi(m_state->debug.activeSchedulerLockingMode, err);
+      }
+      if (statusBar()) statusBar()->showMessage(err, 4000);
+      return false;
+    }
+    m_state->debug.activeSchedulerLockingMode = clean;
+    if (statusBar()) statusBar()->showMessage(QStringLiteral("Scheduler locking queued: %1").arg(clean), 3000);
+    return true;
+  }
+
+  QString err;
+  if (!m_state->debug.coordinator->setSchedulerLockingMode(clean, &err)) {
+    if (err.isEmpty()) err = QStringLiteral("Scheduler locking is unsupported by the active debugger backend.");
+    if (outError) *outError = err;
+    appendProgramOutput(-1, QStringLiteral("[Scheduler Locking] %1").arg(err), true);
+    flushProgramOutputBatch();
+    if (m_state->chrome.executionControlDock && m_state->chrome.executionControlDock->isUiBuilt()) {
+      m_state->chrome.executionControlDock->setSchedulerLockingModeUi(m_state->debug.activeSchedulerLockingMode, err);
+    }
+    if (statusBar()) statusBar()->showMessage(err, 4000);
+    return false;
+  }
+
+  m_state->debug.activeSchedulerLockingMode = clean;
+  const QString okMsg = QStringLiteral("Scheduler locking set to '%1'.").arg(clean);
+  if (m_state->chrome.executionControlDock && m_state->chrome.executionControlDock->isUiBuilt()) {
+    m_state->chrome.executionControlDock->setSchedulerLockingModeUi(clean, okMsg);
+  }
+  if (statusBar()) statusBar()->showMessage(okMsg, 3000);
+  return true;
+}
+
+bool MainWindow::handleLiveEventPointStop(int rankId, int threadId, const QString& reason,
+                                          const QString& file, int line, const QString& func) {
+  if (!m_state->debug.coordinator || m_state->debug.processingActionPipelineHit) return false;
+  const QString rLow = reason.trimmed().toLower();
+  const bool isBpStop = rLow.contains(QLatin1String("breakpoint"));
+  const bool isWpStop = rLow.contains(QLatin1String("watchpoint"));
+  const bool isCpStop = rLow.contains(QLatin1String("catchpoint")) || rLow.contains(QLatin1String("exception"));
+  if (!rLow.isEmpty() && !isBpStop && !isWpStop && !isCpStop) return false;
+
+  QScopedValueRollback<bool> reentryGuard(m_state->debug.processingActionPipelineHit, true);
+  using namespace gridlock::core::execution;
+  auto& reg = EventPointRegistry::instance();
+  const QVector<EventPointSpec> allEps = reg.allEventPoints();
+  if (allEps.isEmpty()) return false;
+
+  const QString baseFile = QFileInfo(file).fileName();
+  QVector<EventPointSpec> matched;
+  for (const auto& ep : allEps) {
+    if (!ep.enabled) continue;
+    bool hit = false;
+    if ((ep.type == EventPointType::SourceBreakpoint || ep.type == EventPointType::Tracepoint) &&
+        ep.line > 0 && ep.line == line && !ep.file.isEmpty() &&
+        (ep.file == file || (!baseFile.isEmpty() && QFileInfo(ep.file).fileName() == baseFile))) {
+      hit = true;
+    } else if (ep.type == EventPointType::SymbolicBreakpoint && !ep.symbol.trimmed().isEmpty() &&
+               (func == ep.symbol || func.startsWith(ep.symbol + QLatin1Char('(')))) {
+      hit = true;
+    } else if (ep.type == EventPointType::Watchpoint && isWpStop) {
+      hit = true;
+    } else if (ep.type == EventPointType::Catchpoint && isCpStop) {
+      hit = true;
+    }
+    if (hit) matched.append(ep);
+  }
+  if (matched.isEmpty()) return false;
+
+  const bool isDap = dynamic_cast<DapCoordinator*>(m_state->debug.coordinator) != nullptr;
+  const QString wsRoot = gridlock::core::ConfigManager::instance().workspacePath().trimmed();
+  const bool workspaceTrusted = wsRoot.isEmpty() || gridlock::core::ConfigManager::instance().isWorkspaceTrusted(wsRoot);
+
+  SessionRuntimeContext rtCtx;
+  rtCtx.backend = isDap ? DebuggerBackendKind::LldbDap : DebuggerBackendKind::GdbMi3;
+  rtCtx.hasAttachedRankPid = (m_state->debug.coordinator->pidForRank(rankId) > 0);
+  rtCtx.isRemoteTarget = m_state->debug.remoteAttachSession;
+#if defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA
+  rtCtx.hasLuaHost = workspaceTrusted;
+#else
+  rtCtx.hasLuaHost = false;
+#endif
+  rtCtx.activeRankCount = (std::max)(1, m_state->debug.coordinator->processCount());
+
+  ActionPipeline pipeline(&reg);
+  pipeline.setCoordinator(m_state->debug.coordinator);
+  pipeline.setCheckpointManager(&CheckpointManager::instance());
+
+  ActionExecutionHooks hooks;
+  hooks.logMessage = [this](int r, const QString& target, const QString& expanded) {
+    appendProgramOutput(r, QStringLiteral("[EVENT] %1 | rank=%2 | %3").arg(target).arg(r).arg(expanded), false);
+    flushProgramOutputBatch();
+  };
+  hooks.captureStack = [this](int r, int) {
+    QStringList frames;
+    for (const auto& f : m_state->debug.cachedStackFrames.value(r)) {
+      frames.append(QStringLiteral("#%1 %2 (%3:%4)").arg(f.level).arg(f.function, QFileInfo(f.file).fileName()).arg(f.line));
+    }
+    return frames;
+  };
+  hooks.runDebuggerCommands = [this, workspaceTrusted](int r, const QStringList& cmds) {
+    if (!workspaceTrusted) {
+      appendProgramOutput(r, QStringLiteral("[EVENT] Skipped RunDebuggerCommands: workspace is not trusted."), true);
+      flushProgramOutputBatch();
+      return;
+    }
+    if (!m_state->debug.coordinator) return;
+    for (const QString& raw : cmds) {
+      const QString c = raw.trimmed();
+      if (c.isEmpty() || !gridlock::core::MiSanitizer::isSafeUserInput(c.toStdString())) continue;
+      m_state->debug.coordinator->sendDebuggerCommand(r, c);
+    }
+  };
+  hooks.notifyUser = [this](const QString& msg) {
+    if (statusBar()) statusBar()->showMessage(msg, 4000);
+    appendProgramOutput(-1, QStringLiteral("[EVENT] %1").arg(msg), false);
+    flushProgramOutputBatch();
+  };
+  pipeline.setHooks(std::move(hooks));
+
+  bool anyFired = false;
+  bool anySuspend = false;
+  bool anyUnsupported = false;
+  for (const auto& ep : matched) {
+    TriggerContext tCtx;
+    tCtx.rank = rankId;
+    tCtx.threadId = (std::max)(1, threadId);
+    tCtx.file = file;
+    tCtx.line = line;
+    tCtx.function = func;
+    const ActionPipelineResult res = pipeline.processHit(ep.id, tCtx, rtCtx);
+    if (!res.fired) continue;
+    anyFired = true;
+    if (res.shouldSuspend) anySuspend = true;
+    if (!res.skippedUnsupportedActions.isEmpty()) anyUnsupported = true;
+    (void)HitHistoryStore::instance().append(res.historyRecord);
+    for (const QString& w : res.historyRecord.warnings) {
+      appendProgramOutput(rankId, QStringLiteral("[EVENT WARN] %1: %2").arg(ep.displayCode, w), true);
+    }
+    for (uint64_t depId : res.enabledEventPointIds) {
+      if (const auto depSpec = reg.eventPoint(depId)) {
+        EventPointEditorDialog::syncSpecToCoordinator(*depSpec, m_state->debug.coordinator);
+      }
+    }
+    for (uint64_t disId : res.disabledEventPointIds) {
+      if (const auto disSpec = reg.eventPoint(disId)) {
+        if (!disSpec->file.isEmpty() && disSpec->line > 0) {
+          m_state->debug.coordinator->setBreakpointEnabled(disSpec->file, disSpec->line, false);
+        }
+      }
+    }
+  }
+  if (anyUnsupported) flushProgramOutputBatch();
+  if (anyFired && m_state->chrome.executionControlDock && m_state->chrome.executionControlDock->isUiBuilt()) {
+    m_state->chrome.executionControlDock->refreshFromRegistry();
+  }
+  if (anyFired && !anySuspend) {
+    constexpr int kMaxAutoContinuesPerSec = 32;
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    qint64& winStart = m_state->debug.autoContinueWindowStartMs[rankId];
+    int& count = m_state->debug.autoContinueCountInWindow[rankId];
+    if (winStart == 0 || (nowMs - winStart) > 1000) {
+      winStart = nowMs;
+      count = 0;
+    }
+    if (++count > kMaxAutoContinuesPerSec) {
+      appendProgramOutput(rankId,
+                          QStringLiteral("[EVENT] Halted rank %1: non-stopping event-point auto-continue guard triggered (>%2 hits/sec).")
+                              .arg(rankId)
+                              .arg(kMaxAutoContinuesPerSec),
+                          true);
+      flushProgramOutputBatch();
+      return false;
+    }
+    const QPointer<MainWindow> self(this);
+    QTimer::singleShot(0, this, [self, rankId]() {
+      if (!self || self->m_state->debug.isClosing || self->m_state->debug.isShuttingDown ||
+          !self->m_state->debug.coordinator) {
+        return;
+      }
+      self->m_state->debug.coordinator->continueExecution(rankId + 1);
+    });
+    return true;
+  }
+  return false;
 }
 
 bool MainWindow::handleNonGdbTimepointStop(int rankId, const QString& file, int line) {

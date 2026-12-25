@@ -141,8 +141,11 @@ public:
     /** @brief Applies a CLI positional target binary/workspace/source path and `-- <program_args...>`. */
     bool applyCliLaunchOptions(const QString& targetPath, const QStringList& programArgs);
     /** @brief Applies validated CLI automation options (`--ranks`, `--session`, `--attach`, `--remote`, `--core`). */
-    void applyCliAutomationOptions(int ranks, qint64 attachPid, const QString& remoteEndpoint,
-                                   const QString& coreFilePath, const QString& sessionName);
+    bool applyCliAutomationOptions(int ranks, qint64 attachPid, const QString& remoteEndpoint,
+                                   const QString& coreFilePath, const QString& sessionName,
+                                   QString* outError = nullptr);
+    /** @brief Returns the last CLI automation dispatch error, or empty if the last call succeeded. */
+    QString lastCliAutomationError() const;
     /** @brief Starts the target debugging workflow, spawning configured MPI ranks and pausing at entry. */
     void startTargetWorkflow();
     /** @brief Evaluates vetoable `DebugLaunchPre` plugin autocmds before launching @p targetBinaryPath; returns true if vetoed. */
@@ -467,6 +470,15 @@ public:
     bool attachToRunningProcesses(const QList<qint64>& explicitPids = {});
     /** @brief Connects `GdbRankCoordinator` to remote `gdbserver` / `qemu-user -g` endpoints. */
     bool attachToRemoteTargets(const QList<RemoteTargetSpec>& explicitTargets);
+    /** @brief Loads a post-mortem core dump file into the active debugger coordinator (GDB/MI3). */
+    bool loadCoreDumpWorkflow(const QString& coreFilePath,
+                              const QString& executablePath = QString(),
+                              QString* outError = nullptr);
+    /** @brief Applies GDB thread scheduler-locking mode (`off`, `on`, `step`, `replay`) to the active coordinator. */
+    bool applySchedulerLockingMode(const QString& mode, QString* outError = nullptr);
+    /** @brief Evaluates matching EventPoints through `ActionPipeline::processHit()` on live GUI stops. */
+    bool handleLiveEventPointStop(int rankId, int threadId, const QString& reason,
+                                  const QString& file, int line, const QString& func);
     /** @brief Resolves the compiled target binary, submits a Slurm debug job via `LocalSlurmBackend`, and attaches on RUNNING. */
     bool onSubmitSlurmJob(const QString& explicitBinaryPath = QString());
     /** @brief Returns the active HPC/Slurm backend owned by this window. */

@@ -939,6 +939,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/BreakpointsDockWidget.cpp
   src/ui/docks/ExecutionControlDock.cpp
   src/ui/docks/ExecutionControlDockPages.cpp
+  src/ui/docks/ExecutionControlDockPresets.cpp
   src/ui/docks/ExecutionControlDockMenus.cpp
   src/ui/docks/ExecutionControlDockCaliperPage.cpp
   src/ui/docks/FindInFilesDockWidget.cpp

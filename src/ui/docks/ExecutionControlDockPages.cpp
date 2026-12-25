@@ -337,12 +337,37 @@ void ExecutionControlDock::buildDetailCard(QVBoxLayout* parentLayout) {
 }
 
 void ExecutionControlDock::syncActionCapabilities() {
-  if (!m_actionPipelineEditor) return;
   core::execution::SessionRuntimeContext ctx;
   ctx.backend = m_backendKind;
   ctx.hasAttachedRankPid = (m_coordinator && m_coordinator->pidForRank(0) > 0);
   ctx.activeRankCount = m_activeRankCount;
-  m_actionPipelineEditor->applyCapabilities(ctx);
+  if (m_actionPipelineEditor) {
+    m_actionPipelineEditor->applyCapabilities(ctx);
+  }
+  const auto caps = core::execution::BackendCapabilities::query(m_backendKind, ctx);
+  if (m_schedulerLockCombo) {
+    m_schedulerLockCombo->setEnabled(caps.schedulerLocking);
+  }
+  if (m_schedulerLockStatusLabel) {
+    m_schedulerLockStatusLabel->setText(
+        caps.schedulerLocking
+            ? tr("Active backend: GDB/MI3 (supported).")
+            : tr("Scheduler locking is unsupported on LLDB-DAP (requires GDB/MI3)."));
+  }
+}
+
+void ExecutionControlDock::setSchedulerLockingModeUi(const QString& mode, const QString& statusMessage) {
+  ensureUiBuilt();
+  if (m_schedulerLockCombo) {
+    const int idx = m_schedulerLockCombo->findData(mode.trimmed().toLower());
+    if (idx >= 0) {
+      QSignalBlocker sb(m_schedulerLockCombo);
+      m_schedulerLockCombo->setCurrentIndex(idx);
+    }
+  }
+  if (m_schedulerLockStatusLabel && !statusMessage.isEmpty()) {
+    m_schedulerLockStatusLabel->setText(statusMessage);
+  }
 }
 
 void ExecutionControlDock::rebuildActionPills(const QVector<EventAction>& actions) {
@@ -646,15 +671,22 @@ void ExecutionControlDock::buildSecondaryPages() {
     v->addWidget(new QLabel(tr("Scheduler locking (set scheduler-locking):"), v->parentWidget()));
     m_schedulerLockCombo = new QComboBox(v->parentWidget());
     m_schedulerLockCombo->setObjectName(QStringLiteral("execSchedulerLockCombo"));
-    m_schedulerLockCombo->addItem(tr("off — Other threads run freely"), QStringLiteral("off"));
-    m_schedulerLockCombo->addItem(tr("step — Lock other threads while stepping"), QStringLiteral("step"));
-    m_schedulerLockCombo->addItem(tr("on — Lock all other threads during continue/step"), QStringLiteral("on"));
+    m_schedulerLockCombo->setAccessibleName(tr("Scheduler locking mode"));
+    m_schedulerLockCombo->addItem(tr("off - Other threads run freely"), QStringLiteral("off"));
+    m_schedulerLockCombo->addItem(tr("step - Lock other threads while stepping"), QStringLiteral("step"));
+    m_schedulerLockCombo->addItem(tr("on - Lock all other threads during continue/step"), QStringLiteral("on"));
+    m_schedulerLockCombo->addItem(tr("replay - Lock other threads during reverse replay"), QStringLiteral("replay"));
     connect(m_schedulerLockCombo, &QComboBox::currentIndexChanged, this, [this](int) {
       if (!m_schedulerLockCombo) return;
       const QString mode = m_schedulerLockCombo->currentData().toString();
       emit schedulerLockingModeChanged(mode);
     });
     v->addWidget(m_schedulerLockCombo);
+    m_schedulerLockStatusLabel = new QLabel(tr("Active backend: GDB/MI3 (supported)."), v->parentWidget());
+    m_schedulerLockStatusLabel->setObjectName(QStringLiteral("execSchedulerLockStatusLabel"));
+    m_schedulerLockStatusLabel->setAccessibleName(tr("Scheduler locking status"));
+    m_schedulerLockStatusLabel->setWordWrap(true);
+    v->addWidget(m_schedulerLockStatusLabel);
     v->addStretch(1);
   }
 
@@ -740,9 +772,8 @@ void ExecutionControlDock::buildSecondaryPages() {
   }
 
   // 6. Groups & Presets
-  if (auto* v = makePage(SidebarCategory::GroupsAndPresets, tr("Manage named event-point groups and export/import TOML or JSON presets."))) {
-    m_groupsSummaryLabel = new QLabel(tr("Active groups: (none)"), v->parentWidget());
-    v->addWidget(m_groupsSummaryLabel); v->addStretch(1);
+  if (auto* v = makePage(SidebarCategory::GroupsAndPresets, tr("Manage named event-point groups and workspace presets."))) {
+    buildGroupsAndPresetsPage(v);
   }
   if (auto* v = makePage(SidebarCategory::Defaults, tr("Default creation settings for new breakpoints, watchpoints, and tracepoints."))) {
     auto* defScope = new QComboBox(v->parentWidget());
@@ -783,12 +814,7 @@ void ExecutionControlDock::refreshSecondaryPages() {
     }
     if (m_checkpointRetentionSpin) { QSignalBlocker sb(m_checkpointRetentionSpin); m_checkpointRetentionSpin->setValue(m_checkpointManager->maxRetainedPerRank()); }
   }
-  if (m_groupsSummaryLabel && m_registry) {
-    QSet<QString> groups;
-    for (const auto& ep : m_registry->allEventPoints()) if (!ep.groupName.trimmed().isEmpty()) groups.insert(ep.groupName.trimmed());
-    QStringList sorted(groups.begin(), groups.end()); sorted.sort(Qt::CaseInsensitive);
-    m_groupsSummaryLabel->setText(sorted.isEmpty() ? tr("Active groups: (none)") : tr("Active groups: %1").arg(sorted.join(QStringLiteral(", "))));
-  }
+  refreshGroupsAndPresetsPage();
   if (!m_historyStore) return;
   refreshHitHistoryTable();
   const auto recs = m_historyStore->records();

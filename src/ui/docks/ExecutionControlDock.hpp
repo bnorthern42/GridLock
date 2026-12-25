@@ -160,6 +160,17 @@ class ExecutionControlDock : public QDockWidget {
   [[nodiscard]] QStackedWidget* contentStack() const { ensureUiBuilt(); return m_contentStack; }
   [[nodiscard]] QTableWidget* signalDispositionTable() const { ensureUiBuilt(); return m_signalTable; }
   [[nodiscard]] QComboBox* schedulerLockingCombo() const { ensureUiBuilt(); return m_schedulerLockCombo; }
+  [[nodiscard]] QLabel* schedulerLockStatusLabel() const { ensureUiBuilt(); return m_schedulerLockStatusLabel; }
+  void setSchedulerLockingModeUi(const QString& mode, const QString& statusMessage = QString());
+  [[nodiscard]] QTableWidget* groupsTable() const { ensureUiBuilt(); return m_groupsTable; }
+  [[nodiscard]] QPushButton* toggleGroupButton() const { ensureUiBuilt(); return m_toggleGroupBtn; }
+  [[nodiscard]] QPushButton* removeGroupButton() const { ensureUiBuilt(); return m_removeGroupBtn; }
+  [[nodiscard]] QTableWidget* presetsTable() const { ensureUiBuilt(); return m_presetsTable; }
+  [[nodiscard]] QLineEdit* presetNameEdit() const { ensureUiBuilt(); return m_presetNameEdit; }
+  [[nodiscard]] QPushButton* savePresetButton() const { ensureUiBuilt(); return m_savePresetBtn; }
+  [[nodiscard]] QPushButton* applyPresetButton() const { ensureUiBuilt(); return m_applyPresetBtn; }
+  [[nodiscard]] QPushButton* removePresetButton() const { ensureUiBuilt(); return m_removePresetBtn; }
+  void setPresetDirectoryForTesting(const QString& dirPath);
   [[nodiscard]] QTableWidget* checkpointsTable() const { ensureUiBuilt(); return m_checkpointsTable; }
   [[nodiscard]] QTableWidget* hitHistoryTable() const { ensureUiBuilt(); return m_hitHistoryTable; }
   [[nodiscard]] QLineEdit* hitHistoryFilterEdit() const {
@@ -230,6 +241,7 @@ class ExecutionControlDock : public QDockWidget {
   void buildDetailCard(QVBoxLayout* parentLayout);
   void buildTimingMetricsTab();
   void buildSecondaryPages();
+  void buildGroupsAndPresetsPage(QVBoxLayout* v);
   void buildCaliperProfilerPage();
   void loadCaliperControlsFromConfig();
   void syncAndPersistCaliperControls(bool persist);
@@ -247,6 +259,9 @@ class ExecutionControlDock : public QDockWidget {
   void applySignalDispositions(const QVector<SignalDisposition>& dispositions);
   void flushFloatingSizePersistence();
   void refreshSecondaryPages();
+  void refreshGroupsAndPresetsPage();
+  [[nodiscard]] QString resolvePresetsDirectory() const;
+  void loadPresetsFromDisk();
   void syncActionCapabilities();
   void updateFooterLabels();
 
@@ -357,6 +372,7 @@ class ExecutionControlDock : public QDockWidget {
   /// @{
   QTableWidget* m_signalTable = nullptr;
   QComboBox* m_schedulerLockCombo = nullptr;
+  QLabel* m_schedulerLockStatusLabel = nullptr;
   QLabel* m_checkpointScopeLabel = nullptr;
   QLabel* m_checkpointSafetyBadge = nullptr;
   QLabel* m_checkpointSafetySummary = nullptr;
@@ -366,6 +382,16 @@ class ExecutionControlDock : public QDockWidget {
   QTableWidget* m_hitHistoryTable = nullptr;
   QTableWidget* m_snapshotsTable = nullptr;
   QLabel* m_groupsSummaryLabel = nullptr;
+  QTableWidget* m_groupsTable = nullptr;
+  QPushButton* m_toggleGroupBtn = nullptr;
+  QPushButton* m_removeGroupBtn = nullptr;
+  QTableWidget* m_presetsTable = nullptr;
+  QLineEdit* m_presetNameEdit = nullptr;
+  QPushButton* m_savePresetBtn = nullptr;
+  QPushButton* m_applyPresetBtn = nullptr;
+  QPushButton* m_removePresetBtn = nullptr;
+  QString m_customPresetDir;
+  QHash<QString, QString> m_presetsToml;
   /// @}
 
   /// @name Caliper Profiler Page & Footer

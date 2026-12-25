@@ -390,21 +390,76 @@ void MainWindow::rebuildSessionSnapshotsMenu() {
     }
 }
 
-void MainWindow::applyCliAutomationOptions(int ranks, qint64 attachPid, const QString& remoteEndpoint,
-                                           const QString& coreFilePath, const QString& sessionName) {
+QString MainWindow::lastCliAutomationError() const {
+    return m_state->debug.lastCliAutomationError;
+}
+
+bool MainWindow::applyCliAutomationOptions(int ranks, qint64 attachPid, const QString& remoteEndpoint,
+                                           const QString& coreFilePath, const QString& sessionName,
+                                           QString* outError) {
+    m_state->debug.lastCliAutomationError.clear();
+    auto fail = [&](const QString& msg) {
+        m_state->debug.lastCliAutomationError = msg;
+        if (outError) *outError = msg;
+        appendProgramOutput(-1, QStringLiteral("[CLI] %1").arg(msg), true);
+        flushProgramOutputBatch();
+        if (statusBar()) statusBar()->showMessage(msg, 5000);
+        return false;
+    };
+
     if (ranks >= 1 && m_state->chrome.rankCountSpin) {
         m_state->chrome.rankCountSpin->setValue((std::min)(ranks, m_state->chrome.rankCountSpin->maximum()));
     }
     if (!sessionName.isEmpty()) {
         (void)loadNamedSessionSnapshot(sessionName, true);
     }
-    if (attachPid > 0 && statusBar()) {
-        statusBar()->showMessage(QStringLiteral("CLI attach target PID %1 queued").arg(attachPid), 4000);
-    } else if (!remoteEndpoint.isEmpty() && statusBar()) {
-        statusBar()->showMessage(QStringLiteral("CLI remote target %1 queued").arg(remoteEndpoint), 4000);
-    } else if (!coreFilePath.isEmpty() && statusBar()) {
-        statusBar()->showMessage(QStringLiteral("CLI core dump loaded: %1").arg(QFileInfo(coreFilePath).fileName()), 4000);
+
+    if (attachPid != 0) {
+        if (attachPid < 0) {
+            return fail(QStringLiteral("Invalid --attach PID (%1): expected positive integer > 0.").arg(attachPid));
+        }
+        if (!attachToProcessWorkflow(attachPid)) {
+            return fail(QStringLiteral("Failed to attach to PID %1 (process missing, permission denied, or backend error).").arg(attachPid));
+        }
+        return true;
     }
+
+    const QString cleanRemote = remoteEndpoint.trimmed();
+    if (!cleanRemote.isEmpty()) {
+        const qsizetype colon = cleanRemote.lastIndexOf(QLatin1Char(':'));
+        const QString host = (colon > 0) ? cleanRemote.left(colon).trimmed() : QString();
+        bool portOk = false;
+        const int port = (colon > 0) ? cleanRemote.mid(colon + 1).trimmed().toInt(&portOk) : -1;
+        if (host.isEmpty() || !portOk || port < 1 || port > 65535 || cleanRemote.contains(QLatin1Char(' ')) ||
+            cleanRemote.contains(QLatin1Char('\n')) || cleanRemote.contains(QLatin1Char('\r'))) {
+            return fail(QStringLiteral("Invalid --remote endpoint '%1': expected <host:port> with port 1..65535.").arg(cleanRemote));
+        }
+        const QString configuredEng = gridlock::core::ConfigManager::instance().debuggerEngine().toLower();
+        if (configuredEng.contains(QLatin1String("lldb"))) {
+            return fail(QStringLiteral("CLI --remote target '%1' is unsupported on LLDB-DAP; switch debugger engine to GDB/MI3.").arg(cleanRemote));
+        }
+        RemoteTargetSpec spec;
+        spec.endpoint = cleanRemote;
+        spec.extendedRemote = true;
+        spec.localSymbolBinary = m_state->debug.loadedBinaryPath;
+        if (!attachToRemoteTargets({spec})) {
+            return fail(QStringLiteral("Failed to connect to remote target '%1'.").arg(cleanRemote));
+        }
+        return true;
+    }
+
+    const QString cleanCore = coreFilePath.trimmed();
+    if (!cleanCore.isEmpty()) {
+        QString err;
+        if (!loadCoreDumpWorkflow(cleanCore, m_state->debug.loadedBinaryPath, &err)) {
+            m_state->debug.lastCliAutomationError = err;
+            if (outError && outError->isEmpty()) *outError = err;
+            return false;
+        }
+        return true;
+    }
+
+    return true;
 }
 
 }  // namespace gridlock::ui

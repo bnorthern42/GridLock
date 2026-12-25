@@ -352,6 +352,62 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
   return true;
 }
 
+bool GdbRankCoordinator::loadCoreDump(const QString& coreFilePath,
+                                      const QString& executablePath,
+                                      QString* outError) {
+  const QString cleanCore = coreFilePath.trimmed();
+  const QFileInfo coreFi(cleanCore);
+  if (cleanCore.isEmpty() || cleanCore.contains(QLatin1Char('\n')) || cleanCore.contains(QLatin1Char('\r')) ||
+      cleanCore.contains(QChar('\0')) || !coreFi.exists() || !coreFi.isFile() || !coreFi.isReadable()) {
+    if (outError) *outError = QStringLiteral("Core dump file does not exist or is not readable: %1").arg(cleanCore);
+    return false;
+  }
+  terminateAllSessions();
+  m_miTranscript.setMpiLauncherMode(QStringLiteral("core-dump"));
+  const ResolvedGdbBinary resolved = resolveEffectiveGdbLaunch();
+  if (resolved.executablePath.isEmpty()) {
+    if (outError) *outError = resolved.errorReason;
+    return false;
+  }
+  QProcessEnvironment procEnv = QProcessEnvironment::systemEnvironment();
+  applyResolvedGdbEnv(&procEnv, resolved);
+  const QString cleanExe = executablePath.trimmed();
+  const bool hasExe = !cleanExe.isEmpty() && QFileInfo::exists(cleanExe) && QFileInfo(cleanExe).isFile() &&
+                      QFileInfo(cleanExe).isReadable();
+  m_currentBinaryPath = hasExe ? QFileInfo(cleanExe).absoluteFilePath() : QString();
+
+  auto rp = std::make_unique<RankProcess>();
+  rp->id = 0;
+  rp->process = std::make_unique<QProcess>();
+  rp->state.rankId = 0;
+  rp->state.currentState = RankExecutionState::Stopped;
+  rp->state.lastFiredTimestamp = QStringLiteral("core");
+  rp->process->setProcessEnvironment(procEnv);
+  connect(rp->process.get(), &QProcess::readyReadStandardOutput, this, [this]() { handleGdbOutput(0); });
+  QStringList args = buildGdbBaseArgs(core::ConfigManager::instance().loadUserGdbInit());
+  if (hasExe) args.append(m_currentBinaryPath);
+  rp->process->start(resolved.executablePath, args);
+  const bool started = rp->process->waitForStarted(2000);
+  m_processes.push_back(std::move(rp));
+  if (!started) {
+    terminateAllSessions();
+    if (outError) *outError = QStringLiteral("Failed to launch GDB ('%1') for core dump inspection.").arg(resolved.executablePath);
+    return false;
+  }
+  const uint64_t sessionGen = m_sessionGeneration;
+  attachRankProcessCrashHandlers(0, sessionGen);
+  writeCmd(0, "-gdb-set pagination off\n");
+  writeCmd(0, "-gdb-set confirm off\n");
+  writeCmd(0, QStringLiteral("-target-select core %1\n").arg(detail::escapeGdbMiString(coreFi.absoluteFilePath())));
+  writeCmd(0, QStringLiteral("202-stack-list-frames 0 63\n"));
+  writeCmd(0, QStringLiteral("203-thread-info\n"));
+  writeCmd(0, QStringLiteral("201-stack-list-variables --all-values\n"));
+  writeCmd(0, QStringLiteral("-data-list-register-values x\n"));
+  if (!isRankValidForGen(0, sessionGen)) return false;
+  emit rankStateChanged(0, m_processes[0]->state);
+  return true;
+}
+
 QString GdbRankCoordinator::resolveMpiLdLibraryPath(const QProcessEnvironment& env, const QString& mpiBinPath, const QStringList& systemOpenMpiLibCandidates) {
   const QString existingLd = env.value(QStringLiteral("LD_LIBRARY_PATH"));
   for (const char* varName : {"MPI_ROOT", "I_MPI_ROOT", "MPICH_DIR", "OPENMPI_DIR", "CRAY_MPICH_DIR"})
@@ -482,6 +538,9 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
                             it.value().print ? QStringLiteral("print") : QStringLiteral("noprint"),
                             it.value().pass ? QStringLiteral("pass") : QStringLiteral("nopass")));
     writeCmd(id, "-gdb-set max-value-size unlimited\n");
+    if (!m_schedulerLockingMode.isEmpty() && m_schedulerLockingMode != QLatin1String("off")) {
+      writeCmd(id, QStringLiteral("-gdb-set scheduler-locking %1\n").arg(m_schedulerLockingMode));
+    }
     for (const QString& envCmd : userEnvMiCmds) {
       writeCmd(id, envCmd);
     }

@@ -7,6 +7,7 @@
  */
 
 #include "core/execution_control/ActionPipeline.hpp"
+#include "core/execution_control/BackendCapabilities.hpp"
 #include "core/execution_control/CheckpointManager.hpp"
 #include "core/execution_control/EventPointRegistry.hpp"
 #include "core/execution_control/TimepointTracker.hpp"
@@ -15,13 +16,21 @@
 #include "ui/dialogs/debugger/CheckpointDialog.hpp"
 #include "ui/dialogs/debugger/EventPointEditorDialog.hpp"
 #include "ui/docks/ExecutionControlDock.hpp"
+#include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -41,7 +50,7 @@ class IntegrationSpyCoordinator final : public IBackendCoordinator {
   void stepOver(int) override {}
   void stepInto(int) override {}
   void stepInstruction(int) override {}
-  void continueExecution(int) override {}
+  void continueExecution(int rankId) override { continueCalls.append(rankId); }
   void pauseExecution(int) override {}
   void evaluateExpression(int, const QString&) override {}
   void terminateSession() override {}
@@ -51,11 +60,33 @@ class IntegrationSpyCoordinator final : public IBackendCoordinator {
     armedBreakpoints.append({file, line, rankFilter});
   }
   void clearBreakpoints() override { armedBreakpoints.clear(); }
-  QString activeEngineName() const override { return QStringLiteral("gdb"); }
+  QString activeEngineName() const override { return engineName; }
   qint64 pidForRank(int) const override { return fakePid; }
-  bool attachToProcess(qint64) override { return true; }
+  bool attachToProcess(qint64 pid) override {
+    attachedPids.append(pid);
+    return allowAttach;
+  }
   QString currentBinaryPath() const override { return {}; }
   int processCount() const override { return 4; }
+  void sendDebuggerCommand(int rankId, const QString& cmd) override {
+    debuggerCommands.append({rankId, cmd});
+  }
+  bool setSchedulerLockingMode(const QString& mode, QString* outError = nullptr) override {
+    if (!supportSchedulerLocking) {
+      if (outError) *outError = QStringLiteral("Scheduler locking is unsupported by this backend.");
+      return false;
+    }
+    schedulerLockModes.append(mode);
+    return true;
+  }
+  bool loadCoreDump(const QString& coreFilePath, const QString& executablePath = QString(),
+                    QString* outError = nullptr) override {
+    if (!supportCoreDump) {
+      return IBackendCoordinator::loadCoreDump(coreFilePath, executablePath, outError);
+    }
+    loadedCorePaths.append({coreFilePath, executablePath});
+    return true;
+  }
 
   void setSignalDisposition(const QString& signalName, SignalDispositionFlags flags) override {
     signalCalls.append(SignalDisposition::fromFlags(signalName, flags));
@@ -79,13 +110,22 @@ class IntegrationSpyCoordinator final : public IBackendCoordinator {
   }
 
   struct ArmedBp { QString file; int line; int rankFilter; };
+  QString engineName = QStringLiteral("gdb");
   qint64 fakePid = 0;  // 0 = detached (Not Evaluated)
+  bool allowAttach = true;
+  bool supportSchedulerLocking = true;
+  bool supportCoreDump = true;
   QHash<int, int> nextBackendIdByRank;
   QHash<int, QList<ProcessCheckpoint>> checkpointsByRank;
   QVector<ArmedBp> armedBreakpoints;
   QVector<SignalDisposition> signalCalls;
   QVector<QPair<int, QString>> createdCheckpoints;
   QVector<QPair<int, int>> deletedCheckpoints;
+  QVector<int> continueCalls;
+  QVector<QPair<int, QString>> debuggerCommands;
+  QVector<qint64> attachedPids;
+  QVector<QString> schedulerLockModes;
+  QVector<QPair<QString, QString>> loadedCorePaths;
 };
 
 }  // namespace
@@ -396,6 +436,306 @@ class TestExecutionControlIntegration : public QObject {
     QVERIFY(view.gutterEventMarkersForLine(14).isEmpty());
 
     reg.clear();
+  }
+
+  void testGroupsAndPresetsPageCrudAndPersistence() {
+    QTemporaryDir presetDir;
+    QVERIFY(presetDir.isValid());
+
+    EventPointRegistry reg;
+    gridlock::ui::ExecutionControlDock dock(&reg);
+    dock.setPresetDirectoryForTesting(presetDir.path());
+    dock.selectCategory(SidebarCategory::GroupsAndPresets);
+    dock.show();
+
+    // 1. Honest empty-state rows and accessible names on every new control.
+    QTableWidget* grpTable = dock.groupsTable();
+    QTableWidget* preTable = dock.presetsTable();
+    QVERIFY(grpTable != nullptr);
+    QVERIFY(preTable != nullptr);
+    QVERIFY(dock.presetNameEdit() != nullptr);
+    QVERIFY(dock.toggleGroupButton() != nullptr);
+    QVERIFY(dock.removeGroupButton() != nullptr);
+    QVERIFY(dock.savePresetButton() != nullptr);
+    QVERIFY(dock.applyPresetButton() != nullptr);
+    QVERIFY(dock.removePresetButton() != nullptr);
+    QVERIFY(!grpTable->accessibleName().isEmpty());
+    QVERIFY(!preTable->accessibleName().isEmpty());
+    QVERIFY(!dock.presetNameEdit()->accessibleName().isEmpty());
+    QVERIFY(!dock.toggleGroupButton()->accessibleName().isEmpty());
+    QVERIFY(!dock.removeGroupButton()->accessibleName().isEmpty());
+    QVERIFY(!dock.savePresetButton()->accessibleName().isEmpty());
+    QVERIFY(!dock.applyPresetButton()->accessibleName().isEmpty());
+    QVERIFY(!dock.removePresetButton()->accessibleName().isEmpty());
+
+    QCOMPARE(grpTable->rowCount(), 1);
+    QVERIFY(grpTable->item(0, 0)->text().contains(QStringLiteral("No event-point groups")));
+    QVERIFY(!dock.toggleGroupButton()->isEnabled());
+    QVERIFY(!dock.removeGroupButton()->isEnabled());
+    QCOMPARE(preTable->rowCount(), 1);
+    QVERIFY(preTable->item(0, 0)->text().contains(QStringLiteral("No saved presets")));
+    QVERIFY(!dock.applyPresetButton()->isEnabled());
+    QVERIFY(!dock.removePresetButton()->isEnabled());
+
+    // 2. Populate two named groups and verify Toggle Group flips enabled state.
+    EventPointSpec epA;
+    epA.type = EventPointType::SourceBreakpoint;
+    epA.file = QStringLiteral("solver.cpp");
+    epA.line = 10;
+    epA.groupName = QStringLiteral("io-guard");
+    epA.actions = {EventAction::suspend()};
+    const uint64_t idA = reg.addEventPoint(epA);
+
+    EventPointSpec epB = epA;
+    epB.line = 25;
+    epB.groupName = QStringLiteral("mpi-hotpath");
+    const uint64_t idB = reg.addEventPoint(epB);
+
+    EventPointSpec epC = epB;
+    epC.line = 40;
+    const uint64_t idC = reg.addEventPoint(epC);
+    QVERIFY(idA != 0 && idB != 0 && idC != 0);
+
+    QCOMPARE(grpTable->rowCount(), 2);
+    QCOMPARE(grpTable->item(0, 0)->text(), QStringLiteral("io-guard"));
+    QCOMPARE(grpTable->item(1, 0)->text(), QStringLiteral("mpi-hotpath"));
+    QVERIFY(dock.toggleGroupButton()->isEnabled());
+
+    grpTable->selectRow(0);
+    dock.toggleGroupButton()->click();
+    QVERIFY(!reg.eventPoint(idA)->enabled);
+    QCOMPARE(grpTable->item(0, 1)->text(), QStringLiteral("Disabled"));
+
+    dock.toggleGroupButton()->click();
+    QVERIFY(reg.eventPoint(idA)->enabled);
+    QCOMPARE(grpTable->item(0, 1)->text(), QStringLiteral("Enabled"));
+
+    // 3. Save preset to disk, remove group, then Apply preset to restore all event points.
+    dock.presetNameEdit()->setText(QStringLiteral("nightly_sweep"));
+    dock.savePresetButton()->click();
+    const QString presetFile = QDir(presetDir.path()).filePath(QStringLiteral("nightly_sweep.toml"));
+    QVERIFY2(QFileInfo::exists(presetFile), qPrintable(presetFile));
+    QCOMPARE(preTable->rowCount(), 1);
+    QCOMPARE(preTable->item(0, 0)->text(), QStringLiteral("nightly_sweep"));
+    QVERIFY(dock.applyPresetButton()->isEnabled());
+    QVERIFY(dock.removePresetButton()->isEnabled());
+
+    grpTable->selectRow(0);
+    dock.removeGroupButton()->click();
+    QCOMPARE(reg.size(), static_cast<size_t>(2u));
+    QVERIFY(!reg.contains(idA));
+
+    preTable->selectRow(0);
+    dock.applyPresetButton()->click();
+    QCOMPARE(reg.size(), static_cast<size_t>(3u));
+    QCOMPARE(grpTable->rowCount(), 2);
+
+    // 4. Remove preset cleans disk file and restores honest empty state.
+    preTable->selectRow(0);
+    dock.removePresetButton()->click();
+    QVERIFY(!QFileInfo::exists(presetFile));
+    QCOMPARE(preTable->rowCount(), 1);
+    QVERIFY(preTable->item(0, 0)->text().contains(QStringLiteral("No saved presets")));
+    QVERIFY(!dock.applyPresetButton()->isEnabled());
+  }
+
+  void testSchedulerLockingBackendCapabilityAndMainWindowDispatch() {
+    QVERIFY(BackendCapabilities::query(DebuggerBackendKind::GdbMi3).schedulerLocking);
+    QVERIFY(!BackendCapabilities::query(DebuggerBackendKind::LldbDap).schedulerLocking);
+
+    // 1. ExecutionControlDock gates scheduler-locking combo on backend capability.
+    EventPointRegistry reg;
+    gridlock::ui::ExecutionControlDock dock(&reg);
+    dock.selectCategory(SidebarCategory::ExecutionScope);
+    dock.show();
+
+    QComboBox* combo = dock.schedulerLockingCombo();
+    QVERIFY(combo != nullptr);
+    QVERIFY(!combo->accessibleName().isEmpty());
+    QCOMPARE(combo->count(), 4);
+
+    QString emittedMode;
+    connect(&dock, &gridlock::ui::ExecutionControlDock::schedulerLockingModeChanged,
+            &dock, [&emittedMode](const QString& m) { emittedMode = m; });
+    combo->setCurrentIndex(combo->findData(QStringLiteral("replay")));
+    QCOMPARE(emittedMode, QStringLiteral("replay"));
+
+    dock.setBackendAndRankSummary(DebuggerBackendKind::LldbDap, 1);
+    QVERIFY(!combo->isEnabled());
+    QVERIFY(dock.schedulerLockStatusLabel() != nullptr);
+    QVERIFY(dock.schedulerLockStatusLabel()->text().contains(QStringLiteral("LLDB-DAP")));
+
+    // 2. MainWindow dispatches scheduler-locking changes to coordinator and reports unsupported backends.
+    QTemporaryDir isoCfg;
+    QVERIFY(isoCfg.isValid());
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString prevCfgDir = cfg.hasConfigDirectoryOverride() ? cfg.configDirectory() : QString();
+    cfg.setConfigDirectoryOverride(isoCfg.path());
+    const auto restoreCfg = qScopeGuard([&]() { cfg.setConfigDirectoryOverride(prevCfgDir); });
+
+    IntegrationSpyCoordinator spy;
+    gridlock::ui::MainWindow mw;
+    mw.setCoordinator(&spy);
+
+    QString err;
+    QVERIFY(mw.applySchedulerLockingMode(QStringLiteral("step"), &err));
+    QCOMPARE(spy.schedulerLockModes.size(), 1);
+    QCOMPARE(spy.schedulerLockModes.back(), QStringLiteral("step"));
+
+    spy.supportSchedulerLocking = false;
+    err.clear();
+    QVERIFY(!mw.applySchedulerLockingMode(QStringLiteral("on"), &err));
+    QVERIFY(err.contains(QStringLiteral("unsupported"), Qt::CaseInsensitive));
+    QCOMPARE(spy.schedulerLockModes.size(), 1);
+  }
+
+  void testLiveGuiActionPipelineHitCapabilityAndLoopGuard() {
+    QTemporaryDir isoCfg;
+    QTemporaryDir wsDir;
+    QVERIFY(isoCfg.isValid() && wsDir.isValid());
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString prevCfgDir = cfg.hasConfigDirectoryOverride() ? cfg.configDirectory() : QString();
+    const QString prevWs = cfg.workspacePath();
+    cfg.setConfigDirectoryOverride(isoCfg.path());
+    cfg.setWorkspace(wsDir.path());
+
+    auto& reg = EventPointRegistry::instance();
+    auto& hist = HitHistoryStore::instance();
+    reg.clear();
+    hist.clear();
+
+    const auto cleanup = qScopeGuard([&]() {
+      reg.clear();
+      hist.clear();
+      cfg.setWorkspace(prevWs);
+      cfg.setConfigDirectoryOverride(prevCfgDir);
+    });
+
+    IntegrationSpyCoordinator spy;
+    spy.fakePid = 0;  // Detached PID: CreateCheckpoint capability is unavailable.
+    CheckpointManager::instance().setCoordinator(&spy);
+
+    gridlock::ui::MainWindow mw;
+    mw.setCoordinator(&spy);
+
+    EventPointSpec spec;
+    spec.type = EventPointType::SourceBreakpoint;
+    spec.file = wsDir.filePath(QStringLiteral("solver.cpp"));
+    spec.line = 42;
+    spec.target = QStringLiteral("solver.cpp:42");
+    spec.actions = {
+        EventAction::logMessage(QStringLiteral("live hit r={rank}")),
+        EventAction::createCheckpoint(QStringLiteral("auto-snap")),
+        EventAction::runDebuggerCommands({QStringLiteral("info registers")}),
+    };
+    const uint64_t epId = reg.addEventPoint(spec);
+    QVERIFY(epId != 0);
+
+    // 1. Live stop on untrusted workspace with detached PID:
+    //    - ActionPipeline fires and logs to HitHistoryStore.
+    //    - CreateCheckpoint is skipped (no attached rank PID).
+    //    - RunDebuggerCommands is skipped (workspace untrusted).
+    //    - Non-stopping event point schedules async continueExecution(rankId + 1).
+    emit spy.rankStopped(0, 1, QStringLiteral("breakpoint-hit"), spec.file, 42, QStringLiteral("step"), 0);
+    QApplication::processEvents();
+    QVERIFY(!hist.records().isEmpty());
+    QCOMPARE(hist.records().back().eventPointId, epId);
+    QVERIFY(spy.createdCheckpoints.isEmpty());
+    QVERIFY(spy.debuggerCommands.isEmpty());
+    QCOMPARE(spy.continueCalls.size(), 1);
+    QCOMPARE(spy.continueCalls.back(), 1);
+
+    // 2. Trust workspace and attach PID: CreateCheckpoint and RunDebuggerCommands execute cleanly.
+    cfg.trustWorkspace(wsDir.path());
+    spy.fakePid = 4242;
+    emit spy.rankStopped(0, 1, QStringLiteral("breakpoint-hit"), spec.file, 42, QStringLiteral("step"), 0);
+    QApplication::processEvents();
+    QCOMPARE(spy.createdCheckpoints.size(), 1);
+    QCOMPARE(spy.debuggerCommands.size(), 1);
+    QCOMPARE(spy.debuggerCommands.back().second, QStringLiteral("info registers"));
+    QCOMPARE(spy.continueCalls.size(), 2);
+
+    // 3. Auto-continue infinite loop guard halts after >32 rapid hits/sec on the same rank.
+    bool guardTripped = false;
+    for (int i = 0; i < 40; ++i) {
+      if (!mw.handleLiveEventPointStop(0, 1, QStringLiteral("breakpoint-hit"), spec.file, 42,
+                                       QStringLiteral("step"))) {
+        guardTripped = true;
+        break;
+      }
+    }
+    QVERIFY2(guardTripped, "Auto-continue guard must halt rapid non-stopping event-point loops");
+    QApplication::processEvents();
+  }
+
+  void testCliAutomationAttachRemoteCoreValidationAndDispatch() {
+    QTemporaryDir isoCfg;
+    QTemporaryDir coreDir;
+    QVERIFY(isoCfg.isValid() && coreDir.isValid());
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString prevCfgDir = cfg.hasConfigDirectoryOverride() ? cfg.configDirectory() : QString();
+    const QString prevEngine = cfg.debuggerEngine();
+    cfg.setConfigDirectoryOverride(isoCfg.path());
+    cfg.setDebuggerEngine(QStringLiteral("gdb"));
+
+    const auto cleanup = qScopeGuard([&]() {
+      cfg.setDebuggerEngine(prevEngine);
+      cfg.setConfigDirectoryOverride(prevCfgDir);
+    });
+
+    IntegrationSpyCoordinator spy;
+    gridlock::ui::MainWindow mw;
+    mw.setCoordinator(&spy);
+
+    // 1. --attach rejects invalid PID and dispatches valid PID to coordinator.
+    QString err;
+    QVERIFY(!mw.applyCliAutomationOptions(0, -5, {}, {}, {}, &err));
+    QVERIFY(err.contains(QStringLiteral("Invalid --attach PID")));
+    QVERIFY(spy.attachedPids.isEmpty());
+
+    err.clear();
+    QVERIFY2(mw.applyCliAutomationOptions(0, 12345, {}, {}, {}, &err), qPrintable(err));
+    QCOMPARE(spy.attachedPids, QVector<qint64>{12345});
+
+    // 2. --remote validates <host:port> and explicitly rejects LLDB-DAP.
+    err.clear();
+    QVERIFY(!mw.applyCliAutomationOptions(0, 0, QStringLiteral("bad-endpoint"), {}, {}, &err));
+    QVERIFY(err.contains(QStringLiteral("Invalid --remote endpoint")));
+
+    err.clear();
+    QVERIFY(!mw.applyCliAutomationOptions(0, 0, QStringLiteral("localhost:99999"), {}, {}, &err));
+    QVERIFY(err.contains(QStringLiteral("Invalid --remote endpoint")));
+
+    cfg.setDebuggerEngine(QStringLiteral("lldb-dap"));
+    err.clear();
+    QVERIFY(!mw.applyCliAutomationOptions(0, 0, QStringLiteral("127.0.0.1:2345"), {}, {}, &err));
+    QVERIFY(err.contains(QStringLiteral("LLDB-DAP")));
+    cfg.setDebuggerEngine(QStringLiteral("gdb"));
+
+    // 3. --core rejects nonexistent path, dispatches readable core file, and surfaces unsupported backend error.
+    err.clear();
+    QVERIFY(!mw.applyCliAutomationOptions(0, 0, {}, coreDir.filePath(QStringLiteral("nope.core")), {}, &err));
+    QVERIFY(err.contains(QStringLiteral("does not exist")));
+    QVERIFY(mw.lastCliAutomationError().contains(QStringLiteral("does not exist")));
+
+    const QString fakeCore = coreDir.filePath(QStringLiteral("rank0.core"));
+    {
+      QFile f(fakeCore);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      f.write("\x7f""ELF\x02\x01\x01\x00", 8);
+    }
+
+    err.clear();
+    QVERIFY2(mw.applyCliAutomationOptions(0, 0, {}, fakeCore, {}, &err), qPrintable(err));
+    QCOMPARE(spy.loadedCorePaths.size(), 1);
+    QCOMPARE(spy.loadedCorePaths.back().first, QFileInfo(fakeCore).canonicalFilePath());
+
+    spy.supportCoreDump = false;
+    err.clear();
+    QVERIFY(!mw.applyCliAutomationOptions(0, 0, {}, fakeCore, {}, &err));
+    QVERIFY2(err.contains(QStringLiteral("unsupported"), Qt::CaseInsensitive), qPrintable(err));
   }
 };
 

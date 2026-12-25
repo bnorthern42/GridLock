@@ -448,8 +448,16 @@ int main(int argc, char* argv[]) {
   }
   if (parser.ranks() > 0 || parser.attachPid() > 0 || !parser.remoteEndpoint().isEmpty() ||
       !parser.coreFilePath().isEmpty() || !parser.sessionName().isEmpty()) {
-    window.applyCliAutomationOptions(parser.ranks(), parser.attachPid(), parser.remoteEndpoint(),
-                                     parser.coreFilePath(), parser.sessionName());
+    QString cliAutoErr;
+    if (!window.applyCliAutomationOptions(parser.ranks(), parser.attachPid(), parser.remoteEndpoint(),
+                                          parser.coreFilePath(), parser.sessionName(), &cliAutoErr)) {
+      std::fprintf(stderr, "Error: %s\n", cliAutoErr.toUtf8().constData());
+      if (parser.isHeadless() && parser.snapshotFilePath().isEmpty()) {
+        if (splash) { splash->finish(&window); splash->deleteLater(); splash = nullptr; }
+        window.close();
+        return 1;
+      }
+    }
   }
 
   // If --ui-showcase was passed with --snapshot <file>, capture UiShowcaseDialog directly and exit.

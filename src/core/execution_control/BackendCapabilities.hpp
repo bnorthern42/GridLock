@@ -64,6 +64,8 @@ struct BackendCapabilityFlags {
   bool luaActionExecution = true;
   /// @brief Per-signal stop/pass/print disposition matrix supported (`GDB/MI3`).
   bool signalDispositionMatrix = true;
+  /// @brief Thread scheduler-locking (`set scheduler-locking <off|on|step|replay>`) supported (`GDB/MI3`).
+  bool schedulerLocking = true;
 };
 
 /// @brief Validation outcome returned before installing an event point or running an action.

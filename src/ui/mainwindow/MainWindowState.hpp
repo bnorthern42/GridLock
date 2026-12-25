@@ -264,6 +264,11 @@ struct DebugSessionState {
     QList<QMetaObject::Connection> pluginCoordConns;
     bool pluginSessionActive = false;
     bool inSeek = false;
+    bool processingActionPipelineHit = false;
+    QHash<int, int> autoContinueCountInWindow;
+    QHash<int, qint64> autoContinueWindowStartMs;
+    QString activeSchedulerLockingMode = QStringLiteral("off");
+    QString lastCliAutomationError;
     QHash<uint64_t, QByteArray> savedInstBytes;
     QSet<int> patchedRanks;
 };

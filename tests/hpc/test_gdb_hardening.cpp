@@ -10,6 +10,7 @@
 
 #include <QRegularExpression>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 
 #include "../../src/core/hpc/gdb/GdbMiParser.hpp"
 
@@ -557,4 +558,43 @@ void TestGdbCoordinator::testProcessAttachComparatorCatchpointIdsAndStepBroadcas
                            QStringLiteral("-gdb-set environment FOO=bar baz\n"),
                            QStringLiteral("-gdb-set environment HPC_ONLY=hello hpc\n"),
                        }));
+
+  // 5. Scheduler locking mode validation, persistence, and broadcast to all ranks.
+  QString lockErr;
+  QVERIFY(!coord.setSchedulerLockingMode(QStringLiteral("bogus"), &lockErr));
+  QVERIFY(lockErr.contains(QStringLiteral("Invalid scheduler-locking mode")));
+
+  for (const QString& mode : {QStringLiteral("step"), QStringLiteral("replay"),
+                              QStringLiteral("on"), QStringLiteral("off")}) {
+    sent.clear();
+    lockErr.clear();
+    QVERIFY2(coord.setSchedulerLockingMode(mode, &lockErr), qPrintable(lockErr));
+    QCOMPARE(coord.schedulerLockingMode(), mode);
+    int r0 = 0;
+    int r1 = 0;
+    const QString expectedCmd = QStringLiteral("-gdb-set scheduler-locking %1").arg(mode);
+    for (const auto& [r, cmd] : sent) {
+      if (cmd == expectedCmd) {
+        if (r == 0) ++r0;
+        if (r == 1) ++r1;
+      }
+    }
+    QCOMPARE(r0, 1);
+    QCOMPARE(r1, 1);
+  }
+
+  // 6. Core dump loading rejects empty, missing, and directory paths with explicit diagnostics.
+  QString coreErr;
+  QVERIFY(!coord.loadCoreDump(QString(), QString(), &coreErr));
+  QVERIFY(coreErr.contains(QStringLiteral("does not exist or is not readable")));
+
+  QTemporaryDir coreTmp;
+  QVERIFY(coreTmp.isValid());
+  coreErr.clear();
+  QVERIFY(!coord.loadCoreDump(coreTmp.filePath(QStringLiteral("missing.core")), QString(), &coreErr));
+  QVERIFY(coreErr.contains(QStringLiteral("does not exist or is not readable")));
+
+  coreErr.clear();
+  QVERIFY(!coord.loadCoreDump(coreTmp.path(), QString(), &coreErr));
+  QVERIFY(coreErr.contains(QStringLiteral("does not exist or is not readable")));
 }
