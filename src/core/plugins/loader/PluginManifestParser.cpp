@@ -492,48 +492,116 @@ bool PluginManifest::upsertManifestEntry(const QString& filePath,
   return writeTextAtomically(filePath, serializeTomlTable(header, root), errorOut);
 }
 
-bool PluginManifest::loadLockFile(const QString& lockFilePath,
-                                  QVector<PluginLockEntry>* outEntries,
-                                  QString* errorOut) {
-  if (outEntries == nullptr) return false;
-  outEntries->clear();
-  if (lockFilePath.trimmed().isEmpty() || !QFileInfo::exists(lockFilePath)) return true;
+bool PluginManifest::isValidSha256Hex(const QString& hex) {
+  const QString trimmed = hex.trimmed();
+  if (trimmed.size() != 64) return false;
+  for (const QChar ch : trimmed) {
+    const char16_t u = ch.unicode();
+    const bool isDigit = (u >= u'0' && u <= u'9');
+    const bool isLower = (u >= u'a' && u <= u'f');
+    const bool isUpper = (u >= u'A' && u <= u'F');
+    if (!isDigit && !isLower && !isUpper) return false;
+  }
+  return true;
+}
+
+bool PluginManifest::constantTimeHexEquals(const QString& lhs, const QString& rhs) {
+  const QString normL = lhs.trimmed().toLower();
+  const QString normR = rhs.trimmed().toLower();
+  if (!isValidSha256Hex(normL) || !isValidSha256Hex(normR)) return false;
+  const QByteArray bytesL = normL.toLatin1();
+  const QByteArray bytesR = normR.toLatin1();
+  if (bytesL.size() != 64 || bytesR.size() != 64) return false;
+  volatile unsigned char diff = 0u;
+  for (int i = 0; i < 64; ++i) {
+    diff = static_cast<unsigned char>(
+        diff | static_cast<unsigned char>(static_cast<unsigned char>(bytesL.at(i)) ^
+                                          static_cast<unsigned char>(bytesR.at(i))));
+  }
+  return diff == 0u;
+}
+
+PluginLockFileInspection PluginManifest::inspectLockFile(const QString& lockFilePath) {
+  PluginLockFileInspection res;
+  if (lockFilePath.trimmed().isEmpty() || !QFileInfo::exists(lockFilePath)) return res;
+  res.exists = true;
+
+  const QFileInfo fi(lockFilePath);
+  if (!fi.isFile()) {
+    res.validToml = false;
+    res.errorMessage = QStringLiteral("Lockfile path is not a regular file: %1").arg(lockFilePath);
+    return res;
+  }
 
   QFile file(lockFilePath);
   if (!file.open(QIODevice::ReadOnly)) {
-    if (errorOut) *errorOut = QStringLiteral("Failed to read lockfile: %1").arg(lockFilePath);
-    return false;
+    res.validToml = false;
+    res.errorMessage = QStringLiteral("Failed to read lockfile: %1").arg(lockFilePath);
+    return res;
   }
 
   toml::table tbl;
   try {
     const QByteArray utf8 = file.readAll();
-    if (utf8.trimmed().isEmpty()) return true;
+    if (utf8.trimmed().isEmpty()) return res;
     tbl = toml::parse(std::string_view(utf8.constData(), static_cast<size_t>(utf8.size())));
   } catch (const toml::parse_error& err) {
-    if (errorOut) {
-      *errorOut = QStringLiteral("Invalid TOML in plugins-lock.toml: %1")
-                      .arg(QString::fromUtf8(err.description().data(), static_cast<qsizetype>(err.description().size())));
-    }
-    return false;
+    res.validToml = false;
+    res.errorMessage = QStringLiteral("Invalid TOML in plugins-lock.toml: %1")
+                           .arg(QString::fromUtf8(err.description().data(), static_cast<qsizetype>(err.description().size())));
+    return res;
   }
 
   const toml::node* pluginsNode = tbl.get("plugins");
-  if (pluginsNode == nullptr) return true;
+  if (pluginsNode == nullptr) return res;
   const toml::array* arr = pluginsNode->as_array();
-  if (arr == nullptr) return true;
+  if (arr == nullptr) {
+    res.validToml = false;
+    res.errorMessage = QStringLiteral("Invalid plugins-lock.toml: 'plugins' must be an array of tables.");
+    return res;
+  }
 
   for (const toml::node& elem : *arr) {
     const toml::table* item = elem.as_table();
-    if (item == nullptr) continue;
+    if (item == nullptr) {
+      res.hasMalformedEntry = true;
+      continue;
+    }
     PluginLockEntry lock;
     lock.repo = QString::fromStdString((*item)["repo"].value_or(std::string{})).trimmed();
-    lock.scope = QString::fromStdString((*item)["scope"].value_or(std::string{"global"})).trimmed().toLower();
+    const QString rawScope = QString::fromStdString((*item)["scope"].value_or(std::string{})).trimmed().toLower();
+    lock.scope = rawScope.isEmpty() ? QStringLiteral("global") : rawScope;
+    if (lock.scope != QLatin1String("global") && lock.scope != QLatin1String("workspace")) {
+      res.hasMalformedEntry = true;
+    }
     lock.ref = QString::fromStdString((*item)["ref"].value_or(std::string{})).trimmed();
     lock.commitSha = QString::fromStdString((*item)["commit_sha"].value_or(std::string{})).trimmed().toLower();
     lock.binaryName = QString::fromStdString((*item)["binary_name"].value_or(std::string{})).trimmed();
     lock.binarySha256 = QString::fromStdString((*item)["binary_sha256"].value_or(std::string{})).trimmed().toLower();
-    if (!lock.repo.isEmpty() && !lock.binaryName.isEmpty() && !lock.binarySha256.isEmpty()) {
+    if (lock.binaryName.isEmpty() || lock.binaryName.contains(QLatin1Char('\\')) ||
+        lock.binaryName.contains(QStringLiteral("..")) || QDir::isAbsolutePath(lock.binaryName)) {
+      res.hasMalformedEntry = true;
+    }
+    res.entries.append(lock);
+  }
+  return res;
+}
+
+bool PluginManifest::loadLockFile(const QString& lockFilePath,
+                                  QVector<PluginLockEntry>* outEntries,
+                                  QString* errorOut) {
+  if (outEntries == nullptr) return false;
+  outEntries->clear();
+  const PluginLockFileInspection insp = inspectLockFile(lockFilePath);
+  if (!insp.validToml) {
+    if (errorOut) *errorOut = insp.errorMessage;
+    return false;
+  }
+  for (const PluginLockEntry& lock : insp.entries) {
+    const bool safeName = !lock.binaryName.isEmpty() && !lock.binaryName.contains(QLatin1Char('\\')) &&
+                          !lock.binaryName.contains(QStringLiteral("..")) && !QDir::isAbsolutePath(lock.binaryName);
+    const bool validScope = (lock.scope == QLatin1String("global") || lock.scope == QLatin1String("workspace"));
+    if (!lock.repo.isEmpty() && safeName && validScope && isValidSha256Hex(lock.binarySha256)) {
       outEntries->append(lock);
     }
   }
@@ -544,8 +612,10 @@ bool PluginManifest::upsertLockEntry(const QString& lockFilePath,
                                      const PluginLockEntry& entry,
                                      QString* errorOut) {
   if (entry.repo.trimmed().isEmpty() || entry.binaryName.trimmed().isEmpty() ||
-      entry.binarySha256.trimmed().isEmpty()) {
-    if (errorOut) *errorOut = QStringLiteral("Incomplete lockfile entry (repo, binary_name, and binary_sha256 required).");
+      !isValidSha256Hex(entry.binarySha256)) {
+    if (errorOut) {
+      *errorOut = QStringLiteral("Incomplete or invalid lockfile entry (repo, binary_name, and 64-hex binary_sha256 required).");
+    }
     return false;
   }
 
@@ -652,7 +722,7 @@ bool PluginManifest::isManifestEntryUpToDate(const PluginManifestEntry& entry, P
     }
   }
   if (matched == nullptr || matched->commitSha.isEmpty() || matched->binaryName.isEmpty() ||
-      matched->binarySha256.isEmpty() || matched->binaryName.contains(QLatin1Char('\\')) ||
+      !isValidSha256Hex(matched->binarySha256) || matched->binaryName.contains(QLatin1Char('\\')) ||
       matched->binaryName == QLatin1String("..") || QDir::isAbsolutePath(matched->binaryName)) {
     return false;
   }
@@ -672,7 +742,7 @@ bool PluginManifest::isManifestEntryUpToDate(const PluginManifestEntry& entry, P
   const QString canonBin = !binFi.canonicalFilePath().isEmpty() ? binFi.canonicalFilePath() : binFi.absoluteFilePath();
   if (!canonInstallDir.isEmpty() && !canonBin.startsWith(canonInstallDir + QLatin1Char('/'))) return false;
   const QString actualSha = computeFileSha256Hex(canonBin);
-  if (actualSha.isEmpty() || actualSha != matched->binarySha256) return false;
+  if (!constantTimeHexEquals(actualSha, matched->binarySha256)) return false;
 
   if (isHexCommitRef(entry.ref)) {
     if (!matched->commitSha.startsWith(entry.ref.toLower())) return false;

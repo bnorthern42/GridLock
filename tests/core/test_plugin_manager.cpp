@@ -572,6 +572,240 @@ class TestPluginManager : public QObject {
       QVERIFY(!PluginInstaller::validateGitRef(QStringLiteral("bad ref with spaces"), &err));
     }
   }
+
+  void testUserGlobalLockfileSha256EnforcementAndProvenance() {
+    using namespace gridlock::core::plugins;
+
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QTemporaryDir srcDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid() && srcDir.isValid());
+
+    const bool hadCfgEnv = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevCfgEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    const QString prevWs = gridlock::core::ConfigManager::instance().workspacePath();
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::instance().loadConfig();
+    gridlock::core::ConfigManager::instance().setWorkspace(wsDir.path());
+    gridlock::core::ConfigManager::instance().setDisabledPluginIds({});
+    gridlock::core::ConfigManager::instance().setWorkspaceDisabledPluginIds({});
+
+    auto restoreEnv = qScopeGuard([&]() {
+      qunsetenv("GRIDLOCK_TEST_CTOR_MARKER_FILE");
+      qunsetenv("GRIDLOCK_TEST_INIT_MARKER_FILE");
+      if (hadCfgEnv) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfgEnv);
+      else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      gridlock::core::ConfigManager::instance().loadConfig();
+      gridlock::core::ConfigManager::instance().setWorkspace(prevWs);
+    });
+
+    const QString userPlugins = cfgDir.filePath(QStringLiteral("plugins"));
+    QVERIFY(QDir().mkpath(userPlugins));
+
+    const QString builtCanarySo = srcDir.filePath(QStringLiteral("libuser_locked.so"));
+    QVERIFY(compileInlineC99Plugin(builtCanarySo, QByteArrayLiteral(
+        "#include <stdio.h>\n"
+        "#include <stdlib.h>\n"
+        "#include \"gridlock/plugin_api.h\"\n"
+        "static void write_marker(const char* env_key) {\n"
+        "  const char* p = getenv(env_key);\n"
+        "  if (p && p[0]) { FILE* f = fopen(p, \"wb\"); if (f) { fputs(\"ran\", f); fclose(f); } }\n"
+        "}\n"
+        "__attribute__((constructor)) static void canary_ctor(void) {\n"
+        "  write_marker(\"GRIDLOCK_TEST_CTOR_MARKER_FILE\");\n"
+        "}\n"
+        "GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(\n"
+        "    const gridlock_host_api_t* h, gridlock_plugin_descriptor_t* d) {\n"
+        "  (void)h;\n"
+        "  write_marker(\"GRIDLOCK_TEST_INIT_MARKER_FILE\");\n"
+        "  d->api_version = GRIDLOCK_PLUGIN_API_VERSION;\n"
+        "  d->struct_size = sizeof(gridlock_plugin_descriptor_t);\n"
+        "  d->plugin_id_utf8 = \"org.gridlock.test.user_locked\";\n"
+        "  d->plugin_name_utf8 = \"User Locked Canary\";\n"
+        "  d->plugin_version_utf8 = \"2.1.0\";\n"
+        "  d->description_utf8 = \"Canary plugin for UserGlobal SHA-256 lock enforcement\";\n"
+        "  return GRIDLOCK_OK;\n"
+        "}\n")));
+
+    const QString installedSo = QDir(userPlugins).filePath(QStringLiteral("libuser_locked.so"));
+    QVERIFY(QFile::copy(builtCanarySo, installedSo));
+    const QString goodSha = PluginManifest::computeFileSha256Hex(installedSo);
+    QCOMPARE(goodSha.size(), 64);
+
+    const QString ctorMarker = wsDir.filePath(QStringLiteral("user_ctor_canary.txt"));
+    const QString initMarker = wsDir.filePath(QStringLiteral("user_init_canary.txt"));
+    qputenv("GRIDLOCK_TEST_CTOR_MARKER_FILE", ctorMarker.toUtf8());
+    qputenv("GRIDLOCK_TEST_INIT_MARKER_FILE", initMarker.toUtf8());
+    auto clearMarkers = [&]() {
+      QFile::remove(ctorMarker);
+      QFile::remove(initMarker);
+    };
+    auto writeTextFile = [](const QString& path, const QByteArray& content) -> bool {
+      QFile f(path);
+      return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(content) == content.size();
+    };
+
+    const QString lockPath = PluginManifest::userLockFilePath();
+    const QString manifestPath = PluginManifest::userManifestPath();
+    const QString lockedRepo = QStringLiteral("https://github.com/example/user_locked.git");
+    const QString lockedCommit = QStringLiteral("0123456789abcdef0123456789abcdef01234567");
+    const QString lockedRef = QStringLiteral("v1.0.0");
+
+    auto writeLockEntry = [&](const QString& shaText) -> bool {
+      const QString body = QStringLiteral(
+          "[[plugins]]\n"
+          "repo = \"%1\"\n"
+          "scope = \"global\"\n"
+          "ref = \"%2\"\n"
+          "commit_sha = \"%3\"\n"
+          "binary_name = \"libuser_locked.so\"\n"
+          "binary_sha256 = \"%4\"\n")
+                               .arg(lockedRepo, lockedRef, lockedCommit, shaText);
+      return writeTextFile(lockPath, body.toUtf8());
+    };
+
+    gridlock::GdbRankCoordinator coord;
+    PluginManager mgr(&coord);
+
+    // 1. Valid UserGlobal binary with matching binary_sha256 (case-insensitive hex) loads and gets verified provenance.
+    QVERIFY(writeLockEntry(goodSha.toUpper()));
+    clearMarkers();
+    QCOMPARE(mgr.discoverAndLoad(), 1);
+    QVERIFY(QFileInfo::exists(ctorMarker));
+    QVERIFY(QFileInfo::exists(initMarker));
+    QCOMPARE(mgr.plugins().size(), 1);
+    QVERIFY(mgr.plugins().first().trusted);
+    QVERIFY(mgr.plugins().first().enabled);
+    QVERIFY(mgr.plugins().first().errorMessage.isEmpty());
+    QCOMPARE(mgr.plugins().first().gitCommitSha, lockedCommit);
+    QCOMPARE(mgr.plugins().first().gitCommitShort, lockedCommit.left(7));
+    QCOMPARE(mgr.plugins().first().gitRepo, lockedRepo);
+    QCOMPARE(mgr.plugins().first().gitRef, lockedRef);
+    mgr.unloadAll();
+
+    // 2. Tampered UserGlobal binary (same binaryName & path, 1 appended byte -> valid ELF, different SHA-256):
+    //    MUST be refused BEFORE dlopen() (neither constructor nor gridlock_plugin_init runs),
+    //    and MUST NOT inherit verified provenance from the locked entry.
+    {
+      QFile tf(installedSo);
+      QVERIFY(tf.open(QIODevice::Append));
+      QCOMPARE(tf.write("\0", 1), qint64{1});
+    }
+    const QString tamperedSha = PluginManifest::computeFileSha256Hex(installedSo);
+    QVERIFY(!tamperedSha.isEmpty() && tamperedSha != goodSha);
+
+    clearMarkers();
+    QCOMPARE(mgr.discoverAndLoad(), 0);
+    QVERIFY2(!QFileInfo::exists(ctorMarker),
+             "Tampered UserGlobal binary must NEVER run ELF .init_array constructor (dlopen)");
+    QVERIFY2(!QFileInfo::exists(initMarker),
+             "Tampered UserGlobal binary must NEVER execute gridlock_plugin_init");
+    QCOMPARE(mgr.plugins().size(), 1);
+    const LoadedPluginInfo tamperedInfo = mgr.plugins().first();
+    QVERIFY(!tamperedInfo.enabled);
+    QVERIFY(!tamperedInfo.trusted);
+    QVERIFY2(tamperedInfo.errorMessage.contains(goodSha.left(12), Qt::CaseInsensitive),
+             qPrintable(QStringLiteral("Expected error to include locked SHA prefix; got: ") + tamperedInfo.errorMessage));
+    QVERIFY2(tamperedInfo.errorMessage.contains(tamperedSha.left(12), Qt::CaseInsensitive),
+             qPrintable(QStringLiteral("Expected error to include actual SHA prefix; got: ") + tamperedInfo.errorMessage));
+    QVERIFY2(tamperedInfo.errorMessage.contains(QStringLiteral("plugins-lock.toml")),
+             qPrintable(QStringLiteral("Expected error to name lockfile; got: ") + tamperedInfo.errorMessage));
+    QVERIFY2(tamperedInfo.gitCommitSha.isEmpty() && tamperedInfo.gitRepo.isEmpty() && tamperedInfo.gitRef.isEmpty(),
+             "Tampered binary sharing binaryName must NOT inherit locked provenance");
+
+    // Direct loadPluginFromPath() on the same tampered UserGlobal path must also refuse prior to dlopen().
+    clearMarkers();
+    QVERIFY(!mgr.loadPluginFromPath(installedSo));
+    QVERIFY(!QFileInfo::exists(ctorMarker));
+    QVERIFY(!QFileInfo::exists(initMarker));
+
+    // Spoofed external binary sharing the same binaryName ("libuser_locked.so") with different SHA-256:
+    // resolveInfoProvenance() must NOT attach locked provenance via binaryName fallback.
+    const QString externalSpoofDir = srcDir.filePath(QStringLiteral("spoof_ext"));
+    QVERIFY(QDir().mkpath(externalSpoofDir));
+    const QString externalSpoofSo = QDir(externalSpoofDir).filePath(QStringLiteral("libuser_locked.so"));
+    QVERIFY(QFile::copy(installedSo, externalSpoofSo));
+    mgr.unloadAll();
+    clearMarkers();
+    QVERIFY(mgr.loadPluginFromPath(externalSpoofSo));
+    QCOMPARE(mgr.plugins().size(), 1);
+    QVERIFY2(mgr.plugins().first().gitCommitSha.isEmpty(),
+             "Spoofed binary sharing binaryName must NOT receive locked gitCommitSha");
+    QVERIFY2(mgr.plugins().first().gitRepo.isEmpty(),
+             "Spoofed binary sharing binaryName must NOT receive locked gitRepo");
+    QVERIFY2(mgr.plugins().first().gitRef.isEmpty(),
+             "Spoofed binary sharing binaryName must NOT receive locked gitRef");
+    mgr.unloadAll();
+
+    // Restore original untampered binary for empty/malformed/absent lockfile cases.
+    QFile::remove(installedSo);
+    QVERIFY(QFile::copy(builtCanarySo, installedSo));
+
+    // 3a. Empty binary_sha256 in plugins-lock.toml -> fail closed BEFORE dlopen().
+    QVERIFY(writeLockEntry(QString()));
+    clearMarkers();
+    QCOMPARE(mgr.discoverAndLoad(), 0);
+    QVERIFY(!QFileInfo::exists(ctorMarker));
+    QVERIFY(!QFileInfo::exists(initMarker));
+    QCOMPARE(mgr.plugins().size(), 1);
+    QVERIFY(!mgr.plugins().first().trusted);
+    QVERIFY(!mgr.plugins().first().errorMessage.isEmpty());
+    QVERIFY(mgr.plugins().first().gitRepo.isEmpty());
+    QVERIFY(mgr.plugins().first().gitCommitSha.isEmpty());
+
+    // 3b. Malformed binary_sha256 (not 64 hex chars) -> fail closed BEFORE dlopen().
+    QVERIFY(writeLockEntry(QStringLiteral("deadbeef_not_64_hex")));
+    clearMarkers();
+    QCOMPARE(mgr.discoverAndLoad(), 0);
+    QVERIFY(!QFileInfo::exists(ctorMarker));
+    QVERIFY(!QFileInfo::exists(initMarker));
+    QCOMPARE(mgr.plugins().size(), 1);
+    QVERIFY(!mgr.plugins().first().trusted);
+    QVERIFY(!mgr.plugins().first().errorMessage.isEmpty());
+    QVERIFY(mgr.plugins().first().gitRepo.isEmpty());
+
+    // 3c. Corrupt/unparseable plugins-lock.toml -> fail closed BEFORE dlopen().
+    QVERIFY(writeTextFile(lockPath, QByteArrayLiteral("[[plugins]\nrepo = \"broken\n")));
+    clearMarkers();
+    QCOMPARE(mgr.discoverAndLoad(), 0);
+    QVERIFY(!QFileInfo::exists(ctorMarker));
+    QVERIFY(!QFileInfo::exists(initMarker));
+    QCOMPARE(mgr.plugins().size(), 1);
+    QVERIFY(!mgr.plugins().first().trusted);
+    QVERIFY(!mgr.plugins().first().errorMessage.isEmpty());
+
+    // 4a. Absent plugins-lock.toml entry for a manifest-tracked UserGlobal plugin -> fail closed BEFORE dlopen().
+    QFile::remove(lockPath);
+    QVERIFY(writeTextFile(manifestPath,
+                          QStringLiteral("[[plugins]]\nrepo = \"%1\"\nref = \"%2\"\n")
+                              .arg(lockedRepo, lockedRef)
+                              .toUtf8()));
+    clearMarkers();
+    QCOMPARE(mgr.discoverAndLoad(), 0);
+    QVERIFY2(!QFileInfo::exists(ctorMarker),
+             "Manifest-tracked UserGlobal binary missing lockfile entry must NEVER dlopen()");
+    QVERIFY2(!QFileInfo::exists(initMarker),
+             "Manifest-tracked UserGlobal binary missing lockfile entry must NEVER run gridlock_plugin_init");
+    QCOMPARE(mgr.plugins().size(), 1);
+    QVERIFY(!mgr.plugins().first().trusted);
+    QVERIFY(!mgr.plugins().first().errorMessage.isEmpty());
+    QVERIFY(mgr.plugins().first().gitRepo.isEmpty());
+    QVERIFY(mgr.plugins().first().gitCommitSha.isEmpty());
+
+    // 4b. Unmanaged local manually-placed binary (absent from both plugins.toml and plugins-lock.toml):
+    //     loads cleanly per documented manual-placement contract with empty Git provenance.
+    QFile::remove(manifestPath);
+    QFile::remove(lockPath);
+    clearMarkers();
+    QCOMPARE(mgr.discoverAndLoad(), 1);
+    QVERIFY(QFileInfo::exists(ctorMarker));
+    QVERIFY(QFileInfo::exists(initMarker));
+    QCOMPARE(mgr.plugins().size(), 1);
+    QVERIFY(mgr.plugins().first().trusted);
+    QVERIFY(mgr.plugins().first().gitRepo.isEmpty());
+    QVERIFY(mgr.plugins().first().gitCommitSha.isEmpty());
+    mgr.unloadAll();
+  }
 };
 
 QTEST_MAIN(TestPluginManager)

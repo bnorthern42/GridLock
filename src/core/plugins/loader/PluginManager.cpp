@@ -83,61 +83,134 @@ struct ProvenanceTables {
   }
 };
 
+struct UserGlobalVerification {
+  bool allowed = true;
+  QString errorMessage;
+};
+
+UserGlobalVerification verifyUserGlobalBinary(const QString& canonicalPath,
+                                              const QString& binName,
+                                              const QString& binStem,
+                                              const QString& sha256Hex) {
+  const QString userPluginsRaw = QDir::cleanPath(ConfigManager::configDirectory() + QStringLiteral("/plugins"));
+  const QFileInfo userPluginsFi(userPluginsRaw);
+  const QString userPluginsCanon =
+      !userPluginsFi.canonicalFilePath().isEmpty() ? userPluginsFi.canonicalFilePath() : QDir::cleanPath(userPluginsFi.absoluteFilePath());
+  const QString userPluginsPrefix =
+      userPluginsCanon.endsWith(QLatin1Char('/')) ? userPluginsCanon : (userPluginsCanon + QLatin1Char('/'));
+  if (userPluginsCanon.isEmpty() || !canonicalPath.startsWith(userPluginsPrefix)) {
+    return {};
+  }
+
+  const QString lockPath = PluginManifest::userLockFilePath();
+  const PluginLockFileInspection lockInsp = PluginManifest::inspectLockFile(lockPath);
+  if (lockInsp.exists && !lockInsp.validToml) {
+    return {false, QStringLiteral("Rejected UserGlobal plugin '%1': invalid lockfile '%2' (%3)")
+                       .arg(binName, lockPath, lockInsp.errorMessage)};
+  }
+
+  QVector<const PluginLockEntry*> matchedEntries;
+  for (const PluginLockEntry& entry : lockInsp.entries) {
+    if (entry.scope != QLatin1String("global")) continue;
+    if (entry.binaryName.isEmpty() || entry.binaryName.contains(QLatin1Char('\\')) ||
+        entry.binaryName.contains(QStringLiteral("..")) || QDir::isAbsolutePath(entry.binaryName)) {
+      continue;
+    }
+    const QString expectedClean = QDir::cleanPath(QDir(userPluginsCanon).filePath(entry.binaryName));
+    const QString expectedCanon = QFileInfo(expectedClean).canonicalFilePath();
+    if (expectedClean == canonicalPath || (!expectedCanon.isEmpty() && expectedCanon == canonicalPath)) {
+      matchedEntries.append(&entry);
+    }
+  }
+
+  if (!matchedEntries.isEmpty()) {
+    for (const PluginLockEntry* entry : matchedEntries) {
+      if (!PluginManifest::isValidSha256Hex(entry->binarySha256)) {
+        return {false, QStringLiteral("Rejected UserGlobal plugin '%1': empty or malformed binary_sha256 in lockfile '%2'")
+                           .arg(binName, lockPath)};
+      }
+      if (!PluginManifest::constantTimeHexEquals(entry->binarySha256, sha256Hex)) {
+        return {false, QStringLiteral("Rejected UserGlobal plugin '%1': SHA-256 mismatch (expected %2..., actual %3...; lockfile '%4')")
+                           .arg(binName, entry->binarySha256.left(12), sha256Hex.left(12), lockPath)};
+      }
+    }
+    return {};
+  }
+
+  if (lockInsp.exists && lockInsp.hasMalformedEntry) {
+    return {false, QStringLiteral("Rejected UserGlobal plugin '%1': malformed entry in lockfile '%2'")
+                       .arg(binName, lockPath)};
+  }
+
+  const QString userManifestPath = PluginManifest::userManifestPath();
+  if (QFileInfo::exists(userManifestPath)) {
+    QVector<PluginManifestEntry> userManifest;
+    QString manErr;
+    if (!PluginManifest::loadManifestFile(userManifestPath, &userManifest, &manErr)) {
+      return {false, QStringLiteral("Rejected UserGlobal plugin '%1': failed to parse manifest '%2' (%3)")
+                         .arg(binName, userManifestPath, manErr)};
+    }
+    for (const PluginManifestEntry& mf : userManifest) {
+      if (!mf.repoSlug.isEmpty() &&
+          (binStem == mf.repoSlug || binStem == QStringLiteral("lib") + mf.repoSlug)) {
+        return {false, QStringLiteral("Rejected UserGlobal plugin '%1': declared in '%2' but missing verified binary_sha256 in lockfile '%3'")
+                           .arg(binName, userManifestPath, lockPath)};
+      }
+    }
+  }
+
+  return {};
+}
+
 void resolveInfoProvenance(LoadedPluginInfo& info, const ProvenanceTables& tables) {
   info.gitCommitSha.clear();
   info.gitCommitShort.clear();
   info.gitRepo.clear();
   info.gitRef.clear();
   info.buildSystem.clear();
-  if (info.libraryPath.isEmpty()) return;
+  if (info.libraryPath.isEmpty() || !PluginManifest::isValidSha256Hex(info.sha256Hex)) return;
 
   const QFileInfo binFi(info.libraryPath);
   const QString binName = binFi.fileName();
   const QString scopeTok = PluginManifest::scopeToString(info.scope);
   const PluginLockEntry* matchedLock = nullptr;
 
-  for (int pass = 0; pass < 4 && matchedLock == nullptr; ++pass) {
+  // Require an exact constant-time SHA-256 match within the same scope; never trust binaryName-only matches.
+  for (int pass = 0; pass < 2 && matchedLock == nullptr; ++pass) {
     for (const PluginLockEntry& cand : tables.locks) {
-      const bool sameScope = (cand.scope == scopeTok);
-      if (pass == 0 && !info.sha256Hex.isEmpty() && cand.binarySha256 == info.sha256Hex && sameScope) {
-        matchedLock = &cand; break;
+      if (cand.scope != scopeTok) continue;
+      if (!PluginManifest::constantTimeHexEquals(cand.binarySha256, info.sha256Hex)) continue;
+      if (pass == 0 && !binName.isEmpty() && cand.binaryName == binName) {
+        matchedLock = &cand;
+        break;
       }
-      if (pass == 1 && !info.sha256Hex.isEmpty() && cand.binarySha256 == info.sha256Hex) {
-        matchedLock = &cand; break;
-      }
-      if (pass == 2 && !binName.isEmpty() && cand.binaryName == binName && sameScope) {
-        matchedLock = &cand; break;
-      }
-      if (pass == 3 && !binName.isEmpty() && cand.binaryName == binName) {
-        matchedLock = &cand; break;
+      if (pass == 1) {
+        matchedLock = &cand;
+        break;
       }
     }
   }
 
-  if (matchedLock != nullptr) {
-    info.gitCommitSha = matchedLock->commitSha;
-    info.gitCommitShort = matchedLock->commitSha.left(7);
-    info.gitRepo = matchedLock->repo;
-    info.gitRef = matchedLock->ref;
-    info.buildSystem = QStringLiteral("auto");
-  }
+  if (matchedLock == nullptr) return;
+
+  info.gitCommitSha = matchedLock->commitSha;
+  info.gitCommitShort = matchedLock->commitSha.left(7);
+  info.gitRepo = matchedLock->repo;
+  info.gitRef = matchedLock->ref;
+  info.buildSystem = QStringLiteral("auto");
 
   const auto& primaryManifest = (info.scope == PluginScope::Workspace) ? tables.wsManifest : tables.userManifest;
   const auto& secondaryManifest = (info.scope == PluginScope::Workspace) ? tables.userManifest : tables.wsManifest;
   auto matchManifest = [&](const QVector<PluginManifestEntry>& manifest) -> const PluginManifestEntry* {
     for (const PluginManifestEntry& entry : manifest) {
-      if (matchedLock != nullptr && entry.normalizedUrl == matchedLock->repo) return &entry;
-      if (matchedLock == nullptr && !entry.repoSlug.isEmpty()) {
-        const QString stem = binFi.completeBaseName();
-        if (stem == entry.repoSlug || stem == QStringLiteral("lib") + entry.repoSlug) return &entry;
-      }
+      if (entry.normalizedUrl == matchedLock->repo) return &entry;
     }
     return nullptr;
   };
 
-  if (const PluginManifestEntry* mf = matchManifest(primaryManifest) ? matchManifest(primaryManifest)
-                                                                     : matchManifest(secondaryManifest)) {
-    if (info.gitRepo.isEmpty()) info.gitRepo = !mf->normalizedUrl.isEmpty() ? mf->normalizedUrl : mf->repo;
+  const PluginManifestEntry* mf = matchManifest(primaryManifest);
+  if (mf == nullptr) mf = matchManifest(secondaryManifest);
+  if (mf != nullptr) {
     if (!mf->ref.isEmpty()) info.gitRef = mf->ref;
     info.buildSystem = mf->build.isEmpty() ? QStringLiteral("auto") : mf->build;
   }
@@ -224,10 +297,7 @@ bool PluginManager::hasSharedLibrarySuffix(const QString& fileName) {
 }
 
 QString PluginManager::computeFileSha256Hex(const QString& filePath) {
-  QFile file(filePath);
-  if (!file.open(QIODevice::ReadOnly)) return QString();
-  QCryptographicHash hash(QCryptographicHash::Sha256);
-  return hash.addData(&file) ? QString::fromLatin1(hash.result().toHex()).toLower() : QString();
+  return PluginManifest::computeFileSha256Hex(filePath);
 }
 
 QStringList PluginManager::searchDirectories() const {
@@ -476,6 +546,12 @@ bool PluginManager::refreshInstalledLockMetadata() {
       anyShaChanged = true;
       if (info.scope == PluginScope::Workspace) {
         info.trusted = ConfigManager::instance().isWorkspacePluginTrusted(info.libraryPath, diskSha);
+      } else {
+        const QFileInfo binFi(info.libraryPath);
+        const UserGlobalVerification ver =
+            verifyUserGlobalBinary(info.libraryPath, binFi.fileName(), binFi.completeBaseName(), diskSha);
+        info.trusted = ver.allowed;
+        if (!ver.allowed) info.errorMessage = ver.errorMessage;
       }
     }
     resolveInfoProvenance(info, tables);
@@ -559,13 +635,19 @@ bool PluginManager::loadPluginFromPath(const QString& libraryPath) {
 bool PluginManager::loadPluginInternal(const QString& libraryPath, PluginScope scope) {
   (void)FileColorHighlightService::instance();
   const QFileInfo fi(libraryPath);
-  const QString canonical = fi.canonicalFilePath().isEmpty() ? fi.absoluteFilePath() : fi.canonicalFilePath();
+  const QString canonical = fi.canonicalFilePath();
   auto upsertInfo = [this](LoadedPluginInfo info) {
     populateProvenance(info);
     for (auto& existing : m_pluginInfos) if (existing.libraryPath == info.libraryPath) { existing = info; return info; }
     m_pluginInfos.append(info);
     return info;
   };
+  if (canonical.isEmpty() || !fi.exists() || !fi.isFile()) {
+    upsertInfo(makeStatusInfo(fi.completeBaseName(), fi.fileName(),
+                              canonical.isEmpty() ? fi.absoluteFilePath() : canonical, QString(), scope, false,
+                              QStringLiteral("Rejected missing or non-regular plugin binary")));
+    return false;
+  }
   if (isWorldWritablePosix(canonical)) {
     upsertInfo(makeStatusInfo(fi.completeBaseName(), fi.fileName(), canonical, QString(), scope, false,
                               QStringLiteral("Rejected world-writable plugin binary")));
@@ -573,6 +655,23 @@ bool PluginManager::loadPluginInternal(const QString& libraryPath, PluginScope s
   }
 
   const QString sha256Hex = computeFileSha256Hex(canonical);
+  if (!PluginManifest::isValidSha256Hex(sha256Hex)) {
+    upsertInfo(makeStatusInfo(fi.completeBaseName(), fi.fileName(), canonical, QString(), scope, false,
+                              QStringLiteral("Rejected unreadable plugin binary (SHA-256 computation failed)")));
+    return false;
+  }
+  if (scope == PluginScope::UserGlobal) {
+    const UserGlobalVerification ver =
+        verifyUserGlobalBinary(canonical, fi.fileName(), fi.completeBaseName(), sha256Hex);
+    if (!ver.allowed) {
+      m_loadDiagnostics.append(ver.errorMessage);
+      emit m_bridge.pluginLogReceived(fi.completeBaseName(), GRIDLOCK_LOG_WARN, ver.errorMessage);
+      glLogWarn("plugins", QStringLiteral("Blocked UserGlobal plugin"), ver.errorMessage);
+      upsertInfo(makeStatusInfo(fi.completeBaseName(), fi.fileName(), canonical, sha256Hex, scope, false,
+                                ver.errorMessage));
+      return false;
+    }
+  }
   auto& cfg = ConfigManager::instance();
   const bool isTrusted = (scope == PluginScope::UserGlobal) || cfg.isWorkspacePluginTrusted(canonical, sha256Hex);
   LoadedPluginInfo cached = {};

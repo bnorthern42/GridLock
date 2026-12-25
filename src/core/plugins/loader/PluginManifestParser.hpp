@@ -43,6 +43,20 @@ struct PluginLockEntry {
   QString binarySha256;
 };
 
+/// @brief Full inspection snapshot of `plugins-lock.toml` preserving incomplete or malformed entries for fail-closed verification.
+struct PluginLockFileInspection {
+  /// @brief True when the lockfile exists on disk.
+  bool exists = false;
+  /// @brief True when the file is absent or parsed as valid TOML with a valid `plugins` array.
+  bool validToml = true;
+  /// @brief True when any `[[plugins]]` element is malformed (non-table, unsafe/empty `binary_name`, or invalid `scope`).
+  bool hasMalformedEntry = false;
+  /// @brief Parse or I/O error message populated when `validToml` is false.
+  QString errorMessage;
+  /// @brief Every parsed `[[plugins]]` table entry, including entries with empty or malformed `binary_sha256`.
+  QVector<PluginLockEntry> entries;
+};
+
 /// @brief Stateless helpers for multi-forge URL normalization, `plugins.toml` parsing, and atomic `plugins-lock.toml` persistence.
 /// @par Security
 /// All Git probes invoke `git` via shell-free `QProcess` argument vectors and reject leading `-`
@@ -131,12 +145,23 @@ class PluginManifest {
 
   /// @brief Loads pinned `PluginLockEntry` records from user-global `lockFilePath`.
   /// @param lockFilePath Path to `plugins-lock.toml`.
-  /// @param outEntries Destination vector populated with lock entries.
+  /// @param outEntries Destination vector populated with complete, valid lock entries.
   /// @param errorOut Optional output receiving parse errors.
   /// @returns True on success or when `lockFilePath` does not exist.
   static bool loadLockFile(const QString& lockFilePath,
                            QVector<PluginLockEntry>* outEntries,
                            QString* errorOut = nullptr);
+
+  /// @brief Inspects `lockFilePath` without dropping incomplete/malformed entries so loaders can fail closed.
+  /// @param lockFilePath Path to `plugins-lock.toml`.
+  /// @returns Inspection snapshot including parse status, malformed-entry flag, and raw entries.
+  static PluginLockFileInspection inspectLockFile(const QString& lockFilePath);
+
+  /// @brief Returns true iff `hex` is a 64-character hexadecimal SHA-256 digest (case-insensitive).
+  static bool isValidSha256Hex(const QString& hex);
+
+  /// @brief Constant-time case-insensitive equality check for two 64-character hexadecimal SHA-256 digests.
+  static bool constantTimeHexEquals(const QString& lhs, const QString& rhs);
 
   /// @brief Atomically inserts or updates `entry` (keyed by `repo` + `scope`) in `lockFilePath`.
   /// @param lockFilePath Target lockfile path.
