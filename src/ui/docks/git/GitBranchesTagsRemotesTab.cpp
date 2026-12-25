@@ -14,10 +14,13 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSizePolicy>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QTimer>
@@ -57,13 +60,8 @@ GitBranchesTagsRemotesTab::GitBranchesTagsRemotesTab(QWidget* parent) : QWidget(
   m_service = new core::git::GitWorkflowService(this);
 
   auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(6, 6, 6, 6);
-  root->setSpacing(6);
-
-  // Top workflow strip: Sync, Merge, Reset, Restore, Refresh
-  auto* topBar = new QHBoxLayout();
-  topBar->setContentsMargins(0, 0, 0, 0);
-  topBar->setSpacing(5);
+  root->setContentsMargins(4, 2, 4, 2);
+  root->setSpacing(3);
 
   auto makeBtn = [&](const QString& text, const QString& obj, const QString& a11y,
                      QWidget* p = nullptr) -> QPushButton* {
@@ -73,70 +71,86 @@ GitBranchesTagsRemotesTab::GitBranchesTagsRemotesTab(QWidget* parent) : QWidget(
     return b;
   };
 
-  auto* fetchBtn = makeBtn(tr("Fetch"), QStringLiteral("gitWfFetchBtn"), tr("Fetch all remotes and prune"));
+  // Single compact top workflow strip: Sync, Merge, Reset, inline status, Refresh.
+  m_topBar = new QWidget(this);
+  m_topBar->setObjectName(QStringLiteral("gitWfTopBar"));
+  m_topBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  auto* topBar = new QHBoxLayout(m_topBar);
+  topBar->setContentsMargins(0, 0, 0, 0);
+  topBar->setSpacing(4);
+
+  auto* fetchBtn = makeBtn(tr("Fetch"), QStringLiteral("gitWfFetchBtn"), tr("Fetch all remotes and prune"), m_topBar);
   connect(fetchBtn, &QPushButton::clicked, this, [this]() {
     if (!m_repoRoot.isEmpty()) m_service->fetchRemote(m_repoRoot, QString(), true, true, true);
   });
-  auto* pullBtn = makeBtn(tr("Pull"), QStringLiteral("gitWfPullBtn"), tr("Pull from upstream remote"));
+  auto* pullBtn = makeBtn(tr("Pull"), QStringLiteral("gitWfPullBtn"), tr("Pull from upstream remote"), m_topBar);
   connect(pullBtn, &QPushButton::clicked, this, [this]() {
     if (!m_repoRoot.isEmpty()) m_service->pullRemote(m_repoRoot);
   });
-  auto* pushBtn = makeBtn(tr("Push"), QStringLiteral("gitWfPushBtn"), tr("Push current branch to remote"));
+  auto* pushBtn = makeBtn(tr("Push"), QStringLiteral("gitWfPushBtn"), tr("Push current branch to remote"), m_topBar);
   connect(pushBtn, &QPushButton::clicked, this, [this]() {
     if (!m_repoRoot.isEmpty()) m_service->pushRemote(m_repoRoot);
   });
-  auto* mergeBtn = makeBtn(tr("Merge..."), QStringLiteral("gitWfMergeBtn"), tr("Merge selected branch or abort/continue"));
+  auto* mergeBtn = makeBtn(tr("Merge..."), QStringLiteral("gitWfMergeBtn"), tr("Merge selected branch or abort/continue"), m_topBar);
   connect(mergeBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onMergeBranch);
-  auto* mergeToolBtn = makeBtn(tr("Mergetool"), QStringLiteral("gitWfMergetoolBtn"), tr("Launch configured git mergetool"));
+  auto* mergeToolBtn = makeBtn(tr("Mergetool"), QStringLiteral("gitWfMergetoolBtn"), tr("Launch configured git mergetool"), m_topBar);
   connect(mergeToolBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     const bool launched = m_service->launchMergetool(m_repoRoot);
     m_statusLabel->setText(launched ? tr("Launched git mergetool.") : tr("Failed to launch git mergetool."));
   });
-  auto* resetBtn = makeBtn(tr("Reset..."), QStringLiteral("gitWfResetBtn"), tr("Reset HEAD (soft, mixed, or hard)"));
+  auto* resetBtn = makeBtn(tr("Reset..."), QStringLiteral("gitWfResetBtn"), tr("Reset HEAD (soft, mixed, or hard)"), m_topBar);
   connect(resetBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onResetPrompt);
-  auto* refreshBtn = makeBtn(tr("Refresh"), QStringLiteral("gitWfRefreshBtn"), tr("Refresh branches, tags, and remotes"));
+  auto* refreshBtn = makeBtn(tr("Refresh"), QStringLiteral("gitWfRefreshBtn"), tr("Refresh branches, tags, and remotes"), m_topBar);
   connect(refreshBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::refresh);
+
+  m_statusLabel = new QLabel(m_topBar);
+  m_statusLabel->setObjectName(QStringLiteral("gitWorkflowStatusLabel"));
+  m_statusLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+  m_statusLabel->setMinimumWidth(0);
 
   for (QPushButton* b : {fetchBtn, pullBtn, pushBtn, mergeBtn, mergeToolBtn, resetBtn}) {
     topBar->addWidget(b);
   }
-  topBar->addStretch(1);
+  topBar->addWidget(m_statusLabel, 1);
   topBar->addWidget(refreshBtn);
-  root->addLayout(topBar);
+  root->addWidget(m_topBar);
 
-  // Main vertical splitter: upper 3-column splitter (Branches / Tags / Remotes), lower Inspection
-  auto* mainSplit = new QSplitter(Qt::Vertical, this);
+  // Horizontal splitter: left = full-height Branches, right = switchable Tags / Remotes / Inspect.
+  auto* mainSplit = new QSplitter(Qt::Horizontal, this);
+  mainSplit->setObjectName(QStringLiteral("gitBranchesMainSplitter"));
   mainSplit->setChildrenCollapsible(false);
 
-  auto* upperSplit = new QSplitter(Qt::Horizontal, mainSplit);
-  upperSplit->setChildrenCollapsible(false);
-
-  // --- Pane 1: Branches ---
-  auto* brPane = new QWidget(upperSplit);
+  // --- Left pane: Branches ---
+  auto* brPane = new QWidget(mainSplit);
   auto* brLay = new QVBoxLayout(brPane);
   brLay->setContentsMargins(0, 0, 0, 0);
-  brLay->setSpacing(4);
-  auto* brRow = new QHBoxLayout();
+  brLay->setSpacing(3);
+
+  m_branchesBar = new QWidget(brPane);
+  m_branchesBar->setObjectName(QStringLiteral("gitBranchesActionBar"));
+  m_branchesBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  auto* brRow = new QHBoxLayout(m_branchesBar);
+  brRow->setContentsMargins(0, 0, 0, 0);
   brRow->setSpacing(4);
-  auto* brLbl = new QLabel(tr("Branches"), brPane);
+  auto* brLbl = new QLabel(tr("Branches"), m_branchesBar);
   brLbl->setObjectName(QStringLiteral("gitBranchesSectionLabel"));
-  auto* switchBtn = makeBtn(tr("Switch"), QStringLiteral("gitBranchSwitchBtn"), tr("Switch to selected branch"), brPane);
+  auto* switchBtn = makeBtn(tr("Switch"), QStringLiteral("gitBranchSwitchBtn"), tr("Switch to selected branch"), m_branchesBar);
   connect(switchBtn, &QPushButton::clicked, this, [this]() {
     const QString b = selectedBranchName();
     if (!m_repoRoot.isEmpty() && !b.isEmpty()) m_service->switchBranch(m_repoRoot, b);
   });
-  auto* newBrBtn = makeBtn(tr("New..."), QStringLiteral("gitBranchNewBtn"), tr("Create new branch"), brPane);
+  auto* newBrBtn = makeBtn(tr("New..."), QStringLiteral("gitBranchNewBtn"), tr("Create new branch"), m_branchesBar);
   connect(newBrBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onCreateBranch);
-  auto* renBrBtn = makeBtn(tr("Rename..."), QStringLiteral("gitBranchRenameBtn"), tr("Rename selected branch"), brPane);
+  auto* renBrBtn = makeBtn(tr("Rename..."), QStringLiteral("gitBranchRenameBtn"), tr("Rename selected branch"), m_branchesBar);
   connect(renBrBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onRenameBranch);
-  auto* upBrBtn = makeBtn(tr("Upstream..."), QStringLiteral("gitBranchUpstreamBtn"), tr("Set upstream tracking branch"), brPane);
+  auto* upBrBtn = makeBtn(tr("Upstream..."), QStringLiteral("gitBranchUpstreamBtn"), tr("Set upstream tracking branch"), m_branchesBar);
   connect(upBrBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onSetUpstream);
-  auto* delBrBtn = makeBtn(tr("Delete"), QStringLiteral("gitBranchDeleteBtn"), tr("Delete selected branch"), brPane);
+  auto* delBrBtn = makeBtn(tr("Delete"), QStringLiteral("gitBranchDeleteBtn"), tr("Delete selected branch"), m_branchesBar);
   connect(delBrBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onDeleteBranch);
   brRow->addWidget(brLbl, 1);
   for (QPushButton* b : {switchBtn, newBrBtn, renBrBtn, upBrBtn, delBrBtn}) brRow->addWidget(b);
-  brLay->addLayout(brRow);
+  brLay->addWidget(m_branchesBar);
 
   m_branchesTable = new EmptyStateItemView<QTableWidget>(
       []() { return QObject::tr("No branches loaded."); }, 0, 4, brPane);
@@ -151,27 +165,118 @@ GitBranchesTagsRemotesTab::GitBranchesTagsRemotesTab(QWidget* parent) : QWidget(
   m_branchesTable->setAccessibleName(tr("Git branches table"));
   brLay->addWidget(m_branchesTable, 1);
 
-  // --- Pane 2: Tags ---
-  auto* tagPane = new QWidget(upperSplit);
-  auto* tagLay = new QVBoxLayout(tagPane);
-  tagLay->setContentsMargins(0, 0, 0, 0);
-  tagLay->setSpacing(4);
-  auto* tagRow = new QHBoxLayout();
+  // --- Right pane: switchable Tags / Remotes / Inspect ---
+  auto* rightPane = new QWidget(mainSplit);
+  auto* rightLay = new QVBoxLayout(rightPane);
+  rightLay->setContentsMargins(0, 0, 0, 0);
+  rightLay->setSpacing(3);
+
+  m_secondaryBar = new QWidget(rightPane);
+  m_secondaryBar->setObjectName(QStringLiteral("gitBranchesSecondaryBar"));
+  m_secondaryBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  auto* secRow = new QHBoxLayout(m_secondaryBar);
+  secRow->setContentsMargins(0, 0, 0, 0);
+  secRow->setSpacing(4);
+
+  m_tagsPageBtn = makeBtn(tr("Tags"), QStringLiteral("gitBranchesShowTagsBtn"), tr("Show Git tags view"), m_secondaryBar);
+  m_tagsPageBtn->setCheckable(true);
+  m_tagsPageBtn->setChecked(true);
+  m_remotesPageBtn = makeBtn(tr("Remotes"), QStringLiteral("gitBranchesShowRemotesBtn"), tr("Show Git remotes view"), m_secondaryBar);
+  m_remotesPageBtn->setCheckable(true);
+  m_inspectPageBtn = makeBtn(tr("Inspect"), QStringLiteral("gitBranchesShowInspectBtn"), tr("Show Git describe, shortlog, range-diff, and grep view"), m_secondaryBar);
+  m_inspectPageBtn->setCheckable(true);
+  connect(m_tagsPageBtn, &QPushButton::clicked, this, [this]() { selectSecondaryPage(0); });
+  connect(m_remotesPageBtn, &QPushButton::clicked, this, [this]() { selectSecondaryPage(1); });
+  connect(m_inspectPageBtn, &QPushButton::clicked, this, [this]() { selectSecondaryPage(2); });
+
+  secRow->addWidget(m_tagsPageBtn);
+  secRow->addWidget(m_remotesPageBtn);
+  secRow->addWidget(m_inspectPageBtn);
+
+  m_secondaryActionsStack = new QStackedWidget(m_secondaryBar);
+  m_secondaryActionsStack->setObjectName(QStringLiteral("gitBranchesSecondaryActionsStack"));
+  m_secondaryActionsStack->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+
+  // Page 0 actions: Tags
+  auto* tagActions = new QWidget(m_secondaryActionsStack);
+  auto* tagRow = new QHBoxLayout(tagActions);
+  tagRow->setContentsMargins(0, 0, 0, 0);
   tagRow->setSpacing(4);
-  auto* tagLbl = new QLabel(tr("Tags"), tagPane);
-  tagLbl->setObjectName(QStringLiteral("gitTagsSectionLabel"));
-  auto* newTagBtn = makeBtn(tr("New..."), QStringLiteral("gitTagNewBtn"), tr("Create Git tag"), tagPane);
+  tagRow->addStretch(1);
+  auto* newTagBtn = makeBtn(tr("New..."), QStringLiteral("gitTagNewBtn"), tr("Create Git tag"), tagActions);
   connect(newTagBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onCreateTag);
-  auto* pushTagBtn = makeBtn(tr("Push"), QStringLiteral("gitTagPushBtn"), tr("Push selected tag to remote"), tagPane);
+  auto* pushTagBtn = makeBtn(tr("Push"), QStringLiteral("gitTagPushBtn"), tr("Push selected tag to remote"), tagActions);
   connect(pushTagBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onPushTag);
-  auto* delTagBtn = makeBtn(tr("Delete"), QStringLiteral("gitTagDeleteBtn"), tr("Delete selected Git tag"), tagPane);
+  auto* delTagBtn = makeBtn(tr("Delete"), QStringLiteral("gitTagDeleteBtn"), tr("Delete selected Git tag"), tagActions);
   connect(delTagBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onDeleteTag);
-  tagRow->addWidget(tagLbl, 1);
   for (QPushButton* b : {newTagBtn, pushTagBtn, delTagBtn}) tagRow->addWidget(b);
-  tagLay->addLayout(tagRow);
+  m_secondaryActionsStack->addWidget(tagActions);
+
+  // Page 1 actions: Remotes
+  auto* remActions = new QWidget(m_secondaryActionsStack);
+  auto* remRow = new QHBoxLayout(remActions);
+  remRow->setContentsMargins(0, 0, 0, 0);
+  remRow->setSpacing(4);
+  remRow->addStretch(1);
+  auto* addRemBtn = makeBtn(tr("Add..."), QStringLiteral("gitRemoteAddBtn"), tr("Add Git remote"), remActions);
+  connect(addRemBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onAddRemote);
+  auto* manageRemBtn = makeBtn(tr("Manage"), QStringLiteral("gitRemoteManageBtn"), tr("Manage selected Git remote (URL, rename, prune, remove)"), remActions);
+  auto* remMenu = new QMenu(manageRemBtn);
+  remMenu->addAction(tr("Set URL..."), this, &GitBranchesTagsRemotesTab::onSetRemoteUrl);
+  remMenu->addAction(tr("Rename..."), this, &GitBranchesTagsRemotesTab::onRenameRemote);
+  remMenu->addAction(tr("Prune"), this, [this]() {
+    const QString rem = selectedRemoteName();
+    if (!m_repoRoot.isEmpty() && !rem.isEmpty()) m_service->pruneRemote(m_repoRoot, rem);
+  });
+  remMenu->addSeparator();
+  remMenu->addAction(tr("Remove"), this, &GitBranchesTagsRemotesTab::onRemoveRemote);
+  manageRemBtn->setMenu(remMenu);
+  remRow->addWidget(addRemBtn);
+  remRow->addWidget(manageRemBtn);
+  m_secondaryActionsStack->addWidget(remActions);
+
+  // Page 2 actions: Inspection (Describe / Shortlog / Range-Diff menu + git grep)
+  auto* inspectActions = new QWidget(m_secondaryActionsStack);
+  auto* inspectRow = new QHBoxLayout(inspectActions);
+  inspectRow->setContentsMargins(0, 0, 0, 0);
+  inspectRow->setSpacing(4);
+  auto* toolsBtn = makeBtn(tr("Tools"), QStringLiteral("gitWfInspectToolsBtn"), tr("Run git describe, shortlog, or range-diff"), inspectActions);
+  auto* toolsMenu = new QMenu(toolsBtn);
+  toolsMenu->addAction(tr("Describe (git describe --tags --always)"), this, [this]() {
+    if (!m_repoRoot.isEmpty()) m_service->describeRef(m_repoRoot);
+  });
+  toolsMenu->addAction(tr("Shortlog (git shortlog -sn)"), this, [this]() {
+    if (!m_repoRoot.isEmpty()) m_service->shortlogSummary(m_repoRoot);
+  });
+  toolsMenu->addAction(tr("Range-Diff..."), this, &GitBranchesTagsRemotesTab::onRangeDiffPrompt);
+  toolsBtn->setMenu(toolsMenu);
+
+  m_grepEdit = new QLineEdit(inspectActions);
+  m_grepEdit->setObjectName(QStringLiteral("gitWfGrepEdit"));
+  m_grepEdit->setPlaceholderText(tr("git grep pattern..."));
+  m_grepEdit->setAccessibleName(tr("Git grep search pattern"));
+  m_grepEdit->setMinimumWidth(80);
+  auto* grepBtn = makeBtn(tr("Grep"), QStringLiteral("gitWfGrepBtn"), tr("Search repository using git grep"), inspectActions);
+  auto runGrep = [this]() {
+    if (!m_repoRoot.isEmpty() && !m_grepEdit->text().isEmpty()) {
+      m_service->grepSearch(m_repoRoot, m_grepEdit->text());
+    }
+  };
+  connect(grepBtn, &QPushButton::clicked, this, runGrep);
+  connect(m_grepEdit, &QLineEdit::returnPressed, this, runGrep);
+  inspectRow->addWidget(toolsBtn);
+  inspectRow->addWidget(m_grepEdit, 1);
+  inspectRow->addWidget(grepBtn);
+  m_secondaryActionsStack->addWidget(inspectActions);
+
+  secRow->addWidget(m_secondaryActionsStack, 1);
+  rightLay->addWidget(m_secondaryBar);
+
+  m_secondaryContentStack = new QStackedWidget(rightPane);
+  m_secondaryContentStack->setObjectName(QStringLiteral("gitBranchesSecondaryContentStack"));
 
   m_tagsTable = new EmptyStateItemView<QTableWidget>(
-      []() { return QObject::tr("No tags in repository."); }, 0, 4, tagPane);
+      []() { return QObject::tr("No tags in repository."); }, 0, 4, m_secondaryContentStack);
   m_tagsTable->setObjectName(QStringLiteral("gitTagsTable"));
   m_tagsTable->setHorizontalHeaderLabels({tr("Tag"), tr("Commit"), tr("Date"), tr("Subject")});
   m_tagsTable->verticalHeader()->setVisible(false);
@@ -181,36 +286,10 @@ GitBranchesTagsRemotesTab::GitBranchesTagsRemotesTab(QWidget* parent) : QWidget(
   m_tagsTable->setAlternatingRowColors(true);
   m_tagsTable->horizontalHeader()->setStretchLastSection(true);
   m_tagsTable->setAccessibleName(tr("Git tags table"));
-  tagLay->addWidget(m_tagsTable, 1);
-
-  // --- Pane 3: Remotes ---
-  auto* remPane = new QWidget(upperSplit);
-  auto* remLay = new QVBoxLayout(remPane);
-  remLay->setContentsMargins(0, 0, 0, 0);
-  remLay->setSpacing(4);
-  auto* remRow = new QHBoxLayout();
-  remRow->setSpacing(4);
-  auto* remLbl = new QLabel(tr("Remotes"), remPane);
-  remLbl->setObjectName(QStringLiteral("gitRemotesSectionLabel"));
-  auto* addRemBtn = makeBtn(tr("Add..."), QStringLiteral("gitRemoteAddBtn"), tr("Add Git remote"), remPane);
-  connect(addRemBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onAddRemote);
-  auto* urlRemBtn = makeBtn(tr("URL..."), QStringLiteral("gitRemoteUrlBtn"), tr("Update remote URL"), remPane);
-  connect(urlRemBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onSetRemoteUrl);
-  auto* renRemBtn = makeBtn(tr("Rename..."), QStringLiteral("gitRemoteRenameBtn"), tr("Rename remote"), remPane);
-  connect(renRemBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onRenameRemote);
-  auto* pruneRemBtn = makeBtn(tr("Prune"), QStringLiteral("gitRemotePruneBtn"), tr("Prune stale remote branches"), remPane);
-  connect(pruneRemBtn, &QPushButton::clicked, this, [this]() {
-    const QString rem = selectedRemoteName();
-    if (!m_repoRoot.isEmpty() && !rem.isEmpty()) m_service->pruneRemote(m_repoRoot, rem);
-  });
-  auto* rmRemBtn = makeBtn(tr("Remove"), QStringLiteral("gitRemoteRemoveBtn"), tr("Remove selected remote"), remPane);
-  connect(rmRemBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onRemoveRemote);
-  remRow->addWidget(remLbl, 1);
-  for (QPushButton* b : {addRemBtn, urlRemBtn, renRemBtn, pruneRemBtn, rmRemBtn}) remRow->addWidget(b);
-  remLay->addLayout(remRow);
+  m_secondaryContentStack->addWidget(m_tagsTable);
 
   m_remotesTable = new EmptyStateItemView<QTableWidget>(
-      []() { return QObject::tr("No Git remotes configured."); }, 0, 3, remPane);
+      []() { return QObject::tr("No Git remotes configured."); }, 0, 3, m_secondaryContentStack);
   m_remotesTable->setObjectName(QStringLiteral("gitRemotesTable"));
   m_remotesTable->setHorizontalHeaderLabels({tr("Remote"), tr("Fetch URL"), tr("Push URL")});
   m_remotesTable->verticalHeader()->setVisible(false);
@@ -220,70 +299,22 @@ GitBranchesTagsRemotesTab::GitBranchesTagsRemotesTab(QWidget* parent) : QWidget(
   m_remotesTable->setAlternatingRowColors(true);
   m_remotesTable->horizontalHeader()->setStretchLastSection(true);
   m_remotesTable->setAccessibleName(tr("Git remotes table"));
-  remLay->addWidget(m_remotesTable, 1);
+  m_secondaryContentStack->addWidget(m_remotesTable);
 
-  upperSplit->addWidget(brPane);
-  upperSplit->addWidget(tagPane);
-  upperSplit->addWidget(remPane);
-  upperSplit->setStretchFactor(0, 42);
-  upperSplit->setStretchFactor(1, 29);
-  upperSplit->setStretchFactor(2, 29);
-
-  // --- Lower pane: Inspection (describe, shortlog, range-diff, grep) ---
-  auto* inspectPane = new QWidget(mainSplit);
-  auto* inspectLay = new QVBoxLayout(inspectPane);
-  inspectLay->setContentsMargins(0, 0, 0, 0);
-  inspectLay->setSpacing(4);
-
-  auto* inspectRow = new QHBoxLayout();
-  inspectRow->setSpacing(5);
-  auto* descBtn = makeBtn(tr("Describe"), QStringLiteral("gitWfDescribeBtn"), tr("Run git describe --tags --always"), inspectPane);
-  connect(descBtn, &QPushButton::clicked, this, [this]() {
-    if (!m_repoRoot.isEmpty()) m_service->describeRef(m_repoRoot);
-  });
-  auto* shortlogBtn = makeBtn(tr("Shortlog"), QStringLiteral("gitWfShortlogBtn"), tr("Show contributor commit counts via git shortlog -sn"), inspectPane);
-  connect(shortlogBtn, &QPushButton::clicked, this, [this]() {
-    if (!m_repoRoot.isEmpty()) m_service->shortlogSummary(m_repoRoot);
-  });
-  auto* rangeDiffBtn = makeBtn(tr("Range-Diff..."), QStringLiteral("gitWfRangeDiffBtn"), tr("Compare two commit ranges via git range-diff"), inspectPane);
-  connect(rangeDiffBtn, &QPushButton::clicked, this, &GitBranchesTagsRemotesTab::onRangeDiffPrompt);
-
-  m_grepEdit = new QLineEdit(inspectPane);
-  m_grepEdit->setObjectName(QStringLiteral("gitWfGrepEdit"));
-  m_grepEdit->setPlaceholderText(tr("git grep pattern..."));
-  m_grepEdit->setAccessibleName(tr("Git grep search pattern"));
-  auto* grepBtn = makeBtn(tr("Grep"), QStringLiteral("gitWfGrepBtn"), tr("Search repository using git grep"), inspectPane);
-  auto runGrep = [this]() {
-    if (!m_repoRoot.isEmpty() && !m_grepEdit->text().isEmpty()) {
-      m_service->grepSearch(m_repoRoot, m_grepEdit->text());
-    }
-  };
-  connect(grepBtn, &QPushButton::clicked, this, runGrep);
-  connect(m_grepEdit, &QLineEdit::returnPressed, this, runGrep);
-
-  inspectRow->addWidget(descBtn);
-  inspectRow->addWidget(shortlogBtn);
-  inspectRow->addWidget(rangeDiffBtn);
-  inspectRow->addWidget(m_grepEdit, 1);
-  inspectRow->addWidget(grepBtn);
-  inspectLay->addLayout(inspectRow);
-
-  m_outputView = new QPlainTextEdit(inspectPane);
+  m_outputView = new QPlainTextEdit(m_secondaryContentStack);
   m_outputView->setObjectName(QStringLiteral("gitWorkflowOutput"));
   m_outputView->setReadOnly(true);
   m_outputView->setPlaceholderText(tr("Describe, shortlog, range-diff, grep, and sync output appears here."));
   m_outputView->setAccessibleName(tr("Git workflow inspection output"));
-  inspectLay->addWidget(m_outputView, 1);
+  m_secondaryContentStack->addWidget(m_outputView);
 
-  mainSplit->addWidget(upperSplit);
-  mainSplit->addWidget(inspectPane);
-  mainSplit->setStretchFactor(0, 62);
-  mainSplit->setStretchFactor(1, 38);
+  rightLay->addWidget(m_secondaryContentStack, 1);
+
+  mainSplit->addWidget(brPane);
+  mainSplit->addWidget(rightPane);
+  mainSplit->setStretchFactor(0, 52);
+  mainSplit->setStretchFactor(1, 48);
   root->addWidget(mainSplit, 1);
-
-  m_statusLabel = new QLabel(this);
-  m_statusLabel->setObjectName(QStringLiteral("gitWorkflowStatusLabel"));
-  root->addWidget(m_statusLabel);
 
   // Wire service signals
   connect(m_service, &core::git::GitWorkflowService::branchesListed, this,
@@ -338,12 +369,14 @@ GitBranchesTagsRemotesTab::GitBranchesTagsRemotesTab(QWidget* parent) : QWidget(
 
   connect(m_service, &core::git::GitWorkflowService::describeReady, this,
           [this](quint64, const QString& desc, const core::git::GitWorkflowOpResult& res) {
+            selectSecondaryPage(2);
             m_outputView->setPlainText(res.ok ? tr("HEAD describe: %1").arg(desc) : res.errorMessage);
           });
 
   connect(m_service, &core::git::GitWorkflowService::shortlogReady, this,
           [this](quint64, const QVector<core::git::GitShortlogEntry>& entries,
                  const core::git::GitWorkflowOpResult& res) {
+            selectSecondaryPage(2);
             if (!res.ok) {
               m_outputView->setPlainText(res.errorMessage);
               return;
@@ -357,6 +390,7 @@ GitBranchesTagsRemotesTab::GitBranchesTagsRemotesTab(QWidget* parent) : QWidget(
 
   connect(m_service, &core::git::GitWorkflowService::rangeDiffReady, this,
           [this](quint64, const QString& diffText, const core::git::GitWorkflowOpResult& res) {
+            selectSecondaryPage(2);
             m_outputView->setPlainText(res.ok ? (diffText.trimmed().isEmpty() ? tr("No differences between ranges.") : diffText)
                                               : res.errorMessage);
           });
@@ -364,6 +398,7 @@ GitBranchesTagsRemotesTab::GitBranchesTagsRemotesTab(QWidget* parent) : QWidget(
   connect(m_service, &core::git::GitWorkflowService::grepResultsReady, this,
           [this](quint64, const QVector<core::git::GitGrepMatch>& matches,
                  const core::git::GitWorkflowOpResult& res) {
+            selectSecondaryPage(2);
             if (!res.ok) {
               m_outputView->setPlainText(res.errorMessage);
               return;
@@ -450,7 +485,17 @@ void GitBranchesTagsRemotesTab::refresh() {
   }
 }
 
+void GitBranchesTagsRemotesTab::selectSecondaryPage(int index) {
+  const int clamped = std::clamp(index, 0, 2);
+  if (m_secondaryActionsStack) m_secondaryActionsStack->setCurrentIndex(clamped);
+  if (m_secondaryContentStack) m_secondaryContentStack->setCurrentIndex(clamped);
+  if (m_tagsPageBtn) m_tagsPageBtn->setChecked(clamped == 0);
+  if (m_remotesPageBtn) m_remotesPageBtn->setChecked(clamped == 1);
+  if (m_inspectPageBtn) m_inspectPageBtn->setChecked(clamped == 2);
+}
+
 void GitBranchesTagsRemotesTab::focusGrepInput() {
+  selectSecondaryPage(2);
   if (m_grepEdit) m_grepEdit->setFocus();
 }
 

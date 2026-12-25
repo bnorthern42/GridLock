@@ -153,40 +153,32 @@ GitStashesTab::~GitStashesTab() {
 
 void GitStashesTab::setupUi() {
   auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(4, 3, 4, 3);
-  root->setSpacing(4);
+  root->setContentsMargins(4, 2, 4, 2);
+  root->setSpacing(3);
 
-  auto* split = new QSplitter(Qt::Horizontal, this);
-  split->setObjectName(QStringLiteral("gitStashesSplitter"));
-  split->setChildrenCollapsible(false);
+  // Single compact full-width toolbar combining stash creation, actions, and inline status.
+  m_toolbar = new QWidget(this);
+  m_toolbar->setObjectName(QStringLiteral("gitStashToolbar"));
+  m_toolbar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  auto* bar = new QHBoxLayout(m_toolbar);
+  bar->setContentsMargins(0, 0, 0, 0);
+  bar->setSpacing(4);
 
-  // Left pane: stash creation strip, actions strip, and stashes table.
-  auto* leftPane = new QWidget(split);
-  auto* leftLay = new QVBoxLayout(leftPane);
-  leftLay->setContentsMargins(0, 0, 0, 0);
-  leftLay->setSpacing(4);
-
-  m_createBar = new QWidget(leftPane);
-  m_createBar->setObjectName(QStringLiteral("gitStashCreateBar"));
-  m_createBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-  auto* stashCreateRow = new QHBoxLayout(m_createBar);
-  stashCreateRow->setContentsMargins(0, 0, 0, 0);
-  stashCreateRow->setSpacing(4);
-
-  m_stashMsgEdit = new QLineEdit(m_createBar);
+  m_stashMsgEdit = new QLineEdit(m_toolbar);
   m_stashMsgEdit->setObjectName(QStringLiteral("gitStashMessageEdit"));
   m_stashMsgEdit->setPlaceholderText(tr("Optional stash message..."));
   m_stashMsgEdit->setAccessibleName(tr("Stash message"));
+  m_stashMsgEdit->setMinimumWidth(110);
 
-  m_stashUntrackedCheck = new QCheckBox(tr("Untracked"), m_createBar);
+  m_stashUntrackedCheck = new QCheckBox(tr("Untracked"), m_toolbar);
   m_stashUntrackedCheck->setObjectName(QStringLiteral("gitStashUntrackedCheck"));
   m_stashUntrackedCheck->setAccessibleName(tr("Include untracked files in stash"));
 
-  m_stashKeepIndexCheck = new QCheckBox(tr("Keep Index"), m_createBar);
+  m_stashKeepIndexCheck = new QCheckBox(tr("Keep Index"), m_toolbar);
   m_stashKeepIndexCheck->setObjectName(QStringLiteral("gitStashKeepIndexCheck"));
   m_stashKeepIndexCheck->setAccessibleName(tr("Keep staged index changes when stashing"));
 
-  m_stashPushBtn = new QPushButton(tr("Push Stash"), m_createBar);
+  m_stashPushBtn = new QPushButton(tr("Push Stash"), m_toolbar);
   m_stashPushBtn->setObjectName(QStringLiteral("gitStashPushBtn"));
   m_stashPushBtn->setAccessibleName(tr("Save current changes to a new Git stash"));
   connect(m_stashPushBtn, &QPushButton::clicked, this, [this]() {
@@ -195,35 +187,21 @@ void GitStashesTab::setupUi() {
                           m_stashUntrackedCheck->isChecked(), m_stashKeepIndexCheck->isChecked());
   });
 
-  stashCreateRow->addWidget(new QLabel(tr("Stash:"), m_createBar));
-  stashCreateRow->addWidget(m_stashMsgEdit, 1);
-  stashCreateRow->addWidget(m_stashUntrackedCheck);
-  stashCreateRow->addWidget(m_stashKeepIndexCheck);
-  stashCreateRow->addWidget(m_stashPushBtn);
-  leftLay->addWidget(m_createBar);
-
-  m_actionsBar = new QWidget(leftPane);
-  m_actionsBar->setObjectName(QStringLiteral("gitStashActionsBar"));
-  m_actionsBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-  auto* stashActionsRow = new QHBoxLayout(m_actionsBar);
-  stashActionsRow->setContentsMargins(0, 0, 0, 0);
-  stashActionsRow->setSpacing(4);
-
-  m_stashApplyBtn = new QPushButton(tr("Apply"), m_actionsBar);
+  m_stashApplyBtn = new QPushButton(tr("Apply"), m_toolbar);
   m_stashApplyBtn->setObjectName(QStringLiteral("gitStashApplyBtn"));
   m_stashApplyBtn->setAccessibleName(tr("Apply selected Git stash"));
   connect(m_stashApplyBtn, &QPushButton::clicked, this, [this]() {
     if (!m_repoRoot.isEmpty()) m_powerOps->stashApply(m_repoRoot, selectedStashSelector());
   });
 
-  m_stashPopBtn = new QPushButton(tr("Pop"), m_actionsBar);
+  m_stashPopBtn = new QPushButton(tr("Pop"), m_toolbar);
   m_stashPopBtn->setObjectName(QStringLiteral("gitStashPopBtn"));
   m_stashPopBtn->setAccessibleName(tr("Apply and remove selected Git stash"));
   connect(m_stashPopBtn, &QPushButton::clicked, this, [this]() {
     if (!m_repoRoot.isEmpty()) m_powerOps->stashPop(m_repoRoot, selectedStashSelector());
   });
 
-  m_stashDropBtn = new QPushButton(tr("Drop"), m_actionsBar);
+  m_stashDropBtn = new QPushButton(tr("Drop"), m_toolbar);
   m_stashDropBtn->setObjectName(QStringLiteral("gitStashDropBtn"));
   m_stashDropBtn->setAccessibleName(tr("Permanently drop selected Git stash"));
   connect(m_stashDropBtn, &QPushButton::clicked, this, [this]() {
@@ -235,7 +213,7 @@ void GitStashesTab::setupUi() {
     if (ans == QMessageBox::Yes) m_powerOps->stashDrop(m_repoRoot, sel);
   });
 
-  m_stashBranchBtn = new QPushButton(tr("Branch..."), m_actionsBar);
+  m_stashBranchBtn = new QPushButton(tr("Branch..."), m_toolbar);
   m_stashBranchBtn->setObjectName(QStringLiteral("gitStashBranchBtn"));
   m_stashBranchBtn->setAccessibleName(tr("Create a new branch from selected Git stash"));
   connect(m_stashBranchBtn, &QPushButton::clicked, this, [this]() {
@@ -248,21 +226,34 @@ void GitStashesTab::setupUi() {
     }
   });
 
-  m_refreshBtn = new QPushButton(tr("Refresh"), m_actionsBar);
+  m_refreshBtn = new QPushButton(tr("Refresh"), m_toolbar);
   m_refreshBtn->setObjectName(QStringLiteral("gitStashRefreshBtn"));
   m_refreshBtn->setAccessibleName(tr("Refresh Git stashes list"));
   connect(m_refreshBtn, &QPushButton::clicked, this, &GitStashesTab::refresh);
 
-  stashActionsRow->addWidget(m_stashApplyBtn);
-  stashActionsRow->addWidget(m_stashPopBtn);
-  stashActionsRow->addWidget(m_stashDropBtn);
-  stashActionsRow->addWidget(m_stashBranchBtn);
-  stashActionsRow->addStretch(1);
-  stashActionsRow->addWidget(m_refreshBtn);
-  leftLay->addWidget(m_actionsBar);
+  m_statusLabel = new QLabel(tr("Ready"), m_toolbar);
+  m_statusLabel->setObjectName(QStringLiteral("gitStashesStatusLabel"));
+  m_statusLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+
+  bar->addWidget(new QLabel(tr("Stash:"), m_toolbar));
+  bar->addWidget(m_stashMsgEdit, 1);
+  bar->addWidget(m_stashUntrackedCheck);
+  bar->addWidget(m_stashKeepIndexCheck);
+  bar->addWidget(m_stashPushBtn);
+  bar->addWidget(m_stashApplyBtn);
+  bar->addWidget(m_stashPopBtn);
+  bar->addWidget(m_stashDropBtn);
+  bar->addWidget(m_stashBranchBtn);
+  bar->addWidget(m_refreshBtn);
+  bar->addWidget(m_statusLabel);
+  root->addWidget(m_toolbar);
+
+  auto* split = new QSplitter(Qt::Horizontal, this);
+  split->setObjectName(QStringLiteral("gitStashesSplitter"));
+  split->setChildrenCollapsible(false);
 
   m_stashesTable = new EmptyStateItemView<QTableWidget>(
-      []() { return QObject::tr("No stashes saved."); }, 0, 4, leftPane);
+      []() { return QObject::tr("No stashes saved."); }, 0, 4, split);
   m_stashesTable->setObjectName(QStringLiteral("gitStashesTable"));
   m_stashesTable->setAccessibleName(tr("Git stashes table"));
   m_stashesTable->setHorizontalHeaderLabels({tr("Stash"), tr("Branch"), tr("Summary"), tr("Date")});
@@ -275,38 +266,19 @@ void GitStashesTab::setupUi() {
   connect(m_stashesTable, &QTableWidget::cellClicked, this, [this](int, int) {
     if (!m_repoRoot.isEmpty()) m_powerOps->stashShowPatch(m_repoRoot, selectedStashSelector());
   });
-  leftLay->addWidget(m_stashesTable, 1);
 
-  // Right pane: stash patch preview.
-  auto* rightPane = new QWidget(split);
-  auto* rightLay = new QVBoxLayout(rightPane);
-  rightLay->setContentsMargins(0, 0, 0, 0);
-  rightLay->setSpacing(4);
-
-  auto* previewHdr = new QLabel(tr("Stash Patch"), rightPane);
-  previewHdr->setObjectName(QStringLiteral("gitStashPreviewLabel"));
-  previewHdr->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-  rightLay->addWidget(previewHdr);
-
-  m_patchPreview = new QPlainTextEdit(rightPane);
+  m_patchPreview = new QPlainTextEdit(split);
   m_patchPreview->setObjectName(QStringLiteral("gitStashPatchPreviewEdit"));
   m_patchPreview->setAccessibleName(tr("Selected stash patch preview"));
   m_patchPreview->setReadOnly(true);
   m_patchPreview->setPlaceholderText(tr("Select a stash entry to inspect its patch..."));
   m_diffHighlighter = new GitDiffHighlighter(m_patchPreview->document());
-  rightLay->addWidget(m_patchPreview, 1);
 
-  split->addWidget(leftPane);
-  split->addWidget(rightPane);
+  split->addWidget(m_stashesTable);
+  split->addWidget(m_patchPreview);
   split->setStretchFactor(0, 52);
   split->setStretchFactor(1, 48);
   root->addWidget(split, 1);
-
-  m_statusLabel = new QLabel(tr("Ready"), this);
-  m_statusLabel->setObjectName(QStringLiteral("gitStashesStatusLabel"));
-  m_statusLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-  m_statusLabel->setWordWrap(true);
-  root->addWidget(m_statusLabel);
 }
 
 void GitStashesTab::setRepositoryRoot(const QString& repoRoot, bool loadNow) {

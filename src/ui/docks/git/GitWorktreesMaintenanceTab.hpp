@@ -14,6 +14,7 @@
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
+class QStackedWidget;
 class QTableWidget;
 
 namespace gridlock::ui {
@@ -46,6 +47,10 @@ class GitWorktreesMaintenanceTab final : public QWidget {
   [[nodiscard]] QLabel* blameIgnoreRevsLabel() const noexcept { return m_blameIgnoreRevsLabel; }
   [[nodiscard]] QPlainTextEdit* rerereOutput() const noexcept { return m_rerereOutput; }
   [[nodiscard]] GitAdminMaintenancePanel* adminPanel() const noexcept { return m_adminPanel; }
+  [[nodiscard]] QWidget* worktreesBar() const noexcept { return m_wtBar; }
+  [[nodiscard]] QWidget* rightHeaderBar() const noexcept { return m_rightBar; }
+  [[nodiscard]] QWidget* maintenanceBar() const noexcept { return m_maintBar; }
+  void selectRightPage(int index);
 
  signals:
   void openWorktreeRequested(const QString& worktreePath);
@@ -72,6 +77,12 @@ class GitWorktreesMaintenanceTab final : public QWidget {
   core::git::GitPowerOpsService* m_powerOps = nullptr;
   QVector<core::git::GitWorktreeEntry> m_worktrees;
 
+  QWidget* m_wtBar = nullptr;
+  QWidget* m_rightBar = nullptr;
+  QWidget* m_maintBar = nullptr;
+  QPushButton* m_maintPageBtn = nullptr;
+  QPushButton* m_submodulesPageBtn = nullptr;
+  QStackedWidget* m_rightStack = nullptr;
   QPushButton* m_refreshBtn = nullptr;
   QPushButton* m_openWtBtn = nullptr;
   QPushButton* m_addWtBtn = nullptr;

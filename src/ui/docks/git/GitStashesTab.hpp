@@ -45,8 +45,9 @@ class GitStashesTab final : public QWidget {
   [[nodiscard]] QTableWidget* stashesTable() const noexcept { return m_stashesTable; }
   [[nodiscard]] QPlainTextEdit* patchPreview() const noexcept { return m_patchPreview; }
   [[nodiscard]] core::git::GitPowerOpsService* powerOps() const noexcept { return m_powerOps; }
-  [[nodiscard]] QWidget* createBar() const noexcept { return m_createBar; }
-  [[nodiscard]] QWidget* actionsBar() const noexcept { return m_actionsBar; }
+  [[nodiscard]] QWidget* toolbar() const noexcept { return m_toolbar; }
+  [[nodiscard]] QWidget* createBar() const noexcept { return m_toolbar; }
+  [[nodiscard]] QWidget* actionsBar() const noexcept { return m_toolbar; }
 
  signals:
   void stashMutationCompleted();
@@ -63,8 +64,7 @@ class GitStashesTab final : public QWidget {
   bool m_stashListInFlight = false;
   bool m_statusIsError = false;
 
-  QWidget* m_createBar = nullptr;
-  QWidget* m_actionsBar = nullptr;
+  QWidget* m_toolbar = nullptr;
   QLineEdit* m_stashMsgEdit = nullptr;
   QCheckBox* m_stashUntrackedCheck = nullptr;
   QCheckBox* m_stashKeepIndexCheck = nullptr;

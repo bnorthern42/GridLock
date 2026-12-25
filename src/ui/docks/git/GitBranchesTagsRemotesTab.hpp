@@ -17,6 +17,7 @@ class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
+class QStackedWidget;
 class QTableWidget;
 
 namespace gridlock::ui {
@@ -46,6 +47,10 @@ class GitBranchesTagsRemotesTab final : public QWidget {
   [[nodiscard]] QTableWidget* remotesTable() const noexcept { return m_remotesTable; }
   [[nodiscard]] QPlainTextEdit* outputView() const noexcept { return m_outputView; }
   [[nodiscard]] core::git::GitWorkflowService* workflowService() const noexcept { return m_service; }
+  [[nodiscard]] QWidget* topBar() const noexcept { return m_topBar; }
+  [[nodiscard]] QWidget* branchesBar() const noexcept { return m_branchesBar; }
+  [[nodiscard]] QWidget* secondaryBar() const noexcept { return m_secondaryBar; }
+  void selectSecondaryPage(int index);
 
  signals:
   void statusMessage(const QString& message);
@@ -77,6 +82,14 @@ class GitBranchesTagsRemotesTab final : public QWidget {
   bool m_remotesInFlight = false;
   core::git::GitWorkflowService* m_service = nullptr;
 
+  QWidget* m_topBar = nullptr;
+  QWidget* m_branchesBar = nullptr;
+  QWidget* m_secondaryBar = nullptr;
+  QPushButton* m_tagsPageBtn = nullptr;
+  QPushButton* m_remotesPageBtn = nullptr;
+  QPushButton* m_inspectPageBtn = nullptr;
+  QStackedWidget* m_secondaryActionsStack = nullptr;
+  QStackedWidget* m_secondaryContentStack = nullptr;
   QTableWidget* m_branchesTable = nullptr;
   QTableWidget* m_tagsTable = nullptr;
   QTableWidget* m_remotesTable = nullptr;

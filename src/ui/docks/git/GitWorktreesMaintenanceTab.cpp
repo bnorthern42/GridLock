@@ -23,7 +23,9 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSizePolicy>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QTimer>
@@ -78,41 +80,45 @@ GitWorktreesMaintenanceTab::GitWorktreesMaintenanceTab(QWidget* parent) : QWidge
   m_powerOps = new core::git::GitPowerOpsService(this);
 
   auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(6, 6, 6, 6);
-  root->setSpacing(6);
+  root->setContentsMargins(4, 2, 4, 2);
+  root->setSpacing(3);
 
-  auto* splitter = new QSplitter(Qt::Vertical, this);
+  auto* splitter = new QSplitter(Qt::Horizontal, this);
   splitter->setObjectName(QStringLiteral("gitWorktreesSplitter"));
   splitter->setChildrenCollapsible(false);
 
-  // Top pane: Worktrees table + toolbar
+  // Left pane: full-height Worktrees table + single compact toolbar.
   auto* wtPane = new QWidget(splitter);
   auto* wtLayout = new QVBoxLayout(wtPane);
   wtLayout->setContentsMargins(0, 0, 0, 0);
-  wtLayout->setSpacing(4);
+  wtLayout->setSpacing(3);
 
-  auto* wtBar = new QHBoxLayout();
+  m_wtBar = new QWidget(wtPane);
+  m_wtBar->setObjectName(QStringLiteral("gitWorktreesActionBar"));
+  m_wtBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  auto* wtBar = new QHBoxLayout(m_wtBar);
   wtBar->setContentsMargins(0, 0, 0, 0);
-  wtBar->setSpacing(6);
-  auto* wtHdr = new QLabel(tr("Worktrees"), wtPane);
+  wtBar->setSpacing(4);
+  auto* wtHdr = new QLabel(tr("Worktrees"), m_wtBar);
   wtHdr->setObjectName(QStringLiteral("gitWorktreesSectionLabel"));
 
-  m_openWtBtn = new QPushButton(tr("Open"), wtPane);
+  m_openWtBtn = new QPushButton(tr("Open"), m_wtBar);
   m_openWtBtn->setObjectName(QStringLiteral("gitWorktreeOpenBtn"));
   m_openWtBtn->setAccessibleName(tr("Open selected Git worktree as workspace"));
-  m_addWtBtn = new QPushButton(tr("Add..."), wtPane);
+  m_addWtBtn = new QPushButton(tr("Add..."), m_wtBar);
   m_addWtBtn->setObjectName(QStringLiteral("gitWorktreeAddBtn"));
   m_addWtBtn->setAccessibleName(tr("Add a new Git worktree"));
-  m_lockWtBtn = new QPushButton(tr("Lock / Unlock"), wtPane);
+  m_lockWtBtn = new QPushButton(tr("Lock"), m_wtBar);
   m_lockWtBtn->setObjectName(QStringLiteral("gitWorktreeLockBtn"));
+  m_lockWtBtn->setToolTip(tr("Toggle lock state of selected Git worktree"));
   m_lockWtBtn->setAccessibleName(tr("Toggle lock state of selected Git worktree"));
-  m_removeWtBtn = new QPushButton(tr("Remove"), wtPane);
+  m_removeWtBtn = new QPushButton(tr("Remove"), m_wtBar);
   m_removeWtBtn->setObjectName(QStringLiteral("gitWorktreeRemoveBtn"));
   m_removeWtBtn->setAccessibleName(tr("Remove selected Git worktree"));
-  m_pruneWtBtn = new QPushButton(tr("Prune"), wtPane);
+  m_pruneWtBtn = new QPushButton(tr("Prune"), m_wtBar);
   m_pruneWtBtn->setObjectName(QStringLiteral("gitWorktreePruneBtn"));
   m_pruneWtBtn->setAccessibleName(tr("Prune stale Git worktree metadata"));
-  m_refreshBtn = new QPushButton(tr("Refresh"), wtPane);
+  m_refreshBtn = new QPushButton(tr("Refresh"), m_wtBar);
   m_refreshBtn->setObjectName(QStringLiteral("gitWorktreeRefreshBtn"));
   m_refreshBtn->setAccessibleName(tr("Refresh worktrees, submodules, LFS, and maintenance status"));
 
@@ -123,7 +129,7 @@ GitWorktreesMaintenanceTab::GitWorktreesMaintenanceTab(QWidget* parent) : QWidge
   wtBar->addWidget(m_removeWtBtn);
   wtBar->addWidget(m_pruneWtBtn);
   wtBar->addWidget(m_refreshBtn);
-  wtLayout->addLayout(wtBar);
+  wtLayout->addWidget(m_wtBar);
 
   m_worktreesTable = new EmptyStateItemView<QTableWidget>(
       []() { return QObject::tr("No Git worktrees found."); },
@@ -140,58 +146,71 @@ GitWorktreesMaintenanceTab::GitWorktreesMaintenanceTab(QWidget* parent) : QWidge
   m_worktreesTable->setAccessibleName(tr("Git worktrees table"));
   wtLayout->addWidget(m_worktreesTable, 1);
 
-  // Bottom pane: Submodules / LFS + Maintenance & Export
-  auto* bottomPane = new QWidget(splitter);
-  auto* bottomLayout = new QVBoxLayout(bottomPane);
-  bottomLayout->setContentsMargins(0, 0, 0, 0);
-  bottomLayout->setSpacing(6);
+  // Right pane: switchable Maintenance & Output / Submodules alongside compact LFS & blame-ignore info.
+  auto* rightPane = new QWidget(splitter);
+  auto* rightLayout = new QVBoxLayout(rightPane);
+  rightLayout->setContentsMargins(0, 0, 0, 0);
+  rightLayout->setSpacing(3);
 
-  auto* subHdr = new QLabel(tr("Submodules & LFS (Read-Only)"), bottomPane);
-  subHdr->setObjectName(QStringLiteral("gitSubmodulesSectionLabel"));
-  bottomLayout->addWidget(subHdr);
+  m_rightBar = new QWidget(rightPane);
+  m_rightBar->setObjectName(QStringLiteral("gitWorktreesRightHeaderBar"));
+  m_rightBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  auto* rightHdrLay = new QHBoxLayout(m_rightBar);
+  rightHdrLay->setContentsMargins(0, 0, 0, 0);
+  rightHdrLay->setSpacing(4);
 
-  m_submodulesTable = new EmptyStateItemView<QTableWidget>(
-      []() { return QObject::tr("No Git submodules configured in this repository."); },
-      bottomPane);
-  m_submodulesTable->setObjectName(QStringLiteral("gitSubmodulesTable"));
-  m_submodulesTable->setColumnCount(4);
-  m_submodulesTable->setHorizontalHeaderLabels({tr("Status"), tr("Commit"), tr("Path"), tr("Describe")});
-  m_submodulesTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-  m_submodulesTable->setSelectionMode(QAbstractItemView::SingleSelection);
-  m_submodulesTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-  m_submodulesTable->setAlternatingRowColors(true);
-  m_submodulesTable->verticalHeader()->setVisible(false);
-  m_submodulesTable->horizontalHeader()->setStretchLastSection(true);
-  m_submodulesTable->setAccessibleName(tr("Git submodules status table"));
-  bottomLayout->addWidget(m_submodulesTable, 1);
+  m_maintPageBtn = new QPushButton(tr("Maintenance"), m_rightBar);
+  m_maintPageBtn->setObjectName(QStringLiteral("gitWorktreesShowMaintBtn"));
+  m_maintPageBtn->setAccessibleName(tr("Show Git repository maintenance and export tools"));
+  m_maintPageBtn->setCheckable(true);
+  m_maintPageBtn->setChecked(true);
 
-  auto* infoBar = new QFrame(bottomPane);
-  infoBar->setObjectName(QStringLiteral("gitMaintenanceInfoBar"));
-  auto* infoLayout = new QHBoxLayout(infoBar);
-  infoLayout->setContentsMargins(8, 4, 8, 4);
-  infoLayout->setSpacing(12);
-  m_lfsStatusLabel = new QLabel(tr("Git LFS: Unknown"), infoBar);
+  m_submodulesPageBtn = new QPushButton(tr("Submodules"), m_rightBar);
+  m_submodulesPageBtn->setObjectName(QStringLiteral("gitWorktreesShowSubmodulesBtn"));
+  m_submodulesPageBtn->setAccessibleName(tr("Show Git submodules status table"));
+  m_submodulesPageBtn->setCheckable(true);
+
+  connect(m_maintPageBtn, &QPushButton::clicked, this, [this]() { selectRightPage(0); });
+  connect(m_submodulesPageBtn, &QPushButton::clicked, this, [this]() { selectRightPage(1); });
+
+  m_lfsStatusLabel = new QLabel(tr("Git LFS: Unknown"), m_rightBar);
   m_lfsStatusLabel->setObjectName(QStringLiteral("gitLfsStatusLabel"));
   m_lfsStatusLabel->setAccessibleName(tr("Git LFS status summary"));
-  m_blameIgnoreRevsLabel = new QLabel(tr(".git-blame-ignore-revs: Not configured"), infoBar);
+  m_lfsStatusLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+  m_lfsStatusLabel->setMinimumWidth(0);
+
+  m_blameIgnoreRevsLabel = new QLabel(tr(".git-blame-ignore-revs: Not configured"), m_rightBar);
   m_blameIgnoreRevsLabel->setObjectName(QStringLiteral("gitBlameIgnoreRevsLabel"));
   m_blameIgnoreRevsLabel->setAccessibleName(tr("Git blame ignore revisions file status"));
-  infoLayout->addWidget(m_lfsStatusLabel, 1);
-  infoLayout->addWidget(m_blameIgnoreRevsLabel, 1);
-  bottomLayout->addWidget(infoBar);
+  m_blameIgnoreRevsLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+  m_blameIgnoreRevsLabel->setMinimumWidth(0);
 
-  // Single compact maintenance toolbar: Maintenance label + grouped dropdown menus
-  auto* maintBar = new QHBoxLayout();
+  rightHdrLay->addWidget(m_maintPageBtn);
+  rightHdrLay->addWidget(m_submodulesPageBtn);
+  rightHdrLay->addWidget(m_lfsStatusLabel, 1);
+  rightHdrLay->addWidget(m_blameIgnoreRevsLabel, 1);
+  rightLayout->addWidget(m_rightBar);
+
+  m_rightStack = new QStackedWidget(rightPane);
+  m_rightStack->setObjectName(QStringLiteral("gitWorktreesRightStack"));
+
+  // Page 0: Maintenance controls + command output.
+  auto* maintPage = new QWidget(m_rightStack);
+  auto* maintPageLay = new QVBoxLayout(maintPage);
+  maintPageLay->setContentsMargins(0, 0, 0, 0);
+  maintPageLay->setSpacing(3);
+
+  m_maintBar = new QWidget(maintPage);
+  m_maintBar->setObjectName(QStringLiteral("gitMaintenanceActionBar"));
+  m_maintBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  auto* maintBar = new QHBoxLayout(m_maintBar);
   maintBar->setContentsMargins(0, 0, 0, 0);
-  maintBar->setSpacing(6);
+  maintBar->setSpacing(4);
 
-  auto* maintLbl = new QLabel(tr("Maintenance:"), bottomPane);
-  maintLbl->setObjectName(QStringLiteral("gitMaintenanceToolbarLabel"));
-  maintBar->addWidget(maintLbl);
-
-  m_adminPanel = new GitAdminMaintenancePanel(bottomPane);
+  m_adminPanel = new GitAdminMaintenancePanel(m_maintBar);
   connect(m_adminPanel, &GitAdminMaintenancePanel::outputProduced, this,
           [this](const QString& text) {
+            selectRightPage(0);
             if (m_rerereOutput) m_rerereOutput->setPlainText(text);
           });
   connect(m_adminPanel, &GitAdminMaintenancePanel::statusMessage, this,
@@ -201,8 +220,9 @@ GitWorktreesMaintenanceTab::GitWorktreesMaintenanceTab(QWidget* parent) : QWidge
           });
   maintBar->addWidget(m_adminPanel);
 
-  m_exportMenuBtn = new QPushButton(tr("Export && Bundle"), bottomPane);
+  m_exportMenuBtn = new QPushButton(tr("Export"), m_maintBar);
   m_exportMenuBtn->setObjectName(QStringLiteral("gitExportMenuBtn"));
+  m_exportMenuBtn->setToolTip(tr("Export and verify Git bundles or snapshot archives"));
   m_exportMenuBtn->setAccessibleName(tr("Export and verify Git bundles or snapshot archives"));
   auto* exportMenu = new QMenu(m_exportMenuBtn);
   exportMenu->addAction(tr("Export Git Bundle..."), this, &GitWorktreesMaintenanceTab::onExportBundle);
@@ -212,8 +232,9 @@ GitWorktreesMaintenanceTab::GitWorktreesMaintenanceTab(QWidget* parent) : QWidge
   m_exportMenuBtn->setMenu(exportMenu);
   maintBar->addWidget(m_exportMenuBtn);
 
-  m_rerereMenuBtn = new QPushButton(tr("Rerere Cache"), bottomPane);
+  m_rerereMenuBtn = new QPushButton(tr("Rerere"), m_maintBar);
   m_rerereMenuBtn->setObjectName(QStringLiteral("gitRerereMenuBtn"));
+  m_rerereMenuBtn->setToolTip(tr("Inspect or clear Git rerere recorded conflict resolutions"));
   m_rerereMenuBtn->setAccessibleName(tr("Inspect or clear Git rerere recorded conflict resolutions"));
   auto* rerereMenu = new QMenu(m_rerereMenuBtn);
   rerereMenu->addAction(tr("Show Recorded Resolutions (Status)"), this, [this]() {
@@ -227,28 +248,48 @@ GitWorktreesMaintenanceTab::GitWorktreesMaintenanceTab(QWidget* parent) : QWidge
   m_rerereMenuBtn->setMenu(rerereMenu);
   maintBar->addWidget(m_rerereMenuBtn);
 
-  maintBar->addStretch(1);
-  bottomLayout->addLayout(maintBar);
+  m_statusLabel = new QLabel(m_maintBar);
+  m_statusLabel->setObjectName(QStringLiteral("gitMaintenanceStatusLabel"));
+  m_statusLabel->setAccessibleName(tr("Git worktrees and maintenance status message"));
+  m_statusLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+  m_statusLabel->setMinimumWidth(0);
+  maintBar->addWidget(m_statusLabel, 1);
+
+  maintPageLay->addWidget(m_maintBar);
   updateMaintenanceButtonStates();
 
-  m_rerereOutput = new QPlainTextEdit(bottomPane);
+  m_rerereOutput = new QPlainTextEdit(maintPage);
   m_rerereOutput->setObjectName(QStringLiteral("gitRerereOutput"));
   m_rerereOutput->setReadOnly(true);
   m_rerereOutput->setPlaceholderText(tr("Rerere, bundle/archive, and repository maintenance output will appear here."));
   m_rerereOutput->setAccessibleName(tr("Git maintenance command output"));
   m_outputHighlighter = new GitDiffHighlighter(m_rerereOutput->document());
-  bottomLayout->addWidget(m_rerereOutput, 1);
+  maintPageLay->addWidget(m_rerereOutput, 1);
+  m_rightStack->addWidget(maintPage);
+
+  // Page 1: Submodules status table (full height).
+  m_submodulesTable = new EmptyStateItemView<QTableWidget>(
+      []() { return QObject::tr("No Git submodules configured in this repository."); },
+      m_rightStack);
+  m_submodulesTable->setObjectName(QStringLiteral("gitSubmodulesTable"));
+  m_submodulesTable->setColumnCount(4);
+  m_submodulesTable->setHorizontalHeaderLabels({tr("Status"), tr("Commit"), tr("Path"), tr("Describe")});
+  m_submodulesTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+  m_submodulesTable->setSelectionMode(QAbstractItemView::SingleSelection);
+  m_submodulesTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  m_submodulesTable->setAlternatingRowColors(true);
+  m_submodulesTable->verticalHeader()->setVisible(false);
+  m_submodulesTable->horizontalHeader()->setStretchLastSection(true);
+  m_submodulesTable->setAccessibleName(tr("Git submodules status table"));
+  m_rightStack->addWidget(m_submodulesTable);
+
+  rightLayout->addWidget(m_rightStack, 1);
 
   splitter->addWidget(wtPane);
-  splitter->addWidget(bottomPane);
-  splitter->setStretchFactor(0, 45);
-  splitter->setStretchFactor(1, 55);
+  splitter->addWidget(rightPane);
+  splitter->setStretchFactor(0, 48);
+  splitter->setStretchFactor(1, 52);
   root->addWidget(splitter, 1);
-
-  m_statusLabel = new QLabel(this);
-  m_statusLabel->setObjectName(QStringLiteral("gitMaintenanceStatusLabel"));
-  m_statusLabel->setAccessibleName(tr("Git worktrees and maintenance status message"));
-  root->addWidget(m_statusLabel);
 
   // Wire buttons
   connect(m_refreshBtn, &QPushButton::clicked, this, &GitWorktreesMaintenanceTab::refresh);
@@ -320,6 +361,7 @@ GitWorktreesMaintenanceTab::GitWorktreesMaintenanceTab(QWidget* parent) : QWidge
   connect(m_powerOps, &core::git::GitPowerOpsService::rerereOutputReady, this,
           [this](quint64, const QString& op, const QString& output,
                  const core::git::GitOpResult& res) {
+            selectRightPage(0);
             if (!res.ok) {
               m_rerereOutput->setPlainText(res.errorMessage);
             } else {
@@ -338,6 +380,7 @@ GitWorktreesMaintenanceTab::GitWorktreesMaintenanceTab(QWidget* parent) : QWidge
             m_statusLabel->setText(msg);
             emit statusMessage(msg);
             if (isExp) {
+              selectRightPage(0);
               const QString detail = res.ok
                                          ? (res.stdoutText.trimmed().isEmpty() ? msg : res.stdoutText)
                                          : res.errorMessage;
@@ -350,6 +393,13 @@ GitWorktreesMaintenanceTab::GitWorktreesMaintenanceTab(QWidget* parent) : QWidge
           });
 
   reloadStyle();
+}
+
+void GitWorktreesMaintenanceTab::selectRightPage(int index) {
+  const int clamped = std::clamp(index, 0, 1);
+  if (m_rightStack) m_rightStack->setCurrentIndex(clamped);
+  if (m_maintPageBtn) m_maintPageBtn->setChecked(clamped == 0);
+  if (m_submodulesPageBtn) m_submodulesPageBtn->setChecked(clamped == 1);
 }
 
 void GitWorktreesMaintenanceTab::setRepositoryRoot(const QString& repoRoot, bool loadNow) {

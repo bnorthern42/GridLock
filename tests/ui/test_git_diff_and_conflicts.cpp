@@ -6,6 +6,7 @@
 #include "core/git/GitConflictResolver.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/docks/git/GitBisectTab.hpp"
+#include "ui/docks/git/GitBranchesTagsRemotesTab.hpp"
 #include "ui/docks/git/GitCommitGraphView.hpp"
 #include "ui/docks/git/GitCommitInspectorWidget.hpp"
 #include "ui/docks/git/GitConflictResolverDialog.hpp"
@@ -16,10 +17,12 @@
 #include "ui/docks/git/GitPlumbingInspectorDialog.hpp"
 #include "ui/docks/git/GitStagingTab.hpp"
 #include "ui/docks/git/GitStashesTab.hpp"
+#include "ui/docks/git/GitWorktreesMaintenanceTab.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDeadlineTimer>
 #include <QDir>
@@ -28,6 +31,7 @@
 #include <QFrame>
 #include <QItemSelectionModel>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QPlainTextEdit>
@@ -789,22 +793,49 @@ class TestGitDiffAndConflicts : public QObject {
                               .arg(ra.x()).arg(ra.y()).arg(ra.width()).arg(ra.height())
                               .arg(rb.x()).arg(rb.y()).arg(rb.width()).arg(rb.height())));
     };
-    auto assertReadableControls = [&](QWidget* page) {
+    auto assertReadableControls = [&](QWidget* page, bool checkBoundsAndPairs = false) {
+      QVector<QWidget*> interactive;
+      const QRect pageBounds(QPoint(0, 0), page->size());
       for (QWidget* child : page->findChildren<QWidget*>()) {
         if (!child || !child->isVisibleTo(page)) continue;
-        const bool isCtrl = qobject_cast<QPushButton*>(child) || qobject_cast<QComboBox*>(child) ||
-                            qobject_cast<QSpinBox*>(child) || qobject_cast<QLabel*>(child);
+        const bool isInteractive = qobject_cast<QPushButton*>(child) || qobject_cast<QComboBox*>(child) ||
+                                   qobject_cast<QSpinBox*>(child) || qobject_cast<QLineEdit*>(child) ||
+                                   qobject_cast<QCheckBox*>(child);
+        const bool isCtrl = isInteractive || qobject_cast<QLabel*>(child);
         if (!isCtrl) continue;
+        if (child->objectName().isEmpty() && qobject_cast<QLineEdit*>(child)) continue;
         const int fmH = child->fontMetrics().height();
         QVERIFY2(child->height() >= fmH,
                  qPrintable(QStringLiteral("Control %1 height %2 < fontMetrics().height() %3")
                                 .arg(child->objectName()).arg(child->height()).arg(fmH)));
+        if (checkBoundsAndPairs && isInteractive) {
+          const QRect cr = mappedRect(child, page);
+          QVERIFY2(pageBounds.contains(cr),
+                   qPrintable(QStringLiteral("Control %1 clipped outside %2: (%3,%4 %5x%6) vs %7x%8")
+                                  .arg(child->objectName(), page->objectName())
+                                  .arg(cr.x()).arg(cr.y()).arg(cr.width()).arg(cr.height())
+                                  .arg(pageBounds.width()).arg(pageBounds.height())));
+          interactive.push_back(child);
+        }
+      }
+      if (checkBoundsAndPairs) {
+        for (int i = 0; i < interactive.size(); ++i) {
+          for (int j = i + 1; j < interactive.size(); ++j) {
+            if (interactive[i]->isAncestorOf(interactive[j]) || interactive[j]->isAncestorOf(interactive[i])) continue;
+            const QRect ri = mappedRect(interactive[i], page);
+            const QRect rj = mappedRect(interactive[j], page);
+            QVERIFY2(!ri.intersects(rj),
+                     qPrintable(QStringLiteral("Controls %1 and %2 overlap in %3")
+                                    .arg(interactive[i]->objectName(), interactive[j]->objectName(), page->objectName())));
+          }
+        }
       }
     };
 
     for (const QSize& winSize : {QSize(1920, 1080), QSize(1280, 720)}) {
       mw.resize(winSize);
       QApplication::processEvents();
+      const bool is1080p = (winSize == QSize(1920, 1080));
 
       // 1. Changes tab
       gitDock->openChangesTab();
@@ -817,19 +848,17 @@ class TestGitDiffAndConflicts : public QObject {
       assertNoVerticalOverlap(changes, changes->filesTable(), commitBar, "Changes filesTable vs commitBar");
       assertNoVerticalOverlap(changes, hunkBar, changes->hunkPreview(), "Changes hunkBar vs hunkPreview");
       assertReadableControls(changes);
-      const int changesMinTableH = 3 * changes->filesTable()->fontMetrics().height();
-      QVERIFY2(changes->filesTable()->height() >= changesMinTableH,
-               qPrintable(QStringLiteral("Changes filesTable height %1 < %2").arg(changes->filesTable()->height()).arg(changesMinTableH)));
-      QVERIFY2(changes->hunkPreview()->height() >= 3 * changes->hunkPreview()->fontMetrics().height(),
-               qPrintable(QStringLiteral("Changes hunkPreview height %1 too small").arg(changes->hunkPreview()->height())));
+      QVERIFY(changes->filesTable()->height() >= 3 * changes->filesTable()->fontMetrics().height());
+      QVERIFY(changes->hunkPreview()->height() >= 3 * changes->hunkPreview()->fontMetrics().height());
 
-      // 2. Stashes tab
+      // 2. Stashes tab (single compact toolbar, full-height table + patch preview)
       gitDock->openStashesTab();
       QApplication::processEvents();
       auto* stashes = gitDock->stashesTab();
-      assertNoVerticalOverlap(stashes, stashes->createBar(), stashes->actionsBar(), "Stashes createBar vs actionsBar");
-      assertNoVerticalOverlap(stashes, stashes->actionsBar(), stashes->stashesTable(), "Stashes actionsBar vs table");
-      assertReadableControls(stashes);
+      assertNoVerticalOverlap(stashes, stashes->toolbar(), stashes->stashesTable(), "Stashes toolbar vs table");
+      assertReadableControls(stashes, true);
+      QVERIFY(stashes->stashesTable()->height() >= 2 * stashes->stashesTable()->fontMetrics().height());
+      if (is1080p) QVERIFY(stashes->stashesTable()->height() * 100 >= stashes->height() * 60);
 
       // 3. Graph tab (side-by-side horizontal splitter at docked wide resolutions)
       gitDock->openGraphTab();
@@ -841,13 +870,10 @@ class TestGitDiffAndConflicts : public QObject {
       assertNoVerticalOverlap(insp, insp->summaryBar(), insp->filesList(), "Inspector summary vs files");
       assertNoVerticalOverlap(insp, diffBar, insp->diffView(), "Inspector diffBar vs diffView");
       assertReadableControls(graphView);
-      const int graphMinH = 3 * graphView->tableView()->fontMetrics().height();
-      QVERIFY2(graphView->tableView()->height() >= graphMinH,
-               qPrintable(QStringLiteral("Graph tableView height %1 < %2").arg(graphView->tableView()->height()).arg(graphMinH)));
-      QVERIFY2(insp->diffView()->height() >= 3 * insp->diffView()->fontMetrics().height(),
-               qPrintable(QStringLiteral("Graph diffView height %1 too small").arg(insp->diffView()->height())));
+      QVERIFY(graphView->tableView()->height() >= 3 * graphView->tableView()->fontMetrics().height());
+      QVERIFY(insp->diffView()->height() >= 3 * insp->diffView()->fontMetrics().height());
 
-      // 4. Reflog tab
+      // 4. Reflog & 5. Bisect tabs
       gitDock->openReflogTab();
       QApplication::processEvents();
       auto* reflog = gitDock->reflogTab();
@@ -855,31 +881,46 @@ class TestGitDiffAndConflicts : public QObject {
       assertNoVerticalOverlap(reflog, reflog->historyHeaderBar(), reflog->historyTable(), "History bar vs table");
       assertReadableControls(reflog);
 
-      // 5. Bisect tab
       gitDock->openBisectTab();
       QApplication::processEvents();
       auto* bisect = gitDock->bisectTab();
       assertNoVerticalOverlap(bisect, bisect->bisectBar(), bisect->logView(), "Bisect bar vs logView");
       assertReadableControls(bisect);
 
-      if (winSize == QSize(1920, 1080)) {
-        gitDock->openChangesTab();
+      // 6. Branches tab (horizontal split: full-height Branches vs Tags/Remotes/Inspect switcher)
+      gitDock->openBranchesTab();
+      QApplication::processEvents();
+      auto* branches = gitDock->branchesTab();
+      assertNoVerticalOverlap(branches, branches->topBar(), branches->branchesBar(), "Branches topBar vs branchesBar");
+      assertNoVerticalOverlap(branches, branches->branchesBar(), branches->branchesTable(), "Branches bar vs table");
+      for (int secIdx = 0; secIdx < 3; ++secIdx) {
+        branches->selectSecondaryPage(secIdx);
         QApplication::processEvents();
-        qInfo().noquote() << QStringLiteral(
-            "DOCKED_1080P_METRICS: gitDockH=%1 tabBarH=%2 moreBtnW=%3 "
-            "changes(filesBarH=%4 filesTableH=%5 commitBarH=%6 hunkBarH=%7 diffH=%8) "
-            "stashes(createH=%9 actionsH=%10 tableH=%11) "
-            "graph(headerH=%12 tableH=%13 summaryH=%14 diffBarH=%15 diffH=%16) "
-            "reflog(barH=%17 tableH=%18) bisect(barH=%19 logH=%20)")
-            .arg(gitDock->height()).arg(tabs->tabBar()->height()).arg(gitDock->moreButton()->width())
-            .arg(filesBar->height()).arg(changes->filesTable()->height()).arg(commitBar->height())
-            .arg(hunkBar->height()).arg(changes->hunkPreview()->height())
-            .arg(stashes->createBar()->height()).arg(stashes->actionsBar()->height()).arg(stashes->stashesTable()->height())
-            .arg(graphView->headerBar()->height()).arg(graphView->tableView()->height())
-            .arg(insp->summaryBar()->height()).arg(diffBar->height()).arg(insp->diffView()->height())
-            .arg(reflog->reflogHeaderBar()->height()).arg(reflog->reflogTable()->height())
-            .arg(bisect->bisectBar()->height()).arg(bisect->logView()->height());
+        assertReadableControls(branches, true);
       }
+      QVERIFY(branches->branchesTable()->height() >= 2 * branches->branchesTable()->fontMetrics().height());
+      if (is1080p) QVERIFY(branches->branchesTable()->height() * 100 >= branches->height() * 60);
+
+      // 7. Worktrees tab (horizontal split: full-height Worktrees vs Maintenance/Submodules switcher)
+      gitDock->openWorktreesTab();
+      QApplication::processEvents();
+      auto* worktrees = gitDock->worktreesTab();
+      assertNoVerticalOverlap(worktrees, worktrees->worktreesBar(), worktrees->worktreesTable(), "Worktrees bar vs table");
+      for (int rIdx = 0; rIdx < 2; ++rIdx) {
+        worktrees->selectRightPage(rIdx);
+        QApplication::processEvents();
+        assertReadableControls(worktrees, true);
+      }
+      QVERIFY(worktrees->worktreesTable()->height() >= 2 * worktrees->worktreesTable()->fontMetrics().height());
+      if (is1080p) QVERIFY(worktrees->worktreesTable()->height() * 100 >= worktrees->height() * 60);
+
+      qInfo().noquote() << QStringLiteral(
+          "DOCKED_%1_METRICS: tabH=%2 stashes(barH=%3 tableH=%4) "
+          "branches(topH=%5 brBarH=%6 tableH=%7) worktrees(barH=%8 tableH=%9)")
+          .arg(is1080p ? QStringLiteral("1080P") : QStringLiteral("720P"))
+          .arg(stashes->height()).arg(stashes->toolbar()->height()).arg(stashes->stashesTable()->height())
+          .arg(branches->topBar()->height()).arg(branches->branchesBar()->height()).arg(branches->branchesTable()->height())
+          .arg(worktrees->worktreesBar()->height()).arg(worktrees->worktreesTable()->height());
     }
 
     // Verify Bisect active chip appears in Graph only when bisect is active and jumps to Bisect tab.

@@ -29,11 +29,12 @@ GitAdminMaintenancePanel::GitAdminMaintenancePanel(QWidget* parent) : QWidget(pa
 
   auto* row = new QHBoxLayout(this);
   row->setContentsMargins(0, 0, 0, 0);
-  row->setSpacing(6);
+  row->setSpacing(4);
 
   // 1. Cleanup & Storage menu (clean, gc, repack, prune)
-  auto* cleanupBtn = new QPushButton(tr("Cleanup && Storage"), this);
+  auto* cleanupBtn = new QPushButton(tr("Cleanup"), this);
   cleanupBtn->setObjectName(QStringLiteral("gitAdminCleanupMenuBtn"));
+  cleanupBtn->setToolTip(tr("Repository cleanup and object storage actions"));
   cleanupBtn->setAccessibleName(tr("Repository cleanup and object storage actions"));
   auto* cleanupMenu = new QMenu(cleanupBtn);
   cleanupMenu->addAction(tr("Preview Untracked Files (git clean -nd)"), this, [this]() {
@@ -61,8 +62,9 @@ GitAdminMaintenancePanel::GitAdminMaintenancePanel(QWidget* parent) : QWidget(pa
   row->addWidget(cleanupBtn);
 
   // 2. Integrity & Maintenance menu (count-objects, fsck, maintenance, commit-graph)
-  auto* maintBtn = new QPushButton(tr("Integrity && Maintenance"), this);
+  auto* maintBtn = new QPushButton(tr("Maintenance"), this);
   maintBtn->setObjectName(QStringLiteral("gitAdminMaintMenuBtn"));
+  maintBtn->setToolTip(tr("Repository integrity verification and scheduled maintenance actions"));
   maintBtn->setAccessibleName(tr("Repository integrity verification and scheduled maintenance actions"));
   auto* maintMenu = new QMenu(maintBtn);
   maintMenu->addAction(tr("Count Objects (git count-objects)"), this, [this]() {
