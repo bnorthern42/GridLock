@@ -448,6 +448,8 @@ void MainWindow::setupToolbar() {
     if (!m_state->chrome.stepIntoAction) return;
     stepIntoBtn->setEnabled(m_state->chrome.stepIntoAction->isEnabled());
     stepIntoBtn->setToolTip(m_state->chrome.stepIntoAction->toolTip());
+    const QString cleanText = m_state->chrome.stepIntoAction->text().remove(QLatin1Char('&'));
+    stepIntoBtn->setAccessibleName(!cleanText.isEmpty() ? cleanText : m_state->chrome.stepIntoAction->toolTip());
     if (m_state->chrome.stepIntoTbAct) {
       m_state->chrome.stepIntoTbAct->setEnabled(m_state->chrome.stepIntoAction->isEnabled());
       m_state->chrome.stepIntoTbAct->setToolTip(m_state->chrome.stepIntoAction->toolTip());

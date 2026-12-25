@@ -317,6 +317,9 @@ void MainWindow::applyExecutionToolbarStyle() {
   if (m_state->chrome.continueAction) {
     if (auto* contBtn = qobject_cast<QToolButton*>(toolbar->widgetForAction(m_state->chrome.continueAction))) {
       contBtn->setObjectName(QStringLiteral("toolbarContinueBtn"));
+      if (contBtn->accessibleName().isEmpty()) {
+        contBtn->setAccessibleName(tr("Continue"));
+      }
       configureExecBtn(contBtn, stepStyle, spec.showLabels ? tr("Continue") : QString(), true);
     }
   }

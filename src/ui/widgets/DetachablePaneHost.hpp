@@ -128,6 +128,7 @@ class DetachablePaneHost final : public QWidget {
 
   [[nodiscard]] QString paneId() const { return m_paneId; }
   [[nodiscard]] QString title() const { return m_title; }
+  [[nodiscard]] const QString& homeTabObjectName() const noexcept { return m_homeTabObjectName; }
   [[nodiscard]] QWidget* contentWidget() const noexcept { return m_content.data(); }
   [[nodiscard]] IDetachablePane* detachableInterface() const noexcept;
   [[nodiscard]] PaneDockArea location() const noexcept { return m_location; }

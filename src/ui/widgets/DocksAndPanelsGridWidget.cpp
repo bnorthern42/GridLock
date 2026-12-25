@@ -210,7 +210,14 @@ void DocksAndPanelsGridWidget::applyToggleStatesToActions(bool onlyUserToggled) 
   for (const ButtonBinding& binding : std::as_const(m_bindings)) {
     if (!binding.button || !binding.action) continue;
     if (onlyUserToggled && !dirty.contains(binding.actionObjectName)) continue;
-    if (binding.action->isChecked() != binding.button->isChecked()) {
+    const bool wantChecked = binding.button->isChecked();
+    if (binding.action->isChecked() != wantChecked) {
+      binding.action->trigger();
+    } else if (!wantChecked && dirty.contains(binding.actionObjectName)) {
+      {
+        const QSignalBlocker sb(binding.action.data());
+        binding.action->setChecked(true);
+      }
       binding.action->trigger();
     }
   }

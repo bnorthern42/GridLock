@@ -12,6 +12,7 @@
 #include "../EditorTabManager.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
+#include "../widgets/DetachablePaneHost.hpp"
 #include "../widgets/LazyWidgetHost.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
@@ -148,6 +149,8 @@ void MainWindow::selectBottomToolGroup(const QString& groupName) {
     }
   }
 
+  const int prevIdx = m_state->chrome.bottomTabs->currentIndex();
+  const bool wasInGroup = (prevIdx >= 0 && bottomToolGroupForTabIndex(prevIdx) == resolvedGroup);
   int firstTabInGroup = -1;
   for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
     const QString objName = effectiveTabObjectName(m_state->chrome.bottomTabs->widget(i));
@@ -158,10 +161,12 @@ void MainWindow::selectBottomToolGroup(const QString& groupName) {
   }
   const int curIdx = m_state->chrome.bottomTabs->currentIndex();
   if (firstTabInGroup >= 0 &&
-      (bottomToolGroupForTabIndex(curIdx) != resolvedGroup || !m_state->chrome.bottomTabs->isTabVisible(curIdx))) {
+      (!wasInGroup || bottomToolGroupForTabIndex(curIdx) != resolvedGroup ||
+       !m_state->chrome.bottomTabs->isTabVisible(curIdx))) {
     m_state->chrome.bottomTabs->setCurrentIndex(firstTabInGroup);
   }
   m_state->zen.syncingBottomToolGroup = false;
+  syncViewMenuCheckStates();
 }
 
 void MainWindow::activateBottomTab(QWidget* page) {
@@ -205,8 +210,32 @@ void MainWindow::setOpenMpInspectorDockVisible(bool visible) {
 }
 
 bool MainWindow::isBottomTabCurrentlyShown(const QString& targetObjName) const {
+  if (targetObjName.isEmpty()) {
+    return false;
+  }
+  // 1. Popped-out floating bottom panes and panes moved to an external side dock stay shown
+  //    independently of bottomDockContainer visibility or activeBottomToolGroup.
+  const QList<DetachablePaneHost*> hosts =
+      findChildren<DetachablePaneHost*>(QString(), Qt::FindDirectChildrenOnly);
+  for (const DetachablePaneHost* h : hosts) {
+    if (!h || h->isManagedDock()) continue;
+    const bool matchesTarget =
+        (h->homeTabObjectName() == targetObjName) ||
+        (h->contentWidget() && effectiveTabObjectName(h->contentWidget()) == targetObjName);
+    if (!matchesTarget) continue;
+    if (h->isFloating()) {
+      return h->floatingHostWidget() && !h->floatingHostWidget()->isHidden();
+    }
+    if (const QDockWidget* ext = h->externalDockWidget();
+        ext && h->location() != h->homeArea()) {
+      return isDockTrulyVisible(ext);
+    }
+    break;
+  }
+  // 2. Otherwise require an open bottom workspace, non-zero splitter height, active owning group,
+  //    visible tab, and that this tab is the currently selected page (not an obscured sibling).
   const auto* bottomContainer = findChild<const QWidget*>(QStringLiteral("bottomDockContainer"));
-  if (targetObjName.isEmpty() || !m_state->chrome.bottomTabs || !bottomContainer ||
+  if (!m_state->chrome.bottomTabs || !bottomContainer ||
       bottomContainer->isHidden() || !bottomContainer->isVisibleTo(this)) {
     return false;
   }
@@ -223,10 +252,13 @@ bool MainWindow::isBottomTabCurrentlyShown(const QString& targetObjName) const {
   for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
     if (effectiveTabObjectName(m_state->chrome.bottomTabs->widget(i)) == targetObjName) {
       const QString grp = bottomToolGroupForTabIndex(i);
-      if (!grp.isEmpty() && grp == m_state->zen.activeBottomToolGroup && !m_state->chrome.bottomTabs->isTabVisible(i)) {
+      if (!grp.isEmpty() && grp != m_state->zen.activeBottomToolGroup) {
         return false;
       }
-      return true;
+      if (!m_state->chrome.bottomTabs->isTabVisible(i)) {
+        return false;
+      }
+      return m_state->chrome.bottomTabs->currentIndex() == i;
     }
   }
   return false;
@@ -238,8 +270,30 @@ void MainWindow::setBottomTabVisibleByName(const QString& targetObjName,
   auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
   if (targetObjName.isEmpty() || !m_state->chrome.bottomTabs) return;
 
+  DetachablePaneHost* detachedHost = nullptr;
+  for (DetachablePaneHost* h :
+       findChildren<DetachablePaneHost*>(QString(), Qt::FindDirectChildrenOnly)) {
+    if (!h || h->isManagedDock()) continue;
+    if (h->homeTabObjectName() == targetObjName ||
+        (h->contentWidget() && effectiveTabObjectName(h->contentWidget()) == targetObjName)) {
+      if (h->isFloating() || (h->externalDockWidget() && h->location() != h->homeArea())) {
+        detachedHost = h;
+      }
+      break;
+    }
+  }
+
   if (visible) {
     m_state->zen.hiddenBottomTabs.remove(targetObjName);
+    if (detachedHost && detachedHost->isFloating()) {
+      if (QWidget* fw = detachedHost->floatingHostWidget()) {
+        fw->show();
+        fw->raise();
+      }
+      syncBottomRailVisibility();
+      syncViewMenuCheckStates();
+      return;
+    }
     QWidget* page = m_state->lazyRegistry->materializeBottomTabByName(targetObjName);
     if (!page) {
       for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
@@ -257,6 +311,10 @@ void MainWindow::setBottomTabVisibleByName(const QString& targetObjName,
     syncBottomRailVisibility();
     syncViewMenuCheckStates();
     return;
+  }
+
+  if (detachedHost) {
+    (void)detachedHost->redock(false);
   }
 
   // Hide ONLY this single bottom tab; keep bottom workspace open while any other tab remains open.

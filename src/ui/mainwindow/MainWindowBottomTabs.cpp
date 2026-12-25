@@ -223,7 +223,10 @@ void MainWindow::registerAllDetachablePanes() {
           [this, targetObjName]() { return m_state->lazyRegistry->materializeBottomTabByName(targetObjName); });
     }
     connect(host, &DetachablePaneHost::locationChanged, this,
-            [this](const QString&, PaneDockArea) { syncBottomTabsCornerControls(); });
+            [this](const QString&, PaneDockArea) {
+              syncBottomTabsCornerControls();
+              syncViewMenuCheckStates();
+            });
     m_state->chrome.gitPaneLayoutController->registerPane(host);
   };
 

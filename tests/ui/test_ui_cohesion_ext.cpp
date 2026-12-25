@@ -240,10 +240,29 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
 
     QVERIFY2(projBtn->isChecked() && projBtn->font().bold(),
              "Visible Project / Files dock must be checked & bold in Docks & Panels");
-    QVERIFY2(termBtn->isChecked() && termBtn->font().bold(),
-             "Enabled Terminal panel must be checked & bold in Docks & Panels");
+    QVERIFY2(!buildBtn->isChecked() && !buildBtn->font().bold(),
+             "Inactive-group Build Output bottom tab must be unchecked while Debug group is active");
+    QVERIFY2(!termBtn->isChecked() && !termBtn->font().bold(),
+             "Inactive-group Terminal bottom tab must be unchecked while Debug group is active");
+    mw.selectBottomToolGroup(QStringLiteral("Build"));
+    QApplication::processEvents();
+    prefs.docksPanelsPage()->syncFromMainWindow();
     QVERIFY2(buildBtn->isChecked() && buildBtn->font().bold(),
-             "Visible Build Output bottom tab must be checked & bold in Docks & Panels");
+             "Visible Build Output bottom tab must be checked & bold when Build group is active");
+    QVERIFY2(!termBtn->isChecked() && !termBtn->font().bold(),
+             "Inactive-group Terminal bottom tab must be unchecked while Build group is active");
+    mw.selectBottomToolGroup(QStringLiteral("Terminal"));
+    QApplication::processEvents();
+    prefs.docksPanelsPage()->syncFromMainWindow();
+    QVERIFY2(termBtn->isChecked() && termBtn->font().bold(),
+             "Active Terminal bottom tab must be checked & bold when Terminal group is active");
+    QVERIFY2(!buildBtn->isChecked(),
+             "Build Output must be unchecked while Terminal group is active");
+    mw.selectBottomToolGroup(QStringLiteral("Build"));
+    QApplication::processEvents();
+    prefs.docksPanelsPage()->syncFromMainWindow();
+    QVERIFY2(buildBtn->isChecked() && buildBtn->font().bold(),
+             "Build Output must re-check when switching back to Build group");
     QVERIFY2(!varsBtn->isChecked() && !varsBtn->font().bold(),
              "Closed Variables dock in Source Only must be unchecked & regular weight");
     QVERIFY2(!csBtn->isChecked() && !csBtn->font().bold(),
@@ -341,10 +360,13 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
         // Clicking footer 'Show Active Session Panels' and 'Reset Default Layout' must immediately update grid buttons.
         auto* liveShowActive = liveGrid->footerButtonForActionName(QStringLiteral("actionShowActiveSessionPanels"));
         auto* liveResetBtn = liveGrid->footerButtonForActionName(QStringLiteral("actionDocksResetDefaultLayout"));
-        QVERIFY(liveShowActive && liveResetBtn);
+        auto* liveMpiBtn = liveGrid->buttonForActionName(QStringLiteral("actionPanelToggleMpiDiagnostics"));
+        auto* liveGdbBtn = liveGrid->buttonForActionName(QStringLiteral("actionPanelToggleGdbConsole"));
+        QVERIFY(liveShowActive && liveResetBtn && liveMpiBtn && liveGdbBtn);
         liveShowActive->click();
         QApplication::processEvents();
-        QVERIFY2(liveVarsBtn->isChecked() && liveCsBtn->isChecked() && liveBuildBtn->isChecked(),
+        QVERIFY2(liveVarsBtn->isChecked() && liveCsBtn->isChecked() &&
+                     (liveMpiBtn->isChecked() || liveGdbBtn->isChecked()),
                  "Show Active Session Panels must immediately update grid buttons");
         liveResetBtn->click();
         QApplication::processEvents();
@@ -361,6 +383,9 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     // re-checking restores both.
     auto* bottomContainer = mw.findChild<QWidget*>(QStringLiteral("bottomDockContainer"));
     QVERIFY(bottomContainer != nullptr && !bottomContainer->isHidden());
+    mw.selectBottomToolGroup(QStringLiteral("Threading"));
+    QApplication::processEvents();
+    prefs.docksPanelsPage()->syncFromMainWindow();
     QVERIFY(ompBtn->isChecked() && !threadRailBtn->isHidden());
     ompBtn->click();
     prefs.docksPanelsPage()->applySettings();
@@ -376,6 +401,9 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
     QVERIFY2(ompBtn->isChecked() && ompBtn->font().bold(), "Re-checking OpenMP Inspector must check & bold button");
 
     // Unchecking MPI Diagnostics hides MPI rail icon; re-checking restores it.
+    mw.selectBottomToolGroup(QStringLiteral("MPI"));
+    QApplication::processEvents();
+    prefs.docksPanelsPage()->syncFromMainWindow();
     QVERIFY(mpiBtn->isChecked() && !mpiRailBtn->isHidden());
     mpiBtn->click();
     prefs.docksPanelsPage()->applySettings();
@@ -390,6 +418,10 @@ void TestMainWindowUI::testViewDocksPanelsIconsAndOpenMpSubTabs() {
 
     // Verify per-tab bottom panel toggle: turning Terminal off hides Terminal rail icon while keeping
     // bottom workspace visible, and hiding the last remaining bottom tab hides the bottom workspace.
+    mw.selectBottomToolGroup(QStringLiteral("Terminal"));
+    QApplication::processEvents();
+    prefs.docksPanelsPage()->syncFromMainWindow();
+    QVERIFY(termBtn->isChecked() && !termRailBtn->isHidden());
     termBtn->click();
     prefs.docksPanelsPage()->applySettings();
     QApplication::processEvents();
