@@ -464,6 +464,7 @@ add_library(gridlock_core STATIC
   src/core/refactor/languages/FortranRefactorProvider.cpp
   src/core/refactor/languages/AsmRefactorProvider.cpp
   src/core/refactor/languages/BuiltinRefactorProviders.cpp
+  src/core/managers/ConfigAutoReloader.cpp
   src/core/managers/ConfigManager.cpp
   src/core/managers/ConfigManagerPreferences.cpp
   src/core/managers/ConfigManagerToml.cpp
@@ -519,6 +520,7 @@ add_library(gridlock_core STATIC
   src/core/editor/SnippetRegistry.hpp
   src/core/editor/SnippetPackImporter.hpp
   src/core/managers/ShortcutManager.hpp
+  src/core/managers/ConfigAutoReloader.hpp
   src/core/managers/DocsetManager.hpp
   src/core/managers/SessionManager.hpp
   src/core/lsp/ClangdLspClient.hpp
@@ -1309,7 +1311,7 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
     TIMEOUT 240
   )
 
-  add_executable(gridlock_config_tests tests/core/test_config.cpp tests/core/test_config_profiles.cpp tests/core/test_config.hpp)
+  add_executable(gridlock_config_tests tests/core/test_config.cpp tests/core/test_config_autoreload.cpp tests/core/test_config_profiles.cpp tests/core/test_config.hpp)
   target_link_libraries(gridlock_config_tests PRIVATE gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(config_tests gridlock_config_tests)
 

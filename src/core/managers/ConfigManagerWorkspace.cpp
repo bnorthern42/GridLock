@@ -64,9 +64,13 @@ bool writeTomlAtomically(const QString& filePath, const toml::table& tbl) {
   oss << tbl << "\n";
   const QByteArray payload = QByteArray::fromStdString(oss.str());
   QSaveFile sf(filePath);
-  return sf.open(QIODevice::WriteOnly | QIODevice::Text) &&
-         sf.write(payload) == payload.size() &&
-         sf.commit();
+  const bool ok = sf.open(QIODevice::WriteOnly | QIODevice::Text) &&
+                  sf.write(payload) == payload.size() &&
+                  sf.commit();
+  if (ok) {
+    ConfigManager::recordInternalConfigWrite(filePath, payload);
+  }
+  return ok;
 }
 
 }  // namespace detail

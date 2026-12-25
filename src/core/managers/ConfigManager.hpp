@@ -172,6 +172,14 @@ struct BreakpointConfig {
   bool autoContinue = false; ///< When true, immediately issues `-exec-continue` after logging/callback.
 };
 
+/** @brief Result of staging and applying an external global or workspace TOML config reload. */
+struct ConfigReloadResult {
+  bool ok = true;
+  bool restartRequired = false;
+  QStringList restartRequiredKeys;
+  QString errorMessage;
+};
+
 /// @brief Singleton facade bridging TOML configs and QSettings INI stores.
 /// @par Persistence & Security
 /// Directory resolution obeys `--config-dir` > `GRIDLOCK_CONFIG_DIR` >
@@ -658,6 +666,20 @@ class ConfigManager {
   static QString debuggerSettingsPath() { return configDirectory() + QStringLiteral("/debugger.conf"); }
   /// @brief Returns the active global `config.toml` file path.
   QString configFilePath() const { return m_globalConfigPath; }
+  /// @brief Ensures `<configDirectory>/config.toml` exists (writing a clean commented template only if missing) and returns its path.
+  QString ensureGlobalConfigFile();
+  /// @brief Returns `<workspace>/.gridlock/settings.toml` if active without `workspace.toml`, else `<workspace>/.gridlock/workspace.toml`.
+  QString activeWorkspaceConfigPath(const QString& workspaceDir = {}) const;
+  /// @brief Ensures the active workspace config TOML exists (writing a clean commented template only if missing) and returns its path.
+  QString ensureWorkspaceConfigFile(const QString& workspaceDir = {});
+  /// @brief Parses global `config.toml` into a staging table, preserving last known-good state on error and applying hot-reloadable keys on success.
+  ConfigReloadResult reloadGlobalConfigStaged(const QString& filePathOverride = {});
+  /// @brief Parses workspace TOML into a staging table, preserving last known-good state on error and refreshing live listeners on success.
+  ConfigReloadResult reloadWorkspaceConfigStaged(const QString& filePath = {});
+  /// @brief Records the SHA-256 hash of an internal config write so `ConfigAutoReloader` suppresses redundant reload loops.
+  static void recordInternalConfigWrite(const QString& filePath, const QByteArray& payload);
+  /// @brief Returns the last SHA-256 hash written internally by GridLock for @p filePath (empty if none).
+  static QByteArray lastInternalWriteHash(const QString& filePath);
 
   /// @brief Returns deduplicated existing recent session/workspace paths (most recent first, max 10).
   QStringList recentSessions() const;

@@ -23,8 +23,10 @@
 #include <QPalette>
 #include <QPointer>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QScreen>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QTableWidget>
@@ -43,11 +45,13 @@
 #include "core/managers/DocsetManager.hpp"
 #include "core/managers/ThemeManager.hpp"
 #include "ui/dialogs/plotter/TimingPlotCanvasWidget.hpp"
+#include "ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "ui/dialogs/preferences/TerminalDocsetsPages.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/docks/BreakpointsDockWidget.hpp"
 #include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
+#include "ui/views/editor/SourceCodeView.hpp"
 #include "ui/widgets/caliper/CaliperProfilerView.hpp"
 #include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
@@ -557,6 +561,73 @@ class TestUiMainWindowChromeAndLifecycle : public QObject {
     QVERIFY(bpsDock != nullptr);
     assertNamed(bpsDock->findChild<QLineEdit*>(QStringLiteral("functionBreakpointInput")), "functionBreakpointInput");
     assertNamed(bpsDock->findChild<QTreeWidget*>(QStringLiteral("breakpointsListWidget")), "breakpointsListWidget");
+  }
+
+  void testOpenConfigMenuCommandPalettePreferencesAndAutoreload() {
+    QTemporaryDir cliCfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cliCfgDir.isValid() && wsDir.isValid());
+
+    const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    auto restore = qScopeGuard([&]() {
+      gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+      if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
+      gridlock::core::ConfigManager::instance().loadConfig();
+    });
+
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(cliCfgDir.path());
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 800);
+    mw.show();
+    QApplication::processEvents();
+    QVERIFY(mw.switchWorkspaceDirectory(wsDir.path()));
+
+    // 1. File menu actions exist with accessible names.
+    auto* openGlobalAct = mw.findChild<QAction*>(QStringLiteral("actionOpenGlobalConfig"));
+    auto* openWsAct = mw.findChild<QAction*>(QStringLiteral("actionOpenWorkspaceConfig"));
+    QVERIFY2(openGlobalAct != nullptr, "File -> Open Global Config action missing");
+    QVERIFY2(openWsAct != nullptr, "File -> Open Workspace Config action missing");
+    QVERIFY(!openGlobalAct->property("accessibleName").toString().isEmpty() ||
+            !openGlobalAct->text().isEmpty());
+
+    // 2. Command Palette indexes both actions.
+    gridlock::ui::CommandPaletteDialog palette(&mw);
+    palette.populateFromMainWindow(&mw);
+    palette.setFilterText(QStringLiteral("> Open Global Config"));
+    QVERIFY2(palette.resultCount() > 0 &&
+                 palette.resultItemAt(0).title.contains(QStringLiteral("Open Global Config")),
+             "CommandPalette must index Open Global Config (config.toml)");
+    palette.setFilterText(QStringLiteral("> Open Workspace Config"));
+    QVERIFY2(palette.resultCount() > 0 &&
+                 palette.resultItemAt(0).title.contains(QStringLiteral("Open Workspace Config")),
+             "CommandPalette must index Open Workspace Config");
+
+    // 3. Triggering Open Global Config creates template under --config-dir and opens it in editor.
+    const QString expectedGlobal = QDir(cliCfgDir.path()).filePath(QStringLiteral("config.toml"));
+    openGlobalAct->trigger();
+    QApplication::processEvents();
+    QVERIFY(QFileInfo::exists(expectedGlobal));
+    QVERIFY(mw.sourceCodeView() != nullptr);
+    QCOMPARE(QFileInfo(mw.sourceCodeView()->currentFile()).canonicalFilePath(),
+             QFileInfo(expectedGlobal).canonicalFilePath());
+
+    // 4. Triggering Open Workspace Config creates workspace config and opens it in editor.
+    const QString expectedWs = QDir(wsDir.path()).filePath(QStringLiteral(".gridlock/workspace.toml"));
+    openWsAct->trigger();
+    QApplication::processEvents();
+    QVERIFY(QFileInfo::exists(expectedWs));
+    QCOMPARE(QFileInfo(mw.sourceCodeView()->currentFile()).canonicalFilePath(),
+             QFileInfo(expectedWs).canonicalFilePath());
+
+    // 5. PreferencesDialog exposes Open Config File... button with accessibleName and signal.
+    gridlock::ui::PreferencesDialog prefs(&mw, true, 0);
+    auto* openCfgBtn = prefs.findChild<QPushButton*>(QStringLiteral("prefsOpenConfigBtn"));
+    QVERIFY2(openCfgBtn != nullptr, "PreferencesDialog must expose prefsOpenConfigBtn");
+    QVERIFY(!openCfgBtn->accessibleName().isEmpty());
+    QSignalSpy openCfgSpy(&prefs, &gridlock::ui::PreferencesDialog::openConfigFileRequested);
+    openCfgBtn->click();
+    QCOMPARE(openCfgSpy.count(), 1);
   }
 };
 

@@ -13,6 +13,7 @@
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/system/LocalSlurmBackend.hpp"
+#include "../../core/managers/ConfigAutoReloader.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/project/BuildProfileManager.hpp"
 #include "../../core/utils/WorkspaceGitBranchProbe.hpp"
@@ -335,6 +336,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
         m_state->chrome.projectExplorerWidget->setRootPath(resolvedDir);
     auto& cfg = gridlock::core::ConfigManager::instance();
     cfg.setWorkspace(resolvedDir); cfg.setLastOpenDir(resolvedDir); loadBreakpointMetadataFromConfig();
+    if (m_state->chrome.configAutoReloader) m_state->chrome.configAutoReloader->refreshWatchedPaths();
     if (m_state->debug.pluginManager != nullptr) { m_state->debug.pluginManager->discoverAndLoad(); rebuildToolsPluginsMenu(); }
     const auto loadedPs = cfg.loadProjectSettings();
     for (const auto& w : loadedPs.watchExpressions) if (m_state->chrome.differentialGrid) m_state->chrome.differentialGrid->addVariableColumn(QString::fromStdString(w));

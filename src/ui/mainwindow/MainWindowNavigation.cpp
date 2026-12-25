@@ -28,6 +28,7 @@
 #include <QToolTip>
 
 #include "../../core/lsp/ClangdLspClient.hpp"
+#include "../../core/managers/ConfigAutoReloader.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/project/BuildProfileManager.hpp"
@@ -46,6 +47,8 @@
 #include "../views/editor/SourceCodeView.hpp"
 #include "../views/memory/RegisterView.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
+#include <QStatusBar>
+
 #include "../widgets/mpi/MpiNetworkLogWidget.hpp"
 
 namespace gridlock::ui {
@@ -259,29 +262,93 @@ void MainWindow::openPreferencesPage(int initialPage) {
     if (initialPage >= 0) dlg.selectCategoryPage(initialPage);
 
     connect(&dlg, &PreferencesDialog::preferencesChanged, this, [this]() {
-        if (m_state->chrome.projectExplorerWidget) m_state->chrome.projectExplorerWidget->reloadStyle();
-        if (m_state->chrome.symbolsDockWidget) m_state->chrome.symbolsDockWidget->reloadStyle();
-        gridlock::core::managers::ThemeManager::instance().applyThemeAndFonts();
-        propagateThemeToAllWidgets();
-        if (m_state->chrome.terminalDock) {
-            const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
-            m_state->chrome.terminalDock->setCustomFont(ts.fontFamily, ts.fontSize);
-            m_state->chrome.terminalDock->setShellProgram(ts.shellPath);
-            m_state->chrome.terminalDock->setColorSchemeOverride(ts.colorSchemeOverride);
-            m_state->chrome.terminalDock->reloadStyle();
-        }
-        if (m_state->chrome.editorTabManager) {
-            for (SourceCodeView* view : m_state->chrome.editorTabManager->openViews()) {
-                if (view) view->reloadStyle();
-            }
-        }
-        if (m_state->chrome.registerView) m_state->chrome.registerView->update();
-        if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->reloadStyle();
-        syncMcpServerFromSettings();
-        syncVcsStatusConfig();
+        applyHotReloadedConfigUi();
+    });
+    connect(&dlg, &PreferencesDialog::openConfigFileRequested, this, [this, &dlg]() {
+        dlg.reject();
+        (void)openGlobalConfigInEditor();
     });
 
     dlg.exec();
+}
+
+void MainWindow::applyHotReloadedConfigUi() {
+    if (m_state->chrome.projectExplorerWidget) m_state->chrome.projectExplorerWidget->reloadStyle();
+    if (m_state->chrome.symbolsDockWidget) m_state->chrome.symbolsDockWidget->reloadStyle();
+    gridlock::core::managers::ThemeManager::instance().loadPersistedTheme();
+    gridlock::core::managers::ThemeManager::instance().applyThemeAndFonts();
+    propagateThemeToAllWidgets();
+    if (m_state->chrome.terminalDock) {
+        const auto ts = gridlock::core::ConfigManager::instance().terminalSettings();
+        m_state->chrome.terminalDock->setCustomFont(ts.fontFamily, ts.fontSize);
+        m_state->chrome.terminalDock->setShellProgram(ts.shellPath);
+        m_state->chrome.terminalDock->setColorSchemeOverride(ts.colorSchemeOverride);
+        m_state->chrome.terminalDock->reloadStyle();
+    }
+    if (m_state->chrome.editorTabManager) {
+        for (SourceCodeView* view : m_state->chrome.editorTabManager->openViews()) {
+            if (view) view->reloadStyle();
+        }
+    }
+    if (m_state->chrome.registerView) m_state->chrome.registerView->update();
+    if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->reloadStyle();
+    syncMcpServerFromSettings();
+    syncVcsStatusConfig();
+}
+
+QString MainWindow::openGlobalConfigInEditor() {
+    const QString path = gridlock::core::ConfigManager::instance().ensureGlobalConfigFile();
+    if (path.isEmpty()) return {};
+    loadSourceFile(path);
+    if (auto* view = sourceCodeView()) view->setFocus();
+    if (m_state->chrome.configAutoReloader) m_state->chrome.configAutoReloader->refreshWatchedPaths();
+    return path;
+}
+
+QString MainWindow::openWorkspaceConfigInEditor() {
+    const QString wsDir = effectiveWorkspaceDirectory();
+    if (wsDir.isEmpty()) {
+        if (statusBar()) statusBar()->showMessage(tr("No active workspace open for workspace config."), 4000);
+        return {};
+    }
+    const QString path = gridlock::core::ConfigManager::instance().ensureWorkspaceConfigFile(wsDir);
+    if (path.isEmpty()) return {};
+    loadSourceFile(path);
+    if (auto* view = sourceCodeView()) view->setFocus();
+    if (m_state->chrome.configAutoReloader) m_state->chrome.configAutoReloader->refreshWatchedPaths();
+    return path;
+}
+
+void MainWindow::setupConfigAutoReloader() {
+    if (m_state->chrome.configAutoReloader) return;
+    auto* reloader = new gridlock::core::ConfigAutoReloader(this);
+    m_state->chrome.configAutoReloader = reloader;
+    reloader->refreshWatchedPaths();
+
+    connect(reloader, &gridlock::core::ConfigAutoReloader::configReloaded, this,
+            [this](const QString& filePath, bool /*isWorkspace*/, bool restartRequired,
+                   const QStringList& restartKeys) {
+                if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
+                applyHotReloadedConfigUi();
+                const QString name = QFileInfo(filePath).fileName();
+                if (restartRequired) {
+                    const QString notice = tr("Reloaded %1 (restart required for: %2)")
+                                               .arg(name, restartKeys.join(QStringLiteral(", ")));
+                    qInfo().noquote() << "[ConfigAutoReloader]" << notice;
+                    if (statusBar()) statusBar()->showMessage(notice, 7000);
+                } else {
+                    if (statusBar()) statusBar()->showMessage(tr("Reloaded %1").arg(name), 4000);
+                }
+            });
+
+    connect(reloader, &gridlock::core::ConfigAutoReloader::configReloadFailed, this,
+            [this](const QString& filePath, bool /*isWorkspace*/, const QString& err) {
+                if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
+                const QString msg = tr("Config reload failed for %1 (keeping last valid settings): %2")
+                                        .arg(QFileInfo(filePath).fileName(), err);
+                qWarning().noquote() << "[ConfigAutoReloader]" << msg;
+                if (statusBar()) statusBar()->showMessage(msg, 8000);
+            });
 }
 
 /** @brief Spawns modal Preferences dialog and hooks live theme/font reloading. */

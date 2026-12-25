@@ -149,6 +149,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make
     registerViewMenuToolbarAndDockActions();
     setupStatusBar();
     setupPluginRestartBanner();
+    setupConfigAutoReloader();
     m_state->chrome.keyChordDispatcher = new KeyChordDispatcher(this, this);
 
     connect(slurmBackend, &gridlock::core::LocalSlurmBackend::statusMessage, this,
@@ -619,6 +620,17 @@ void MainWindow::setupMenu() {
             if (m_state->chrome.terminalDock) m_state->chrome.terminalDock->setWorkingDirectory(QString::fromStdString(gridlock::core::ConfigManager::instance().projectSettings().workingDirectory));
         }
     });
+    QAction* openGlobalCfgAct = fileMenu->addAction(tr("Open Global Config (config.toml)"));
+    openGlobalCfgAct->setObjectName(QStringLiteral("actionOpenGlobalConfig"));
+    openGlobalCfgAct->setProperty("accessibleName", tr("Open Global Config (config.toml)"));
+    openGlobalCfgAct->setToolTip(tr("Edit GridLock's global config.toml in the built-in editor with live autoreload"));
+    connect(openGlobalCfgAct, &QAction::triggered, this, [this]() { (void)openGlobalConfigInEditor(); });
+
+    QAction* openWsCfgAct = fileMenu->addAction(tr("Open Workspace Config"));
+    openWsCfgAct->setObjectName(QStringLiteral("actionOpenWorkspaceConfig"));
+    openWsCfgAct->setProperty("accessibleName", tr("Open Workspace Config"));
+    openWsCfgAct->setToolTip(tr("Edit the active workspace .gridlock TOML configuration in the built-in editor"));
+    connect(openWsCfgAct, &QAction::triggered, this, [this]() { (void)openWorkspaceConfigInEditor(); });
     fileMenu->addSeparator();
     QAction* exitAct = fileMenu->addAction(tr("E&xit"), this, &MainWindow::close);
     exitAct->setObjectName(QStringLiteral("actionExit"));

@@ -410,6 +410,11 @@ void PreferencesDialog::setupButtonBox() {
     m_buttonBox->setObjectName(QStringLiteral("preferencesFooter"));
     m_buttonBox->setAttribute(Qt::WA_StyledBackground, true);
     m_buttonBox->setContentsMargins(12, 10, 12, 10);
+    auto* openCfgBtn = m_buttonBox->addButton(tr("Open Config File..."), QDialogButtonBox::ActionRole);
+    openCfgBtn->setObjectName(QStringLiteral("prefsOpenConfigBtn"));
+    openCfgBtn->setAccessibleName(tr("Open Global Config File (config.toml)"));
+    openCfgBtn->setToolTip(tr("Open GridLock's raw global config.toml in the built-in editor"));
+    connect(openCfgBtn, &QPushButton::clicked, this, &PreferencesDialog::openConfigFileRequested);
     for (QAbstractButton* btn : m_buttonBox->buttons()) if (btn) { btn->setIcon(QIcon()); btn->setIconSize(QSize(0, 0)); }
     m_buttonBox->installEventFilter(new IconStripFilter(m_buttonBox));
     connect(m_buttonBox, &QDialogButtonBox::accepted, this, &PreferencesDialog::acceptAndApply);

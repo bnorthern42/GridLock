@@ -522,6 +522,10 @@ public slots:
     void bindSourceCodeViewSignals(SourceCodeView* sv);
     void openFile();
     void openPreferences();
+    /** @brief Creates `<config-dir>/config.toml` if missing and opens it in the built-in editor. */
+    QString openGlobalConfigInEditor();
+    /** @brief Creates the active workspace TOML config if missing and opens it in the built-in editor. */
+    QString openWorkspaceConfigInEditor();
     void openDocksAndPanelsPreferences();
     void loadSourceFile(const QString& filePath);
     /** @brief Opens @p filePath in the source editor and positions the cursor at 1-based `(lineOneBased, columnOneBased)`. */
@@ -662,6 +666,8 @@ private:
     void updateBuildTabTitle();
     void ensureCommandPaletteDialog();
     void openPreferencesPage(int initialPage);
+    void setupConfigAutoReloader();
+    void applyHotReloadedConfigUi();
     void updateStatusTelemetry(const QString& pcOrSeek = QString(), const QString& targetState = QString());
     void refreshStatusBarMemoryTelemetry();
     void updateGitBranchStatusBadge(const QString& branchDisplay, bool inGitRepo);

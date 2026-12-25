@@ -10,6 +10,7 @@
 
 #include "ConfigManager.hpp"
 #include "ConfigTomlState.hpp"
+#include "../utils/GridlockLog.hpp"
 #include "../utils/SafeFileLoader.hpp"
 
 #include <exception>
@@ -18,12 +19,16 @@
 #include <sstream>
 
 #include <QColor>
+#include <QCryptographicHash>
 #include <QDebug>
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QIODevice>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
@@ -106,9 +111,283 @@ void ConfigManager::saveGlobalConfig() {
   if (!fi.dir().exists()) fi.dir().mkpath(QStringLiteral("."));
   QSaveFile saveFile(m_globalConfigPath);
   if (saveFile.open(QIODevice::WriteOnly | QIODevice::Text) &&
-      saveFile.write(payload) == payload.size()) {
-    (void)saveFile.commit();
+      saveFile.write(payload) == payload.size() &&
+      saveFile.commit()) {
+    recordInternalConfigWrite(m_globalConfigPath, payload);
   }
+}
+
+namespace {
+
+QMutex& internalWriteHashMutex() {
+  static QMutex mtx;
+  return mtx;
+}
+
+QHash<QString, QByteArray>& internalWriteHashMap() {
+  static QHash<QString, QByteArray> map;
+  return map;
+}
+
+QString normalizeConfigWritePath(const QString& path) {
+  const QString trimmed = path.trimmed();
+  return trimmed.isEmpty() ? QString() : QDir::cleanPath(QFileInfo(trimmed).absoluteFilePath());
+}
+
+std::string serializeTableKey(const toml::table& root, std::string_view section, std::string_view key) {
+  const auto* tbl = root[section].as_table();
+  if (!tbl) return {};
+  const auto* node = tbl->get(key);
+  if (!node) return {};
+  std::ostringstream oss;
+  node->visit([&](const auto& el) { oss << el; });
+  return oss.str();
+}
+
+}  // namespace
+
+void ConfigManager::recordInternalConfigWrite(const QString& filePath, const QByteArray& payload) {
+  const QString norm = normalizeConfigWritePath(filePath);
+  if (norm.isEmpty()) return;
+  QMutexLocker lock(&internalWriteHashMutex());
+  internalWriteHashMap().insert(norm, QCryptographicHash::hash(payload, QCryptographicHash::Sha256));
+}
+
+QByteArray ConfigManager::lastInternalWriteHash(const QString& filePath) {
+  const QString norm = normalizeConfigWritePath(filePath);
+  if (norm.isEmpty()) return {};
+  QMutexLocker lock(&internalWriteHashMutex());
+  return internalWriteHashMap().value(norm);
+}
+
+QString ConfigManager::ensureGlobalConfigFile() {
+  const QString dirPath = configDirectory();
+  QDir dir(dirPath);
+  if (!dir.exists()) dir.mkpath(QStringLiteral("."));
+  const QString path = dir.filePath(QStringLiteral("config.toml"));
+  m_globalConfigPath = path;
+  if (!QFileInfo::exists(path)) {
+    const QByteArray tmpl =
+        "# GridLock Global Configuration (schema_version = 1)\n"
+        "# Changes saved here are validated and hot-reloaded automatically.\n"
+        "schema_version = 1\n\n"
+        "[appearance]\n"
+        "# theme = \"gridlock_slate\"\n"
+        "color_scheme_mode = \"auto\"\n\n"
+        "[editor]\n"
+        "# input_mode = \"default\" # default | vim | emacs\n"
+        "# which_key_delay_ms = 350\n\n"
+        "[treesitter]\n"
+        "enabled = true\n"
+        "highlight = true\n"
+        "prefer_lsp_semantic = true\n"
+        "on_missing_grammar = \"fallback\"\n\n"
+        "[lsp]\n"
+        "clangd_path = \"clangd\"\n\n"
+        "[debugger]\n"
+        "dap_adapter_path = \"lldb-dap\"\n"
+        "default_ranks = 2\n"
+        "gdb_path = \"gdb\"\n"
+        "mpi_launch_args = \"--oversubscribe\"\n\n"
+        "[ui]\n"
+        "preferred_monitor = \"\"\n"
+        "open_unfocused = false\n"
+        "show_menubar_window_controls = false\n";
+    QSaveFile sf(path);
+    if (sf.open(QIODevice::WriteOnly | QIODevice::Text) && sf.write(tmpl) == tmpl.size() && sf.commit()) {
+      recordInternalConfigWrite(path, tmpl);
+    }
+  }
+  return path;
+}
+
+QString ConfigManager::activeWorkspaceConfigPath(const QString& workspaceDir) const {
+  const QString ws = workspaceDir.trimmed().isEmpty() ? m_workspacePath.trimmed() : workspaceDir.trimmed();
+  if (ws.isEmpty()) return {};
+  const QDir dir(ws);
+  const QString wsToml = dir.filePath(QStringLiteral(".gridlock/workspace.toml"));
+  const QString settingsToml = dir.filePath(QStringLiteral(".gridlock/settings.toml"));
+  if (!QFileInfo::exists(wsToml) && QFileInfo::exists(settingsToml)) {
+    return settingsToml;
+  }
+  return wsToml;
+}
+
+QString ConfigManager::ensureWorkspaceConfigFile(const QString& workspaceDir) {
+  const QString path = activeWorkspaceConfigPath(workspaceDir);
+  if (path.isEmpty()) return {};
+  const QFileInfo fi(path);
+  if (!fi.dir().exists()) fi.dir().mkpath(QStringLiteral("."));
+  if (!fi.exists()) {
+    const QByteArray tmpl =
+        "# GridLock Workspace Configuration\n"
+        "# Overrides global config.toml for this workspace; CLI flags remain highest precedence.\n\n"
+        "[appearance]\n"
+        "# theme = \"gridlock_slate\"\n\n"
+        "[debugger]\n"
+        "# engine = \"gdb\"\n"
+        "# default_disassembly_mode = \"cfg\"\n\n"
+        "[editor]\n"
+        "# input_mode = \"default\"\n";
+    QSaveFile sf(path);
+    if (sf.open(QIODevice::WriteOnly | QIODevice::Text) && sf.write(tmpl) == tmpl.size() && sf.commit()) {
+      recordInternalConfigWrite(path, tmpl);
+    }
+  }
+  return path;
+}
+
+ConfigReloadResult ConfigManager::reloadGlobalConfigStaged(const QString& filePathOverride) {
+  ConfigReloadResult res;
+  const QString targetPath = filePathOverride.trimmed().isEmpty()
+                                 ? (m_globalConfigPath.isEmpty() ? (configDirectory() + QStringLiteral("/config.toml"))
+                                                                 : m_globalConfigPath)
+                                 : filePathOverride.trimmed();
+
+  utils::SafeFileLoadOptions cfgOpts;
+  cfgOpts.maxBytes = 4LL * 1024 * 1024;
+  cfgOpts.allowBinary = false;
+  cfgOpts.allowInvalidUtf8 = false;
+  const auto loaded = utils::SafeFileLoader::inspectAndRead(targetPath, cfgOpts);
+  if (!loaded.isOk()) {
+    res.ok = false;
+    res.errorMessage = loaded.errorMessage;
+    return res;
+  }
+
+  toml::table staged;
+  if (!loaded.rawBytes.trimmed().isEmpty()) {
+    try {
+      staged = toml::parse(std::string_view(loaded.rawBytes.constData(),
+                                            static_cast<size_t>(loaded.rawBytes.size())));
+    } catch (const std::exception& err) {
+      res.ok = false;
+      res.errorMessage = QString::fromUtf8(err.what());
+      return res;
+    }
+  }
+
+  // Detect changes to keys that require a backend or plugin-host restart.
+  struct RestartKeySpec { const char* section; const char* key; const char* label; };
+  constexpr RestartKeySpec kRestartKeys[] = {
+      {"debugger", "gdb_path", "debugger.gdb_path"},
+      {"debugger", "dap_adapter_path", "debugger.dap_adapter_path"},
+      {"debugger", "mpi_launch_args", "debugger.mpi_launch_args"},
+      {"lsp", "clangd_path", "lsp.clangd_path"},
+      {"plugins", "disabled_ids", "plugins.disabled_ids"},
+      {"plugins", "trusted_workspaces", "plugins.trusted_workspaces"},
+      {"plugins", "trusted_workspace_binaries", "plugins.trusted_workspace_binaries"},
+  };
+  for (const auto& spec : kRestartKeys) {
+    if (serializeTableKey(m_tomlState->config, spec.section, spec.key) !=
+        serializeTableKey(staged, spec.section, spec.key)) {
+      res.restartRequiredKeys.append(QString::fromLatin1(spec.label));
+    }
+  }
+  res.restartRequired = !res.restartRequiredKeys.isEmpty();
+
+  // Commit staged TOML atomically into live in-memory state.
+  m_globalConfigPath = targetPath;
+  m_tomlState->config = std::move(staged);
+
+  // Sync hot-reloadable INI shadow keys when explicitly specified in config.toml so getters reflect edits immediately.
+  {
+    QSettings ini(debuggerSettingsPath(), QSettings::IniFormat);
+    bool iniChanged = false;
+    if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+      if (auto iv = (*ed)["which_key_delay_ms"].value<int64_t>()) {
+        ini.setValue(QStringLiteral("editor/what_key_delay_ms"),
+                     std::clamp(static_cast<int>(*iv), 50, 3000));
+        iniChanged = true;
+      }
+      if (const auto* hl = (*ed)["highlighting"].as_table()) {
+        if (auto bv = (*hl)["semantic"].value<bool>()) {
+          ini.setValue(QStringLiteral("editor.semantic_highlighting"), *bv);
+          ini.setValue(QStringLiteral("editor/semantic_highlighting"), *bv);
+          iniChanged = true;
+        }
+        if (auto bv = (*hl)["rainbow_brackets"].value<bool>()) {
+          ini.setValue(QStringLiteral("editing/rainbow_brackets"), *bv);
+          iniChanged = true;
+        }
+        if (auto bv = (*hl)["inline_variable_values"].value<bool>()) {
+          ini.setValue(QStringLiteral("editor/inline_variable_values"), *bv);
+          iniChanged = true;
+        }
+      }
+      if (const auto* ih = (*ed)["inlay_hints"].as_table()) {
+        if (auto bv = (*ih)["enabled"].value<bool>()) {
+          ini.setValue(QStringLiteral("editor.inlay_hints"), *bv);
+          ini.setValue(QStringLiteral("editor/inlay_hints"), *bv);
+          iniChanged = true;
+        }
+      }
+      if (const auto* gut = (*ed)["gutter"].as_table()) {
+        if (auto bv = (*gut)["show_git_blame"].value<bool>()) {
+          ini.setValue(QStringLiteral("editor/show_git_blame_gutter"), *bv);
+          iniChanged = true;
+        }
+      }
+    }
+    if (const auto* logTbl = m_tomlState->config["logging"].as_table()) {
+      if (auto sv = (*logTbl)["terminal_log_level"].value<std::string>()) {
+        const auto parsed = log::parseLogLevel(QString::fromStdString(*sv)).value_or(log::LogLevel::Warn);
+        ini.setValue(QStringLiteral("logging/terminal_log_level"), log::logLevelToString(parsed));
+        if (!log::hasRuntimeLogLevelOverride()) log::setLogLevel(parsed);
+        iniChanged = true;
+      }
+    }
+    if (iniChanged) ini.sync();
+  }
+  m_cachedDebuggerIniMtimeMs = -2;
+
+  // Broadcast live hot-reload notifications to all active listeners.
+  const TreeSitterConfig tsCfg = treeSitterConfig();
+  for (const auto& [ctx, cb] : m_treeSitterConfigListeners) { if (ctx && cb) cb(tsCfg); }
+  const bool semOn = semanticHighlightingEnabled();
+  for (const auto& [ctx, cb] : m_semanticHighlightingListeners) { if (ctx && cb) cb(semOn); }
+  const bool ihOn = inlayHintsEnabled();
+  for (const auto& [ctx, cb] : m_inlayHintsListeners) { if (ctx && cb) cb(ihOn); }
+  const bool relOn = relativeLineNumbersEnabled();
+  for (const auto& [ctx, cb] : m_relativeLineNumbersListeners) { if (ctx && cb) cb(relOn); }
+  const bool blameOn = showGitBlameGutter();
+  for (const auto& [ctx, cb] : m_gitBlameGutterListeners) { if (ctx && cb) cb(blameOn); }
+  const bool winCtrlOn = showMenuBarWindowControls();
+  for (const auto& [ctx, cb] : m_menuBarWindowControlsListeners) { if (ctx && cb) cb(winCtrlOn); }
+  toolbarLayoutChanged();
+
+  return res;
+}
+
+ConfigReloadResult ConfigManager::reloadWorkspaceConfigStaged(const QString& filePath) {
+  ConfigReloadResult res;
+  const QString targetPath = filePath.trimmed().isEmpty() ? activeWorkspaceConfigPath() : filePath.trimmed();
+  if (targetPath.isEmpty()) return res;
+
+  utils::SafeFileLoadOptions opts;
+  opts.maxBytes = 4LL * 1024 * 1024;
+  opts.allowBinary = false;
+  opts.allowInvalidUtf8 = false;
+  const auto loaded = utils::SafeFileLoader::inspectAndRead(targetPath, opts);
+  if (!loaded.isOk()) {
+    res.ok = false;
+    res.errorMessage = loaded.errorMessage;
+    return res;
+  }
+  if (!loaded.rawBytes.trimmed().isEmpty()) {
+    try {
+      (void)toml::parse(std::string_view(loaded.rawBytes.constData(),
+                                         static_cast<size_t>(loaded.rawBytes.size())));
+    } catch (const std::exception& err) {
+      res.ok = false;
+      res.errorMessage = QString::fromUtf8(err.what());
+      return res;
+    }
+  }
+  m_cachedDebuggerIniMtimeMs = -2;
+  const TreeSitterConfig tsCfg = treeSitterConfig();
+  for (const auto& [ctx, cb] : m_treeSitterConfigListeners) { if (ctx && cb) cb(tsCfg); }
+  return res;
 }
 
 bool ConfigManager::autoFocusStoppedRank() const {

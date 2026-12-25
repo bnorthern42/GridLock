@@ -47,6 +47,7 @@ def define_core_tests():
         name = "config_tests",
         srcs = [
             "tests/core/test_config.cpp",
+            "tests/core/test_config_autoreload.cpp",
             "tests/core/test_config_profiles.cpp",
             "tests/core/test_config.hpp",
             ":config_tests_moc",

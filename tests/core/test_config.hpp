@@ -113,4 +113,10 @@ private slots:
      * @brief Verifies `[treesitter]` and `[treesitter.languages.<id>]` round-trip, effective precedence, extension normalization, and preservation.
      */
     void testTreeSitterConfigRoundTripPrecedenceAndPreservation();
+
+    /**
+     * @brief Verifies on-demand global/workspace config template creation, debounced TOML autoreload,
+     *        global->workspace->CLI precedence, invalid TOML preservation, restart notices, and internal-write loop suppression.
+     */
+    void testConfigTemplateCreationAutoreloadPrecedenceAndLoopSuppression();
 };

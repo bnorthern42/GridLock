@@ -236,6 +236,10 @@ void PreferencesDialog::applyDialogThemeChrome() {
                 secBtn->ensurePolished();
             }
         }
+        if (auto* openCfgBtn = m_buttonBox->findChild<QPushButton*>(QStringLiteral("prefsOpenConfigBtn"))) {
+            openCfgBtn->setStyleSheet(secCss);
+            openCfgBtn->ensurePolished();
+        }
         for (QAbstractButton* btn : m_buttonBox->buttons()) {
             if (btn) { btn->setIcon(QIcon()); btn->setIconSize(QSize(0, 0)); }
         }

@@ -28,6 +28,10 @@
 #include "MainWindowTypes.hpp"
 #include "MainWindowZenController.hpp"
 
+namespace gridlock::core {
+class ConfigAutoReloader;
+}
+
 namespace gridlock::ui {
 
 /** @brief ZEN editing mode snapshots, perspective/view-mode state, dock-home tracking, and lazy hosts. */
@@ -189,6 +193,7 @@ struct ChromeControls {
     QVector<ViewMenuCheckBinding> viewMenuCheckBindings;
     KeyChordDispatcher* keyChordDispatcher = nullptr;
     PerfHudOverlay* perfHud = nullptr;
+    QPointer<gridlock::core::ConfigAutoReloader> configAutoReloader;
 };
 
 /** @brief Active debugger coordinator, rank/stack/breakpoint/ELF caches, launch processes, and session runtime state. */

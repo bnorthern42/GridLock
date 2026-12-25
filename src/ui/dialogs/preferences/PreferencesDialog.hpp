@@ -79,6 +79,8 @@ public:
 signals:
     /// Emitted after preferences are committed to disk to trigger live UI updates.
     void preferencesChanged();
+    /// Emitted when the user clicks "Open Config File..." to edit raw config.toml in the editor.
+    void openConfigFileRequested();
 
 public slots:
     /// Reverts any live theme preview before closing when Cancel/Escape is triggered.

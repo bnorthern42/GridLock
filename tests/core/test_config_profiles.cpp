@@ -717,7 +717,8 @@ void TestConfig::testTreeSitterConfigRoundTripPrecedenceAndPreservation() {
 
     int listenerHits = 0;
     TreeSitterConfig notifiedCfg;
-    cfg.registerTreeSitterConfigListener(this, [&](const TreeSitterConfig& c) {
+    QObject listenerCtx;
+    cfg.registerTreeSitterConfigListener(&listenerCtx, [&](const TreeSitterConfig& c) {
         ++listenerHits;
         notifiedCfg = c;
     });
