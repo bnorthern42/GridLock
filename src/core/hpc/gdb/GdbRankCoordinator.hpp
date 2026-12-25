@@ -728,16 +728,23 @@ class GdbRankCoordinator : public IBackendCoordinator {
       if (line.startsWith(QLatin1String("213^done"))) {
         QHash<int, ProcessCheckpoint> prevById;
         for (const auto& existing : m_rankCheckpoints.value(rankId)) prevById.insert(existing.id, existing);
-        static const QRegularExpression rowRe(QStringLiteral("^\\s*\\*?\\s*(\\d+)\\s+process\\s+(\\d+)\\s*(.*)$"), QRegularExpression::CaseInsensitiveOption);
+        static const QRegularExpression rowRe(
+            QStringLiteral("^\\s*(?:[*-]\\s*)?(\\d+)\\s+(?:[yn]\\s+)?process\\s+(\\d+)\\s*(.*)$"),
+            QRegularExpression::CaseInsensitiveOption);
+        static const QRegularExpression activeRe(
+            QStringLiteral("^\\s*(?:\\*|(?:[*-]\\s*)?\\d+\\s+y\\s+process\\b)"),
+            QRegularExpression::CaseInsensitiveOption);
         QVector<ProcessCheckpoint> parsed;
         for (const QString& rawLn : buf.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
           if (const auto m = rowRe.match(rawLn); m.hasMatch()) {
             const int cid = m.captured(1).toInt();
             const ProcessCheckpoint prev = prevById.value(cid);
+            const bool isActive = activeRe.match(rawLn).hasMatch();
             QString loc = m.captured(3).trimmed();
             if (loc.startsWith(QStringLiteral("at "), Qt::CaseInsensitive)) loc = loc.mid(3).trimmed();
             parsed.append(ProcessCheckpoint{cid, rankId, m.captured(2).toLongLong(), loc,
-                                            prev.timestamp.isEmpty() ? QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) : prev.timestamp, prev.note});
+                                            prev.timestamp.isEmpty() ? QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) : prev.timestamp,
+                                            prev.note, isActive});
           }
         }
         m_rankCheckpoints[rankId] = parsed;

@@ -135,6 +135,8 @@ struct ProcessCheckpoint {
   QString timestamp;
   /// @brief Optional user-supplied checkpoint note.
   QString note;
+  /// @brief True when this checkpoint is currently active (`*` or `Active == y`).
+  bool active = false;
 };
 
 /// @brief Resolved backend breakpoint record emitted on GDB/MI `^done,bkpt` / `=breakpoint-created` / `=breakpoint-modified` or DAP `setBreakpoints`.

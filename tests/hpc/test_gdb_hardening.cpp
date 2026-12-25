@@ -374,15 +374,67 @@ void TestGdbCoordinator::testCrossThreadLanguageSyncStopAllCleanupAndVarChildCan
   stopMockRank(coord, 0, QStringLiteral("/tmp/kernel.f90"), 34);
   QVERIFY(sent.contains(QStringLiteral("-var-delete \"var9\"")));
 
-  // 3. Empty 213^done clears stale checkpoints, and stopAll() clears pending capture buffers.
+  // 3. Parse legacy and GDB 16+ `info checkpoints` formats; empty 213^done clears stale checkpoints.
   QSignalSpy cpSpy(&coord, &IBackendCoordinator::checkpointsReady);
+  coord.createCheckpoint(0, QStringLiteral("pre-step"));
+  coord.processGdbOutput(0, QStringLiteral("~\"checkpoint 1: fork returned pid 1234.\\n\"\n212^done\n"));
+
+  // Legacy GDB format (no Active column, optional leading '*').
   coord.requestCheckpoints(0);
-  coord.processGdbOutput(0, QStringLiteral("~\"  1 process 1234 at 0x401000, file main.cpp, line 10\\n\"\n213^done\n"));
-  QCOMPARE(coord.checkpointsForRank(0).size(), 1);
+  coord.processGdbOutput(
+      0, QStringLiteral("~\"*  0 process 1230 at 0x401000, file main.cpp, line 5\\n\"\n"
+                        "~\"   1 process 1234 at 0x401000, file main.cpp, line 10\\n\"\n"
+                        "213^done\n"));
+  const auto legacyCps = coord.checkpointsForRank(0);
+  QCOMPARE(legacyCps.size(), 2);
+  QCOMPARE(legacyCps[0].id, 0);
+  QCOMPARE(legacyCps[0].forkPid, qint64(1230));
+  QCOMPARE(legacyCps[0].location, QStringLiteral("0x401000, file main.cpp, line 5"));
+  QVERIFY(legacyCps[0].active);
+  QCOMPARE(legacyCps[1].id, 1);
+  QCOMPARE(legacyCps[1].forkPid, qint64(1234));
+  QCOMPARE(legacyCps[1].location, QStringLiteral("0x401000, file main.cpp, line 10"));
+  QCOMPARE(legacyCps[1].note, QStringLiteral("pre-step"));
+  QVERIFY(!legacyCps[1].active);
+
+  // GDB 16+ format (header row, optional leading '-' or '*', and `y`/`n` Active column).
+  coord.requestCheckpoints(0);
+  coord.processGdbOutput(
+      0, QStringLiteral("~\"Id Active Target Id       Frame\\n\"\n"
+                        "~\"-  0 y      process 1635808 at 0x000000000040050c, file .../main.c, line 33\\n\"\n"
+                        "~\"   1 n      process 1635867 at 0x000000000040050c, file .../main.c, line 33\\n\"\n"
+                        "213^done\n"));
+  const auto gdb16Cps = coord.checkpointsForRank(0);
+  QCOMPARE(gdb16Cps.size(), 2);
+  QCOMPARE(gdb16Cps[0].id, 0);
+  QCOMPARE(gdb16Cps[0].forkPid, qint64(1635808));
+  QCOMPARE(gdb16Cps[0].location, QStringLiteral("0x000000000040050c, file .../main.c, line 33"));
+  QVERIFY(gdb16Cps[0].active);
+  QCOMPARE(gdb16Cps[1].id, 1);
+  QCOMPARE(gdb16Cps[1].forkPid, qint64(1635867));
+  QCOMPARE(gdb16Cps[1].location, QStringLiteral("0x000000000040050c, file .../main.c, line 33"));
+  QCOMPARE(gdb16Cps[1].note, QStringLiteral("pre-step"));
+  QVERIFY(!gdb16Cps[1].active);
+
+  // GDB 18+ format after `restart 1` (`0 n` inactive, `*  1 y` active).
+  coord.requestCheckpoints(0);
+  coord.processGdbOutput(
+      0, QStringLiteral("~\"  Id Active Target Id       Frame\\n\"\n"
+                        "~\"   0 n      process 1635808 at 0x00007ffff7d91681, <__libc_start_call_main>\\n\"\n"
+                        "~\"*  1 y      process 1635867 at 0x000000000040050c, file .../main.c, line 33\\n\"\n"
+                        "213^done\n"));
+  const auto gdb18Cps = coord.checkpointsForRank(0);
+  QCOMPARE(gdb18Cps.size(), 2);
+  QCOMPARE(gdb18Cps[0].id, 0);
+  QVERIFY(!gdb18Cps[0].active);
+  QCOMPARE(gdb18Cps[1].id, 1);
+  QVERIFY(gdb18Cps[1].active);
+  QCOMPARE(gdb18Cps[1].note, QStringLiteral("pre-step"));
+
   coord.requestCheckpoints(0);
   coord.processGdbOutput(0, QStringLiteral("213^done\n"));
   QVERIFY(coord.checkpointsForRank(0).isEmpty());
-  QVERIFY(cpSpy.count() >= 2);
+  QVERIFY(cpSpy.count() >= 4);
 
   // Start a pending completion capture, then call stopAll() and verify no stale consoleCompletionsReady leaks.
   QSignalSpy compSpy(&coord, &IBackendCoordinator::consoleCompletionsReady);
