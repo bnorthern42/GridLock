@@ -47,10 +47,17 @@
 
 #if defined(__LP64__)
 
-// --- C99 Plugin ABI v2.1 & PMPI SHM v5 strict LP64 locks ---
-static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020001u);
+// --- C99 Plugin ABI v2.2 & PMPI SHM v5 strict LP64 locks ---
+static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020002u);
 static_assert(GRIDLOCK_PMPI_SHM_VERSION == 5u);
 static_assert(sizeof(gridlock_host_api_t) == 184u);
+static_assert(offsetof(gridlock_host_api_t, mcp) == 80u);
+static_assert(offsetof(gridlock_host_api_t, lang) == 88u);
+static_assert(sizeof(gridlock_lang_api_t) == 128u);
+static_assert(sizeof(gridlock_highlight_span_t) == 12u);
+static_assert(sizeof(gridlock_injection_span_t) == 16u);
+static_assert(sizeof(gridlock_fold_range_t) == 12u);
+static_assert(sizeof(gridlock_outline_entry_t) == 40u);
 static_assert(sizeof(gridlock_dbg_api_t) == 272u);
 static_assert(sizeof(gridlock_diag_api_t) == 120u);
 static_assert(sizeof(gridlock_ui_api_t) == 272u);
@@ -124,7 +131,7 @@ class TestStructLayouts : public QObject {
 
  private slots:
   void testLp64LayoutGuardsCompiled() {
-    QCOMPARE(GRIDLOCK_PLUGIN_API_VERSION, 0x00020001u);
+    QCOMPARE(GRIDLOCK_PLUGIN_API_VERSION, 0x00020002u);
     QCOMPARE(GRIDLOCK_PMPI_SHM_VERSION, 5u);
     QCOMPARE(sizeof(gridlock::ui::editor::RankLocation), static_cast<size_t>(16u));
     QCOMPARE(sizeof(gridlock_draw_cmd_t), static_cast<size_t>(64u));

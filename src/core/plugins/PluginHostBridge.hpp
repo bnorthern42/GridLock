@@ -18,6 +18,7 @@
 #include "gridlock/plugin_api.h"
 #include "keymaps/CommandRegistry.hpp"
 #include "keymaps/KeymapTrieEngine.hpp"
+#include "language/LanguageProviderRegistry.hpp"
 #include "ui_surfaces/DeclarativeUiRegistry.hpp"
 
 #include <algorithm>
@@ -121,6 +122,11 @@ class PluginHostBridge : public QObject {
   gridlock::core::mcp::McpPluginBridge* mcpBridge() noexcept { return &m_mcpBridge; }
   /// @brief Returns the MCP plugin bridge (const overload).
   const gridlock::core::mcp::McpPluginBridge* mcpBridge() const noexcept { return &m_mcpBridge; }
+
+  /// @brief Returns the ABI v2.2 language highlight, injection, fold, and outline provider registry (`host->lang`).
+  LanguageProviderRegistry* languageProviderRegistry() noexcept { return &m_langRegistry; }
+  /// @brief Returns the language provider registry (const overload).
+  const LanguageProviderRegistry* languageProviderRegistry() const noexcept { return &m_langRegistry; }
 
   /// @brief Broadcasts `onPluginLoaded` to every registered `IPluginSubsystem`.
   /// @param numericPluginId Host-assigned numeric plugin identifier.
@@ -310,6 +316,7 @@ class PluginHostBridge : public QObject {
   MarksAndRegistersStore m_marksRegsStore;
   PluginDiagnosticsStore m_diagnosticsStore;
   gridlock::core::mcp::McpPluginBridge m_mcpBridge;
+  LanguageProviderRegistry m_langRegistry;
   std::vector<IPluginSubsystem*> m_subsystems;
 
   PluginBindingContext m_defaultContext = {};

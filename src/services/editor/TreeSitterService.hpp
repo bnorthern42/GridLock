@@ -384,6 +384,12 @@ class TreeSitterService : public QObject {
   /** @brief Schedules an asynchronous re-highlight of the attached buffer even if language is unchanged. */
   void rehighlight();
 
+  /** @brief Yields/restores `TextLayoutCache` base format ownership when an ABI v2.2 plugin highlight provider is active. */
+  void set_external_provider_active(bool active);
+  [[nodiscard]] bool is_external_provider_active() const noexcept {
+    return m_externalProviderActive.load(std::memory_order_acquire);
+  }
+
   /** @brief Default byte threshold (2 MB) above which viewport-windowed lexical highlighting is used. */
   static constexpr size_t kDefaultLargeFileThresholdBytes = 2 * 1024 * 1024;
 
@@ -436,6 +442,7 @@ class TreeSitterService : public QObject {
   core::TreeSitterConfig m_tsConfig;
   size_t m_largeFileThreshold = kDefaultLargeFileThresholdBytes;
   std::atomic<bool> m_largeFileMode{false};
+  std::atomic<bool> m_externalProviderActive{false};
   std::atomic<uint8_t> m_lastHighlightMode{static_cast<uint8_t>(core::TreeSitterHighlightMode::LexicalFallback)};
   std::atomic<uint8_t> m_lastBackend{static_cast<uint8_t>(TreeSitterBackend::BuiltInLexer)};
 

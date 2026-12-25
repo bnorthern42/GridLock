@@ -444,22 +444,40 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
     const QString activeFile = (svGuard && !svGuard->currentFile().isEmpty()) ? svGuard->currentFile() : mainWindow->activeTargetSourcePath();
     QSet<QString> seenAstSymbols;
     if (svGuard) {
-        const auto astSyms = gridlock::services::editor::TreeSitterService::extractSymbols(
-            svGuard->bufferEngine().piece_table());
         const QString fileLabel = activeFile.isEmpty() ? QStringLiteral("<buffer>") : QFileInfo(activeFile).fileName();
-        for (const auto& sym : astSyms) {
-            const int ln = static_cast<int>(sym.line) + 1;
-            const QString symName = QString::fromStdString(sym.name);
-            QString kindTag = QStringLiteral("Function");
-            if (sym.kind == gridlock::services::editor::AstSymbolKind::Namespace) kindTag = QStringLiteral("Namespace");
-            else if (sym.kind == gridlock::services::editor::AstSymbolKind::Class) kindTag = QStringLiteral("Class");
-            else if (sym.kind == gridlock::services::editor::AstSymbolKind::Struct) kindTag = QStringLiteral("Struct");
-            else if (sym.kind == gridlock::services::editor::AstSymbolKind::Method) kindTag = QStringLiteral("Method");
-            seenAstSymbols.insert(QStringLiteral("%1:%2").arg(symName).arg(ln));
-            catalog.append(PaletteItem{Category::Symbol, symName, QStringLiteral("%1:%2").arg(fileLabel).arg(ln), kindTag,
-                                       [svGuard, ln]() { if (svGuard) { svGuard->goToLine(ln); svGuard->setFocus(); } },
-                                       activeFile, ln, false,
-                                       [mw, activeFile, ln]() { if (mw && !activeFile.isEmpty()) detail::openFileInMainWindow(mw.data(), activeFile, ln, true); }});
+        if (svGuard->hasPluginOutlineEntries()) {
+            for (const auto& entry : svGuard->pluginOutlineEntries()) {
+                const uint32_t target0 = (entry.selectionLine >= entry.startLine && entry.selectionLine <= entry.endLine)
+                                             ? entry.selectionLine
+                                             : entry.startLine;
+                const int ln = static_cast<int>(target0) + 1;
+                const QString kindTag = gridlock::core::plugins::LanguageProviderRegistry::outlineKindLabel(entry.kind);
+                const QString sub = entry.detail.isEmpty()
+                                        ? QStringLiteral("%1:%2").arg(fileLabel).arg(ln)
+                                        : QStringLiteral("%1:%2 - %3").arg(fileLabel).arg(ln).arg(entry.detail);
+                seenAstSymbols.insert(QStringLiteral("%1:%2").arg(entry.label).arg(ln));
+                catalog.append(PaletteItem{Category::Symbol, entry.label, sub, kindTag,
+                                           [svGuard, ln]() { if (svGuard) { svGuard->goToLine(ln); svGuard->setFocus(); } },
+                                           activeFile, ln, false,
+                                           [mw, activeFile, ln]() { if (mw && !activeFile.isEmpty()) detail::openFileInMainWindow(mw.data(), activeFile, ln, true); }});
+            }
+        } else {
+            const auto astSyms = gridlock::services::editor::TreeSitterService::extractSymbols(
+                svGuard->bufferEngine().piece_table(), svGuard->languageMode());
+            for (const auto& sym : astSyms) {
+                const int ln = static_cast<int>(sym.line) + 1;
+                const QString symName = QString::fromStdString(sym.name);
+                QString kindTag = QStringLiteral("Function");
+                if (sym.kind == gridlock::services::editor::AstSymbolKind::Namespace) kindTag = QStringLiteral("Namespace");
+                else if (sym.kind == gridlock::services::editor::AstSymbolKind::Class) kindTag = QStringLiteral("Class");
+                else if (sym.kind == gridlock::services::editor::AstSymbolKind::Struct) kindTag = QStringLiteral("Struct");
+                else if (sym.kind == gridlock::services::editor::AstSymbolKind::Method) kindTag = QStringLiteral("Method");
+                seenAstSymbols.insert(QStringLiteral("%1:%2").arg(symName).arg(ln));
+                catalog.append(PaletteItem{Category::Symbol, symName, QStringLiteral("%1:%2").arg(fileLabel).arg(ln), kindTag,
+                                           [svGuard, ln]() { if (svGuard) { svGuard->goToLine(ln); svGuard->setFocus(); } },
+                                           activeFile, ln, false,
+                                           [mw, activeFile, ln]() { if (mw && !activeFile.isEmpty()) detail::openFileInMainWindow(mw.data(), activeFile, ln, true); }});
+            }
         }
     }
     for (const auto& sym : m_engine.collectSymbols(m_activeWorkspaceRoot, activeFile, svGuard ? svGuard->toPlainText() : QString())) {

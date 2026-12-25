@@ -1,6 +1,6 @@
 /**
  * @file plugin_cpp_helpers.hpp
- * @brief Header-only C++23 convenience wrappers over GridLock's frozen C99 Plugin ABI v2.1.
+ * @brief Header-only C++23 convenience wrappers over GridLock's C99 Plugin ABI v2.x (v2.1 / v2.2).
  *
  * Strictly layers on top of pure-C99 `<gridlock/plugin_api.h>` with zero Qt6 or internal
  * GridLock dependencies. No STL types cross the `extern "C"` ABI boundary; all callbacks
@@ -27,11 +27,11 @@
 
 namespace gridlock::plugin {
 
-/// @brief Packed C99 Plugin ABI v2.1 version constant (`0x00020001u`).
+/// @brief Packed C99 Plugin ABI v2.2 version constant (`0x00020002u`).
 inline constexpr uint32_t kAbiVersion = GRIDLOCK_PLUGIN_API_VERSION;
 /// @brief Expected ABI major version (`2u`).
 inline constexpr uint32_t kAbiMajor = GRIDLOCK_PLUGIN_ABI_MAJOR;
-/// @brief Expected ABI minor version (`1u`).
+/// @brief Expected ABI minor version (`2u`).
 inline constexpr uint32_t kAbiMinor = GRIDLOCK_PLUGIN_ABI_MINOR;
 
 namespace detail {
@@ -407,6 +407,156 @@ inline GridLockStatus setBufferLines(const gridlock_host_api_t* host,
       host->host_ctx, bufId, startLine, endLine, ptrs.empty() ? nullptr : ptrs.data(), ptrs.size());
 }
 
+/// @brief Returns true when `host` advertises ABI v2.2+ and provides a valid `lang` sub-table.
+[[nodiscard]] inline bool hasLangApi(const gridlock_host_api_t* host) noexcept {
+  if (host == nullptr) return false;
+  if (GRIDLOCK_API_VERSION_MAJOR(host->api_version) != kAbiMajor ||
+      GRIDLOCK_API_VERSION_MINOR(host->api_version) < 2u) {
+    return false;
+  }
+  if (host->struct_size < static_cast<uint32_t>(offsetof(gridlock_host_api_t, lang) + sizeof(host->lang))) {
+    return false;
+  }
+  return host->lang != nullptr &&
+         host->lang->struct_size >= static_cast<uint32_t>(sizeof(gridlock_lang_api_t));
+}
+
+/// @brief Registers a v2.2 highlight, injection, and fold provider (`lang->register_highlight_provider`).
+[[nodiscard]] inline std::expected<uint64_t, GridLockStatus> registerHighlightProvider(
+    const gridlock_host_api_t* host,
+    std::string_view providerId,
+    int32_t priority,
+    std::span<const std::string_view> extensions,
+    std::span<const std::string_view> languageIds,
+    gridlock_provide_document_data_fn_t callback,
+    void* userData = nullptr,
+    gridlock_lang_user_data_destroy_fn_t destroyUserData = nullptr) {
+  if (!hasLangApi(host) || host->lang->register_highlight_provider == nullptr) {
+    return std::unexpected(GRIDLOCK_ERR_UNSUPPORTED);
+  }
+  if (providerId.empty() || callback == nullptr || detail::hasEmbeddedNul(providerId)) {
+    return std::unexpected(GRIDLOCK_ERR_INVALID_ARG);
+  }
+  std::string ownedId(providerId);
+  std::vector<std::string> ownedExts;
+  ownedExts.reserve(extensions.size());
+  std::vector<const char*> extPtrs;
+  extPtrs.reserve(extensions.size());
+  for (std::string_view e : extensions) {
+    if (e.empty() || detail::hasEmbeddedNul(e)) return std::unexpected(GRIDLOCK_ERR_INVALID_ARG);
+    ownedExts.emplace_back(e);
+    extPtrs.push_back(ownedExts.back().c_str());
+  }
+  std::vector<std::string> ownedLangs;
+  ownedLangs.reserve(languageIds.size());
+  std::vector<const char*> langPtrs;
+  langPtrs.reserve(languageIds.size());
+  for (std::string_view l : languageIds) {
+    if (l.empty() || detail::hasEmbeddedNul(l)) return std::unexpected(GRIDLOCK_ERR_INVALID_ARG);
+    ownedLangs.emplace_back(l);
+    langPtrs.push_back(ownedLangs.back().c_str());
+  }
+  gridlock_lang_highlight_provider_desc_t desc{};
+  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.priority = priority;
+  desc.provider_id_utf8 = ownedId.c_str();
+  desc.extensions_utf8 = extPtrs.empty() ? nullptr : extPtrs.data();
+  desc.extension_count = extPtrs.size();
+  desc.language_ids_utf8 = langPtrs.empty() ? nullptr : langPtrs.data();
+  desc.language_id_count = langPtrs.size();
+  desc.user_data = userData;
+  desc.provide_document_data = callback;
+  desc.destroy_user_data = destroyUserData;
+
+  uint64_t handle = GRIDLOCK_LANG_INVALID_PROVIDER_ID;
+  const GridLockStatus st = host->lang->register_highlight_provider(host->host_ctx, &desc, &handle);
+  if (st != GRIDLOCK_OK) return std::unexpected(st);
+  return handle;
+}
+
+/// @brief Unregisters a previously registered highlight provider (`lang->unregister_highlight_provider`).
+inline GridLockStatus unregisterHighlightProvider(const gridlock_host_api_t* host,
+                                                  uint64_t providerHandle) noexcept {
+  if (!hasLangApi(host) || host->lang->unregister_highlight_provider == nullptr) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+  return host->lang->unregister_highlight_provider(host->host_ctx, providerHandle);
+}
+
+/// @brief Registers a v2.2 document outline provider (`lang->register_outline_provider`).
+[[nodiscard]] inline std::expected<uint64_t, GridLockStatus> registerOutlineProvider(
+    const gridlock_host_api_t* host,
+    std::string_view providerId,
+    int32_t priority,
+    std::span<const std::string_view> extensions,
+    std::span<const std::string_view> languageIds,
+    gridlock_provide_outline_fn_t callback,
+    void* userData = nullptr,
+    gridlock_lang_user_data_destroy_fn_t destroyUserData = nullptr) {
+  if (!hasLangApi(host) || host->lang->register_outline_provider == nullptr) {
+    return std::unexpected(GRIDLOCK_ERR_UNSUPPORTED);
+  }
+  if (providerId.empty() || callback == nullptr || detail::hasEmbeddedNul(providerId)) {
+    return std::unexpected(GRIDLOCK_ERR_INVALID_ARG);
+  }
+  std::string ownedId(providerId);
+  std::vector<std::string> ownedExts;
+  ownedExts.reserve(extensions.size());
+  std::vector<const char*> extPtrs;
+  extPtrs.reserve(extensions.size());
+  for (std::string_view e : extensions) {
+    if (e.empty() || detail::hasEmbeddedNul(e)) return std::unexpected(GRIDLOCK_ERR_INVALID_ARG);
+    ownedExts.emplace_back(e);
+    extPtrs.push_back(ownedExts.back().c_str());
+  }
+  std::vector<std::string> ownedLangs;
+  ownedLangs.reserve(languageIds.size());
+  std::vector<const char*> langPtrs;
+  langPtrs.reserve(languageIds.size());
+  for (std::string_view l : languageIds) {
+    if (l.empty() || detail::hasEmbeddedNul(l)) return std::unexpected(GRIDLOCK_ERR_INVALID_ARG);
+    ownedLangs.emplace_back(l);
+    langPtrs.push_back(ownedLangs.back().c_str());
+  }
+  gridlock_lang_outline_provider_desc_t desc{};
+  desc.struct_size = static_cast<uint32_t>(sizeof(desc));
+  desc.priority = priority;
+  desc.provider_id_utf8 = ownedId.c_str();
+  desc.extensions_utf8 = extPtrs.empty() ? nullptr : extPtrs.data();
+  desc.extension_count = extPtrs.size();
+  desc.language_ids_utf8 = langPtrs.empty() ? nullptr : langPtrs.data();
+  desc.language_id_count = langPtrs.size();
+  desc.user_data = userData;
+  desc.provide_outline = callback;
+  desc.destroy_user_data = destroyUserData;
+
+  uint64_t handle = GRIDLOCK_LANG_INVALID_PROVIDER_ID;
+  const GridLockStatus st = host->lang->register_outline_provider(host->host_ctx, &desc, &handle);
+  if (st != GRIDLOCK_OK) return std::unexpected(st);
+  return handle;
+}
+
+/// @brief Unregisters a previously registered outline provider (`lang->unregister_outline_provider`).
+inline GridLockStatus unregisterOutlineProvider(const gridlock_host_api_t* host,
+                                                uint64_t providerHandle) noexcept {
+  if (!hasLangApi(host) || host->lang->unregister_outline_provider == nullptr) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+  return host->lang->unregister_outline_provider(host->host_ctx, providerHandle);
+}
+
+/// @brief Requests debounced re-evaluation for a matching open buffer (`lang->notify_document_changed`).
+inline GridLockStatus notifyLanguageDocumentChanged(const gridlock_host_api_t* host,
+                                                    std::string_view filePath = {}) {
+  if (!hasLangApi(host) || host->lang->notify_document_changed == nullptr) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+  if (detail::hasEmbeddedNul(filePath)) return GRIDLOCK_ERR_INVALID_ARG;
+  if (filePath.empty()) return host->lang->notify_document_changed(host->host_ctx, nullptr);
+  const std::string owned(filePath);
+  return host->lang->notify_document_changed(host->host_ctx, owned.c_str());
+}
+
 /// @brief Non-owning C++23 facade over `const gridlock_host_api_t*`.
 class HostView {
  public:
@@ -459,6 +609,38 @@ class HostView {
   }
   GridLockStatus emitEvent(std::string_view channel, std::string_view jsonPayload) const {
     return emitStructuredEvent(m_host, channel, jsonPayload);
+  }
+  [[nodiscard]] bool supportsLangProviders() const noexcept { return hasLangApi(m_host); }
+  [[nodiscard]] std::expected<uint64_t, GridLockStatus> registerHighlightProvider(
+      std::string_view providerId,
+      int32_t priority,
+      std::span<const std::string_view> extensions,
+      std::span<const std::string_view> languageIds,
+      gridlock_provide_document_data_fn_t callback,
+      void* userData = nullptr,
+      gridlock_lang_user_data_destroy_fn_t destroyUserData = nullptr) const {
+    return gridlock::plugin::registerHighlightProvider(
+        m_host, providerId, priority, extensions, languageIds, callback, userData, destroyUserData);
+  }
+  GridLockStatus unregisterHighlightProvider(uint64_t providerHandle) const noexcept {
+    return gridlock::plugin::unregisterHighlightProvider(m_host, providerHandle);
+  }
+  [[nodiscard]] std::expected<uint64_t, GridLockStatus> registerOutlineProvider(
+      std::string_view providerId,
+      int32_t priority,
+      std::span<const std::string_view> extensions,
+      std::span<const std::string_view> languageIds,
+      gridlock_provide_outline_fn_t callback,
+      void* userData = nullptr,
+      gridlock_lang_user_data_destroy_fn_t destroyUserData = nullptr) const {
+    return gridlock::plugin::registerOutlineProvider(
+        m_host, providerId, priority, extensions, languageIds, callback, userData, destroyUserData);
+  }
+  GridLockStatus unregisterOutlineProvider(uint64_t providerHandle) const noexcept {
+    return gridlock::plugin::unregisterOutlineProvider(m_host, providerHandle);
+  }
+  GridLockStatus notifyDocumentChanged(std::string_view filePath = {}) const {
+    return notifyLanguageDocumentChanged(m_host, filePath);
   }
 
  private:

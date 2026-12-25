@@ -17,6 +17,7 @@
 #include "plugin_dbg_api.h"
 #include "plugin_editor_extras_api.h"
 #include "plugin_keymap_api.h"
+#include "plugin_lang_api.h"
 #include "plugin_mcp_api.h"
 #include "plugin_ui_api.h"
 
@@ -31,8 +32,8 @@ extern "C" {
 /// @brief Minor ABI version encoded into @ref GRIDLOCK_PLUGIN_API_VERSION.
 ///
 /// Backwards-compatible field or vtable additions increment this value.
-#define GRIDLOCK_PLUGIN_ABI_MINOR 1u
-/// @brief Packed 32-bit plugin ABI v2.1 version constant (`0x00020001u`).
+#define GRIDLOCK_PLUGIN_ABI_MINOR 2u
+/// @brief Packed 32-bit plugin ABI v2.2 version constant (`0x00020002u`).
 #define GRIDLOCK_PLUGIN_API_VERSION \
   GRIDLOCK_MAKE_API_VERSION(GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR)
 
@@ -79,8 +80,10 @@ struct gridlock_host_api_s {
   const gridlock_diag_api_t* diag;
   /// @brief Model Context Protocol (MCP) tool & resource extension vtable.
   const gridlock_mcp_api_t* mcp;
+  /// @brief Language highlight, injection, fold, and outline provider vtable (ABI v2.2).
+  const gridlock_lang_api_t* lang;
   /// @brief Zero-initialized padding reserved for future ABI v2.x sub-tables.
-  void* _reserved[12];
+  void* _reserved[11];
 };
 
 /// @brief Lifecycle hook invoked on the GUI thread when a debug session starts.

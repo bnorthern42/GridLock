@@ -376,9 +376,11 @@ bool PluginPlaygroundRunner::reloadC99Plugin(const QString& sourceCode, const QS
   }
   const bool abiMajorOk =
       (GRIDLOCK_API_VERSION_MAJOR(m_c99Desc.api_version) == GRIDLOCK_PLUGIN_ABI_MAJOR);
+  const bool abiMinorOk =
+      (GRIDLOCK_API_VERSION_MINOR(m_c99Desc.api_version) <= GRIDLOCK_PLUGIN_ABI_MINOR);
   const bool descSizeOk =
       (m_c99Desc.struct_size >= static_cast<uint32_t>(sizeof(gridlock_plugin_descriptor_t)));
-  if (st != GRIDLOCK_OK || !abiMajorOk || !descSizeOk) {
+  if (st != GRIDLOCK_OK || !abiMajorOk || !abiMinorOk || !descSizeOk) {
     bridge->notifyPluginUnloading(kC99PlaygroundNumericId, QStringLiteral("org.gridlock.playground.c99"));
     lib->unload();
     m_c99Api.reset();

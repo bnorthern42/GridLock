@@ -42,6 +42,16 @@ class EditorBreadcrumbBar : public QWidget {
                   std::function<QString()> bufferTextProvider,
                   bool largeFileMode = false);
 
+  /** @brief Optional symbol item contributed by an ABI v2.2 plugin outline provider. */
+  struct CustomOutlineSymbol {
+    QString label;
+    QString kind;
+    int lineOneBased = 1;
+  };
+
+  /** @brief Installs or clears plugin-provided outline symbols for the symbol dropdown menu. */
+  void setCustomOutlineSymbols(QVector<CustomOutlineSymbol> symbols);
+
   /** @brief Refreshes `ThemeManager::uiFont()` and `activePalette()` chrome styling. */
   void reloadStyle();
 
@@ -90,6 +100,7 @@ class EditorBreadcrumbBar : public QWidget {
   int m_collapsedDirCount = 0;
   QHBoxLayout* m_layout = nullptr;
   QStringList m_segmentTexts;
+  QVector<CustomOutlineSymbol> m_customOutlineSymbols;
 };
 
 }  // namespace gridlock::ui

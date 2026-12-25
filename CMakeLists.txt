@@ -691,6 +691,7 @@ set(GRIDLOCK_PLUGINS_SOURCES
   src/core/plugins/ui_surfaces/DeclarativeUiCanvas.cpp
   src/core/plugins/extras/MarksAndRegistersStore.cpp
   src/core/plugins/extras/PluginDiagnosticsStore.cpp
+  src/core/plugins/language/LanguageProviderRegistry.cpp
   # Headers with Q_OBJECT for AUTOMOC
   src/core/plugins/PluginHostBridge.hpp
   src/core/plugins/PluginInstaller.hpp
@@ -706,6 +707,7 @@ set(GRIDLOCK_PLUGINS_SOURCES
   src/core/plugins/ui_surfaces/DeclarativeUiRegistry.hpp
   src/core/plugins/extras/MarksAndRegistersStore.hpp
   src/core/plugins/extras/PluginDiagnosticsStore.hpp
+  src/core/plugins/language/LanguageProviderRegistry.hpp
 )
 if(GRIDLOCK_PLUGIN_PLAYGROUND)
   list(APPEND GRIDLOCK_PLUGINS_SOURCES
@@ -808,6 +810,9 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/mpi/MpiCartesianGridWidget.cpp
   src/ui/views/editor/SourceCodeView.cpp
   src/ui/views/editor/SourceCodeViewTheme.cpp
+  src/ui/views/editor/SourceCodeViewPluginLang.cpp
+  src/ui/views/editor/PluginLanguageHighlighter.cpp
+  src/ui/views/editor/AstOutlineWidget.cpp
   src/ui/views/editor/SourceCodeViewCodeActions.cpp
   src/ui/views/editor/LspCodeActionPopup.cpp
   src/ui/views/editor/LspDiagnosticHoverCard.cpp
@@ -1008,6 +1013,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/input/KeyChordDispatcher.hpp
   src/ui/views/editor/CsvTablePreviewWidget.hpp
   src/ui/views/editor/EditorBreadcrumbBar.hpp
+  src/ui/views/editor/AstOutlineWidget.hpp
   src/ui/dialogs/plotter/ArrayPlotCanvas.hpp
   src/ui/dialogs/plotter/ArrayPlotDialog.hpp
   src/ui/dialogs/plotter/TensorSliceTableModel.hpp
@@ -1574,6 +1580,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_plugin_abi_v2_tests tests/core/test_plugin_abi_v2.cpp)
   target_link_libraries(gridlock_plugin_abi_v2_tests PRIVATE gridlock_plugins Qt6::Test)
   gridlock_register_offscreen_test(plugin_abi_v2_tests gridlock_plugin_abi_v2_tests)
+
+  add_executable(gridlock_plugin_lang_providers_tests tests/ui/test_plugin_lang_providers.cpp)
+  target_compile_definitions(gridlock_plugin_lang_providers_tests PRIVATE
+    GRIDLOCK_TEST_INCLUDE_DIR="${CMAKE_SOURCE_DIR}/include"
+  )
+  target_link_libraries(gridlock_plugin_lang_providers_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(plugin_lang_providers_tests gridlock_plugin_lang_providers_tests)
 
   add_executable(gridlock_struct_layouts_tests tests/core/test_struct_layouts.cpp)
   target_link_libraries(gridlock_struct_layouts_tests PRIVATE gridlock_hpc Qt6::Test)

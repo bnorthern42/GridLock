@@ -656,6 +656,7 @@ bool PluginManager::loadPluginInternal(const QString& libraryPath, PluginScope s
   const uint32_t reportedMajor = GRIDLOCK_API_VERSION_MAJOR(desc.api_version);
   const uint32_t reportedMinor = GRIDLOCK_API_VERSION_MINOR(desc.api_version);
   const bool abiMajorOk = (reportedMajor == GRIDLOCK_PLUGIN_ABI_MAJOR);
+  const bool abiMinorOk = (reportedMinor <= GRIDLOCK_PLUGIN_ABI_MINOR);
   const bool structSizeOk = (desc.struct_size >= static_cast<uint32_t>(sizeof(gridlock_plugin_descriptor_t)) &&
                              desc.struct_size <= kMaxSupportedPluginDescriptorSize);
   const bool reservedFlagsOk = (desc.reserved_flags == 0u);
@@ -692,6 +693,11 @@ bool PluginManager::loadPluginInternal(const QString& libraryPath, PluginScope s
   if (!abiMajorOk) {
     return rejectPlugin(QStringLiteral("ABI major mismatch: plugin reported v%1.%2, host requires v%3.x")
                             .arg(reportedMajor).arg(reportedMinor).arg(GRIDLOCK_PLUGIN_ABI_MAJOR), false);
+  }
+  if (!abiMinorOk) {
+    return rejectPlugin(QStringLiteral("ABI minor too new: plugin reported v%1.%2, host supports up to v%3.%4")
+                            .arg(reportedMajor).arg(reportedMinor)
+                            .arg(GRIDLOCK_PLUGIN_ABI_MAJOR).arg(GRIDLOCK_PLUGIN_ABI_MINOR), false);
   }
   if (!structSizeOk) {
     return rejectPlugin(QStringLiteral("Invalid gridlock_plugin_descriptor_t struct_size (%1 bytes; expected %2..%3)")

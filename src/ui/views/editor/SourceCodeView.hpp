@@ -33,6 +33,7 @@
 #include "../../../core/lsp/LspInlayHintTypes.hpp"
 #include "../../../core/lsp/LspSignatureHelpTypes.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
+#include "../../../core/plugins/language/LanguageProviderRegistry.hpp"
 #include "../../../core/utils/SourceCodeFoldEngine.hpp"
 #include "../../../core/utils/WorkspaceSecurityGuard.hpp"
 #include "../../../services/editor/TreeSitterService.hpp"
@@ -500,6 +501,15 @@ public:
 
     void setPluginHostBridge(gridlock::core::plugins::PluginHostBridge* bridge);
     gridlock::core::plugins::PluginHostBridge* pluginHostBridge() const noexcept { return m_pluginBridge; }
+    [[nodiscard]] bool hasPluginHighlightProviderActive() const noexcept { return m_hasPluginHighlightResult; }
+    [[nodiscard]] bool hasPluginOutlineEntries() const noexcept { return !m_pluginOutlineEntries.empty(); }
+    [[nodiscard]] const std::vector<core::plugins::PluginOutlineEntry>& pluginOutlineEntries() const noexcept {
+        return m_pluginOutlineEntries;
+    }
+    void refreshPluginLanguageProvidersNow();
+    bool applyPluginDocumentData(const core::plugins::PluginDocumentDataResult& result);
+    bool applyPluginOutlineResult(const core::plugins::PluginOutlineResult& result);
+    void clearPluginLanguageProviderState();
     void setBufferId(uint64_t bufId);
     uint64_t bufferId() const noexcept { return m_bufferId; }
     int32_t editorMode() const noexcept { return m_editorMode; }
@@ -542,6 +552,7 @@ signals:
     void openExecutionControlRequested(const QString& file, int line);
     void openTimepointHitLogRequested(uint64_t eventPointId);
     void timepointStatusMessage(const QString& message);
+    void pluginOutlineChanged(uint64_t revision);
     /// @brief Emitted by Vim `:A` (`0`), `:AV` (`1`), or `:AS` (`2`) to switch to companion header/source.
     void switchHeaderSourceRequested(int splitMode);
     void splitCommandRequested(Qt::Orientation orientation, const QString& filePath);
@@ -658,6 +669,9 @@ private:
     int gutterLineAtY(int y, int* outTop = nullptr, int* outBottom = nullptr) const;
     void applyFoldVisibility();
     bool isInFoldLane(int gutterX) const;
+    void schedulePluginLanguageRefresh();
+    void reapplyPluginLanguageTheme();
+    void onPluginLanguageProvidersChanged(uint32_t affectedPluginId);
 
     std::shared_ptr<core::editor::BufferEngine> m_sharedEngine;
     core::editor::BufferEngine& m_engine;
@@ -752,6 +766,14 @@ private:
     QMetaObject::Connection m_pluginBridgeDestroyedConn;
     QMetaObject::Connection m_pluginEditorModeConn;
     QMetaObject::Connection m_pluginVimModeConn;
+    QMetaObject::Connection m_pluginLangProvidersConn;
+    QMetaObject::Connection m_pluginLangDocRefreshConn;
+    QTimer* m_pluginLangTimer = nullptr;
+    bool m_hasPluginHighlightResult = false;
+    core::plugins::PluginDocumentDataResult m_pluginHighlightResult;
+    std::vector<core::plugins::PluginOutlineEntry> m_pluginOutlineEntries;
+    uint32_t m_pluginOutlineOwnerPluginId = 0u;
+    uint64_t m_pluginOutlineRevision = 0u;
     uint64_t m_bufferId = 0u;
     int32_t m_editorMode = 2;
     uint32_t m_lastPluginCursorLine = 0u;

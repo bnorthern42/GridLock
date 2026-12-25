@@ -50,6 +50,9 @@ void SourceCodeView::setPluginHostBridge(gridlock::core::plugins::PluginHostBrid
         QObject::disconnect(m_pluginBridgeDestroyedConn);
         QObject::disconnect(m_pluginEditorModeConn);
         QObject::disconnect(m_pluginVimModeConn);
+        QObject::disconnect(m_pluginLangProvidersConn);
+        QObject::disconnect(m_pluginLangDocRefreshConn);
+        clearPluginLanguageProviderState();
     }
     m_pluginBridge = bridge;
     if (m_pluginBridge) {
@@ -58,7 +61,10 @@ void SourceCodeView::setPluginHostBridge(gridlock::core::plugins::PluginHostBrid
             connect(m_pluginBridge, &QObject::destroyed, this, [this]() {
                 QObject::disconnect(m_pluginEditorModeConn);
                 QObject::disconnect(m_pluginVimModeConn);
+                QObject::disconnect(m_pluginLangProvidersConn);
+                QObject::disconnect(m_pluginLangDocRefreshConn);
                 m_pluginBridge = nullptr;
+                clearPluginLanguageProviderState();
             });
         m_pluginEditorModeConn =
             connect(m_pluginBridge->keymapEngine(), &core::plugins::KeymapTrieEngine::editorModeChanged,
@@ -66,7 +72,20 @@ void SourceCodeView::setPluginHostBridge(gridlock::core::plugins::PluginHostBrid
         m_pluginVimModeConn =
             connect(m_pluginBridge->keymapEngine(), &core::plugins::KeymapTrieEngine::vimModeChanged,
                     this, &SourceCodeView::setVimModeEnabled, Qt::UniqueConnection);
+        m_pluginLangProvidersConn =
+            connect(m_pluginBridge->languageProviderRegistry(),
+                    &core::plugins::LanguageProviderRegistry::providersChanged,
+                    this, &SourceCodeView::onPluginLanguageProvidersChanged, Qt::DirectConnection);
+        m_pluginLangDocRefreshConn =
+            connect(m_pluginBridge->languageProviderRegistry(),
+                    &core::plugins::LanguageProviderRegistry::documentRefreshRequested,
+                    this, [this](const QString& targetPath) {
+                        if (targetPath.isEmpty() || targetPath == m_currentFilePath) {
+                            schedulePluginLanguageRefresh();
+                        }
+                    });
         bindEngineToPluginStore();
+        refreshPluginLanguageProvidersNow();
     }
 }
 
@@ -393,6 +412,7 @@ void SourceCodeView::setCurrentFile(const QString& filePath) {
     if (!plainData) {
         refreshGitDiffGutter();
         if (m_gitBlameEnabled) refreshGitBlameGutter();
+        refreshPluginLanguageProvidersNow();
         refreshFoldRegions();
     }
 }

@@ -295,12 +295,19 @@ void SourceCodeView::refreshFoldRegions() {
         }
         return;
     }
-    auto lang = core::utils::SourceCodeFoldEngine::detectLanguage(m_currentFilePath);
-    if (lang == core::utils::FoldLanguage::PlainText && (m_currentFilePath.isEmpty() || languageMode() == LanguageMode::Cpp)) {
-        lang = core::utils::FoldLanguage::Cpp;
+    std::vector<core::editor::FoldSpan> spans;
+    if (m_hasPluginHighlightResult && m_pluginHighlightResult.ok &&
+        m_pluginHighlightResult.revision == m_engine.revision() &&
+        !m_pluginHighlightResult.folds.empty()) {
+        spans = m_pluginHighlightResult.folds;
+    } else {
+        auto lang = core::utils::SourceCodeFoldEngine::detectLanguage(m_currentFilePath);
+        if (lang == core::utils::FoldLanguage::PlainText && (m_currentFilePath.isEmpty() || languageMode() == LanguageMode::Cpp)) {
+            lang = core::utils::FoldLanguage::Cpp;
+        }
+        const auto srcLang = static_cast<core::editor::FoldSourceLanguage>(lang);
+        spans = core::editor::FoldRangeEngine::extract(m_engine.piece_table(), srcLang);
     }
-    const auto srcLang = static_cast<core::editor::FoldSourceLanguage>(lang);
-    const auto spans = core::editor::FoldRangeEngine::extract(m_engine.piece_table(), srcLang);
     m_engine.fold_tree().set_spans(spans);
 
     m_foldRegions.clear();

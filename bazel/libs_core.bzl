@@ -23,6 +23,7 @@ def define_core_libs():
             "include/gridlock/plugin_dbg_api.h",
             "include/gridlock/plugin_editor_extras_api.h",
             "include/gridlock/plugin_keymap_api.h",
+            "include/gridlock/plugin_lang_api.h",
             "include/gridlock/plugin_mcp_api.h",
             "include/gridlock/plugin_ui_api.h",
         ],
@@ -357,6 +358,7 @@ def define_core_libs():
         "src/core/plugins/ui_surfaces/DeclarativeUiRegistry.hpp",
         "src/core/plugins/extras/MarksAndRegistersStore.hpp",
         "src/core/plugins/extras/PluginDiagnosticsStore.hpp",
+        "src/core/plugins/language/LanguageProviderRegistry.hpp",
     ]
 
     qt_moc_group(
@@ -387,6 +389,7 @@ def define_core_libs():
         "src/core/plugins/ui_surfaces/DeclarativeUiCanvas.cpp",
         "src/core/plugins/extras/MarksAndRegistersStore.cpp",
         "src/core/plugins/extras/PluginDiagnosticsStore.cpp",
+        "src/core/plugins/language/LanguageProviderRegistry.cpp",
     ]
 
     cc_library(

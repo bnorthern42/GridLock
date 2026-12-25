@@ -87,6 +87,22 @@ void EditorTabManager::refreshBreadcrumbBar() {
     m_lastBreadcrumbLarge = large;
     m_lastBreadcrumbValid = true;
 
+    QVector<EditorBreadcrumbBar::CustomOutlineSymbol> customOutline;
+    if (!large && sv->hasPluginOutlineEntries()) {
+        const auto& entries = sv->pluginOutlineEntries();
+        customOutline.reserve(static_cast<qsizetype>(entries.size()));
+        for (const auto& e : entries) {
+            const uint32_t target0 = (e.selectionLine >= e.startLine && e.selectionLine <= e.endLine)
+                                         ? e.selectionLine
+                                         : e.startLine;
+            customOutline.push_back(EditorBreadcrumbBar::CustomOutlineSymbol{
+                e.label,
+                core::plugins::LanguageProviderRegistry::outlineKindLabel(e.kind),
+                static_cast<int>(target0) + 1});
+        }
+    }
+    m_breadcrumbBar->setCustomOutlineSymbols(std::move(customOutline));
+
     const QPointer<SourceCodeView> viewGuard(sv);
     m_breadcrumbBar->setContext(
         wsRoot, filePath, large ? QString() : sv->currentScopeBreadcrumb(),

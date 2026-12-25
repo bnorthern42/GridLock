@@ -845,6 +845,39 @@ void lex_snapshot_range(const core::editor::PieceTable::Snapshot& snapshot,
   }
 }
 
+void lex_snippet_for_language(std::string_view snippet_utf8,
+                              EditorLanguage language,
+                              std::vector<std::vector<HighlightSpan>>& line_spans) {
+  line_spans.clear();
+  if (snippet_utf8.empty() || language == EditorLanguage::PlainText) return;
+  bool in_block = false;
+  MarkdownLexState md_state;
+  size_t pos = 0;
+  size_t line_idx = 0;
+  while (pos <= snippet_utf8.size()) {
+    const size_t nl = snippet_utf8.find('\n', pos);
+    std::string_view line =
+        (nl == std::string_view::npos) ? snippet_utf8.substr(pos) : snippet_utf8.substr(pos, nl - pos);
+    if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+    std::vector<HighlightSpan> spans;
+    if (language == EditorLanguage::Markdown) {
+      lex_markdown_line(line, md_state, spans);
+    } else if (language == EditorLanguage::Toml) {
+      lex_toml_line(line, spans);
+    } else if (language == EditorLanguage::Yaml) {
+      lex_yaml_line(line, spans);
+    } else if (language == EditorLanguage::Csv) {
+      lex_csv_line(line, line_idx, spans);
+    } else {
+      lex_line(line, language, in_block, spans);
+    }
+    line_spans.push_back(std::move(spans));
+    if (nl == std::string_view::npos) break;
+    pos = nl + 1;
+    ++line_idx;
+  }
+}
+
 }  // namespace detail
 
 }  // namespace gridlock::services::editor

@@ -332,6 +332,8 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     connect(m_gitDiffTimer, &QTimer::timeout, this, &SourceCodeView::refreshGitDiffGutter);
     m_foldRefreshTimer = new QTimer(this); m_foldRefreshTimer->setSingleShot(true);
     connect(m_foldRefreshTimer, &QTimer::timeout, this, &SourceCodeView::refreshFoldRegions);
+    m_pluginLangTimer = new QTimer(this); m_pluginLangTimer->setSingleShot(true);
+    connect(m_pluginLangTimer, &QTimer::timeout, this, &SourceCodeView::refreshPluginLanguageProvidersNow);
     m_completionTimer = new QTimer(this); m_completionTimer->setSingleShot(true);
     connect(m_completionTimer, &QTimer::timeout, this, [this]() {
         if (isVimCommandOrNonInsertMode()) {
@@ -754,6 +756,7 @@ void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
     m_updatingFromLoad = false;
 
     syncSubwidgetGeometry();
+    refreshPluginLanguageProvidersNow();
     if (!m_largeFileMode && m_foldRefreshTimer) m_foldRefreshTimer->start(150);
     if (!m_currentFilePath.isEmpty()) {
         m_lspSyncTimer->start(250);

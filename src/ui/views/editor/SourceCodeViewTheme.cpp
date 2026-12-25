@@ -51,6 +51,7 @@ void SourceCodeView::handleEngineChange(const core::editor::BufferChangeEvent&) 
     updateModifiedFlag(curDepth != m_cleanUndoDepth);
 
     syncSubwidgetGeometry();
+    schedulePluginLanguageRefresh();
     if (!m_largeFileMode && m_foldRefreshTimer) m_foldRefreshTimer->start(150);
     if (!m_currentFilePath.isEmpty()) {
         m_lspSyncTimer->start(250);
@@ -203,6 +204,7 @@ void SourceCodeView::reloadStyle() {
             activeId, syn, isDark, canvasCol, textCol);
         m_treeSitter->set_syntax_palette(syn);
     }
+    reapplyPluginLanguageTheme();
     updateTabStopDistance();
     highlightCurrentLine();
     syncSubwidgetGeometry();

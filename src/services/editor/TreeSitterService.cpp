@@ -589,7 +589,21 @@ void TreeSitterService::set_treesitter_config(const core::TreeSitterConfig& cfg)
 }
 
 void TreeSitterService::rehighlight() {
-  if (m_buffer != nullptr) enqueue_snapshot();
+  if (m_buffer != nullptr && !m_externalProviderActive.load(std::memory_order_acquire)) {
+    enqueue_snapshot();
+  }
+}
+
+void TreeSitterService::set_external_provider_active(bool active) {
+  const bool prev = m_externalProviderActive.exchange(active, std::memory_order_acq_rel);
+  if (prev == active) return;
+  if (active) {
+    m_latestRequestSeq.fetch_add(1, std::memory_order_acq_rel);
+    std::scoped_lock lock(m_mutex);
+    m_pendingJob.reset();
+  } else if (m_buffer != nullptr) {
+    enqueue_snapshot();
+  }
 }
 
 void TreeSitterService::set_worker_paused(bool paused) {
@@ -609,7 +623,7 @@ std::vector<HighlightSpan> TreeSitterService::spans_for_line(size_t line) const 
 }
 
 void TreeSitterService::enqueue_snapshot() {
-  if (m_buffer == nullptr) return;
+  if (m_buffer == nullptr || m_externalProviderActive.load(std::memory_order_acquire)) return;
   const uint64_t rev = m_buffer->revision();
   core::editor::PieceTable::Snapshot snap = m_buffer->snapshot();
   const size_t line_cnt = snap.line_count();
@@ -727,7 +741,8 @@ void TreeSitterService::worker_loop(std::stop_token stop_token) {
 }
 
 void TreeSitterService::apply_batch_on_ui_thread(HighlightBatch batch) {
-  if (m_buffer == nullptr || batch.revision != m_buffer->revision() ||
+  if (m_buffer == nullptr || m_externalProviderActive.load(std::memory_order_acquire) ||
+      batch.revision != m_buffer->revision() ||
       batch.language != m_language ||
       batch.request_seq < m_latestRequestSeq.load(std::memory_order_acquire)) {
     return;

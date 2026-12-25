@@ -561,6 +561,7 @@ plugins_src_files = [
   'src/core/plugins/ui_surfaces/DeclarativeUiCanvas.cpp',
   'src/core/plugins/extras/MarksAndRegistersStore.cpp',
   'src/core/plugins/extras/PluginDiagnosticsStore.cpp',
+  'src/core/plugins/language/LanguageProviderRegistry.cpp',
 ] + (have_plugin_playground ? ['src/core/plugins/playground/PluginPlaygroundRunner.cpp'] : [])
 
 plugins_moc_headers = [
@@ -578,6 +579,7 @@ plugins_moc_headers = [
   'src/core/plugins/ui_surfaces/DeclarativeUiRegistry.hpp',
   'src/core/plugins/extras/MarksAndRegistersStore.hpp',
   'src/core/plugins/extras/PluginDiagnosticsStore.hpp',
+  'src/core/plugins/language/LanguageProviderRegistry.hpp',
 ] + (have_plugin_playground ? ['src/core/plugins/playground/PluginPlaygroundRunner.hpp'] : [])
 
 plugins_moc_files = qt6.compile_moc(
@@ -693,7 +695,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginLifecycle.cpp', 'src/ui/mainwindow/MainWindowPluginMenuBuilder.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp', 'src/ui/mainwindow/MainWindowPluginPanels.cpp',
   'src/ui/views/mpi/ServerRackView.cpp',
   'src/ui/views/mpi/ServerRackViewRendering.cpp',
-  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewTheme.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/LspDiagnosticHoverCard.cpp', 'src/ui/views/editor/LspSignaturePopup.cpp', 'src/ui/views/editor/GitGutterPopovers.cpp', 'src/ui/views/editor/SourceCodeViewGitMenu.cpp', 'src/ui/views/editor/SnippetHoverCard.cpp', 'src/ui/views/editor/SnippetSyntaxHighlighter.cpp', 'src/ui/widgets/WhatKeyPopup.cpp', 'src/ui/widgets/PerfHudOverlay.cpp', 'src/ui/input/KeyChordDispatcher.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewGutterPaint.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewBufferSync.cpp', 'src/ui/views/editor/EditorRefactorController.cpp', 'src/ui/views/editor/EditorRefactorActions.cpp', 'src/ui/dialogs/RefactorPreviewDialog.cpp', 'src/ui/dialogs/FieldMethodPickerDialog.cpp', 'src/ui/dialogs/ExtractDialog.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeViewInputEvents.cpp', 'src/ui/views/editor/SourceCodeViewHover.cpp', 'src/ui/views/editor/SourceCodeViewCompletion.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
+  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewTheme.cpp', 'src/ui/views/editor/SourceCodeViewPluginLang.cpp', 'src/ui/views/editor/PluginLanguageHighlighter.cpp', 'src/ui/views/editor/AstOutlineWidget.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/LspDiagnosticHoverCard.cpp', 'src/ui/views/editor/LspSignaturePopup.cpp', 'src/ui/views/editor/GitGutterPopovers.cpp', 'src/ui/views/editor/SourceCodeViewGitMenu.cpp', 'src/ui/views/editor/SnippetHoverCard.cpp', 'src/ui/views/editor/SnippetSyntaxHighlighter.cpp', 'src/ui/widgets/WhatKeyPopup.cpp', 'src/ui/widgets/PerfHudOverlay.cpp', 'src/ui/input/KeyChordDispatcher.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewGutterPaint.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewBufferSync.cpp', 'src/ui/views/editor/EditorRefactorController.cpp', 'src/ui/views/editor/EditorRefactorActions.cpp', 'src/ui/dialogs/RefactorPreviewDialog.cpp', 'src/ui/dialogs/FieldMethodPickerDialog.cpp', 'src/ui/dialogs/ExtractDialog.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeViewInputEvents.cpp', 'src/ui/views/editor/SourceCodeViewHover.cpp', 'src/ui/views/editor/SourceCodeViewCompletion.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
   'src/ui/views/editor/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotCanvasInput.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',
@@ -785,7 +787,7 @@ ui_src_files = [
 ui_moc_headers = [
   'src/ui/mainwindow/MainWindow.hpp', 'src/ui/views/mpi/ServerRackView.hpp', 'src/ui/views/mpi/MpiCartesianGridWidget.hpp',
   'src/ui/views/editor/SourceCodeView.hpp', 'src/ui/views/editor/LspCodeActionPopup.hpp', 'src/ui/views/editor/LspDiagnosticHoverCard.hpp', 'src/ui/views/editor/LspSignaturePopup.hpp', 'src/ui/views/editor/GitGutterPopovers.hpp', 'src/ui/views/editor/SnippetHoverCard.hpp', 'src/ui/views/editor/SnippetSyntaxHighlighter.hpp', 'src/ui/widgets/WhatKeyPopup.hpp', 'src/ui/widgets/PerfHudOverlay.hpp', 'src/ui/input/KeyChordDispatcher.hpp',
-  'src/ui/views/editor/CsvTablePreviewWidget.hpp', 'src/ui/views/editor/EditorBreadcrumbBar.hpp',
+  'src/ui/views/editor/CsvTablePreviewWidget.hpp', 'src/ui/views/editor/EditorBreadcrumbBar.hpp', 'src/ui/views/editor/AstOutlineWidget.hpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.hpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.hpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.hpp',
   'src/ui/dialogs/plotter/TimingPlotCanvasWidget.hpp', 'src/ui/dialogs/plotter/TimingPlotterDialog.hpp',
   'src/ui/dialogs/graph/PointerGraphDialog.hpp', 'src/ui/dialogs/graph/PointerGraphNodeItem.hpp', 'src/ui/dialogs/calculator/ProgrammerCalculatorDialog.hpp',
@@ -868,6 +870,7 @@ install_headers(
   'include/gridlock/plugin_cpp_helpers.hpp',
   'include/gridlock/plugin_buf_api.h',
   'include/gridlock/plugin_keymap_api.h',
+  'include/gridlock/plugin_lang_api.h',
   'include/gridlock/plugin_autocmd_api.h',
   'include/gridlock/plugin_dbg_api.h',
   'include/gridlock/plugin_ui_api.h',
@@ -1440,6 +1443,16 @@ gridlock_plugin_abi_v2_tests = executable('gridlock_plugin_abi_v2_tests',
   build_by_default : false,
 )
 test('plugin_abi_v2_tests', gridlock_plugin_abi_v2_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_plugin_lang_providers_tests = executable('gridlock_plugin_lang_providers_tests',
+  ['tests/ui/test_plugin_lang_providers.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_plugin_lang_providers.cpp', dependencies : qt6_dep),
+  cpp_args : ['-DGRIDLOCK_TEST_INCLUDE_DIR="' + meson.current_source_dir() + '/include"'],
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('plugin_lang_providers_tests', gridlock_plugin_lang_providers_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_struct_layouts_tests = executable('gridlock_struct_layouts_tests',
   ['tests/core/test_struct_layouts.cpp'],

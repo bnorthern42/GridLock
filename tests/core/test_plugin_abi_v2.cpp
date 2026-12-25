@@ -223,9 +223,9 @@ class TestPluginAbiV2 : public QObject {
     const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
     ctx.boundApi = &api;
 
-    static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020001u,
-                  "C99 Plugin ABI version must be v2.1 (0x00020001u)");
-    static_assert(sizeof(gridlock_host_api_t::_reserved) / sizeof(void*) == 12u);
+    static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020002u,
+                  "C99 Plugin ABI version must be v2.2 (0x00020002u)");
+    static_assert(sizeof(gridlock_host_api_t::_reserved) / sizeof(void*) == 11u);
     static_assert(sizeof(gridlock_plugin_descriptor_t::_reserved) / sizeof(void*) == 12u);
     static_assert(sizeof(gridlock_core_api_t::_reserved) / sizeof(void*) == 12u);
     static_assert(sizeof(gridlock_buf_api_t::_reserved) / sizeof(void*) == 12u);
@@ -239,7 +239,7 @@ class TestPluginAbiV2 : public QObject {
     static_assert(sizeof(gridlock_mcp_tool_spec_t::_reserved) / sizeof(void*) == 12u);
     static_assert(sizeof(gridlock_mcp_resource_spec_t::_reserved) / sizeof(void*) == 12u);
 
-    QCOMPARE(api.api_version, 0x00020001u);
+    QCOMPARE(api.api_version, 0x00020002u);
     QCOMPARE(api.struct_size, static_cast<uint32_t>(sizeof(gridlock_host_api_t)));
     QVERIFY(api.core != nullptr);
     QVERIFY(api.buf != nullptr);
@@ -250,6 +250,8 @@ class TestPluginAbiV2 : public QObject {
     QVERIFY(api.marks_regs != nullptr);
     QVERIFY(api.diag != nullptr);
     QVERIFY(api.mcp != nullptr);
+    QVERIFY(api.lang != nullptr);
+    QCOMPARE(api.lang->struct_size, static_cast<uint32_t>(sizeof(gridlock_lang_api_t)));
     QCOMPARE(api.core->struct_size, static_cast<uint32_t>(sizeof(gridlock_core_api_t)));
     QCOMPARE(api.buf->struct_size, static_cast<uint32_t>(sizeof(gridlock_buf_api_t)));
     QCOMPARE(api.keymap->struct_size, static_cast<uint32_t>(sizeof(gridlock_keymap_api_t)));
@@ -554,7 +556,7 @@ class TestPluginAbiV2 : public QObject {
 
   void testDbgApiFiveFilledSlotsAndCpp23Wrapper() {
     namespace gp = gridlock::plugin;
-    static_assert(gp::kAbiVersion == 0x00020001u);
+    static_assert(gp::kAbiVersion == 0x00020002u);
 
     gridlock::GdbRankCoordinator coord;
     coord.initializeMockSession(1);

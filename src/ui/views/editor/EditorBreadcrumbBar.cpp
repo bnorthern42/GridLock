@@ -129,6 +129,10 @@ QStringList EditorBreadcrumbBar::segmentTexts() const {
   return m_segmentTexts;
 }
 
+void EditorBreadcrumbBar::setCustomOutlineSymbols(QVector<CustomOutlineSymbol> symbols) {
+  m_customOutlineSymbols = std::move(symbols);
+}
+
 QMenu* EditorBreadcrumbBar::createSiblingFilesMenuForTesting(const QString& dirPath, QWidget* parent) {
   auto* menu = new QMenu(parent ? parent : this);
   menu->setFont(ThemeManager::uiFont());
@@ -150,6 +154,14 @@ QMenu* EditorBreadcrumbBar::createSymbolMenuForTesting(QWidget* parent) {
   auto* menu = new QMenu(parent ? parent : this);
   menu->setFont(ThemeManager::uiFont());
   if (m_largeFileMode) return menu;
+  if (!m_customOutlineSymbols.isEmpty()) {
+    for (const auto& s : m_customOutlineSymbols) {
+      const int line = (std::max)(1, s.lineOneBased);
+      const QString label = QStringLiteral("%1 (%2)  :L%3").arg(s.label, s.kind, QString::number(line));
+      menu->addAction(label, this, [this, line]() { emit jumpToLineRequested(line); });
+    }
+    return menu;
+  }
   const QString effectiveText =
       !m_bufferText.isEmpty() ? m_bufferText : (m_bufferTextProvider ? m_bufferTextProvider() : QString());
   if (effectiveText.isEmpty()) return menu;

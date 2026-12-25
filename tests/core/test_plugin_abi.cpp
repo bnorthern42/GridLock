@@ -30,8 +30,8 @@
 namespace {
 
 static_assert(GRIDLOCK_PLUGIN_ABI_MAJOR == 2u);
-static_assert(GRIDLOCK_PLUGIN_ABI_MINOR == 1u);
-static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020001u);
+static_assert(GRIDLOCK_PLUGIN_ABI_MINOR == 2u);
+static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020002u);
 
 static_assert(std::is_standard_layout_v<gridlock_host_api_t>);
 static_assert(std::is_standard_layout_v<gridlock_plugin_descriptor_t>);
@@ -44,10 +44,17 @@ static_assert(std::is_standard_layout_v<gridlock_ui_api_t>);
 static_assert(std::is_standard_layout_v<gridlock_marks_regs_api_t>);
 static_assert(std::is_standard_layout_v<gridlock_diag_api_t>);
 static_assert(std::is_standard_layout_v<gridlock_mcp_api_t>);
+static_assert(std::is_standard_layout_v<gridlock_lang_api_t>);
+static_assert(std::is_standard_layout_v<gridlock_lang_doc_snapshot_t>);
+static_assert(std::is_standard_layout_v<gridlock_highlight_span_t>);
+static_assert(std::is_standard_layout_v<gridlock_injection_span_t>);
+static_assert(std::is_standard_layout_v<gridlock_fold_range_t>);
+static_assert(std::is_standard_layout_v<gridlock_outline_entry_t>);
 static_assert(std::is_standard_layout_v<gridlock_mcp_tool_spec_t>);
 static_assert(std::is_standard_layout_v<gridlock_mcp_resource_spec_t>);
 
-static_assert(sizeof(gridlock_host_api_t::_reserved) == 12u * sizeof(void*));
+static_assert(sizeof(gridlock_host_api_t::_reserved) == 11u * sizeof(void*));
+static_assert(sizeof(gridlock_lang_api_t::_reserved) == 10u * sizeof(void*));
 static_assert(sizeof(gridlock_plugin_descriptor_t::_reserved) == 12u * sizeof(void*));
 static_assert(sizeof(gridlock_core_api_t::_reserved) == 12u * sizeof(void*));
 static_assert(sizeof(gridlock_buf_api_t::_reserved) == 12u * sizeof(void*));
@@ -83,6 +90,11 @@ GRIDLOCK_ABI_CHECK(gridlock_ui_api_t, 272u);
 GRIDLOCK_ABI_CHECK(gridlock_marks_regs_api_t, 144u);
 GRIDLOCK_ABI_CHECK(gridlock_diag_api_t, 120u);
 GRIDLOCK_ABI_CHECK(gridlock_mcp_api_t, 152u);
+GRIDLOCK_ABI_CHECK(gridlock_lang_api_t, 128u);
+GRIDLOCK_ABI_CHECK(gridlock_highlight_span_t, 12u);
+GRIDLOCK_ABI_CHECK(gridlock_injection_span_t, 16u);
+GRIDLOCK_ABI_CHECK(gridlock_fold_range_t, 12u);
+GRIDLOCK_ABI_CHECK(gridlock_outline_entry_t, 40u);
 
 // 36 C99 Plugin ABI descriptor & record structs
 GRIDLOCK_ABI_CHECK(gridlock_plugin_descriptor_t, 192u);

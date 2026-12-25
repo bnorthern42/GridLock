@@ -257,7 +257,7 @@ class TestAnchorVirtLines : public QObject {
         "assert(got.virt_lines[2][2][1] == 'vals[i];' and got.virt_lines[2][2][2] == 'Identifier')\n";
 
     QCOMPARE(GRIDLOCK_PLUGIN_ABI_MAJOR, 2u);
-    QCOMPARE(GRIDLOCK_PLUGIN_ABI_MINOR, 1u);
+    QCOMPARE(GRIDLOCK_PLUGIN_ABI_MINOR, 2u);
 
     const GridLockStatus setSt =
         evalFn(&hostApi, luaSetScript.c_str(), "virt_lines_lua.lua", errBuf, sizeof(errBuf));

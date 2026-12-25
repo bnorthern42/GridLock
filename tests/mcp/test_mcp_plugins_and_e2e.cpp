@@ -279,7 +279,7 @@ void TestMcpPluginsAndE2e::testC99PluginMcpBridgeRecompileAndListLoadedPlugins()
   const QJsonObject p0 = lpData.value(QStringLiteral("plugins")).toArray().first().toObject();
   QCOMPARE(p0.value(QStringLiteral("id")).toString(), QStringLiteral("org.gridlock.test.mcp_c99"));
   QCOMPARE(p0.value(QStringLiteral("kind")).toString(), QStringLiteral("c99"));
-  QCOMPARE(p0.value(QStringLiteral("abi_version")).toString(), QStringLiteral("2.1"));
+  QCOMPARE(p0.value(QStringLiteral("abi_version")).toString(), QStringLiteral("2.2"));
   QVERIFY(p0.value(QStringLiteral("mcp_tools")).toArray().contains(QStringLiteral("plugin.org.gridlock.test.mcp_c99.echo")));
   QVERIFY(p0.value(QStringLiteral("mcp_resources")).toArray().contains(QStringLiteral("gridlock://plugin/org.gridlock.test.mcp_c99/info")));
 
