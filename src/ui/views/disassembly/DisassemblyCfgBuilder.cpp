@@ -279,18 +279,7 @@ void finalizeCfgFromParsedInstructions(const QVector<ParsedCfgInst>& instruction
 
   if (hasCurrent) out.basicBlocks.append(currentBlock);
 
-  bool hasArgcArgv = false;
-  for (const auto& inst : instructions) {
-    if (inst.rawLine.contains(QStringLiteral("argc")) ||
-        inst.rawLine.contains(QStringLiteral("MPI_Init")) ||
-        inst.rawLine.contains(QStringLiteral("[rbp-0x88]"))) {
-      hasArgcArgv = true;
-      break;
-    }
-  }
-  out.functionSignature = (hasArgcArgv || out.activeSymbol == QStringLiteral("sym.main"))
-                              ? QStringLiteral("int %1(int argc, char **argv)").arg(out.activeSymbol)
-                              : QStringLiteral("int %1(void)").arg(out.activeSymbol);
+  out.functionSignature = QStringLiteral("%1(...)").arg(out.activeSymbol);
 }
 
 }  // namespace

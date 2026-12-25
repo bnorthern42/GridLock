@@ -47,7 +47,7 @@ DebuggerSettingsPage::DebuggerSettingsPage(QWidget* parent)
     defModeCombo->setObjectName(QStringLiteral("defaultDisassemblyModeCombo"));
     defModeCombo->addItem(tr("Control Flow Graph (Map)"), QStringLiteral("cfg"));
     defModeCombo->addItem(tr("Linear Assembly List"), QStringLiteral("linear"));
-    defModeCombo->addItem(tr("Split CFG + Decompiler"), QStringLiteral("split"));
+    defModeCombo->addItem(tr("Split CFG + Pseudo-C (Heuristic)"), QStringLiteral("split"));
     defModeCombo->setToolTip(
         tr("Default presentation mode for DisassemblyView across debugging sessions."));
     form->addRow(tr("Default Disassembly View:"), defModeCombo);
@@ -130,8 +130,8 @@ DebuggerSettingsPage::DebuggerSettingsPage(QWidget* parent)
            "Enable to load your ~/.gdbinit and custom Python pretty-printers."));
     form->addRow(QString(), m_loadUserGdbInitCheck);
 
-    // Toggle for displaying the Pseudo-C Decompiler pane when the C++ Source Editor is also open.
-    auto* showDecompCheck = new QCheckBox(tr("Show Pseudo-C Decompiler when Source Editor is visible"), this);
+    // Toggle for displaying the Pseudo-C (Heuristic) pane when the C++ Source Editor is also open.
+    auto* showDecompCheck = new QCheckBox(tr("Show Pseudo-C (Heuristic) pane when Source Editor is visible"), this);
     showDecompCheck->setObjectName(QStringLiteral("showDecompilerWithSourceCheck"));
     showDecompCheck->setToolTip(
         tr("When unchecked, Disassembly displays pure assembly in CODE and MPI perspectives."));

@@ -50,7 +50,7 @@ void DisassemblyView::setupDecompilerUi(QSplitter* splitSplitter, const QFont& f
   m_decompilerEdit->setLineWrapMode(QPlainTextEdit::NoWrap);
   m_decompilerEdit->setFont(font);
   m_decompilerEdit->setMinimumWidth(180);
-  m_decompilerEdit->setPlaceholderText(QObject::tr("No decompiled output. Select a function or pause execution to decompile."));
+  m_decompilerEdit->setPlaceholderText(QObject::tr("No Pseudo-C (Heuristic) output. Select a function or pause execution to lift disassembly."));
 
   connect(m_decompilerEdit, &QPlainTextEdit::cursorPositionChanged, this, [this]() {
     if (m_updatingDecompilerCursor || !m_decompilerEdit) return;
@@ -104,9 +104,9 @@ void DisassemblyView::setupDecompilerUi(QSplitter* splitSplitter, const QFont& f
   m_targetLangCombo = new QComboBox(decompFooter);
   m_targetLangCombo->setObjectName("decompilerTargetCombo");
   m_targetLangCombo->setMinimumHeight(ctrlMinH);
-  m_targetLangCombo->addItem(QStringLiteral("Approx C"), QStringLiteral("C"));
-  m_targetLangCombo->addItem(QStringLiteral("C++ / MPI"), QStringLiteral("C++"));
-  m_targetLangCombo->addItem(QStringLiteral("Pseudocode"), QStringLiteral("Pseudocode"));
+  m_targetLangCombo->addItem(QStringLiteral("Pseudo-C (Heuristic)"), QStringLiteral("C"));
+  m_targetLangCombo->addItem(QStringLiteral("Pseudo-C++ (Heuristic)"), QStringLiteral("C++"));
+  m_targetLangCombo->addItem(QStringLiteral("Pseudocode (Heuristic)"), QStringLiteral("Pseudocode"));
   connect(m_targetLangCombo, &QComboBox::currentIndexChanged, this, [this](int idx) {
     if (m_targetLangCombo && idx >= 0) {
       setDecompilerTargetLanguage(m_targetLangCombo->itemData(idx).toString());

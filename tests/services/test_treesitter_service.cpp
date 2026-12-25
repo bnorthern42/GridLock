@@ -333,6 +333,142 @@ class TreeSitterServiceTests : public QObject {
     QVERIFY2(colWhenSemWins != colWhenTsWins,
              "prefer_lsp_semantic true vs false must flip overlapping token color precedence");
   }
+
+  void testBackendReportingMaxFileSizeAndUntrustedWorkspaceGrammarGuard() {
+    using gridlock::core::ConfigManager;
+    using gridlock::core::TreeSitterConfig;
+    using gridlock::core::TreeSitterHighlightMode;
+    using gridlock::core::TreeSitterLanguageConfig;
+    using gridlock::services::editor::TreeSitterBackend;
+
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const bool hadPrevCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    auto restore = qScopeGuard([hadPrevCfg, prevCfg]() {
+      if (hadPrevCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg); else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      ConfigManager::instance().loadConfig();
+    });
+    ConfigManager::instance().loadConfig();
+
+    // 1. Honest backend reporting matches compile-time GRIDLOCK_HAS_TREESITTER state.
+#if defined(GRIDLOCK_HAS_TREESITTER) && GRIDLOCK_HAS_TREESITTER
+    QVERIFY(TreeSitterService::compiled_with_treesitter());
+#else
+    QVERIFY(!TreeSitterService::compiled_with_treesitter());
+#endif
+
+    // 2. Fallback vs plain backend reporting and max_file_size_kb Tree-sitter cutoff.
+    std::string mediumCpp;
+    for (int i = 0; i < 80; ++i) {
+      mediumCpp += "int compute_row_" + std::to_string(i) + "(int x) {\n  return x + " + std::to_string(i) + ";\n}\n";
+    }
+    QVERIFY(mediumCpp.size() > 2048);
+
+    BufferEngine engine(mediumCpp);
+    EditorViewport viewport(&engine);
+    TreeSitterService service;
+    QSignalSpy spy(&service, &TreeSitterService::highlightBatchApplied);
+    service.set_language(EditorLanguage::Cpp);
+    service.attach(&engine, &viewport);
+    QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 2000);
+
+    if (!TreeSitterService::compiled_with_treesitter()) {
+      QCOMPARE(service.active_backend(), TreeSitterBackend::BuiltInLexer);
+      QCOMPARE(service.active_backend_name(), std::string_view("BuiltInLexer"));
+      QCOMPARE(service.last_highlight_mode(), TreeSitterHighlightMode::LexicalFallback);
+    }
+    QVERIFY(!service.spans_for_line(0).empty());
+    QVERIFY(!service.extractFoldSpans().empty());
+
+    // max_file_size_kb = 1 KB disables Tree-sitter parsing/folds for the >2 KB buffer
+    // (falling back to LexicalFallback under "fallback", or Plain under "plain").
+    TreeSitterConfig smallCapCfg;
+    smallCapCfg.maxFileSizeKb = 1;
+    smallCapCfg.onMissingGrammar = QStringLiteral("fallback");
+    QCOMPARE(smallCapCfg.resolveHighlightMode(QStringLiteral("cpp"), mediumCpp.size(), true),
+             TreeSitterHighlightMode::LexicalFallback);
+    QCOMPARE(smallCapCfg.resolveHighlightMode(QStringLiteral("cpp"), 256, true),
+             TreeSitterHighlightMode::TreeSitter);
+
+    const int beforeSizeCut = spy.count();
+    smallCapCfg.onMissingGrammar = QStringLiteral("plain");
+    ConfigManager::instance().saveTreeSitterConfig(smallCapCfg);
+    QTRY_VERIFY_WITH_TIMEOUT(spy.count() > beforeSizeCut, 2000);
+    QCOMPARE(service.last_highlight_mode(), TreeSitterHighlightMode::Plain);
+    QCOMPARE(service.active_backend(), TreeSitterBackend::Plain);
+    QCOMPARE(service.active_backend_name(), std::string_view("Plain"));
+    QVERIFY(service.spans_for_line(0).empty());
+    QVERIFY(service.extractFoldSpans().empty());
+
+    // Raising max_file_size_kb and setting "fallback" restores BuiltInLexer highlighting and folds.
+    const int beforeRestore = spy.count();
+    TreeSitterConfig restoredCfg;
+    restoredCfg.maxFileSizeKb = 64;
+    restoredCfg.onMissingGrammar = QStringLiteral("fallback");
+    ConfigManager::instance().saveTreeSitterConfig(restoredCfg);
+    QTRY_VERIFY_WITH_TIMEOUT(spy.count() > beforeRestore, 2000);
+    if (!TreeSitterService::compiled_with_treesitter()) {
+      QCOMPARE(service.active_backend(), TreeSitterBackend::BuiltInLexer);
+    }
+    QVERIFY(!service.spans_for_line(0).empty());
+    QVERIFY(!service.extractFoldSpans().empty());
+
+    const int beforePlain = spy.count();
+    TreeSitterConfig plainCfg;
+    plainCfg.maxFileSizeKb = 64;
+    plainCfg.onMissingGrammar = QStringLiteral("plain");
+    ConfigManager::instance().saveTreeSitterConfig(plainCfg);
+    QTRY_VERIFY_WITH_TIMEOUT(spy.count() > beforePlain, 2000);
+    if (!TreeSitterService::compiled_with_treesitter()) {
+      QCOMPARE(service.active_backend(), TreeSitterBackend::Plain);
+      QVERIFY(service.spans_for_line(0).empty());
+    }
+
+    // 3. Workspace trust guard: never resolve/dlopen a grammar .so inside an untrusted workspace.
+    QTemporaryDir untrustedWs;
+    QTemporaryDir externalGrammarDir;
+    QVERIFY(untrustedWs.isValid());
+    QVERIFY(externalGrammarDir.isValid());
+
+    const QString wsSoPath = QDir(untrustedWs.path()).filePath(QStringLiteral("libtree-sitter-cpp.so"));
+    {
+      QFile f(wsSoPath);
+      QVERIFY(f.open(QIODevice::WriteOnly));
+      f.write("not-a-real-elf");
+    }
+    const QString extSoPath = QDir(externalGrammarDir.path()).filePath(QStringLiteral("libtree-sitter-cpp.so"));
+    {
+      QFile f(extSoPath);
+      QVERIFY(f.open(QIODevice::WriteOnly));
+      f.write("not-a-real-elf");
+    }
+
+    QVERIFY(!TreeSitterService::is_grammar_path_trusted(wsSoPath, untrustedWs.path(), false));
+    QVERIFY(TreeSitterService::is_grammar_path_trusted(wsSoPath, untrustedWs.path(), true));
+    QVERIFY(TreeSitterService::is_grammar_path_trusted(extSoPath, untrustedWs.path(), false));
+
+    TreeSitterConfig wsGrammarCfg;
+    TreeSitterLanguageConfig cppWs = *TreeSitterConfig::builtInLanguage(QStringLiteral("cpp"));
+    cppWs.grammarPath = wsSoPath;
+    wsGrammarCfg.languageOverrides.insert(QStringLiteral("cpp"), cppWs);
+
+    QVERIFY(TreeSitterService::resolve_grammar_path(EditorLanguage::Cpp, wsGrammarCfg, untrustedWs.path(), false).isEmpty());
+    QVERIFY(!TreeSitterService::resolve_grammar_path(EditorLanguage::Cpp, wsGrammarCfg, untrustedWs.path(), true).isEmpty());
+
+    TreeSitterConfig dirScanCfg;
+    dirScanCfg.grammarDirs = {untrustedWs.path(), externalGrammarDir.path()};
+    const QString resolvedWhenUntrusted =
+        TreeSitterService::resolve_grammar_path(EditorLanguage::Cpp, dirScanCfg, untrustedWs.path(), false);
+    QCOMPARE(QFileInfo(resolvedWhenUntrusted).canonicalFilePath(), QFileInfo(extSoPath).canonicalFilePath());
+
+    // Symlink placed inside untrusted workspace pointing outside must still be rejected.
+    const QString wsSymlinkPath = QDir(untrustedWs.path()).filePath(QStringLiteral("link_cpp.so"));
+    if (QFile::link(extSoPath, wsSymlinkPath)) {
+      QVERIFY(!TreeSitterService::is_grammar_path_trusted(wsSymlinkPath, untrustedWs.path(), false));
+    }
+  }
 };
 
 }  // namespace

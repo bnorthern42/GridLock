@@ -260,22 +260,34 @@ class TestPointerGraphAndDecompiler : public QObject {
     QVERIFY2(view.branchArcCount() >= 4, qPrintable(QStringLiteral("arcs=%1").arg(view.branchArcCount())));
 
     const QString cOut = view.decompileToLanguage(QStringLiteral("C"));
+    QVERIFY(cOut.contains(QStringLiteral("Heuristic Pseudo-C")));
+    QVERIFY(cOut.contains(QStringLiteral("/* unknown signature */ sym.dispatch_loop(...) {")));
+    QVERIFY(!cOut.contains(QStringLiteral("int argc, char **argv")));
+    QVERIFY(!cOut.contains(QStringLiteral("while (var_4h <= 2)")));
+    QVERIFY(!cOut.contains(QStringLiteral("return 0;")));
     QVERIFY(cOut.contains(QStringLiteral("var_4h")));
     QVERIFY(cOut.contains(QStringLiteral("var_8h")));
-    QVERIFY(cOut.contains(QStringLiteral("MPI_Init")));
-    QVERIFY(cOut.contains(QStringLiteral("while (var_4h <= 2)")));
-    QVERIFY(cOut.contains(QStringLiteral("if (var_4h == 0)")));
-    QVERIFY(cOut.contains(QStringLiteral("MPI_Finalize")));
-    QVERIFY(cOut.contains(QStringLiteral("return 0;")));
+    QVERIFY(cOut.contains(QStringLiteral("MPI_Init(...);")));
+    QVERIFY(cOut.contains(QStringLiteral("if (var_4h > 0x2) goto loc_0x00401160;")));
+    QVERIFY(cOut.contains(QStringLiteral("if (eax == 0x0) goto loc_0x00401134;")));
+    QVERIFY(cOut.contains(QStringLiteral("if (eax == 0x1) goto loc_0x00401144;")));
+    QVERIFY(cOut.contains(QStringLiteral("indirect branch")));
+    QVERIFY(cOut.contains(QStringLiteral("MPI_Finalize(...);")));
+    QVERIFY(cOut.contains(QStringLiteral("return eax;")));
 
     const QString cppOut = view.decompileToLanguage(QStringLiteral("C++"));
-    QVERIFY(cppOut.contains(QStringLiteral("MPI::Init")));
-    QVERIFY(cppOut.contains(QStringLiteral("MPI::Finalize")));
+    QVERIFY(cppOut.contains(QStringLiteral("Heuristic Pseudo-C++")));
+    QVERIFY(cppOut.contains(QStringLiteral("MPI_Init(...);")));
+    QVERIFY(cppOut.contains(QStringLiteral("MPI_Finalize(...);")));
+    QVERIFY(!cppOut.contains(QStringLiteral("#include <mpi.h>")));
 
     const QString pseudoOut = view.decompileToLanguage(QStringLiteral("Pseudocode"));
-    QVERIFY(pseudoOut.contains(QStringLiteral("proc ")));
-    QVERIFY(pseudoOut.contains(QStringLiteral("while (var_4h <= 2) do:")));
-    QVERIFY(pseudoOut.contains(QStringLiteral("return 0")));
+    QVERIFY(pseudoOut.contains(QStringLiteral("Heuristic Pseudocode")));
+    QVERIFY(pseudoOut.contains(QStringLiteral("proc sym.dispatch_loop(...):")));
+    QVERIFY(pseudoOut.contains(QStringLiteral("if (var_4h > 0x2) goto loc_0x00401160")));
+    QVERIFY(pseudoOut.contains(QStringLiteral("call MPI_Init(...)")));
+    QVERIFY(pseudoOut.contains(QStringLiteral("return eax")));
+    QVERIFY(!pseudoOut.contains(QStringLiteral("while (var_4h <= 2) do:")));
 
     // Bidirectional address <-> decompiler line mapping and instruction patch rollback.
     view.setDecompilerTargetLanguage(QStringLiteral("C"));
@@ -315,10 +327,16 @@ class TestPointerGraphAndDecompiler : public QObject {
     QVERIFY(!armView.incomingXrefs(0x00402020ULL).isEmpty());
 
     const QString armPseudo = armView.decompileToLanguage(QStringLiteral("Pseudocode"));
-    QVERIFY(armPseudo.contains(QStringLiteral("proc sym.arm_stencil")));
+    QVERIFY(armPseudo.contains(QStringLiteral("Heuristic Pseudocode")));
+    QVERIFY(armPseudo.contains(QStringLiteral("proc sym.arm_stencil(...):")));
+    QVERIFY(!armPseudo.contains(QStringLiteral("argc, argv")));
     QVERIFY(armPseudo.contains(QStringLiteral("loc_0x00402000:")));
     QVERIFY(armPseudo.contains(QStringLiteral("loc_0x00402020:")));
-    QVERIFY(armPseudo.contains(QStringLiteral("return 0")));
+    QVERIFY(armPseudo.contains(QStringLiteral("if (x0 == 0) goto loc_0x00402020")));
+    QVERIFY(armPseudo.contains(QStringLiteral("call MPI_Init(...)")));
+    QVERIFY(armPseudo.contains(QStringLiteral("if (w0 == #0) goto loc_0x00402020")));
+    QVERIFY(armPseudo.contains(QStringLiteral("  return")));
+    QVERIFY(!armPseudo.contains(QStringLiteral("return 0")));
     QVERIFY(armView.addressToDecompilerLine(0x00402024ULL) > 0);
 
     // 2. XrefInspectorDialog caller/callee filtering, activation, empty/missing-symbol handling, and theme reload.
@@ -394,6 +412,61 @@ class TestPointerGraphAndDecompiler : public QObject {
     tm.applyTheme(QStringLiteral("daylight_light"), false);
     xrefDlg.reloadStyle();
     QVERIFY(xrefDlg.styleSheet().contains(tm.activePalette().canvasHex, Qt::CaseInsensitive));
+  }
+
+  void testDecompilerHonestLiftingTwoDistinctStreams() {
+    using namespace gridlock::ui;
+
+    // Stream A: simple leaf arithmetic function (add + ret) with no stack slots or calls.
+    DisassemblyView leafView;
+    const QString leafAsm = QStringLiteral(
+        "0x00403000 <sum_two+0>: mov eax, edi\n"
+        "0x00403002 <sum_two+2>: add eax, esi\n"
+        "0x00403004 <sum_two+4>: ret\n");
+    leafView.updateDisassembly(leafAsm);
+    const QString leafC = leafView.decompileToLanguage(QStringLiteral("C"));
+    QVERIFY(leafC.contains(QStringLiteral("Heuristic Pseudo-C")));
+    QVERIFY(leafC.contains(QStringLiteral("/* unknown signature */ sym.sum_two(...) {")));
+    QVERIFY(leafC.contains(QStringLiteral("eax = edi;")));
+    QVERIFY(leafC.contains(QStringLiteral("eax += esi;")));
+    QVERIFY(leafC.contains(QStringLiteral("return eax;")));
+    QVERIFY(!leafC.contains(QStringLiteral("int argc")));
+    QVERIFY(!leafC.contains(QStringLiteral("char **argv")));
+    QVERIFY(!leafC.contains(QStringLiteral("var_4h")));
+    QVERIFY(!leafC.contains(QStringLiteral("while (var_4h <= 2)")));
+    QVERIFY(!leafC.contains(QStringLiteral("return 0;")));
+
+    // Stream B: conditional branch + call + unrecognized opcodes (cpuid, vfmadd231pd) + ret.
+    DisassemblyView probeView;
+    const QString probeAsm = QStringLiteral(
+        "0x00404000 <probe_cpu+0>: cmp edi, 0x5\n"
+        "0x00404003 <probe_cpu+3>: jne 0x00404014 <probe_cpu+20>\n"
+        "0x00404005 <probe_cpu+5>: cpuid\n"
+        "0x00404007 <probe_cpu+7>: vfmadd231pd ymm0, ymm1, ymm2\n"
+        "0x0040400c <probe_cpu+12>: call 0x00401800 <record_feature>\n"
+        "0x00404011 <probe_cpu+17>: xor eax, eax\n"
+        "0x00404013 <probe_cpu+19>: ret\n"
+        "0x00404014 <probe_cpu+20>: mov eax, 0xffffffff\n"
+        "0x00404019 <probe_cpu+25>: ret\n");
+    probeView.updateDisassembly(probeAsm);
+    const QString probeC = probeView.decompileToLanguage(QStringLiteral("C"));
+    QVERIFY(probeC.contains(QStringLiteral("Heuristic Pseudo-C")));
+    QVERIFY(probeC.contains(QStringLiteral("/* unknown signature */ sym.probe_cpu(...) {")));
+    QVERIFY(probeC.contains(QStringLiteral("if (edi != 0x5) goto loc_0x00404014;")));
+    QVERIFY(probeC.contains(QStringLiteral("/* 0x00404005: cpuid */")));
+    QVERIFY(probeC.contains(QStringLiteral("/* 0x00404007: vfmadd231pd ymm0, ymm1, ymm2 */")));
+    QVERIFY(probeC.contains(QStringLiteral("record_feature(...);")));
+    QVERIFY(probeC.contains(QStringLiteral("eax = 0;")));
+    QVERIFY(probeC.contains(QStringLiteral("eax = 0xffffffff;")));
+    QVERIFY(probeC.contains(QStringLiteral("return eax;")));
+    QVERIFY(!probeC.contains(QStringLiteral("int argc")));
+    QVERIFY(!probeC.contains(QStringLiteral("while (var_4h <= 2)")));
+    QVERIFY(!probeC.contains(QStringLiteral("return 0;")));
+
+    // Unrecognized opcode comment remains bidirectionally mapped to its instruction address.
+    const int cpuidLine = probeView.addressToDecompilerLine(0x00404005ULL);
+    QVERIFY(cpuidLine > 0);
+    QCOMPARE(probeView.decompilerLineToAddress(cpuidLine), 0x00404005ULL);
   }
 
  private:

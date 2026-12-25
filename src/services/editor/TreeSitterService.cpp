@@ -7,18 +7,27 @@
 
 #include "core/managers/ConfigManager.hpp"
 
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QFont>
+#include <QLibrary>
 #include <QList>
+#include <QLoggingCategory>
 #include <QMetaObject>
 #include <QScrollBar>
 #include <QTextCharFormat>
 #include <QTextLayout>
 
+#if defined(GRIDLOCK_HAS_TREESITTER) && GRIDLOCK_HAS_TREESITTER
+#include <tree_sitter/api.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -51,6 +60,195 @@ namespace {
   }
   return u16;
 }
+
+[[nodiscard]] QString normalize_dir_key(const QString& path) {
+  const QString trimmed = path.trimmed();
+  if (trimmed.isEmpty()) return {};
+  const QFileInfo fi(trimmed);
+  const QString canonical = fi.canonicalFilePath();
+  QString clean = QDir::cleanPath(canonical.isEmpty() ? fi.absoluteFilePath() : canonical);
+  while (clean.size() > 1 && clean.endsWith(QLatin1Char('/'))) clean.chop(1);
+  return clean;
+}
+
+[[nodiscard]] bool is_path_inside_root(const QString& candidateClean, const QString& rootClean) {
+  if (candidateClean.isEmpty() || rootClean.isEmpty()) return false;
+  if (candidateClean == rootClean) return true;
+  if (rootClean == QLatin1String("/")) return candidateClean.startsWith(QLatin1Char('/'));
+  return candidateClean.startsWith(rootClean + QLatin1Char('/'));
+}
+
+#if defined(GRIDLOCK_HAS_TREESITTER) && GRIDLOCK_HAS_TREESITTER
+[[nodiscard]] std::optional<TokenKind> map_ts_capture_to_token_kind(std::string_view captureName) noexcept {
+  auto starts = [&](std::string_view prefix) noexcept {
+    return captureName == prefix ||
+           (captureName.size() > prefix.size() &&
+            captureName.substr(0, prefix.size()) == prefix &&
+            captureName[prefix.size()] == '.');
+  };
+  if (starts("comment")) return TokenKind::Comment;
+  if (starts("string") || starts("character") || starts("escape")) return TokenKind::String;
+  if (starts("number") || starts("float") || starts("boolean") || starts("constant.builtin")) {
+    return TokenKind::Number;
+  }
+  if (starts("keyword") || starts("conditional") || starts("repeat") ||
+      starts("include") || starts("storageclass")) {
+    return TokenKind::Keyword;
+  }
+  if (starts("type") || starts("constructor")) return TokenKind::Type;
+  if (starts("function") || starts("method")) return TokenKind::Function;
+  if (starts("preproc") || starts("attribute") || starts("macro") || starts("constant.macro")) {
+    return TokenKind::Preprocessor;
+  }
+  if (starts("operator") || starts("punctuation")) return TokenKind::Operator;
+  return std::nullopt;
+}
+
+struct CachedTsGrammar {
+  std::unique_ptr<QLibrary> library;
+  const TSLanguage* language = nullptr;
+};
+
+[[nodiscard]] const TSLanguage* load_treesitter_language(const QString& grammarPath,
+                                                         std::string_view langId) {
+  static std::mutex cacheMu;
+  static std::unordered_map<std::string, CachedTsGrammar> cache;
+
+  const std::string key = grammarPath.toStdString() + "|" + std::string(langId);
+  std::scoped_lock lock(cacheMu);
+  if (const auto it = cache.find(key); it != cache.end()) {
+    return it->second.language;
+  }
+
+  auto lib = std::make_unique<QLibrary>(grammarPath);
+  if (!lib->load()) {
+    qWarning() << "TreeSitterService: failed to load grammar" << grammarPath << ":" << lib->errorString();
+    cache.emplace(key, CachedTsGrammar{nullptr, nullptr});
+    return nullptr;
+  }
+
+  using TsLangFn = const TSLanguage* (*)();
+  const std::string symName = "tree_sitter_" + std::string(langId);
+  auto fn = reinterpret_cast<TsLangFn>(lib->resolve(symName.c_str()));
+  if (fn == nullptr) {
+    qWarning() << "TreeSitterService: grammar" << grammarPath
+               << "missing entry point" << QString::fromStdString(symName);
+    lib->unload();
+    cache.emplace(key, CachedTsGrammar{nullptr, nullptr});
+    return nullptr;
+  }
+
+  const TSLanguage* lang = fn();
+  if (lang == nullptr) {
+    lib->unload();
+    cache.emplace(key, CachedTsGrammar{nullptr, nullptr});
+    return nullptr;
+  }
+
+  cache.emplace(key, CachedTsGrammar{std::move(lib), lang});
+  return lang;
+}
+
+[[nodiscard]] bool highlight_snapshot_with_treesitter(
+    const core::editor::PieceTable::Snapshot& snapshot,
+    EditorLanguage language,
+    const core::TreeSitterConfig& cfg,
+    size_t first_ln,
+    size_t span_cnt,
+    std::vector<std::vector<HighlightSpan>>& line_spans) {
+  if (span_cnt == 0) return true;
+  const QString grammarPath = TreeSitterService::resolve_grammar_path(language, cfg);
+  if (grammarPath.isEmpty()) return false;
+
+  const QString queryPath = TreeSitterService::resolve_highlights_query_path(language, cfg);
+  if (queryPath.isEmpty()) return false;
+
+  QFile qf(queryPath);
+  if (!qf.open(QIODevice::ReadOnly)) return false;
+  const QByteArray queryBytes = qf.readAll();
+  if (queryBytes.isEmpty()) return false;
+
+  const TSLanguage* tsLang = load_treesitter_language(grammarPath, TreeSitterService::language_id(language));
+  if (tsLang == nullptr) return false;
+
+  const std::string fullText = snapshot.slice(0, snapshot.byte_length());
+  if (fullText.size() > static_cast<size_t>(UINT32_MAX)) return false;
+
+  TSParser* parser = ts_parser_new();
+  if (parser == nullptr) return false;
+  struct ParserGuard { TSParser* p; ~ParserGuard() { if (p) ts_parser_delete(p); } } pGuard{parser};
+
+  if (!ts_parser_set_language(parser, tsLang)) return false;
+  TSTree* tree = ts_parser_parse_string(parser, nullptr, fullText.data(), static_cast<uint32_t>(fullText.size()));
+  if (tree == nullptr) return false;
+  struct TreeGuard { TSTree* t; ~TreeGuard() { if (t) ts_tree_delete(t); } } tGuard{tree};
+
+  uint32_t errOffset = 0;
+  TSQueryError errType = TSQueryErrorNone;
+  TSQuery* query = ts_query_new(tsLang, queryBytes.constData(), static_cast<uint32_t>(queryBytes.size()),
+                                &errOffset, &errType);
+  if (query == nullptr) {
+    qWarning() << "TreeSitterService: invalid highlights query" << queryPath
+               << "at offset" << errOffset << "err" << static_cast<int>(errType);
+    return false;
+  }
+  struct QueryGuard { TSQuery* q; ~QueryGuard() { if (q) ts_query_delete(q); } } qGuard{query};
+
+  TSQueryCursor* cursor = ts_query_cursor_new();
+  if (cursor == nullptr) return false;
+  struct CursorGuard { TSQueryCursor* c; ~CursorGuard() { if (c) ts_query_cursor_delete(c); } } cGuard{cursor};
+
+  // Precompute UTF-8 byte start offsets for lines in [first_ln, first_ln + span_cnt).
+  std::vector<size_t> lineStarts(span_cnt, 0);
+  std::vector<size_t> lineLens(span_cnt, 0);
+  for (size_t i = 0; i < span_cnt; ++i) {
+    const auto range = snapshot.line_range(first_ln + i);
+    lineStarts[i] = range.start_byte;
+    lineLens[i] = (range.content_end_byte >= range.start_byte)
+                      ? (range.content_end_byte - range.start_byte)
+                      : 0;
+  }
+  const uint32_t winStartByte = static_cast<uint32_t>(lineStarts.front());
+  const uint32_t winEndByte = static_cast<uint32_t>(lineStarts.back() + lineLens.back());
+  ts_query_cursor_set_byte_range(cursor, winStartByte, winEndByte);
+  ts_query_cursor_exec(cursor, query, ts_tree_root_node(tree));
+
+  TSQueryMatch match;
+  uint32_t captureIdx = 0;
+  while (ts_query_cursor_next_capture(cursor, &match, &captureIdx)) {
+    const TSQueryCapture& cap = match.captures[captureIdx];
+    uint32_t nameLen = 0;
+    const char* namePtr = ts_query_capture_name_for_id(query, cap.index, &nameLen);
+    if (namePtr == nullptr || nameLen == 0) continue;
+    const auto tokKind = map_ts_capture_to_token_kind(std::string_view(namePtr, nameLen));
+    if (!tokKind.has_value()) continue;
+
+    const size_t nodeStart = ts_node_start_byte(cap.node);
+    const size_t nodeEnd = ts_node_end_byte(cap.node);
+    if (nodeEnd <= nodeStart || nodeEnd <= winStartByte || nodeStart >= winEndByte) continue;
+
+    // Locate first overlapping line via upper_bound.
+    auto it = std::upper_bound(lineStarts.begin(), lineStarts.end(), nodeStart);
+    size_t idx = (it == lineStarts.begin()) ? 0 : static_cast<size_t>((it - lineStarts.begin()) - 1);
+    for (; idx < span_cnt; ++idx) {
+      const size_t ls = lineStarts[idx];
+      const size_t le = ls + lineLens[idx];
+      if (ls >= nodeEnd) break;
+      const size_t segStart = (std::max)(nodeStart, ls);
+      const size_t segEnd = (std::min)(nodeEnd, le);
+      if (segEnd > segStart) {
+        line_spans[idx].push_back(HighlightSpan{segStart - ls, segEnd - segStart, *tokKind, HighlightStyle::None});
+      }
+    }
+  }
+  for (auto& spans : line_spans) {
+    std::sort(spans.begin(), spans.end(), [](const HighlightSpan& a, const HighlightSpan& b) {
+      return a.byte_start < b.byte_start;
+    });
+  }
+  return true;
+}
+#endif
 
 }  // namespace
 
@@ -173,16 +371,138 @@ std::string_view TreeSitterService::language_display_name(EditorLanguage lang) n
   }
 }
 
+std::string_view TreeSitterService::backend_name(TreeSitterBackend backend) noexcept {
+  switch (backend) {
+    case TreeSitterBackend::TreeSitter: return "TreeSitter";
+    case TreeSitterBackend::Plain: return "Plain";
+    case TreeSitterBackend::BuiltInLexer:
+    default: return "BuiltInLexer";
+  }
+}
+
+bool TreeSitterService::is_grammar_path_trusted(const QString& grammarPath,
+                                                const QString& workspaceRoot,
+                                                bool workspaceTrusted) noexcept {
+  const QString trimmed = grammarPath.trimmed();
+  if (trimmed.isEmpty()) return false;
+  if (workspaceTrusted || workspaceRoot.trimmed().isEmpty()) return true;
+
+  const QString wsClean = normalize_dir_key(workspaceRoot);
+  if (wsClean.isEmpty()) return true;
+
+  const QFileInfo fi(trimmed);
+  const QString absClean = QDir::cleanPath(fi.absoluteFilePath());
+  const QString canon = fi.canonicalFilePath();
+  const QString canonClean = canon.isEmpty() ? absClean : QDir::cleanPath(canon);
+  if (is_path_inside_root(absClean, wsClean) || is_path_inside_root(canonClean, wsClean)) {
+    return false;
+  }
+  return true;
+}
+
+QString TreeSitterService::resolve_grammar_path(EditorLanguage lang,
+                                                const core::TreeSitterConfig& cfg,
+                                                const QString& workspaceRoot,
+                                                std::optional<bool> workspaceTrustedOverride) {
+  if (lang == EditorLanguage::PlainText) return {};
+  const std::string_view lid = language_id(lang);
+  const QString qid = QString::fromLatin1(lid.data(), static_cast<qsizetype>(lid.size()));
+  const auto lc = cfg.effectiveLanguageConfig(qid);
+
+  const QString effectiveWsRoot = workspaceRoot.trimmed().isEmpty()
+                                      ? core::ConfigManager::instance().workspacePath()
+                                      : workspaceRoot.trimmed();
+  const bool effectiveTrusted = workspaceTrustedOverride.has_value()
+                                    ? *workspaceTrustedOverride
+                                    : (effectiveWsRoot.isEmpty() ||
+                                       core::ConfigManager::instance().isWorkspaceTrusted(effectiveWsRoot));
+
+  auto acceptCandidate = [&](const QString& rawCandidate) -> QString {
+    const QString trimmed = rawCandidate.trimmed();
+    if (trimmed.isEmpty()) return {};
+    const QFileInfo fi(trimmed);
+    if (!fi.exists() || !fi.isFile()) return {};
+    if (!is_grammar_path_trusted(trimmed, effectiveWsRoot, effectiveTrusted)) {
+      qWarning() << "TreeSitterService: refusing to load grammar shared library from untrusted workspace:"
+                 << trimmed;
+      return {};
+    }
+    const QString canon = fi.canonicalFilePath();
+    return canon.isEmpty() ? fi.absoluteFilePath() : canon;
+  };
+
+  if (!lc.grammarPath.isEmpty()) {
+    return acceptCandidate(lc.grammarPath);
+  }
+
+  const QStringList candidateNames = {
+      QStringLiteral("libtree-sitter-%1.so").arg(qid),
+      QStringLiteral("tree-sitter-%1.so").arg(qid),
+      QStringLiteral("%1.so").arg(qid),
+      QStringLiteral("libtree-sitter-%1.dylib").arg(qid),
+      QStringLiteral("libtree-sitter-%1.dll").arg(qid),
+  };
+  for (const QString& dirPath : cfg.grammarDirs) {
+    const QString trimmedDir = dirPath.trimmed();
+    if (trimmedDir.isEmpty()) continue;
+    const QDir dir(trimmedDir);
+    if (!dir.exists()) continue;
+    for (const QString& name : candidateNames) {
+      if (const QString resolved = acceptCandidate(dir.filePath(name)); !resolved.isEmpty()) {
+        return resolved;
+      }
+    }
+    const QStringList versioned = dir.entryList(
+        {QStringLiteral("libtree-sitter-%1.so.*").arg(qid)}, QDir::Files, QDir::Name);
+    for (const QString& name : versioned) {
+      if (const QString resolved = acceptCandidate(dir.filePath(name)); !resolved.isEmpty()) {
+        return resolved;
+      }
+    }
+  }
+  return {};
+}
+
+QString TreeSitterService::resolve_highlights_query_path(EditorLanguage lang,
+                                                         const core::TreeSitterConfig& cfg) {
+  if (lang == EditorLanguage::PlainText) return {};
+  const std::string_view lid = language_id(lang);
+  const QString qid = QString::fromLatin1(lid.data(), static_cast<qsizetype>(lid.size()));
+  const auto lc = cfg.effectiveLanguageConfig(qid);
+
+  auto tryFile = [](const QString& p) -> QString {
+    const QFileInfo fi(p);
+    return (fi.exists() && fi.isFile()) ? fi.absoluteFilePath() : QString();
+  };
+
+  if (!lc.queryDir.isEmpty()) {
+    const QDir qd(lc.queryDir);
+    if (const QString p = tryFile(qd.filePath(QStringLiteral("highlights.scm"))); !p.isEmpty()) return p;
+    if (const QString p = tryFile(qd.filePath(qid + QStringLiteral("/highlights.scm"))); !p.isEmpty()) return p;
+  }
+  for (const QString& dirPath : cfg.grammarDirs) {
+    if (dirPath.trimmed().isEmpty()) continue;
+    const QDir dir(dirPath.trimmed());
+    if (const QString p = tryFile(dir.filePath(QStringLiteral("queries/%1/highlights.scm").arg(qid))); !p.isEmpty()) {
+      return p;
+    }
+    if (const QString p = tryFile(dir.filePath(QStringLiteral("%1/highlights.scm").arg(qid))); !p.isEmpty()) {
+      return p;
+    }
+  }
+  return {};
+}
+
 bool TreeSitterService::is_grammar_available(EditorLanguage lang,
                                              const core::TreeSitterConfig& cfg) noexcept {
 #if defined(GRIDLOCK_HAS_TREESITTER) && GRIDLOCK_HAS_TREESITTER
   if (lang == EditorLanguage::PlainText) return false;
-  const QString id = QString::fromLatin1(language_id(lang).data(), static_cast<qsizetype>(language_id(lang).size()));
-  const auto lc = cfg.effectiveLanguageConfig(id);
-  if (!lc.grammarPath.isEmpty()) {
-    return QFileInfo::exists(lc.grammarPath);
+  try {
+    return !resolve_grammar_path(lang, cfg).isEmpty() &&
+           !resolve_highlights_query_path(lang, cfg).isEmpty();
+  } catch (...) {
+    return false;
   }
-  return false;
 #else
   (void)lang;
   (void)cfg;
@@ -345,16 +665,50 @@ void TreeSitterService::worker_loop(std::stop_token stop_token) {
     const std::string_view lid = language_id(job->language);
     const QString qid = QString::fromLatin1(lid.data(), static_cast<qsizetype>(lid.size()));
     const bool grammarAvail = is_grammar_available(job->language, job->ts_config);
-    const core::TreeSitterHighlightMode mode =
+    core::TreeSitterHighlightMode mode =
         (job->language == EditorLanguage::PlainText)
             ? core::TreeSitterHighlightMode::Plain
             : job->ts_config.resolveHighlightMode(qid, job->snapshot.byte_length(), grammarAvail);
+    TreeSitterBackend usedBackend = TreeSitterBackend::Plain;
 
-    HighlightBatch batch = {job->revision, job->request_seq, job->language, mode, first_ln, last_ln, {}};
+    HighlightBatch batch = {
+        job->revision, job->request_seq, job->language, mode, usedBackend, first_ln, last_ln, {}};
     batch.line_spans.resize(span_cnt);
-    if (mode != core::TreeSitterHighlightMode::Plain) {
+    if (mode == core::TreeSitterHighlightMode::TreeSitter) {
+#if defined(GRIDLOCK_HAS_TREESITTER) && GRIDLOCK_HAS_TREESITTER
+      if (highlight_snapshot_with_treesitter(job->snapshot, job->language, job->ts_config,
+                                             first_ln, span_cnt, batch.line_spans)) {
+        usedBackend = TreeSitterBackend::TreeSitter;
+      } else {
+        for (auto& ls : batch.line_spans) ls.clear();
+        const bool fallbackToLexer =
+            core::TreeSitterConfig::normalizeOnMissingGrammar(job->ts_config.onMissingGrammar) !=
+            QLatin1String("plain");
+        if (fallbackToLexer) {
+          mode = core::TreeSitterHighlightMode::LexicalFallback;
+          detail::lex_snapshot_range(job->snapshot, job->language, first_ln, span_cnt, batch.line_spans);
+          usedBackend = TreeSitterBackend::BuiltInLexer;
+        } else {
+          mode = core::TreeSitterHighlightMode::Plain;
+          usedBackend = TreeSitterBackend::Plain;
+        }
+      }
+#else
+      mode = (core::TreeSitterConfig::normalizeOnMissingGrammar(job->ts_config.onMissingGrammar) ==
+              QLatin1String("plain"))
+                 ? core::TreeSitterHighlightMode::Plain
+                 : core::TreeSitterHighlightMode::LexicalFallback;
+      if (mode == core::TreeSitterHighlightMode::LexicalFallback) {
+        detail::lex_snapshot_range(job->snapshot, job->language, first_ln, span_cnt, batch.line_spans);
+        usedBackend = TreeSitterBackend::BuiltInLexer;
+      }
+#endif
+    } else if (mode == core::TreeSitterHighlightMode::LexicalFallback) {
       detail::lex_snapshot_range(job->snapshot, job->language, first_ln, span_cnt, batch.line_spans);
+      usedBackend = TreeSitterBackend::BuiltInLexer;
     }
+    batch.highlight_mode = mode;
+    batch.backend = usedBackend;
 
     m_completedParseCount.fetch_add(1, std::memory_order_relaxed);
     if (job->request_seq < m_latestRequestSeq.load(std::memory_order_acquire) ||
@@ -431,6 +785,7 @@ void TreeSitterService::apply_batch_on_ui_thread(HighlightBatch batch) {
   }
   if (m_viewport != nullptr) m_viewport->viewport()->update();
   m_lastHighlightMode.store(static_cast<uint8_t>(batch.highlight_mode), std::memory_order_release);
+  m_lastBackend.store(static_cast<uint8_t>(batch.backend), std::memory_order_release);
   m_lastAppliedRevision.store(batch.revision, std::memory_order_release);
   emit highlightBatchApplied(batch.revision, batch.first_line, batch.last_line);
 }

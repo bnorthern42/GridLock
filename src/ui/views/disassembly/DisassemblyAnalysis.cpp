@@ -265,9 +265,7 @@ QStringList DisassemblyView::collectCfgBlockLines(int blockIndex, QStringList *o
   QStringList displayLines, rawLines;
   if (blockIndex < 0 || blockIndex >= m_basicBlocks.size()) return displayLines;
   if (blockIndex == 0) {
-    rawLines << QStringLiteral("(fcn) %1").arg(m_functionSignature)
-             << QStringLiteral("; arg int argc @ rbp-0x88")
-             << QStringLiteral("; arg char **argv @ rbp-0x90");
+    rawLines << QStringLiteral("(fcn) %1").arg(m_functionSignature);
   }
   for (const QString &l : m_basicBlocks[blockIndex].lines) rawLines << l;
   displayLines.reserve(rawLines.size());

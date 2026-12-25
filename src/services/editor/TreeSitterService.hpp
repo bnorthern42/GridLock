@@ -89,12 +89,20 @@ struct HighlightSpan {
   constexpr bool operator==(const HighlightSpan&) const noexcept = default;
 };
 
+/** @brief Active syntax-highlighting backend reported honestly by `TreeSitterService`. */
+enum class TreeSitterBackend : uint8_t {
+  BuiltInLexer = 0,
+  TreeSitter = 1,
+  Plain = 2,
+};
+
 /** @brief Computed highlight batch for a snapshot `revision` across `[first_line, last_line]`. */
 struct HighlightBatch {
   uint64_t revision = 0;
   uint64_t request_seq = 0;
   EditorLanguage language = EditorLanguage::PlainText;
   core::TreeSitterHighlightMode highlight_mode = core::TreeSitterHighlightMode::LexicalFallback;
+  TreeSitterBackend backend = TreeSitterBackend::BuiltInLexer;
   size_t first_line = 0;
   size_t last_line = 0;
   std::vector<std::vector<HighlightSpan>> line_spans;
@@ -248,7 +256,44 @@ class TreeSitterService : public QObject {
            lang == EditorLanguage::Yaml || lang == EditorLanguage::Csv;
   }
 
-  /** @brief Returns true when this build has Tree-sitter compiled in and a grammar is available for @p lang. */
+  /** @brief Returns true when this binary was compiled with `<tree_sitter/api.h>` (`GRIDLOCK_HAS_TREESITTER=1`). */
+  [[nodiscard]] static constexpr bool compiled_with_treesitter() noexcept {
+#if defined(GRIDLOCK_HAS_TREESITTER) && GRIDLOCK_HAS_TREESITTER
+    return true;
+#else
+    return false;
+#endif
+  }
+
+  /** @brief Returns a stable diagnostic name for @p backend (`"BuiltInLexer"`, `"TreeSitter"`, `"Plain"`). */
+  [[nodiscard]] static std::string_view backend_name(TreeSitterBackend backend) noexcept;
+
+  /**
+   * @brief Returns true if loading a grammar shared library from @p grammarPath is permitted.
+   *
+   * Refuses any path (or symlink target) located inside @p workspaceRoot when @p workspaceTrusted is false.
+   */
+  [[nodiscard]] static bool is_grammar_path_trusted(const QString& grammarPath,
+                                                    const QString& workspaceRoot,
+                                                    bool workspaceTrusted) noexcept;
+
+  /**
+   * @brief Resolves a trusted grammar shared library (`.so`/`.dylib`/`.dll`) for @p lang from @p cfg.
+   *
+   * Checks per-language `grammar_path` first, then `[treesitter].grammar_dirs`. Returns empty if no
+   * file exists or if the candidate resides inside an untrusted workspace.
+   */
+  [[nodiscard]] static QString resolve_grammar_path(
+      EditorLanguage lang,
+      const core::TreeSitterConfig& cfg,
+      const QString& workspaceRoot = QString(),
+      std::optional<bool> workspaceTrustedOverride = std::nullopt);
+
+  /** @brief Resolves a `highlights.scm` query file for @p lang from per-language `query_dir` or `grammar_dirs`. */
+  [[nodiscard]] static QString resolve_highlights_query_path(EditorLanguage lang,
+                                                             const core::TreeSitterConfig& cfg);
+
+  /** @brief Returns true when this build has Tree-sitter compiled in and a trusted grammar is available for @p lang. */
   [[nodiscard]] static bool is_grammar_available(EditorLanguage lang,
                                                  const core::TreeSitterConfig& cfg) noexcept;
 
@@ -326,6 +371,16 @@ class TreeSitterService : public QObject {
     return static_cast<core::TreeSitterHighlightMode>(m_lastHighlightMode.load(std::memory_order_acquire));
   }
 
+  /** @brief Returns the syntax backend actually used by the most recent highlight batch. */
+  [[nodiscard]] TreeSitterBackend active_backend() const noexcept {
+    return static_cast<TreeSitterBackend>(m_lastBackend.load(std::memory_order_acquire));
+  }
+
+  /** @brief Returns the diagnostic name of `active_backend()`. */
+  [[nodiscard]] std::string_view active_backend_name() const noexcept {
+    return backend_name(active_backend());
+  }
+
   /** @brief Schedules an asynchronous re-highlight of the attached buffer even if language is unchanged. */
   void rehighlight();
 
@@ -382,6 +437,7 @@ class TreeSitterService : public QObject {
   size_t m_largeFileThreshold = kDefaultLargeFileThresholdBytes;
   std::atomic<bool> m_largeFileMode{false};
   std::atomic<uint8_t> m_lastHighlightMode{static_cast<uint8_t>(core::TreeSitterHighlightMode::LexicalFallback)};
+  std::atomic<uint8_t> m_lastBackend{static_cast<uint8_t>(TreeSitterBackend::BuiltInLexer)};
 
   std::mutex m_mutex;
   std::condition_variable_any m_cv;
