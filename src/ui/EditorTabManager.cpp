@@ -255,6 +255,8 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
     });
     connect(view, &SourceCodeView::jumpBackRequested, this, [this]() { (void)jumpBack(); });
     connect(view, &SourceCodeView::jumpForwardRequested, this, [this]() { (void)jumpForward(); });
+    view->setJumpHistoryQuery([this]() { return canJumpBack(); },
+                              [this]() { return canJumpForward(); });
     connect(view, &SourceCodeView::timepointPairCreated, this, &EditorTabManager::timepointPairCreated);
     connect(view, &SourceCodeView::timepointRemoved, this, &EditorTabManager::timepointRemoved);
     connect(view, &SourceCodeView::hoverVariableRequested, this, &EditorTabManager::hoverVariableRequested);
@@ -297,9 +299,15 @@ SourceCodeView* EditorTabManager::openFile(const QString& filePath) {
 
     const int existingPrimaryIdx = findTabIndexForPath(m_primaryTabWidget, absolutePath);
     if (existingPrimaryIdx >= 0) {
+        auto* existingView = qobject_cast<SourceCodeView*>(m_primaryTabWidget->widget(existingPrimaryIdx));
+        if (!m_isNavigatingJumpHistory) {
+            if (auto* prev = currentSourceCodeView(); prev && prev != existingView && !prev->currentFile().isEmpty()) {
+                recordCurrentCursorJump();
+            }
+        }
         setFocusedPaneInternal(SplitPane::Primary, false);
         m_primaryTabWidget->setCurrentIndex(existingPrimaryIdx);
-        return qobject_cast<SourceCodeView*>(m_primaryTabWidget->widget(existingPrimaryIdx));
+        return existingView;
     }
     if (m_openPreviewTabs.contains(absolutePath)) {
         QWidget* preview = m_openPreviewTabs.value(absolutePath).data();
@@ -401,6 +409,14 @@ SourceCodeView* EditorTabManager::openFile(const QString& filePath) {
     if (m_breakpointRestoreHook) m_breakpointRestoreHook(prevRestoring);
     wireEditorView(view);
 
+    if (!m_isNavigatingJumpHistory) {
+        if (auto* prev = currentSourceCodeView();
+            prev && !prev->currentFile().isEmpty() &&
+            resolveCanonicalOrAbsolutePath(prev->currentFile()) != absolutePath) {
+            recordCurrentCursorJump();
+        }
+    }
+
     const QString baseName = resolvedInfo.fileName();
     const int index = m_primaryTabWidget->addTab(
         view, seedModified ? (QStringLiteral("● ") + baseName) : baseName);
@@ -417,6 +433,11 @@ SourceCodeView* EditorTabManager::openRawTextPreview(const QString& filePath, qi
     const QString absolutePath = resolveCanonicalOrAbsolutePath(filePath);
     if (const int existingIdx = findTabIndexForPath(m_primaryTabWidget, absolutePath); existingIdx >= 0) {
         if (auto* existingView = qobject_cast<SourceCodeView*>(m_primaryTabWidget->widget(existingIdx))) {
+            if (!m_isNavigatingJumpHistory) {
+                if (auto* prev = currentSourceCodeView(); prev && prev != existingView && !prev->currentFile().isEmpty()) {
+                    recordCurrentCursorJump();
+                }
+            }
             setFocusedPaneInternal(SplitPane::Primary, false);
             m_primaryTabWidget->setCurrentIndex(existingIdx);
             return existingView;
@@ -450,6 +471,13 @@ SourceCodeView* EditorTabManager::openRawTextPreview(const QString& filePath, qi
     view->setSourceCode(text);
     view->setReadOnly(truncated);
     wireEditorView(view);
+    if (!m_isNavigatingJumpHistory) {
+        if (auto* prev = currentSourceCodeView();
+            prev && !prev->currentFile().isEmpty() &&
+            resolveCanonicalOrAbsolutePath(prev->currentFile()) != absolutePath) {
+            recordCurrentCursorJump();
+        }
+    }
     const int idx = m_primaryTabWidget->addTab(view, baseTitle);
     m_primaryTabWidget->setTabToolTip(idx, absolutePath);
     m_openFiles[absolutePath] = view;

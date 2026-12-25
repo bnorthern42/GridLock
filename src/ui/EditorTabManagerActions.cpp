@@ -38,6 +38,9 @@ void EditorTabManager::setupBreadcrumbBar(QVBoxLayout* rootLayout) {
     });
     connect(m_breadcrumbBar, &EditorBreadcrumbBar::jumpToLineRequested, this, [this](int line) {
         if (auto* sv = currentSourceCodeView()) {
+            if (std::abs(line - sv->currentLineNumber()) > core::editor::CursorJumpHistory::kCoalesceLineRadius) {
+                recordCurrentCursorJump();
+            }
             sv->goToLine(line);
             sv->setFocus();
         }
@@ -377,9 +380,17 @@ void EditorTabManager::recordCurrentCursorJump() {
         .column = view->cursorColumnZeroBased(),
         .splitPaneId = (m_splitActive && m_focusedPane == SplitPane::Secondary) ? 1 : 0,
     });
+    emit jumpHistoryChanged();
 }
 
 bool EditorTabManager::jumpBack() {
+    const bool prevNav = m_isNavigatingJumpHistory;
+    m_isNavigatingJumpHistory = true;
+    auto navGuard = qScopeGuard([this, prevNav]() {
+        m_isNavigatingJumpHistory = prevNav;
+        emit jumpHistoryChanged();
+    });
+
     core::editor::CursorJumpEntry cur;
     if (auto* view = currentSourceCodeView()) {
         cur.filePath = view->currentFile().toStdString();
@@ -405,6 +416,13 @@ bool EditorTabManager::jumpBack() {
 }
 
 bool EditorTabManager::jumpForward() {
+    const bool prevNav = m_isNavigatingJumpHistory;
+    m_isNavigatingJumpHistory = true;
+    auto navGuard = qScopeGuard([this, prevNav]() {
+        m_isNavigatingJumpHistory = prevNav;
+        emit jumpHistoryChanged();
+    });
+
     while (const auto target = m_jumpHistory.jumpForward()) {
         const QString targetPath = QString::fromStdString(target->filePath);
         const bool isOpen =

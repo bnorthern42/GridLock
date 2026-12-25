@@ -10,6 +10,7 @@
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/utils/WorkspaceGitBranchProbe.hpp"
 #include "../../core/utils/WorkspaceSecurityGuard.hpp"
+#include "../EditorTabManager.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
@@ -131,12 +132,22 @@ void MainWindow::setupStatusBar() {
   updateCodeDiagnosticsUi();
 }
 
-/** @brief Returns true if backward address history traversal is possible. */
-bool MainWindow::canNavigateBack() const { return m_state->debug.seekHistoryIndex > 0; }
+/** @brief Returns true if backward address or editor jump history traversal is possible. */
+bool MainWindow::canNavigateBack() const {
+  const bool hasAddressBack = m_state->debug.seekHistoryIndex > 0;
+  const bool hasEditorBack =
+      m_state->chrome.editorTabManager != nullptr && m_state->chrome.editorTabManager->canJumpBack();
+  return hasAddressBack || hasEditorBack;
+}
 
-/** @brief Returns true if forward address history traversal is possible. */
+/** @brief Returns true if forward address or editor jump history traversal is possible. */
 bool MainWindow::canNavigateForward() const {
-  return m_state->debug.seekHistoryIndex >= 0 && m_state->debug.seekHistoryIndex + 1 < m_state->debug.seekHistory.size();
+  const bool hasAddressForward =
+      m_state->debug.seekHistoryIndex >= 0 &&
+      m_state->debug.seekHistoryIndex + 1 < m_state->debug.seekHistory.size();
+  const bool hasEditorForward =
+      m_state->chrome.editorTabManager != nullptr && m_state->chrome.editorTabManager->canJumpForward();
+  return hasAddressForward || hasEditorForward;
 }
 
 /** @brief Synchronizes enabled/disabled state of toolbar navigation buttons. */
@@ -145,9 +156,27 @@ void MainWindow::updateNavigationButtons() {
   if (m_state->chrome.navForwardBtn) m_state->chrome.navForwardBtn->setEnabled(canNavigateForward());
 }
 
-/** @brief Navigates backward in the address seek history stack. */
+/** @brief Navigates backward in editor jump history (in Source mode) or address seek history. */
 bool MainWindow::navigateBack() {
-  if (!canNavigateBack()) return false;
+  const bool hasAddressBack = m_state->debug.seekHistoryIndex > 0;
+  const bool hasEditorBack =
+      m_state->chrome.editorTabManager != nullptr && m_state->chrome.editorTabManager->canJumpBack();
+  if (!hasAddressBack && !hasEditorBack) return false;
+
+  bool preferEditor = (m_state->zen.editorViewMode == EditorViewMode::SourceOnly);
+  if (!preferEditor && m_state->zen.editorViewMode == EditorViewMode::SplitSourceAsm &&
+      m_state->chrome.editorTabManager) {
+    QWidget* fw = QApplication::focusWidget();
+    if (fw && (fw == m_state->chrome.editorTabManager || m_state->chrome.editorTabManager->isAncestorOf(fw))) {
+      preferEditor = true;
+    }
+  }
+  if (hasEditorBack && (preferEditor || !hasAddressBack)) {
+    const bool ok = m_state->chrome.editorTabManager->jumpBack();
+    updateNavigationButtons();
+    return ok;
+  }
+
   --m_state->debug.seekHistoryIndex;
   m_state->debug.isNavigatingHistory = true;
   const bool ok = seekToAddressOrExpression(m_state->debug.seekHistory.at(m_state->debug.seekHistoryIndex));
@@ -156,9 +185,29 @@ bool MainWindow::navigateBack() {
   return ok;
 }
 
-/** @brief Navigates forward in the address seek history stack. */
+/** @brief Navigates forward in editor jump history (in Source mode) or address seek history. */
 bool MainWindow::navigateForward() {
-  if (!canNavigateForward()) return false;
+  const bool hasAddressForward =
+      m_state->debug.seekHistoryIndex >= 0 &&
+      m_state->debug.seekHistoryIndex + 1 < m_state->debug.seekHistory.size();
+  const bool hasEditorForward =
+      m_state->chrome.editorTabManager != nullptr && m_state->chrome.editorTabManager->canJumpForward();
+  if (!hasAddressForward && !hasEditorForward) return false;
+
+  bool preferEditor = (m_state->zen.editorViewMode == EditorViewMode::SourceOnly);
+  if (!preferEditor && m_state->zen.editorViewMode == EditorViewMode::SplitSourceAsm &&
+      m_state->chrome.editorTabManager) {
+    QWidget* fw = QApplication::focusWidget();
+    if (fw && (fw == m_state->chrome.editorTabManager || m_state->chrome.editorTabManager->isAncestorOf(fw))) {
+      preferEditor = true;
+    }
+  }
+  if (hasEditorForward && (preferEditor || !hasAddressForward)) {
+    const bool ok = m_state->chrome.editorTabManager->jumpForward();
+    updateNavigationButtons();
+    return ok;
+  }
+
   ++m_state->debug.seekHistoryIndex;
   m_state->debug.isNavigatingHistory = true;
   const bool ok = seekToAddressOrExpression(m_state->debug.seekHistory.at(m_state->debug.seekHistoryIndex));

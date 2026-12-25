@@ -538,6 +538,10 @@ bool SourceCodeView::handleShortcutOverrideKey(QKeyEvent* ke) {
         if (ke->key() == Qt::Key_Escape || (nm == Qt::ControlModifier && ke->key() == Qt::Key_BracketLeft)) {
             ke->accept(); return true;
         }
+        if (nm == Qt::ControlModifier && !(ke->modifiers() & Qt::ShiftModifier) &&
+            (ke->key() == Qt::Key_O || ke->key() == Qt::Key_I)) {
+            ke->accept(); return true;
+        }
         if (m_editorController->vim_mode() != core::editor::VimMode::Insert &&
             ((nm == Qt::NoModifier && !ke->text().isEmpty() && ke->text().at(0).isPrint()) ||
              (nm == Qt::ControlModifier && (ke->key() == Qt::Key_V || ke->key() == Qt::Key_R)))) {
@@ -558,6 +562,14 @@ bool SourceCodeView::handleShortcutOverrideKey(QKeyEvent* ke) {
             ke->accept(); return true;
         }
         return false;
+    }
+    if (nm == Qt::ControlModifier && !(ke->modifiers() & Qt::ShiftModifier)) {
+        if (ke->key() == Qt::Key_O && m_canJumpBackQuery && m_canJumpBackQuery()) {
+            ke->accept(); return true;
+        }
+        if (ke->key() == Qt::Key_I && m_canJumpForwardQuery && m_canJumpForwardQuery()) {
+            ke->accept(); return true;
+        }
     }
     if (m_editorMode == GRIDLOCK_KEYMAP_MODE_NORMAL && nm == Qt::NoModifier && !ke->text().isEmpty() && ke->text().at(0).isPrint()) {
         ke->accept(); return true;

@@ -518,6 +518,12 @@ public:
     bool hasUnmatchedBracketAtCursor() const { return m_hasUnmatchedBracket; }
     /// @}
 
+    /** @brief Installs predicates querying whether cross-file jump back/forward history is available. */
+    void setJumpHistoryQuery(std::function<bool()> canJumpBack, std::function<bool()> canJumpForward) {
+        m_canJumpBackQuery = std::move(canJumpBack);
+        m_canJumpForwardQuery = std::move(canJumpForward);
+    }
+
 signals:
     void textChanged();
     void cursorPositionChanged();
@@ -760,6 +766,8 @@ private:
     class SnippetHoverCard* m_snippetHoverCard = nullptr;
     QTimer* m_snippetHoverTimer = nullptr;
     bool m_pendingCtrlW = false;
+    std::function<bool()> m_canJumpBackQuery;
+    std::function<bool()> m_canJumpForwardQuery;
     struct FoldChevronIconCache {
         uint64_t generation = 0;
         QIcon rightAccent;

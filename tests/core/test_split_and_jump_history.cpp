@@ -12,6 +12,7 @@
 #include "core/editor/CursorJumpHistory.hpp"
 #include "ui/EditorTabManager.hpp"
 #include "ui/editor/EditorViewport.hpp"
+#include "ui/views/editor/SourceCodeView.hpp"
 
 using namespace gridlock::core::editor;
 
@@ -93,6 +94,43 @@ class TestSplitAndJumpHistory : public QObject {
 
     tabs.closeSplitEditor();
     QVERIFY(!tabs.isSplitActive());
+  }
+
+  void editorTabManagerOpenFileRecordsJumpHistory() {
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString f1 = tmp.filePath(QStringLiteral("jump_alpha.c"));
+    const QString f2 = tmp.filePath(QStringLiteral("jump_beta.c"));
+    for (const QString& p : {f1, f2}) {
+      QFile f(p);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      f.write("int a(void) { return 1; }\nint b(void) { return 2; }\nint c(void) { return 3; }\n");
+      f.close();
+    }
+
+    gridlock::ui::EditorTabManager tabs;
+    tabs.resize(900, 500);
+    auto* v1 = tabs.openFile(f1);
+    QVERIFY(v1 != nullptr);
+    v1->goToLine(2);
+    QVERIFY(!tabs.canJumpBack());
+
+    auto* v2 = tabs.openFile(f2);
+    QVERIFY(v2 != nullptr);
+    v2->goToLine(3);
+    QVERIFY(tabs.canJumpBack());
+    QVERIFY(!tabs.canJumpForward());
+
+    QVERIFY(tabs.jumpBack());
+    QCOMPARE(QFileInfo(tabs.currentSourceCodeView()->currentFile()).canonicalFilePath(),
+             QFileInfo(f1).canonicalFilePath());
+    QCOMPARE(tabs.currentSourceCodeView()->currentLineNumber(), 2);
+    QVERIFY(tabs.canJumpForward());
+
+    QVERIFY(tabs.jumpForward());
+    QCOMPARE(QFileInfo(tabs.currentSourceCodeView()->currentFile()).canonicalFilePath(),
+             QFileInfo(f2).canonicalFilePath());
+    QCOMPARE(tabs.currentSourceCodeView()->currentLineNumber(), 3);
   }
 };
 

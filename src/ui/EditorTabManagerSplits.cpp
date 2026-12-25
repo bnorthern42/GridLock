@@ -181,10 +181,15 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
 
     const int existingSecIdx = findTabIndexForPath(m_secondaryTabWidget, absolutePath);
     if (existingSecIdx >= 0) {
+        auto* existingView = qobject_cast<SourceCodeView*>(m_secondaryTabWidget->widget(existingSecIdx));
+        if (!m_isNavigatingJumpHistory) {
+            if (auto* prev = currentSourceCodeView(); prev && prev != existingView && !prev->currentFile().isEmpty()) {
+                recordCurrentCursorJump();
+            }
+        }
         ensureSplitVisible(orientation);
         m_secondaryTabWidget->setCurrentIndex(existingSecIdx);
         setFocusedPaneInternal(SplitPane::Secondary, true);
-        auto* existingView = qobject_cast<SourceCodeView*>(m_secondaryTabWidget->widget(existingSecIdx));
         if (existingView) existingView->setFocus();
         return existingView;
     }
@@ -253,6 +258,14 @@ SourceCodeView* EditorTabManager::openFileInSplit(const QString& filePath, Qt::O
     m_restoringBreakpoints = prevRestoring;
     if (m_breakpointRestoreHook) m_breakpointRestoreHook(prevRestoring);
     wireEditorView(view);
+
+    if (!m_isNavigatingJumpHistory) {
+        if (auto* prev = currentSourceCodeView();
+            prev && !prev->currentFile().isEmpty() &&
+            resolveCanonicalOrAbsolutePath(prev->currentFile()) != absolutePath) {
+            recordCurrentCursorJump();
+        }
+    }
 
     const int secIdx = m_secondaryTabWidget->addTab(
         view, targetModified ? (QStringLiteral("● ") + baseTitle) : baseTitle);

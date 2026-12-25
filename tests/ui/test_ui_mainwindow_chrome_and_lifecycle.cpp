@@ -44,12 +44,14 @@
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/DocsetManager.hpp"
 #include "core/managers/ThemeManager.hpp"
+#include "ui/EditorTabManager.hpp"
 #include "ui/dialogs/plotter/TimingPlotCanvasWidget.hpp"
 #include "ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "ui/dialogs/preferences/TerminalDocsetsPages.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/docks/BreakpointsDockWidget.hpp"
 #include "ui/docks/VariablesDockWidget.hpp"
+#include "ui/editor/EditorViewport.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 #include "ui/widgets/caliper/CaliperProfilerView.hpp"
@@ -628,6 +630,108 @@ class TestUiMainWindowChromeAndLifecycle : public QObject {
     QSignalSpy openCfgSpy(&prefs, &gridlock::ui::PreferencesDialog::openConfigFileRequested);
     openCfgBtn->click();
     QCOMPARE(openCfgSpy.count(), 1);
+  }
+
+  void testEditorJumpHistoryNavigationAndCtrlORouting() {
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    const QString alphaPath = wsDir.filePath(QStringLiteral("jump_alpha.c"));
+    const QString betaPath = wsDir.filePath(QStringLiteral("jump_beta.c"));
+    {
+      QFile fa(alphaPath);
+      QVERIFY(fa.open(QIODevice::WriteOnly | QIODevice::Text));
+      fa.write("int alpha_1(void) { return 1; }\nint alpha_2(void) { return 2; }\nint alpha_3(void) { return 3; }\n");
+      QFile fb(betaPath);
+      QVERIFY(fb.open(QIODevice::WriteOnly | QIODevice::Text));
+      fb.write("int beta_1(void) { return 10; }\nint beta_2(void) { return 20; }\nint beta_3(void) { return 30; }\n");
+    }
+
+    gridlock::ui::MainWindow mw;
+    mw.resize(1280, 800);
+    mw.show();
+    mw.activateWindow();
+    QApplication::processEvents();
+    QVERIFY(mw.switchWorkspaceDirectory(wsDir.path()));
+
+    auto* tabMgr = mw.editorTabManager();
+    auto* backBtn = mw.findChild<QPushButton*>(QStringLiteral("navBackButton"));
+    auto* fwdBtn = mw.findChild<QPushButton*>(QStringLiteral("navForwardButton"));
+    auto* openAct = mw.findChild<QAction*>(QStringLiteral("actionOpenSourceFile"));
+    QVERIFY(tabMgr != nullptr && backBtn != nullptr && fwdBtn != nullptr && openAct != nullptr);
+    QCOMPARE(openAct->shortcut(), QKeySequence(Qt::CTRL | Qt::Key_O));
+
+    // Replace actionOpenSourceFile slot with a counter so Ctrl+O never blocks on a native QFileDialog.
+    int openFileShortcutTriggered = 0;
+    QObject::disconnect(openAct, &QAction::triggered, nullptr, nullptr);
+    QObject::connect(openAct, &QAction::triggered, &mw, [&]() { ++openFileShortcutTriggered; });
+
+    // 1. Open jump_alpha.c (line 2) -> open jump_beta.c (line 3) in SourceOnly mode.
+    auto* viewA = tabMgr->openFile(alphaPath);
+    QVERIFY(viewA != nullptr);
+    viewA->goToLine(2);
+    auto* viewB = tabMgr->openFile(betaPath);
+    QVERIFY(viewB != nullptr);
+    viewB->goToLine(3);
+    QApplication::processEvents();
+
+    const QString canonA = QFileInfo(alphaPath).canonicalFilePath();
+    const QString canonB = QFileInfo(betaPath).canonicalFilePath();
+    QCOMPARE(QFileInfo(mw.sourceCodeView()->currentFile()).canonicalFilePath(), canonB);
+
+    // 2. Toolbar Navigate Back (<) and Navigate Forward (>) delegate to EditorTabManager jump history.
+    QVERIFY2(backBtn->isEnabled(), "Navigate Back button must enable after jumping between source files");
+    QVERIFY(!fwdBtn->isEnabled());
+
+    backBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(QFileInfo(mw.sourceCodeView()->currentFile()).canonicalFilePath(), canonA);
+    QCOMPARE(mw.sourceCodeView()->currentLineNumber(), 2);
+    QVERIFY2(fwdBtn->isEnabled(), "Navigate Forward button must enable after stepping back");
+
+    fwdBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(QFileInfo(mw.sourceCodeView()->currentFile()).canonicalFilePath(), canonB);
+    QCOMPARE(mw.sourceCodeView()->currentLineNumber(), 3);
+
+    // 3. Ctrl+O / Ctrl+I in focused editor (default mode with jump history) step back/forward without triggering Open File.
+    QWidget* focusTarget = mw.sourceCodeView()->editorViewport();
+    QVERIFY(focusTarget != nullptr);
+    focusTarget->setFocus(Qt::ActiveWindowFocusReason);
+    QApplication::processEvents();
+
+    QTest::keyClick(focusTarget, Qt::Key_O, Qt::ControlModifier);
+    QApplication::processEvents();
+    QCOMPARE(openFileShortcutTriggered, 0);
+    QCOMPARE(QFileInfo(mw.sourceCodeView()->currentFile()).canonicalFilePath(), canonA);
+
+    focusTarget = mw.sourceCodeView()->editorViewport();
+    focusTarget->setFocus(Qt::ActiveWindowFocusReason);
+    QTest::keyClick(focusTarget, Qt::Key_I, Qt::ControlModifier);
+    QApplication::processEvents();
+    QCOMPARE(QFileInfo(mw.sourceCodeView()->currentFile()).canonicalFilePath(), canonB);
+
+    // 4. In Vim mode, Ctrl+O always routes to jump history (never File -> Open Source File...) even when history is empty.
+    mw.sourceCodeView()->setVimModeEnabled(true);
+    focusTarget = mw.sourceCodeView()->editorViewport();
+    focusTarget->setFocus(Qt::ActiveWindowFocusReason);
+    QTest::keyClick(focusTarget, Qt::Key_O, Qt::ControlModifier);
+    QApplication::processEvents();
+    QCOMPARE(QFileInfo(mw.sourceCodeView()->currentFile()).canonicalFilePath(), canonA);
+    // Step back again at the beginning of history: must NOT trigger Open Source File in Vim mode.
+    mw.sourceCodeView()->setVimModeEnabled(true);
+    focusTarget = mw.sourceCodeView()->editorViewport();
+    focusTarget->setFocus(Qt::ActiveWindowFocusReason);
+    QTest::keyClick(focusTarget, Qt::Key_O, Qt::ControlModifier);
+    QApplication::processEvents();
+    QCOMPARE(openFileShortcutTriggered, 0);
+
+    // 5. In default mode with no back history left, Ctrl+O preserves File -> Open Source File...
+    mw.sourceCodeView()->setVimModeEnabled(false);
+    focusTarget = mw.sourceCodeView()->editorViewport();
+    focusTarget->setFocus(Qt::ActiveWindowFocusReason);
+    QTest::keyClick(focusTarget, Qt::Key_O, Qt::ControlModifier);
+    QApplication::processEvents();
+    QCOMPARE(openFileShortcutTriggered, 1);
   }
 };
 

@@ -167,6 +167,10 @@ public:
 
     /** @brief Records the current cursor location into the cross-file jump list. */
     void recordCurrentCursorJump();
+    /** @brief Returns true when backward cross-file jump history entries exist. */
+    [[nodiscard]] bool canJumpBack() const noexcept { return m_jumpHistory.canJumpBack(); }
+    /** @brief Returns true when forward cross-file jump history entries exist. */
+    [[nodiscard]] bool canJumpForward() const noexcept { return m_jumpHistory.canJumpForward(); }
     /** @brief Navigates backward (`Ctrl+O`) in the cross-file jump list. */
     bool jumpBack();
     /** @brief Navigates forward (`Ctrl+I`) in the cross-file jump list. */
@@ -366,6 +370,9 @@ signals:
     /// Emitted when SafeFileLoader blocks a special/binary/oversized file or detects invalid UTF-8.
     void fileLoadWarning(const QString& filePath, const QString& message);
 
+    /// Emitted whenever cross-file cursor jump history changes (record, back, or forward).
+    void jumpHistoryChanged();
+
 #ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
     /// Emitted when the user triggers "Reload Playground Plugin" from a playground tab context menu.
     void playgroundReloadRequested(SourceCodeView* view);
@@ -449,6 +456,7 @@ private:
     Qt::Orientation m_splitOrientation = Qt::Horizontal;
     int m_activeFocusRank = 0;
     core::editor::CursorJumpHistory m_jumpHistory;
+    bool m_isNavigatingJumpHistory = false;
 };
 
 }  // namespace gridlock::ui

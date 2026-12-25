@@ -372,6 +372,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make
         connect(m_state->chrome.editorTabManager, &EditorTabManager::currentChanged, this, [this](int) {
             if (auto* sv = getSourceCodeView()) connect(sv, &SourceCodeView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
         });
+        connect(m_state->chrome.editorTabManager, &EditorTabManager::jumpHistoryChanged, this, &MainWindow::updateNavigationButtons);
     }
     m_state->debug.previewFixtureOnly = false;
     if (m_state->chrome.serverRackView) m_state->chrome.serverRackView->setSessionIdle(m_state->chrome.rankCountSpin ? m_state->chrome.rankCountSpin->value() : 8);

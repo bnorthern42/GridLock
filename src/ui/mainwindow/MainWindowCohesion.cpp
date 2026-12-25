@@ -12,6 +12,7 @@
 #include "MainWindowState.hpp"
 #include "MainWindowChromeStyles.hpp"
 #include "QtAwesome.h"
+#include "../EditorTabManager.hpp"
 #include "../views/CodeDiagnosticsPanel.hpp"
 #include "../widgets/LazyWidgetHost.hpp"
 #include "../docks/ExecutionControlDock.hpp"
@@ -598,6 +599,10 @@ bool MainWindow::triggerEditMenuAction(const QString& actionName) {
             this, tr("Go to Line"), tr("Line number (1 - %1):").arg(maxLine),
             curLine, 1, maxLine, 1, &ok);
         if (!ok) return false;
+        if (m_state->chrome.editorTabManager &&
+            std::abs(targetLine - curLine) > core::editor::CursorJumpHistory::kCoalesceLineRadius) {
+            m_state->chrome.editorTabManager->recordCurrentCursorJump();
+        }
         srcView->goToLine(targetLine);
         srcView->setFocus();
         return true;
