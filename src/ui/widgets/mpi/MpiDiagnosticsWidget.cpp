@@ -4,6 +4,7 @@
  */
 
 #include "MpiDiagnosticsWidget.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 #include "../../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/mpi/MpiDeterministicReplay.hpp"
@@ -534,8 +535,9 @@ void MpiDiagnosticsWidget::beginLiveSession(int rankCount) {
 void MpiDiagnosticsWidget::updateLiveRankRow(int rankId, qint64 pid, const QString& stateText,
                                              const QString& primitive, const QString& target,
                                              const QString& location, int totalRanks) {
-    if (!m_rankWaitTable || rankId < 0) return;
-    if (totalRanks > 0 && m_rankWaitTable->rowCount() != totalRanks) m_rankWaitTable->setRowCount(totalRanks);
+    if (!m_rankWaitTable || rankId < 0 || rankId >= gridlock::core::mpi::kMaxMpiRanks) return;
+    const int cappedTotal = (totalRanks > 0) ? (std::min)(totalRanks, gridlock::core::mpi::kMaxMpiRanks) : 0;
+    if (cappedTotal > 0 && m_rankWaitTable->rowCount() != cappedTotal) m_rankWaitTable->setRowCount(cappedTotal);
     if (rankId >= m_rankWaitTable->rowCount()) m_rankWaitTable->setRowCount(rankId + 1);
 
     const RankTelemetryState parsedState =

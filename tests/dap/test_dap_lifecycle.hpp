@@ -74,4 +74,9 @@ private slots:
      * @brief Verifies newline-delimited launch environment parsing preserves spaces, '=', and empty values in DAP `launch` arguments.
      */
     void testLaunchEnvironmentNewlineParsing();
+
+    /**
+     * @brief Verifies DAP `setFunctionBreakpoints`, Linux OS `threadId` -> `rankId` mapping, stored OS `threadId` in stepping/continue, initial `scopes` fetch, and global `config.toml` `[debugger] engine`.
+     */
+    void testLinuxThreadIdMappingSymbolicBreakpointsAndInitialScopes();
 };

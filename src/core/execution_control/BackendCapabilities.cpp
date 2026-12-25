@@ -30,11 +30,12 @@ BackendCapabilityFlags BackendCapabilities::query(DebuggerBackendKind backend,
     return caps;
   }
 
-  // `LLDB` (`lldb-dap`): supports source breakpoints, watchpoints, tracepoints, MPI events, and
-  // debugger commands, but `DapCoordinator` does NOT implement pending symbolic breakpoints,
-  // catchpoints (`throw`/`syscall`/`fork`/`exec`/`load`), CoW checkpoints, or signal dispositions.
+  // `LLDB` (`lldb-dap`): supports source breakpoints, symbolic/function breakpoints via
+  // `setFunctionBreakpoints`, watchpoints, tracepoints, MPI events, and debugger commands, but
+  // `DapCoordinator` does NOT implement catchpoints (`throw`/`syscall`/`fork`/`exec`/`load`),
+  // CoW checkpoints, or signal dispositions.
   caps.sourceBreakpoints = true;
-  caps.symbolicPendingBreakpoints = false;
+  caps.symbolicPendingBreakpoints = true;
   caps.hardwareWatchpoints = true;
   caps.readWatchpoints = true;
   caps.cppExceptionCatchpoints = false;

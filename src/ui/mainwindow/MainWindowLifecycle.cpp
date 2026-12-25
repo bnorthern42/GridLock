@@ -277,6 +277,18 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
     if (m_state->debug.coordinator) {
         if (m_state->chrome.expressionEvaluatorWidget)
             connect(m_state->debug.coordinator, &IBackendCoordinator::expressionEvaluated, m_state->chrome.expressionEvaluatorWidget, &ExpressionEvaluatorWidget::appendResult, Qt::UniqueConnection);
+        connect(m_state->debug.coordinator, &IBackendCoordinator::expressionEvaluated, this,
+                [self](int rankId, const QString& expr, const QString& val) {
+                    if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+                    if (!self->m_state->chrome.differentialGrid || rankId < 0) return;
+                    const std::string exprStd = expr.toStdString();
+                    const auto watches = self->m_state->chrome.differentialGrid->getWatchExpressions();
+                    if (std::find(watches.begin(), watches.end(), exprStd) == watches.end()) return;
+                    auto& st = self->m_state->debug.latestStates[rankId];
+                    st.rankId = rankId;
+                    st.variableWatches[expr] = val;
+                    self->m_state->chrome.differentialGrid->setVariableData(rankId, st.variableWatches);
+                });
         connect(m_state->debug.coordinator, &IBackendCoordinator::sessionErrorOccurred, this, [self](const QString& errMsg) {
             if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
             if (self->m_state->debug.debugSessionActive) self->stopTargetWorkflow();

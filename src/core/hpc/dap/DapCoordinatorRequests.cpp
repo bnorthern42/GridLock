@@ -26,12 +26,13 @@
 /** @brief Steps over the current source line (`threadId <= 0` broadcasts across active threads). */
 void DapCoordinator::stepOver(int threadId) {
   if (threadId > 0) {
-    if (sendRequest("next", QJsonObject{{"threadId", threadId}}) > 0) transitionToRunningState(threadId - 1);
+    const auto [rank, dapTid] = resolveTargetRankAndThread(threadId);
+    if (sendRequest("next", QJsonObject{{"threadId", dapTid}}) > 0) transitionToRunningState(rank);
     return;
   }
   bool sentAny = false;
-  for (int tid = 1; tid <= (std::max)(1, m_processCount); ++tid) {
-    if (sendRequest("next", QJsonObject{{"threadId", tid}}) > 0) sentAny = true;
+  for (int r = 0; r < (std::max)(1, m_processCount); ++r) {
+    if (sendRequest("next", QJsonObject{{"threadId", resolveDapThreadIdForRank(r)}}) > 0) sentAny = true;
   }
   if (sentAny) transitionToRunningState(-1);
 }
@@ -39,12 +40,13 @@ void DapCoordinator::stepOver(int threadId) {
 /** @brief Steps into the target function call (`threadId <= 0` broadcasts across active threads). */
 void DapCoordinator::stepInto(int threadId) {
   if (threadId > 0) {
-    if (sendRequest("stepIn", QJsonObject{{"threadId", threadId}}) > 0) transitionToRunningState(threadId - 1);
+    const auto [rank, dapTid] = resolveTargetRankAndThread(threadId);
+    if (sendRequest("stepIn", QJsonObject{{"threadId", dapTid}}) > 0) transitionToRunningState(rank);
     return;
   }
   bool sentAny = false;
-  for (int tid = 1; tid <= (std::max)(1, m_processCount); ++tid) {
-    if (sendRequest("stepIn", QJsonObject{{"threadId", tid}}) > 0) sentAny = true;
+  for (int r = 0; r < (std::max)(1, m_processCount); ++r) {
+    if (sendRequest("stepIn", QJsonObject{{"threadId", resolveDapThreadIdForRank(r)}}) > 0) sentAny = true;
   }
   if (sentAny) transitionToRunningState(-1);
 }
@@ -52,25 +54,35 @@ void DapCoordinator::stepInto(int threadId) {
 /** @brief Steps a single machine instruction on @p threadId (`<= 0` broadcasts across active threads). */
 void DapCoordinator::stepInstruction(int threadId) {
   if (threadId > 0) {
-    if (sendRequest("stepIn", QJsonObject{{"threadId", threadId}, {"granularity", "instruction"}}) > 0) {
-      transitionToRunningState(threadId - 1);
+    const auto [rank, dapTid] = resolveTargetRankAndThread(threadId);
+    if (sendRequest("stepIn", QJsonObject{{"threadId", dapTid}, {"granularity", "instruction"}}) > 0) {
+      transitionToRunningState(rank);
     }
     return;
   }
   bool sentAny = false;
-  for (int tid = 1; tid <= (std::max)(1, m_processCount); ++tid) {
-    if (sendRequest("stepIn", QJsonObject{{"threadId", tid}, {"granularity", "instruction"}}) > 0) {
+  for (int r = 0; r < (std::max)(1, m_processCount); ++r) {
+    if (sendRequest("stepIn", QJsonObject{{"threadId", resolveDapThreadIdForRank(r)}, {"granularity", "instruction"}}) > 0) {
       sentAny = true;
     }
   }
   if (sentAny) transitionToRunningState(-1);
 }
 
-/** @brief Resumes execution (`threadId > 0` = single rank, `<= 0` honors `gl_scoped_continue_rank` or resumes all). */
+/** @brief Resumes execution (`threadId > 0` = single rank/thread, `<= 0` honors `gl_scoped_continue_rank` or resumes all). */
 void DapCoordinator::continueExecution(int threadId) {
   const QVariant scoped = property("gl_scoped_continue_rank");
-  const int targetRank = (threadId > 0) ? (threadId - 1) : (scoped.isValid() ? scoped.toInt() : -1);
-  QJsonObject args = {{"threadId", (targetRank >= 0) ? (targetRank + 1) : 1}};
+  int targetRank = -1;
+  int dapTid = resolveDapThreadIdForRank(0);
+  if (threadId > 0) {
+    const auto resolved = resolveTargetRankAndThread(threadId);
+    targetRank = resolved.first;
+    dapTid = resolved.second;
+  } else if (scoped.isValid()) {
+    targetRank = scoped.toInt();
+    dapTid = resolveDapThreadIdForRank((std::max)(0, targetRank));
+  }
+  QJsonObject args = {{"threadId", dapTid}};
   if (m_processCount > 1) args["singleThread"] = (targetRank >= 0);
   if (sendRequest("continue", args) > 0) {
     transitionToRunningState(targetRank);
@@ -80,7 +92,9 @@ void DapCoordinator::continueExecution(int threadId) {
 /** @brief Pauses execution on @p threadId (`<= 0` pauses all active ranks/threads). */
 void DapCoordinator::pauseExecution(int threadId) {
   if (threadId <= 0) { haltAll(); return; }
-  sendRequest("pause", QJsonObject{{"threadId", threadId}});
+  const auto [rank, dapTid] = resolveTargetRankAndThread(threadId);
+  Q_UNUSED(rank);
+  sendRequest("pause", QJsonObject{{"threadId", dapTid}});
 }
 
 /** @brief Pre-validates `lldb-dap`/`lldb-vscode` and MPI launcher availability before UI launch. */
@@ -185,6 +199,58 @@ void DapCoordinator::sendFileBreakpoints(const QString& filePath) {
   if (seq > 0) m_setBreakpointsRequests.insert(seq, {filePath, requestedLines});
 }
 
+void DapCoordinator::sendFunctionBreakpoints() {
+  QStringList symbols = m_symbolicBreakpoints.keys();
+  symbols.sort();
+  QJsonArray breakpointsArray;
+  for (const QString& sym : std::as_const(symbols)) {
+    const auto spec = m_symbolicBreakpoints.value(sym);
+    if (!spec.enabled) continue;
+    QJsonObject bp = {{QStringLiteral("name"), sym}};
+    if (!spec.condition.trimmed().isEmpty()) {
+      bp[QStringLiteral("condition")] = spec.condition.trimmed();
+    }
+    breakpointsArray.append(bp);
+  }
+  sendRequest(QStringLiteral("setFunctionBreakpoints"),
+              QJsonObject{{QStringLiteral("breakpoints"), breakpointsArray}});
+}
+
+void DapCoordinator::setSymbolicBreakpoint(const QString& symbol,
+                                           const QString& condition,
+                                           int rankFilter,
+                                           bool pending) {
+  Q_UNUSED(rankFilter);
+  Q_UNUSED(pending);
+  const QString clean = symbol.trimmed();
+  if (clean.isEmpty()) return;
+  SymbolicBreakpointSpec spec = m_symbolicBreakpoints.value(clean);
+  spec.condition = condition.trimmed();
+  spec.enabled = true;
+  m_symbolicBreakpoints.insert(clean, spec);
+  if (m_state == SessionState::Running || m_state == SessionState::Paused || m_state == SessionState::Queued) {
+    sendFunctionBreakpoints();
+  }
+}
+
+void DapCoordinator::removeSymbolicBreakpoint(const QString& symbol) {
+  const QString clean = symbol.trimmed();
+  if (clean.isEmpty() || !m_symbolicBreakpoints.contains(clean)) return;
+  m_symbolicBreakpoints.remove(clean);
+  if (m_state == SessionState::Running || m_state == SessionState::Paused || m_state == SessionState::Queued) {
+    sendFunctionBreakpoints();
+  }
+}
+
+void DapCoordinator::setSymbolicBreakpointEnabled(const QString& symbol, bool enabled) {
+  const QString clean = symbol.trimmed();
+  if (clean.isEmpty() || !m_symbolicBreakpoints.contains(clean)) return;
+  m_symbolicBreakpoints[clean].enabled = enabled;
+  if (m_state == SessionState::Running || m_state == SessionState::Paused || m_state == SessionState::Queued) {
+    sendFunctionBreakpoints();
+  }
+}
+
 void DapCoordinator::setAddressBreakpoint(uint64_t address, bool enabled, int rankFilter) {
   Q_UNUSED(rankFilter);
   if (address == 0ULL) return;
@@ -234,6 +300,10 @@ void DapCoordinator::clearBreakpoints() {
       sendRequest(QStringLiteral("setInstructionBreakpoints"),
                   QJsonObject{{QStringLiteral("breakpoints"), QJsonArray{}}});
     }
+    if (!m_symbolicBreakpoints.isEmpty()) {
+      sendRequest(QStringLiteral("setFunctionBreakpoints"),
+                  QJsonObject{{QStringLiteral("breakpoints"), QJsonArray{}}});
+    }
     for (auto it = m_breakpoints.constBegin(); it != m_breakpoints.constEnd(); ++it) {
       QJsonObject args;
       args["source"] = QJsonObject{{"path", it.key()}};
@@ -242,6 +312,7 @@ void DapCoordinator::clearBreakpoints() {
     }
   }
   m_breakpoints.clear();
+  m_symbolicBreakpoints.clear();
   m_instructionBreakpoints.clear();
   m_setBreakpointsRequests.clear();
   m_breakpointConditions.clear();
@@ -340,14 +411,64 @@ void DapCoordinator::requestScopes(int frameId, int rankId) {
   if (seq > 0) m_scopesRequests[seq] = rankId;
 }
 
-/**
- * @brief Requests child variables belonging to @p variablesReference on @p rankId.
- */
+/** @brief Requests child variables belonging to @p variablesReference on @p rankId. */
 void DapCoordinator::requestVariables(int rankId, int variablesReference) {
   QJsonObject args;
   args["variablesReference"] = variablesReference;
   const int seq = sendRequest("variables", args);
   if (seq > 0) m_variablesRequests[seq] = std::make_pair(rankId, variablesReference);
+}
+
+void DapCoordinator::handleRegistersVariablesResponse(int respSeq, bool success, const QJsonArray& vars) {
+  if (m_registersRequests.contains(respSeq)) {
+    const int rankId = m_registersRequests.take(respSeq);
+    if (!success) {
+      m_registerBatches.remove(rankId);
+      emit registersUpdated(rankId, QJsonArray{});
+      return;
+    }
+    PendingRegisterBatch batch;
+    for (const QJsonValue& rv : vars) {
+      const QJsonObject ro = rv.toObject();
+      const int childRef = ro.value(QStringLiteral("variablesReference")).toInt(0);
+      const QString val = ro.value(QStringLiteral("value")).toString().trimmed();
+      if (childRef > 0 && val.isEmpty()) {
+        const int grpSeq = sendRequest(QStringLiteral("variables"), QJsonObject{{QStringLiteral("variablesReference"), childRef}});
+        if (grpSeq > 0) {
+          m_registerGroupRequests[grpSeq] = rankId;
+          ++batch.pendingGroups;
+        }
+      } else {
+        batch.accumulated.append(ro);
+      }
+    }
+    if (batch.pendingGroups == 0) {
+      m_registerBatches.remove(rankId);
+      emit registersUpdated(rankId, batch.accumulated);
+    } else {
+      m_registerBatches[rankId] = std::move(batch);
+    }
+    return;
+  }
+  if (m_registerGroupRequests.contains(respSeq)) {
+    const int rankId = m_registerGroupRequests.take(respSeq);
+    if (!m_registerBatches.contains(rankId)) return;
+    auto& batch = m_registerBatches[rankId];
+    if (success) {
+      for (const QJsonValue& rv : vars) {
+        const QJsonObject ro = rv.toObject();
+        if (!ro.value(QStringLiteral("name")).toString().trimmed().isEmpty()) {
+          batch.accumulated.append(ro);
+        }
+      }
+    }
+    --batch.pendingGroups;
+    if (batch.pendingGroups <= 0) {
+      const QJsonArray flattened = batch.accumulated;
+      m_registerBatches.remove(rankId);
+      emit registersUpdated(rankId, flattened);
+    }
+  }
 }
 
 /**
@@ -380,6 +501,50 @@ void DapCoordinator::evaluateExpression(int rankId, const QString& expression) {
   if (m_activeFrameIds.contains(rankId)) args["frameId"] = m_activeFrameIds[rankId];
   const int seq = sendRequest("evaluate", args);
   if (seq > 0) m_evaluateRequests[seq] = std::make_pair(rankId, expression);
+}
+
+void DapCoordinator::registerWatchVariable(const QString& expression) {
+  const QString expr = expression.trimmed();
+  if (expr.isEmpty()) return;
+  m_watchVariables.insert(expr);
+  if (m_state == SessionState::Paused && isAdapterRunning()) {
+    const int ranks = (std::max)(1, m_processCount);
+    for (int r = 0; r < ranks; ++r) {
+      if (m_activeFrameIds.contains(r)) evaluateExpression(r, expr);
+    }
+  }
+}
+
+void DapCoordinator::unregisterWatchVariable(const QString& expression) {
+  m_watchVariables.remove(expression.trimmed());
+}
+
+void DapCoordinator::evaluateRegisteredWatches(int rankId) {
+  if (m_watchVariables.isEmpty() || !isAdapterRunning()) return;
+  QStringList sorted = m_watchVariables.values();
+  sorted.sort();
+  for (const QString& expr : std::as_const(sorted)) {
+    evaluateExpression(rankId, expr);
+  }
+}
+
+bool DapCoordinator::tryFallbackSizeEvaluate(int rankId, const QString& origExpr, const QString& errMsg) {
+  if (!errMsg.contains(QStringLiteral("Couldn't look up symbols"), Qt::CaseInsensitive) &&
+      !errMsg.contains(QStringLiteral("inlined"), Qt::CaseInsensitive) &&
+      !errMsg.contains(QStringLiteral("not present in the target"), Qt::CaseInsensitive)) {
+    return false;
+  }
+  static const QRegularExpression kSizeCallRe(QStringLiteral("^(.+?)(?:\\.|->)size\\s*\\(\\s*\\)\\s*$"));
+  const auto m = kSizeCallRe.match(origExpr.trimmed());
+  if (!m.hasMatch()) return false;
+  const QString containerExpr = m.captured(1).trimmed();
+  if (containerExpr.isEmpty()) return false;
+  QJsonObject args = {{"expression", containerExpr}, {"context", "watch"}};
+  if (m_activeFrameIds.contains(rankId)) args["frameId"] = m_activeFrameIds[rankId];
+  const int seq = sendRequest("evaluate", args);
+  if (seq <= 0) return false;
+  m_sizeFallbackRequests[seq] = std::make_pair(rankId, origExpr);
+  return true;
 }
 
 /**

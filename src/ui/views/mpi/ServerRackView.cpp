@@ -209,7 +209,7 @@ void ServerRackView::updateRanks(const QList<RankState>& ranks) {
  * @param state Updated RankState.
  */
 void ServerRackView::updateRankState(int rank, const RankState& state) {
-    if (rank < 0) {
+    if (rank < 0 || rank >= gridlock::core::mpi::kMaxMpiRanks) {
         return;
     }
     RankState normalized = state;

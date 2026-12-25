@@ -17,7 +17,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 
 #include "../../src/core/hpc/dap/DapCoordinator.hpp"
@@ -622,6 +624,202 @@ void TestDapLifecycle::testLaunchEnvironmentNewlineParsing() {
     QCOMPARE(launchReq[QStringLiteral("command")].toString(), QStringLiteral("launch"));
     const QJsonArray envArr = launchReq[QStringLiteral("arguments")].toObject()[QStringLiteral("env")].toArray();
     QCOMPARE(envArr, (QJsonArray{QStringLiteral("EMPTY="), QStringLiteral("EQ=a=b"), QStringLiteral("FOO=bar baz")}));
+}
+
+void TestDapLifecycle::testLinuxThreadIdMappingSymbolicBreakpointsAndInitialScopes() {
+    auto parseDapObj = [](const QByteArray& framed) -> QJsonObject {
+        const int hdrEnd = framed.indexOf("\r\n\r\n");
+        if (hdrEnd < 0) return {};
+        return QJsonDocument::fromJson(framed.mid(hdrEnd + 4)).object();
+    };
+    auto feedJson = [](MockDapCoordinatorLifecycle& dap, const QByteArray& json) {
+        dap.processRawData("Content-Length: " + QByteArray::number(json.size()) + "\r\n\r\n" + json);
+    };
+
+    // 1. Symbolic breakpoints queued before `initialized` must emit `setFunctionBreakpoints` before `configurationDone`.
+    MockDapCoordinatorLifecycle dap;
+    dap.setMockProcessCount(1);
+    dap.setMockState(SessionState::Launching);
+    dap.allWrittenData.clear();
+
+    dap.setSymbolicBreakpoint(QStringLiteral("main"), QStringLiteral("argc > 0"), -1, true);
+    dap.setSymbolicBreakpoint(QStringLiteral("GridField<double>::sum"), QString(), -1, true);
+    QVERIFY(dap.allWrittenData.isEmpty());  // Queued until adapter `initialized` event.
+
+    feedJson(dap, "{\"type\":\"event\",\"event\":\"initialized\"}");
+    int funcBpIdx = -1;
+    int cfgDoneIdx = -1;
+    QJsonObject funcBpReq;
+    for (int i = 0; i < dap.allWrittenData.size(); ++i) {
+        const QJsonObject obj = parseDapObj(dap.allWrittenData[i]);
+        const QString cmd = obj[QStringLiteral("command")].toString();
+        if (cmd == QLatin1String("setFunctionBreakpoints")) {
+            funcBpIdx = i;
+            funcBpReq = obj;
+        } else if (cmd == QLatin1String("configurationDone")) {
+            cfgDoneIdx = i;
+        }
+    }
+    QVERIFY2(funcBpIdx >= 0, "Expected setFunctionBreakpoints on initialized event");
+    QVERIFY2(cfgDoneIdx > funcBpIdx, "setFunctionBreakpoints must be sent before configurationDone");
+    const QJsonArray sentBps = funcBpReq[QStringLiteral("arguments")].toObject()[QStringLiteral("breakpoints")].toArray();
+    QCOMPARE(sentBps.size(), 2);
+    QCOMPARE(sentBps.at(0).toObject()[QStringLiteral("name")].toString(), QStringLiteral("GridField<double>::sum"));
+    QCOMPARE(sentBps.at(1).toObject()[QStringLiteral("name")].toString(), QStringLiteral("main"));
+    QCOMPARE(sentBps.at(1).toObject()[QStringLiteral("condition")].toString(), QStringLiteral("argc > 0"));
+
+    // Live disable and remove resend updated setFunctionBreakpoints payloads.
+    dap.allWrittenData.clear();
+    dap.setSymbolicBreakpointEnabled(QStringLiteral("main"), false);
+    QCOMPARE(dap.allWrittenData.size(), 1);
+    QCOMPARE(parseDapObj(dap.allWrittenData.first())[QStringLiteral("arguments")].toObject()[QStringLiteral("breakpoints")].toArray().size(), 1);
+
+    dap.allWrittenData.clear();
+    dap.removeSymbolicBreakpoint(QStringLiteral("GridField<double>::sum"));
+    QCOMPARE(dap.allWrittenData.size(), 1);
+    QCOMPARE(parseDapObj(dap.allWrittenData.first())[QStringLiteral("arguments")].toObject()[QStringLiteral("breakpoints")].toArray().size(), 0);
+
+    // 2. Large Linux OS kernel TID (e.g. 3727440) maps to logical rankId 0, preserves raw OS TID for stackTrace.
+    QSignalSpy stopSpy(&dap, &DapCoordinator::executionStopped);
+    dap.allWrittenData.clear();
+    feedJson(dap, "{\"type\":\"event\",\"event\":\"stopped\",\"body\":{\"reason\":\"breakpoint\",\"threadId\":3727440}}");
+    QCOMPARE(stopSpy.count(), 1);
+    QCOMPARE(stopSpy.first().at(0).toInt(), 0);
+    QCOMPARE(stopSpy.first().at(1).toString(), QStringLiteral("breakpoint"));
+
+    QJsonObject stackReq;
+    for (const QByteArray& raw : dap.allWrittenData) {
+        const QJsonObject obj = parseDapObj(raw);
+        if (obj[QStringLiteral("command")].toString() == QLatin1String("stackTrace")) stackReq = obj;
+    }
+    QVERIFY(!stackReq.isEmpty());
+    QCOMPARE(stackReq[QStringLiteral("arguments")].toObject()[QStringLiteral("threadId")].toInt(), 3727440);
+
+    // 3. Initial stackTrace response triggers `scopes` fetch automatically even without prior selectStackFrame().
+    dap.allWrittenData.clear();
+    feedJson(dap, QStringLiteral(
+                      "{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"stackTrace\","
+                      "\"body\":{\"stackFrames\":[{\"id\":901,\"name\":\"main\",\"source\":{\"path\":\"/tmp/demo.c\"},\"line\":14}]}}")
+                      .arg(stackReq[QStringLiteral("seq")].toInt())
+                      .toUtf8());
+    QJsonObject scopesReq;
+    for (const QByteArray& raw : dap.allWrittenData) {
+        const QJsonObject obj = parseDapObj(raw);
+        if (obj[QStringLiteral("command")].toString() == QLatin1String("scopes")) scopesReq = obj;
+    }
+    QVERIFY2(!scopesReq.isEmpty(), "Expected automatic initial scopes request on first stopped stackTrace");
+    QCOMPARE(scopesReq[QStringLiteral("arguments")].toObject()[QStringLiteral("frameId")].toInt(), 901);
+
+    // 3b. Nested lldb-dap Registers scope groups expand cleanly into flat leaf registers for RegisterView.
+    QSignalSpy regSpy(&dap, &IBackendCoordinator::registersUpdated);
+    dap.allWrittenData.clear();
+    feedJson(dap, QStringLiteral(
+                      "{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"scopes\","
+                      "\"body\":{\"scopes\":[{\"name\":\"Locals\",\"variablesReference\":10},"
+                      "{\"name\":\"Registers\",\"variablesReference\":20}]}}")
+                      .arg(scopesReq[QStringLiteral("seq")].toInt())
+                      .toUtf8());
+    QCOMPARE(dap.allWrittenData.size(), 1);
+    const QJsonObject regScopeReq = parseDapObj(dap.allWrittenData.first());
+    QCOMPARE(regScopeReq[QStringLiteral("arguments")].toObject()[QStringLiteral("variablesReference")].toInt(), 20);
+
+    dap.allWrittenData.clear();
+    feedJson(dap, QStringLiteral(
+                      "{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"variables\","
+                      "\"body\":{\"variables\":[{\"name\":\"General Purpose Registers\",\"value\":\"\",\"variablesReference\":201},"
+                      "{\"name\":\"Floating Point Registers\",\"value\":\"\",\"variablesReference\":202}]}}")
+                      .arg(regScopeReq[QStringLiteral("seq")].toInt())
+                      .toUtf8());
+    QCOMPARE(regSpy.count(), 0);
+    QCOMPARE(dap.allWrittenData.size(), 2);
+    const QJsonObject grpReq1 = parseDapObj(dap.allWrittenData[0]);
+    const QJsonObject grpReq2 = parseDapObj(dap.allWrittenData[1]);
+    feedJson(dap, QStringLiteral(
+                      "{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"variables\","
+                      "\"body\":{\"variables\":[{\"name\":\"rip\",\"value\":\"0x0000000000401234\",\"variablesReference\":0},"
+                      "{\"name\":\"rsp\",\"value\":\"0x00007fffffffdf00\",\"variablesReference\":0}]}}")
+                      .arg(grpReq1[QStringLiteral("seq")].toInt())
+                      .toUtf8());
+    QCOMPARE(regSpy.count(), 0);
+    feedJson(dap, QStringLiteral(
+                      "{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"variables\","
+                      "\"body\":{\"variables\":[{\"name\":\"xmm0\",\"value\":\"0x0000000000000000\",\"variablesReference\":0}]}}")
+                      .arg(grpReq2[QStringLiteral("seq")].toInt())
+                      .toUtf8());
+    QCOMPARE(regSpy.count(), 1);
+    QCOMPARE(regSpy.first().at(0).toInt(), 0);
+    QCOMPARE(regSpy.first().at(1).toJsonArray().size(), 3);
+
+    // 3c. Registered Watch expression evaluates immediately when Paused and falls back cleanly on inlined `.size()`.
+    QSignalSpy evalSpy(&dap, &IBackendCoordinator::expressionEvaluated);
+    dap.allWrittenData.clear();
+    dap.registerWatchVariable(QStringLiteral("this->cells_.size()"));
+    QCOMPARE(dap.allWrittenData.size(), 1);
+    const QJsonObject watchReq = parseDapObj(dap.allWrittenData.first());
+    QCOMPARE(watchReq[QStringLiteral("command")].toString(), QStringLiteral("evaluate"));
+    QCOMPARE(watchReq[QStringLiteral("arguments")].toObject()[QStringLiteral("expression")].toString(),
+             QStringLiteral("this->cells_.size()"));
+
+    dap.allWrittenData.clear();
+    feedJson(dap, QStringLiteral(
+                      "{\"type\":\"response\",\"request_seq\":%1,\"success\":false,\"command\":\"evaluate\","
+                      "\"body\":{\"error\":{\"id\":3,\"format\":\"error: Couldn't look up symbols: _ZNKSt6vectorIdSaIdEE4sizeEv\"}}}")
+                      .arg(watchReq[QStringLiteral("seq")].toInt())
+                      .toUtf8());
+    QCOMPARE(evalSpy.count(), 0);
+    QCOMPARE(dap.allWrittenData.size(), 1);
+    const QJsonObject fallbackReq = parseDapObj(dap.allWrittenData.first());
+    QCOMPARE(fallbackReq[QStringLiteral("arguments")].toObject()[QStringLiteral("expression")].toString(),
+             QStringLiteral("this->cells_"));
+
+    feedJson(dap, QStringLiteral(
+                      "{\"type\":\"response\",\"request_seq\":%1,\"success\":true,\"command\":\"evaluate\","
+                      "\"body\":{\"result\":\"size=16\"}}")
+                      .arg(fallbackReq[QStringLiteral("seq")].toInt())
+                      .toUtf8());
+    QCOMPARE(evalSpy.count(), 1);
+    QCOMPARE(evalSpy.first().at(0).toInt(), 0);
+    QCOMPARE(evalSpy.first().at(1).toString(), QStringLiteral("this->cells_.size()"));
+    QCOMPARE(evalSpy.first().at(2).toString(), QStringLiteral("16"));
+    dap.unregisterWatchVariable(QStringLiteral("this->cells_.size()"));
+
+    // 4. next, stepIn, and continue must send stored OS threadId 3727440 instead of hardcoded 1.
+    dap.allWrittenData.clear();
+    dap.stepOver(1);
+    dap.stepInto(1);
+    dap.continueExecution(0);
+    dap.continueExecution(1);
+    QCOMPARE(dap.allWrittenData.size(), 4);
+    for (const QByteArray& raw : dap.allWrittenData) {
+        const QJsonObject obj = parseDapObj(raw);
+        QCOMPARE(obj[QStringLiteral("arguments")].toObject()[QStringLiteral("threadId")].toInt(), 3727440);
+    }
+
+    // 5. Global config.toml `[debugger] engine` is respected by ConfigManager::debuggerEngine().
+    QStandardPaths::setTestModeEnabled(true);
+    QTemporaryDir cfgTmp;
+    QTemporaryDir wsTmp;
+    QVERIFY(cfgTmp.isValid() && wsTmp.isValid());
+    const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString prevWs = cfg.workspacePath();
+    auto restoreCfg = qScopeGuard([&]() {
+        gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+        if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
+        cfg.setWorkspace(prevWs);
+        cfg.loadConfig();
+    });
+    {
+        QFile f(cfgTmp.filePath(QStringLiteral("config.toml")));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write("schema_version = 1\n[debugger]\nengine = \"lldb-dap\"\n");
+    }
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(cfgTmp.path());
+    cfg.setWorkspace(wsTmp.path());
+    cfg.loadConfig();
+    QCOMPARE(cfg.debuggerEngine(), QStringLiteral("lldb-dap"));
 }
 
 int run_dap_lifecycle(int argc, char** argv) {

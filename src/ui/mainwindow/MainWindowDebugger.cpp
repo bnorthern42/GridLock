@@ -501,9 +501,9 @@ void MainWindow::startTargetWorkflow() {
         if (m_state->chrome.bottomTabs && m_state->chrome.bottomTabs->currentWidget() == m_state->chrome.buildDiagnosticsDock) {
             if (auto* po = findChild<QWidget*>(QStringLiteral("ProgramOutputDock"))) activateBottomTab(po);
         }
-        if (m_state->chrome.differentialGrid) {
-            if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
-                for (const auto& w : m_state->chrome.differentialGrid->getWatchExpressions()) gdbCoord->registerWatchVariable(QString::fromStdString(w));
+        if (m_state->chrome.differentialGrid && m_state->debug.coordinator) {
+            for (const auto& w : m_state->chrome.differentialGrid->getWatchExpressions()) {
+                m_state->debug.coordinator->registerWatchVariable(QString::fromStdString(w));
             }
         }
         return;

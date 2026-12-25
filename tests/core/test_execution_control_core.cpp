@@ -361,7 +361,7 @@ class TestExecutionControlCore : public QObject {
     QVERIFY(lldbCaps.sourceBreakpoints);
     QVERIFY(lldbCaps.hardwareWatchpoints);
     QVERIFY(!lldbCaps.cowProcessCheckpoints);
-    QVERIFY(!lldbCaps.symbolicPendingBreakpoints);
+    QVERIFY(lldbCaps.symbolicPendingBreakpoints);
     QVERIFY(!lldbCaps.cppExceptionCatchpoints);
     QVERIFY(!lldbCaps.syscallCatchpoints);
     QVERIFY(!lldbCaps.forkExecCatchpoints);
@@ -370,8 +370,7 @@ class TestExecutionControlCore : public QObject {
 
     const EventPointSpec symBp = makeSampleSpec(EventPointType::SymbolicBreakpoint, QStringLiteral("MPI_Send"));
     const auto lldbSymVal = BackendCapabilities::validateEventType(EventPointType::SymbolicBreakpoint, symBp, lldbAttached);
-    QVERIFY(!lldbSymVal.supported);
-    QVERIFY(!lldbSymVal.reason.isEmpty());
+    QVERIFY(lldbSymVal.supported);
 
     EventPointSpec cpThrow = makeSampleSpec(EventPointType::Catchpoint, QStringLiteral("throw"));
     cpThrow.catchKind = CatchpointEventKind::CppThrow;

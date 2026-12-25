@@ -145,6 +145,10 @@ class DapCoordinator : public IBackendCoordinator {
   void requestVariableChildren(int rank, const QString& parentExpression) override;
   /// @brief Evaluates `expression` in the active frame of `rankId`.
   void evaluateExpression(int rankId, const QString& expression) override;
+  /// @brief Registers a Watch dock expression evaluated automatically on every stop.
+  void registerWatchVariable(const QString& expression) override;
+  /// @brief Unregisters a previously added Watch dock expression.
+  void unregisterWatchVariable(const QString& expression) override;
 
   /// @brief Maximum permitted single memory read size (`32 MiB`).
   static constexpr int kMaxDapMemoryReadBytes = 32 * 1024 * 1024;
@@ -170,14 +174,17 @@ class DapCoordinator : public IBackendCoordinator {
   /// @brief Sends DAP `stepOut` for 1-based `threadId` (`<= 0` broadcasts across ranks).
   void stepOut(int threadId) override {
     if (threadId > 0) {
-      if (sendRequest(QStringLiteral("stepOut"), QJsonObject{{QStringLiteral("threadId"), threadId}}) > 0) {
-        transitionToRunningState(threadId - 1);
+      const auto [rank, dapTid] = resolveTargetRankAndThread(threadId);
+      if (sendRequest(QStringLiteral("stepOut"), QJsonObject{{QStringLiteral("threadId"), dapTid}}) > 0) {
+        transitionToRunningState(rank);
       }
       return;
     }
     bool sentAny = false;
-    for (int tid = 1; tid <= (std::max)(1, m_processCount); ++tid) {
-      if (sendRequest(QStringLiteral("stepOut"), QJsonObject{{QStringLiteral("threadId"), tid}}) > 0) sentAny = true;
+    for (int r = 0; r < (std::max)(1, m_processCount); ++r) {
+      if (sendRequest(QStringLiteral("stepOut"), QJsonObject{{QStringLiteral("threadId"), resolveDapThreadIdForRank(r)}}) > 0) {
+        sentAny = true;
+      }
     }
     if (sentAny) transitionToRunningState(-1);
   }
@@ -186,14 +193,14 @@ class DapCoordinator : public IBackendCoordinator {
   /// @brief Sends instruction-granularity DAP `next` for `rank` (`< 0` broadcasts).
   void nextInstruction(int rank = -1) override {
     if (rank >= 0) {
-      if (sendRequest(QStringLiteral("next"), QJsonObject{{QStringLiteral("threadId"), rank + 1}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
+      if (sendRequest(QStringLiteral("next"), QJsonObject{{QStringLiteral("threadId"), resolveDapThreadIdForRank(rank)}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
         transitionToRunningState(rank);
       }
       return;
     }
     bool sentAny = false;
-    for (int tid = 1; tid <= (std::max)(1, m_processCount); ++tid) {
-      if (sendRequest(QStringLiteral("next"), QJsonObject{{QStringLiteral("threadId"), tid}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
+    for (int r = 0; r < (std::max)(1, m_processCount); ++r) {
+      if (sendRequest(QStringLiteral("next"), QJsonObject{{QStringLiteral("threadId"), resolveDapThreadIdForRank(r)}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
         sentAny = true;
       }
     }
@@ -228,23 +235,23 @@ class DapCoordinator : public IBackendCoordinator {
   void pauseExecution(int threadId) override;
   /// @brief Sends DAP `pause` across all active ranks/threads.
   void haltAll() override {
-    for (int tid = 1; tid <= (std::max)(1, m_processCount); ++tid)
-      sendRequest(QStringLiteral("pause"), QJsonObject{{QStringLiteral("threadId"), tid}});
+    for (int r = 0; r < (std::max)(1, m_processCount); ++r)
+      sendRequest(QStringLiteral("pause"), QJsonObject{{QStringLiteral("threadId"), resolveDapThreadIdForRank(r)}});
   }
   /// @brief Pauses zero-based `rankId` (`< 0` halts all ranks).
-  void pauseRank(int rankId) override { if (rankId < 0) haltAll(); else pauseExecution(rankId + 1); }
+  void pauseRank(int rankId) override { if (rankId < 0) haltAll(); else pauseExecution(resolveDapThreadIdForRank(rankId)); }
 
   /// @brief Sends DAP `reverseContinue` for zero-based `rank`.
   void reverseContinue(int rank) override {
     const int targetRank = (std::max)(0, rank);
-    if (sendRequest(QStringLiteral("reverseContinue"), QJsonObject{{QStringLiteral("threadId"), targetRank + 1}}) > 0) {
+    if (sendRequest(QStringLiteral("reverseContinue"), QJsonObject{{QStringLiteral("threadId"), resolveDapThreadIdForRank(targetRank)}}) > 0) {
       transitionToRunningState(targetRank);
     }
   }
   /// @brief Sends statement-granularity DAP `stepBack` for zero-based `rank`.
   void reverseStepOver(int rank) override {
     const int targetRank = (std::max)(0, rank);
-    if (sendRequest(QStringLiteral("stepBack"), QJsonObject{{QStringLiteral("threadId"), targetRank + 1}, {QStringLiteral("granularity"), QStringLiteral("statement")}}) > 0) {
+    if (sendRequest(QStringLiteral("stepBack"), QJsonObject{{QStringLiteral("threadId"), resolveDapThreadIdForRank(targetRank)}, {QStringLiteral("granularity"), QStringLiteral("statement")}}) > 0) {
       transitionToRunningState(targetRank);
     }
   }
@@ -253,7 +260,7 @@ class DapCoordinator : public IBackendCoordinator {
   /// @brief Sends instruction-granularity DAP `stepBack` for zero-based `rank`.
   void reverseStepInstruction(int rank) override {
     const int targetRank = (std::max)(0, rank);
-    if (sendRequest(QStringLiteral("stepBack"), QJsonObject{{QStringLiteral("threadId"), targetRank + 1}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
+    if (sendRequest(QStringLiteral("stepBack"), QJsonObject{{QStringLiteral("threadId"), resolveDapThreadIdForRank(targetRank)}, {QStringLiteral("granularity"), QStringLiteral("instruction")}}) > 0) {
       transitionToRunningState(targetRank);
     }
   }
@@ -302,6 +309,15 @@ class DapCoordinator : public IBackendCoordinator {
   void setBreakpointCommands(const QString& filePath, int line, const QStringList& commands) override {
     IBackendCoordinator::setBreakpointCommands(filePath, line, commands);
   }
+  /// @brief Installs or updates a symbolic function breakpoint via DAP `setFunctionBreakpoints`.
+  void setSymbolicBreakpoint(const QString& symbol,
+                             const QString& condition = QString(),
+                             int rankFilter = -1,
+                             bool pending = true) override;
+  /// @brief Removes a symbolic function breakpoint and resyncs DAP `setFunctionBreakpoints`.
+  void removeSymbolicBreakpoint(const QString& symbol) override;
+  /// @brief Enables or disables a symbolic function breakpoint and resyncs DAP `setFunctionBreakpoints`.
+  void setSymbolicBreakpointEnabled(const QString& symbol, bool enabled) override;
   /// @brief Installs or removes an instruction-address breakpoint via DAP `setInstructionBreakpoints`.
   void setAddressBreakpoint(uint64_t address, bool enabled, int rankFilter = -1) override;
   /// @brief Clears all tracked breakpoints across source files.
@@ -421,6 +437,20 @@ class DapCoordinator : public IBackendCoordinator {
   void syncDataBreakpoints();
   /** @brief Serializes and transmits all enabled breakpoints for @p filePath with condition, hitCondition, and logMessage. */
   void sendFileBreakpoints(const QString& filePath);
+  /** @brief Serializes and transmits all enabled symbolic breakpoints via DAP `setFunctionBreakpoints`. */
+  void sendFunctionBreakpoints();
+  /** @brief Maps a raw DAP/OS `threadId` (such as Linux kernel TID `3727440`) to a bounded logical `rankId`. */
+  int resolveRankIdForThread(int threadId) const;
+  /** @brief Resolves the stored raw DAP/OS `threadId` for zero-based @p rankId (falling back to `rankId + 1`). */
+  int resolveDapThreadIdForRank(int rankId) const;
+  /** @brief Maps a caller-supplied 1-based rank or raw OS `threadId` into `(logicalRankId, dapThreadId)`. */
+  std::pair<int, int> resolveTargetRankAndThread(int callerThreadId) const;
+  /** @brief Processes a DAP `variables` response belonging to the Registers scope or one of its nested register groups. */
+  void handleRegistersVariablesResponse(int respSeq, bool success, const QJsonArray& vars);
+  /** @brief Evaluates all registered Watch expressions on @p rankId after its active frame is cached. */
+  void evaluateRegisteredWatches(int rankId);
+  /** @brief Attempts an LLDB synthetic-summary fallback when `<container>.size()` fails due to inlined symbols. */
+  bool tryFallbackSizeEvaluate(int rankId, const QString& origExpr, const QString& errMsg);
   /** @brief Invalidates cached active frame IDs (for @p rankId, or all ranks when `< 0`). */
   void invalidateActiveFrames(int rankId = -1);
   /** @brief Invalidates cached frame handles and transitions `Paused` sessions back to `Running`. */
@@ -436,6 +466,11 @@ class DapCoordinator : public IBackendCoordinator {
   gridlock::core::JsonRpcFramer m_framer;            ///< Bounded receive framer for partial DAP frames.
   std::atomic<int> m_sequenceNumber{1};              ///< Monotonic DAP `seq` counter.
   QHash<QString, QList<int>> m_breakpoints;           ///< Active breakpoints keyed by source file path.
+  struct SymbolicBreakpointSpec {
+    QString condition;
+    bool enabled = true;
+  };
+  QHash<QString, SymbolicBreakpointSpec> m_symbolicBreakpoints; ///< Active function/symbolic breakpoints keyed by symbol name.
   QSet<uint64_t> m_instructionBreakpoints;            ///< Active instruction-address breakpoints.
   QHash<int, std::pair<QString, QList<int>>> m_setBreakpointsRequests; ///< Maps `setBreakpoints` seq -> `(file, requestedLines)`.
   QHash<int, int> m_stackTraceRequests;               ///< Maps `request_seq` to `rankId`.
@@ -443,6 +478,12 @@ class DapCoordinator : public IBackendCoordinator {
   QHash<int, std::pair<int, int>> m_variablesRequests;    ///< Maps `request_seq` to `(rankId, varRef)`.
   QHash<int, std::pair<int, QString>> m_varChildRequests; ///< Maps `request_seq` to `(rankId, parentExpr)`.
   QHash<int, int> m_registersRequests;                ///< Maps `request_seq` to `rankId`.
+  QHash<int, int> m_registerGroupRequests;            ///< Maps child register-group `variables` `request_seq` to `rankId`.
+  struct PendingRegisterBatch {
+    int pendingGroups = 0;
+    QJsonArray accumulated;
+  };
+  QHash<int, PendingRegisterBatch> m_registerBatches; ///< Accumulates flattened registers per `rankId` across LLDB-DAP groups.
   QHash<int, int> m_memoryRequests;                   ///< Maps `request_seq` to `rankId`.
   struct PendingSetVariable {
     int rankId = 0;
@@ -457,6 +498,8 @@ class DapCoordinator : public IBackendCoordinator {
   QHash<int, QVector<StackFrameEntry>> m_rankFrames;  ///< Cached 64-frame call stack per rank.
   QHash<int, QVector<ThreadEntry>> m_rankThreads;     ///< Cached thread descriptors per rank.
   QHash<int, std::pair<int, QString>> m_evaluateRequests; ///< Maps `request_seq` to `(rankId, expr)`.
+  QHash<int, std::pair<int, QString>> m_sizeFallbackRequests; ///< Maps `.size()` fallback `evaluate` seq to `(rankId, origExpr)`.
+  QSet<QString> m_watchVariables; ///< Registered Watch dock expressions refreshed on stop.
   QHash<int, int> m_replRequests;                     ///< Maps `request_seq` to REPL target `rankId`.
   QHash<int, std::pair<QString, QString>> m_dataBpInfoRequests; ///< Maps `request_seq` to `(expr, accessType)`.
   QHash<int, QStringList> m_setDataBpRequests; ///< Maps `setDataBreakpoints` `request_seq` to ordered `expr` list.

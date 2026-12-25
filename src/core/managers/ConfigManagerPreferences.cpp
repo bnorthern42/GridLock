@@ -113,6 +113,14 @@ QString ConfigManager::debuggerEngine() const {
       if (auto* dbg = tbl["debugger"].as_table()) if (auto val = dbg->get("engine"); val && val->is_string()) { const QString eng = QString::fromStdString(val->as_string()->get()).trimmed(); if (!eng.isEmpty()) return eng; }
     } catch (...) {}
   }
+  if (m_tomlState) {
+    if (const auto* dbg = m_tomlState->config["debugger"].as_table()) {
+      if (const auto* val = dbg->get("engine"); val && val->is_string()) {
+        const QString eng = QString::fromStdString(val->as_string()->get()).trimmed();
+        if (!eng.isEmpty()) return eng;
+      }
+    }
+  }
   const QString persisted = QSettings(debuggerSettingsPath(), QSettings::IniFormat).value(QStringLiteral("debugger/engine"), QStringLiteral("gdb")).toString().trimmed();
   return persisted.isEmpty() ? QStringLiteral("gdb") : persisted;
 }
@@ -120,6 +128,10 @@ QString ConfigManager::debuggerEngine() const {
 void ConfigManager::setDebuggerEngine(const QString& engine) {
   const QString clean = engine.trimmed().isEmpty() ? QStringLiteral("gdb") : engine.trimmed();
   m_debuggerEngine = clean;
+  if (m_tomlState) {
+    detail::ensureChildTable(m_tomlState->config, "debugger").insert_or_assign("engine", clean.toStdString());
+    saveGlobalConfig();
+  }
   if (!m_workspacePath.isEmpty()) {
     QDir dir(m_workspacePath); dir.mkpath(QStringLiteral(".gridlock"));
     const QString wf = dir.filePath(QStringLiteral(".gridlock/workspace.toml"));
