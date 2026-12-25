@@ -12,18 +12,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added direct in-IDE config editing via **File -> Open Global Config (`config.toml`)**, **File -> Open Workspace Config**, **Command Palette**, and **Preferences -> Open Config File...**, creating commented TOML templates on demand when missing.
 - Added safe debounced TOML autoreload (`ConfigAutoReloader`) for global and workspace config files with staged validation, `global -> workspace -> CLI` precedence preservation, internal-write loop suppression, non-blocking error notices on invalid TOML, and restart-required notices for non-hot-reloadable settings.
 - Added `setAccessibleName` labels to 20 interactive controls across main-window chrome, toolbars, **Project Explorer**, **Watch Grid**, **Variables**, and **Breakpoints** docks for improved AT-SPI2 screen-reader coverage.
+- Added language-aware right-click file creation actions in **Project Explorer** for Odin, Zig, Rust, Fortran, C, and C++ workspaces while preserving existing C/C++ workflows.
+- Added first-class GNU Make and GNU Autotools project support with in-tree and VPATH detection, trust-gated target discovery, structured `./configure` / `autoreconf` / `config.status` actions, recursive `make[N]` directory tracking in **Build Output**, and automatic `compile_commands.json` generation via `bear` (with `compiledb` fallback).
 
 ### Changed
 - Migrated global `config.toml` cleanly to `schema_version = 1` without automatic `v0 -> v1` migration (legacy renamed keys fall back to `v1` defaults while preserving `trusted_workspaces`, `[plugins.trusted_workspace_binaries]`, unknown tables such as `[treesitter]` and `[caliper]`, and companion files like `plugins.toml`, `snippets.toml`, `themes/`, and `init.lua`).
 - Separated runtime state (`state.toml`, `gdb_history`) into `$XDG_STATE_HOME/gridlock` (`~/.local/state/gridlock`) and regenerable caches (`plugin_cache.json`, `acss/`, `terminal_themes/`, `clangd_xdg/`) into `$XDG_CACHE_HOME/gridlock` (`~/.cache/gridlock`), while isolating all directories under `<override>/{state,cache}` when `--config-dir` or test isolation is active.
+- Split the docked **Git** panel into 8 focused tabs (**Changes**, **Stashes**, **Graph**, **Reflog**, **Bisect**, **Branches**, **Worktrees**, and **Notes**), replaced the wide tab-bar corner buttons with a single compact **More** menu, and converted docked panes to horizontal splitters with compact toolbars and softer typography to prevent clipping at `1920x1080` and `1280x720`.
 
 ### Fixed
 - Fixed the `QProcess` fallback terminal (`HAVE_QTERMWIDGET6 == 0`) rendering blank by launching shells interactively with explicit prompt/no-rc arguments (`zsh`, `bash`, `fish`, `sh`), stripping pipe job-control warnings, and handling empty Enter/Clear lines.
 - Fixed docked **Caliper Report** Timeline and Flamegraph canvas height in compact bottom panels by collapsing stacked controls into a single fixed-height toolbar row.
 - Routed 7 raw `QSettings("gridlock", ...)` call sites onto `ConfigManager::debuggerSettingsPath()`, removed redundant `workstation.conf` writes, and added automatic pruning of stale prior-version `acss/*.qss` and `terminal_themes/*.colorscheme` cache files.
+- Fixed global `Ctrl+K` chord prefixes and window `QAction` shortcuts shadowing Emacs editing bindings (`Ctrl+A`, `Ctrl+K`, `Ctrl+Y`, and related `Ctrl+*` chords) while Emacs mode is active.
+- Fixed **Navigate Back** / **Navigate Forward** toolbar buttons (`Alt+Left` / `Alt+Right`) and editor `Ctrl+O` so they route to `EditorTabManager` jump history in Source mode instead of being shadowed or ignored.
+- Fixed **Git Changes** (`GitStagingTab::refreshStatus()`) losing row selection and diff scroll position after staging a hunk by restoring selection by canonical `filePath` with signals blocked, preserving clamped diff scroll offsets, and clearing or clamping cleanly when a file vanishes.
 
 ### Testing & Reliability
 - Fixed `QSettings` leaks into `~/.config/` during `config_tests` and UI test runs, and added headless Qt tests covering `schema_version = 1` clean-break loading, XDG/`--config-dir` isolation, `[treesitter]` configuration and Preferences rollback, debounced TOML autoreload, fallback terminal prompts, docked Caliper canvas height, and chrome/dock accessible names.
+- Added headless regression tests for Emacs shortcut routing, editor jump history navigation, language-aware Project Explorer creation, GNU Make/Autotools VPATH and `bear` workflows, `GitStagingTab::refreshStatus()` selection/scroll preservation, and `1920x1080` / `1280x720` docked Git tab layout invariants.
 
 ## [0.18.1] - 2026-12-22
 
