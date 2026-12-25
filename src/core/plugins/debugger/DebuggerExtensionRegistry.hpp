@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../IPluginSubsystem.hpp"
+#include "../PluginUiModels.hpp"
 #include "TypeVisualizerBridge.hpp"
 #include "gridlock/plugin_dbg_api.h"
 
@@ -107,6 +108,15 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
   /// @brief Optional rank-count override used when no live coordinator is attached (headless tests).
   void setHeadlessRankCount(int32_t rankCount);
 
+  /// @brief Returns all registered variable context-menu actions across loaded plugins.
+  [[nodiscard]] QVector<RegisteredVariableAction> variableActions() const;
+
+  /// @brief Returns registered variable actions whose `compiledRegex` matches `typeName`.
+  [[nodiscard]] QVector<RegisteredVariableAction> matchingVariableActions(const QString& typeName) const;
+
+  /// @brief Looks up a single registered variable action by `actionId`.
+  [[nodiscard]] std::optional<RegisteredVariableAction> findVariableAction(const QString& actionId) const;
+
  signals:
   /// @brief Emitted whenever any rank badge override is added, updated, or cleared.
   void rankBadgesChanged();
@@ -139,9 +149,18 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
     gridlock_mi_reply_fn_t callback = nullptr;
     void* userData = nullptr;
   };
+  struct OwnedVariableAction {
+    uint32_t ownerPluginId = 0u;
+    RegisteredVariableAction action;
+  };
 
   void removeBreakpointRecords(std::vector<PluginBreakpointRecord> records);
   void completePendingMiRequest(uint64_t reqId, int32_t rank, GridLockStatus status, const QString& payload);
+  GridLockStatus runSyncMiCommand(PluginBindingContext* ctx,
+                                  int32_t rank,
+                                  const QString& miCommand,
+                                  QString* outPayload,
+                                  bool requireStopped = true);
 
   static GridLockStatus GRIDLOCK_CALL cbActiveRank(void* hostCtx, int32_t* outRank) noexcept;
   static GridLockStatus GRIDLOCK_CALL cbRankCount(void* hostCtx, int32_t* outRanks) noexcept;
@@ -168,12 +187,38 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
                                                  char* outUtf8,
                                                  size_t cap,
                                                  size_t* outLen) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbReadMemory(void* hostCtx,
+                                                   int32_t rank,
+                                                   uint64_t address,
+                                                   void* outBytes,
+                                                   size_t numBytes,
+                                                   size_t* outRead) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbWriteMemory(void* hostCtx,
+                                                    int32_t rank,
+                                                    uint64_t address,
+                                                    const void* inBytes,
+                                                    size_t numBytes,
+                                                    size_t* outWritten) noexcept;
   static GridLockStatus GRIDLOCK_CALL cbSetBreakpoint(void* hostCtx,
                                                       const char* fileUtf8,
                                                       int32_t line,
                                                       const char* conditionUtf8,
                                                       int32_t* outBpId) noexcept;
   static GridLockStatus GRIDLOCK_CALL cbRemoveBreakpoint(void* hostCtx, int32_t bpId) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbQueryTypeInfo(void* hostCtx,
+                                                      int32_t rank,
+                                                      const char* exprUtf8,
+                                                      GridLockTypeInfo* outInfo) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbResolveContiguousRange(void* hostCtx,
+                                                               int32_t rank,
+                                                               const char* exprUtf8,
+                                                               GridLockContiguousRange* outRange) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbRegisterVariableAction(void* hostCtx,
+                                                               const char* actionId,
+                                                               const char* menuLabel,
+                                                               const char* typeRegex,
+                                                               GridLockVariableActionCallback cb,
+                                                               void* pluginCtx) noexcept;
   static GridLockStatus GRIDLOCK_CALL cbQueryMpiCollectives(void* hostCtx,
                                                             gridlock_mpi_collective_info_t* outEntries,
                                                             size_t maxEntries,
@@ -213,6 +258,7 @@ class DebuggerExtensionRegistry : public QObject, public IPluginSubsystem {
   std::unordered_map<int32_t, PluginBreakpointRecord> m_pluginBreakpoints;
   uint64_t m_nextLaunchHookOrder = 1u;
   std::vector<RegisteredLaunchHook> m_launchHooks;
+  std::vector<OwnedVariableAction> m_variableActions;
   FocusRankHandler m_focusRankHandler;
   int32_t m_headlessRankCount = -1;
 };

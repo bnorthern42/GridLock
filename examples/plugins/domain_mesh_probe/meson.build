@@ -1,7 +1,7 @@
 project(
   'domain_mesh_probe',
   'cpp',
-  version: '1.0.0',
+  version: '2.1.0',
   default_options: [
     'cpp_std=c++23',
     'warning_level=3',

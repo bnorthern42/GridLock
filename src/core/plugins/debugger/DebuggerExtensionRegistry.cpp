@@ -60,8 +60,13 @@ DebuggerExtensionRegistry::DebuggerExtensionRegistry(TypeVisualizerBridge* visua
   m_vtable.set_rank_badge = &DebuggerExtensionRegistry::cbSetRankBadge;
   m_vtable.clear_rank_badge = &DebuggerExtensionRegistry::cbClearRankBadge;
   m_vtable.eval_expr = &DebuggerExtensionRegistry::cbEvalExpr;
+  m_vtable.read_memory = &DebuggerExtensionRegistry::cbReadMemory;
+  m_vtable.write_memory = &DebuggerExtensionRegistry::cbWriteMemory;
   m_vtable.set_breakpoint = &DebuggerExtensionRegistry::cbSetBreakpoint;
   m_vtable.remove_breakpoint = &DebuggerExtensionRegistry::cbRemoveBreakpoint;
+  m_vtable.query_type_info = &DebuggerExtensionRegistry::cbQueryTypeInfo;
+  m_vtable.resolve_contiguous_range = &DebuggerExtensionRegistry::cbResolveContiguousRange;
+  m_vtable.register_variable_action = &DebuggerExtensionRegistry::cbRegisterVariableAction;
   m_vtable.query_mpi_collectives = &DebuggerExtensionRegistry::cbQueryMpiCollectives;
   m_vtable.query_mpi_queues = &DebuggerExtensionRegistry::cbQueryMpiQueues;
   m_vtable.query_event_points = &DebuggerExtensionRegistry::cbQueryEventPoints;
@@ -106,6 +111,10 @@ void DebuggerExtensionRegistry::onPluginUnloading(uint32_t numericPluginId, cons
       return (numericPluginId != 0u && h.ownerPluginId == numericPluginId) ||
              (!pluginId.isEmpty() && h.pluginIdStr == pluginId);
     });
+    std::erase_if(m_variableActions, [&](const OwnedVariableAction& v) {
+      return (numericPluginId != 0u && v.ownerPluginId == numericPluginId) ||
+             (!pluginId.isEmpty() && v.action.pluginId == pluginId);
+    });
   }
   removeBreakpointRecords(std::move(removedBps));
   if (badgesChanged) emit rankBadgesChanged();
@@ -125,6 +134,7 @@ void DebuggerExtensionRegistry::clearAll() {
     }
     m_pluginBreakpoints.clear();
     m_launchHooks.clear();
+    m_variableActions.clear();
   }
   removeBreakpointRecords(std::move(removedBps));
   if (hadBadges) emit rankBadgesChanged();
@@ -418,6 +428,74 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbClearRankBadge(void* h
   }
 }
 
+GridLockStatus DebuggerExtensionRegistry::runSyncMiCommand(PluginBindingContext* ctx,
+                                                           int32_t rank,
+                                                           const QString& miCommand,
+                                                           QString* outPayload,
+                                                           bool requireStopped) {
+  if (ctx == nullptr || ctx->bridge == nullptr || rank < 0 || miCommand.isEmpty()) {
+    return GRIDLOCK_ERR_INVALID_ARG;
+  }
+  const std::chrono::milliseconds timeout = ctx->bridge->requestTimeout();
+  GridLockStatus status = GRIDLOCK_ERR_TIMEOUT;
+  QString payload;
+
+  auto runOnGui = [&]() {
+    if (m_evalDepth >= 4) {
+      status = GRIDLOCK_ERR_TIMEOUT;
+      return;
+    }
+    QPointer<DebuggerExtensionRegistry> selfGuard(this);
+    QPointer<gridlock::GdbRankCoordinator> coordGuard(ctx->bridge->coordinator());
+    if (!coordGuard || rank >= coordGuard->processCount()) {
+      status = GRIDLOCK_ERR_INVALID_RANK;
+      return;
+    }
+    if (requireStopped && !coordGuard->getRankState(rank).isStopped()) {
+      status = GRIDLOCK_ERR_NOT_STOPPED;
+      return;
+    }
+    ++m_evalDepth;
+    const int tok = coordGuard->allocatePluginMiToken();
+    const QString tokPrefix = QString::number(tok);
+    QEventLoop loop;
+    QTimer timer;
+    timer.setSingleShot(true);
+    QObject::connect(&timer, &QTimer::timeout, &loop, [&]() {
+      status = GRIDLOCK_ERR_TIMEOUT;
+      loop.quit();
+    });
+    const auto destroyConn = QObject::connect(coordGuard.data(), &QObject::destroyed, &loop, [&]() {
+      status = GRIDLOCK_ERR_NOT_STOPPED;
+      loop.quit();
+    });
+    const auto conn = QObject::connect(
+        coordGuard.data(), &gridlock::GdbRankCoordinator::gdbOutputReceived, &loop,
+        [&](int outRank, const QString& line) {
+          if (outRank != rank) return;
+          const QString trimmed = line.trimmed();
+          if (!trimmed.startsWith(tokPrefix + QLatin1Char('^'))) return;
+          payload = trimmed.mid(tokPrefix.size());
+          status = payload.startsWith(QLatin1String("^error")) ? GRIDLOCK_ERR_EVAL_FAILED : GRIDLOCK_OK;
+          loop.quit();
+        });
+    timer.start(timeout);
+    coordGuard->sendCommand(rank, tokPrefix + miCommand);
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
+    QObject::disconnect(conn);
+    QObject::disconnect(destroyConn);
+    if (selfGuard && selfGuard->m_evalDepth > 0) --selfGuard->m_evalDepth;
+  };
+
+  if (QThread::currentThread() == thread()) {
+    runOnGui();
+  } else if (!QMetaObject::invokeMethod(this, runOnGui, Qt::BlockingQueuedConnection)) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+  if (outPayload != nullptr) *outPayload = payload;
+  return status;
+}
+
 GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbEvalExpr(
     void* hostCtx, int32_t rank, const char* exprUtf8,
     char* outUtf8, size_t cap, size_t* outLen) noexcept {
@@ -437,69 +515,19 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbEvalExpr(
     QString escaped = expr;
     escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
     const QString miExprCmd = QStringLiteral("-data-evaluate-expression \"%1\"").arg(escaped);
-    const std::chrono::milliseconds timeout = ctx->bridge->requestTimeout();
+    QString payload;
+    GridLockStatus evalStatus = self->runSyncMiCommand(ctx, rank, miExprCmd, &payload, true);
+    if (evalStatus == GRIDLOCK_ERR_INVALID_RANK) evalStatus = GRIDLOCK_ERR_NOT_STOPPED;
 
-    GridLockStatus evalStatus = GRIDLOCK_ERR_TIMEOUT;
     QString evalOutput;
-
-    auto runOnGui = [&]() {
-      if (self->m_evalDepth >= 4) {
-        evalStatus = GRIDLOCK_ERR_TIMEOUT;
-        return;
-      }
-      QPointer<DebuggerExtensionRegistry> selfGuard(self);
-      QPointer<gridlock::GdbRankCoordinator> coordGuard(ctx->bridge->coordinator());
-      if (!coordGuard || rank >= coordGuard->processCount() ||
-          !coordGuard->getRankState(rank).isStopped()) {
-        evalStatus = GRIDLOCK_ERR_NOT_STOPPED;
-        return;
-      }
-      ++self->m_evalDepth;
-      const int tok = coordGuard->allocatePluginMiToken();
-      const QString tokPrefix = QString::number(tok);
-      QEventLoop loop;
-      QTimer timer;
-      timer.setSingleShot(true);
-      QObject::connect(&timer, &QTimer::timeout, &loop, [&]() {
-        evalStatus = GRIDLOCK_ERR_TIMEOUT;
-        loop.quit();
-      });
-      const auto destroyConn = QObject::connect(coordGuard.data(), &QObject::destroyed, &loop, [&]() {
-        evalStatus = GRIDLOCK_ERR_NOT_STOPPED;
-        loop.quit();
-      });
-      const auto conn = QObject::connect(
-          coordGuard.data(), &gridlock::GdbRankCoordinator::gdbOutputReceived, &loop,
-          [&](int outRank, const QString& line) {
-            if (outRank != rank) return;
-            const QString trimmed = line.trimmed();
-            if (!trimmed.startsWith(tokPrefix + QLatin1Char('^'))) return;
-            const QString payload = trimmed.mid(tokPrefix.size());
-            if (payload.startsWith(QLatin1String("^error"))) {
-              evalStatus = GRIDLOCK_ERR_EVAL_FAILED;
-              static const QRegularExpression msgRe(QStringLiteral("msg=\"((?:\\\\.|[^\"])*)\""));
-              const auto m = msgRe.match(payload);
-              evalOutput = m.hasMatch() ? gridlock::mi::unescapeMiString(m.captured(1)) : payload;
-            } else {
-              evalStatus = GRIDLOCK_OK;
-              static const QRegularExpression valRe(QStringLiteral("value=\"((?:\\\\.|[^\"])*)\""));
-              const auto m = valRe.match(payload);
-              evalOutput = m.hasMatch() ? gridlock::mi::unescapeMiString(m.captured(1)) : payload;
-            }
-            loop.quit();
-          });
-      timer.start(timeout);
-      coordGuard->sendCommand(rank, tokPrefix + miExprCmd);
-      loop.exec(QEventLoop::ExcludeUserInputEvents);
-      QObject::disconnect(conn);
-      QObject::disconnect(destroyConn);
-      if (selfGuard && selfGuard->m_evalDepth > 0) --selfGuard->m_evalDepth;
-    };
-
-    if (QThread::currentThread() == self->thread()) {
-      runOnGui();
-    } else {
-      QMetaObject::invokeMethod(self, runOnGui, Qt::BlockingQueuedConnection);
+    if (evalStatus == GRIDLOCK_ERR_EVAL_FAILED) {
+      static const QRegularExpression msgRe(QStringLiteral("msg=\"((?:\\\\.|[^\"])*)\""));
+      const auto m = msgRe.match(payload);
+      evalOutput = m.hasMatch() ? gridlock::mi::unescapeMiString(m.captured(1)) : payload;
+    } else if (evalStatus == GRIDLOCK_OK) {
+      static const QRegularExpression valRe(QStringLiteral("value=\"((?:\\\\.|[^\"])*)\""));
+      const auto m = valRe.match(payload);
+      evalOutput = m.hasMatch() ? gridlock::mi::unescapeMiString(m.captured(1)) : payload;
     }
 
     if (!evalOutput.isEmpty()) {

@@ -165,11 +165,12 @@ void PluginHostBridge::unregisterPluginResources(const QString& pluginId) {
   Q_UNUSED(pluginId);
 }
 
-QVector<RegisteredVariableAction> PluginHostBridge::variableActions() const { return {}; }
+QVector<RegisteredVariableAction> PluginHostBridge::variableActions() const {
+  return m_debuggerRegistry.variableActions();
+}
 
 QVector<RegisteredVariableAction> PluginHostBridge::matchingVariableActions(const QString& typeName) const {
-  Q_UNUSED(typeName);
-  return {};
+  return m_debuggerRegistry.matchingVariableActions(typeName);
 }
 
 QVector<RegisteredCommandAction> PluginHostBridge::commandActions() const { return {}; }
@@ -213,9 +214,21 @@ struct ScopedCallbackHookGuard {
 
 GridLockStatus PluginHostBridge::invokeVariableAction(const QString& actionId,
                                                       const GridLockVariableContext& varCtx) {
-  Q_UNUSED(actionId);
-  Q_UNUSED(varCtx);
-  return GRIDLOCK_ERR_NOT_FOUND;
+  const auto actOpt = m_debuggerRegistry.findVariableAction(actionId);
+  if (!actOpt.has_value() || actOpt->callback == nullptr) {
+    return GRIDLOCK_ERR_NOT_FOUND;
+  }
+  std::function<void(bool)> hook;
+  {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    hook = m_callbackScopeHook;
+  }
+  ScopedCallbackHookGuard guard(std::move(hook));
+  try {
+    return actOpt->callback(actOpt->pluginCtx, actOpt->hostApi ? actOpt->hostApi : hostApi(), &varCtx);
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
 }
 
 GridLockStatus PluginHostBridge::invokeCommandAction(const QString& commandId,

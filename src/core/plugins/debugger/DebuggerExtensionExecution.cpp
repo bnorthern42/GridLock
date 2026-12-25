@@ -8,15 +8,19 @@
 
 #include "../../execution_control/EventPointRegistry.hpp"
 #include "../../execution_control/TimepointTracker.hpp"
+#include "../../hpc/gdb/GdbMiParser.hpp"
 #include "../../hpc/gdb/GdbRankCoordinator.hpp"
+#include "../../hpc/memory/NativeMemoryReader.hpp"
 #include "../PluginHostBridge.hpp"
 
 #include <algorithm>
 #include <cstring>
 #include <utility>
 
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QMetaObject>
+#include <QRegularExpression>
 #include <QThread>
 
 namespace gridlock::core::plugins {
@@ -481,6 +485,406 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbFocusRank(
   } catch (...) {
     return GRIDLOCK_ERR_UNSUPPORTED;
   }
+}
+
+namespace {
+
+constexpr size_t kMaxPluginMemoryIoBytes = 16u * 1024u * 1024u;
+
+bool isSafeMiExpr(const char* raw, QString* outExpr) {
+  if (raw == nullptr) return false;
+  const QString s = QString::fromUtf8(raw).trimmed();
+  if (s.isEmpty() || s.contains(QChar('\0')) || s.contains(QLatin1Char('\n')) ||
+      s.contains(QLatin1Char('\r'))) {
+    return false;
+  }
+  if (outExpr != nullptr) *outExpr = s;
+  return true;
+}
+
+QString escapeMiQuoted(const QString& raw) {
+  QString out = raw;
+  out.replace(QLatin1Char('\\'), QStringLiteral("\\\\"))
+      .replace(QLatin1Char('"'), QStringLiteral("\\\""));
+  return out;
+}
+
+QString extractMiField(const QString& payload, const QString& key) {
+  const QRegularExpression re(QStringLiteral("(?:^|[,{])%1=\"((?:\\\\.|[^\"])*)\"").arg(key));
+  const auto m = re.match(payload);
+  return m.hasMatch() ? gridlock::mi::unescapeMiString(m.captured(1)) : QString();
+}
+
+bool parseU64FromMiValue(const QString& raw, uint64_t* outVal) {
+  if (outVal == nullptr) return false;
+  QString s = raw.trimmed();
+  if (s.isEmpty()) return false;
+  static const QRegularExpression kHexRe(QStringLiteral("0[xX]([0-9A-Fa-f]+)"));
+  if (const auto hm = kHexRe.match(s); hm.hasMatch()) {
+    bool ok = false;
+    const qulonglong v = hm.captured(1).toULongLong(&ok, 16);
+    if (ok) { *outVal = static_cast<uint64_t>(v); return true; }
+  }
+  static const QRegularExpression kDecRe(QStringLiteral("^([0-9]+)"));
+  if (const auto dm = kDecRe.match(s); dm.hasMatch()) {
+    bool ok = false;
+    const qulonglong v = dm.captured(1).toULongLong(&ok, 10);
+    if (ok) { *outVal = static_cast<uint64_t>(v); return true; }
+  }
+  return false;
+}
+
+bool isContiguousContainerType(const QString& typeName) {
+  const QString t = typeName.trimmed();
+  if (t.isEmpty()) return false;
+  if (t.contains(QLatin1String("std::vector<")) || t.contains(QLatin1String("std::__1::vector<")) ||
+      t.contains(QLatin1String("std::span<")) || t.contains(QLatin1String("std::__1::span<")) ||
+      t.contains(QLatin1String("std::array<")) || t.contains(QLatin1String("std::__1::array<")) ||
+      t.contains(QLatin1String("std::valarray<")) || t.contains(QLatin1String("QVector<")) ||
+      t.contains(QLatin1String("QList<"))) {
+    return true;
+  }
+  static const QRegularExpression kFixedArrRe(QStringLiteral("\\[\\s*\\d+\\s*\\]\\s*$"));
+  return kFixedArrRe.match(t).hasMatch();
+}
+
+QString extractFirstTemplateArg(const QString& typeName) {
+  const qsizetype lt = typeName.indexOf(QLatin1Char('<'));
+  if (lt < 0) return {};
+  int depth = 0;
+  for (qsizetype i = lt + 1; i < typeName.size(); ++i) {
+    const QChar c = typeName.at(i);
+    if (c == QLatin1Char('<')) ++depth;
+    else if (c == QLatin1Char('>')) {
+      if (depth == 0) return typeName.mid(lt + 1, i - lt - 1).trimmed();
+      --depth;
+    } else if (c == QLatin1Char(',') && depth == 0) {
+      return typeName.mid(lt + 1, i - lt - 1).trimmed();
+    }
+  }
+  return {};
+}
+
+}  // namespace
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbReadMemory(
+    void* hostCtx, int32_t rank, uint64_t address,
+    void* outBytes, size_t numBytes, size_t* outRead) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtxExec(hostCtx, &ctx);
+    if (self == nullptr || rank < 0 || numBytes > kMaxPluginMemoryIoBytes ||
+        (numBytes > 0u && outBytes == nullptr) ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    if (outRead != nullptr) *outRead = 0u;
+    if (numBytes == 0u) return GRIDLOCK_OK;
+
+    qint64 pid = 0;
+    GridLockStatus preStatus = GRIDLOCK_OK;
+    if (!invokeOnDbgExecThread(self, [&]() {
+          auto* coord = ctx->bridge->coordinator();
+          if (coord == nullptr || rank >= coord->processCount()) {
+            preStatus = GRIDLOCK_ERR_INVALID_RANK;
+            return;
+          }
+          if (!coord->getRankState(rank).isStopped()) {
+            preStatus = GRIDLOCK_ERR_NOT_STOPPED;
+            return;
+          }
+          pid = coord->pidForRank(rank);
+        })) {
+      return GRIDLOCK_ERR_UNSUPPORTED;
+    }
+    if (preStatus != GRIDLOCK_OK) return preStatus;
+
+    if (pid > 0 && address != 0u) {
+      const auto native = NativeMemoryReader::readBytesDetailed(
+          static_cast<pid_t>(pid), static_cast<uintptr_t>(address), numBytes);
+      if (native.ok() && native.bytes.size() == numBytes) {
+        std::memcpy(outBytes, native.bytes.data(), numBytes);
+        if (outRead != nullptr) *outRead = numBytes;
+        return GRIDLOCK_OK;
+      }
+    }
+
+    const QString cmd = QStringLiteral("-data-read-memory-bytes 0x%1 %2")
+                            .arg(address, 0, 16)
+                            .arg(static_cast<qulonglong>(numBytes));
+    QString payload;
+    const GridLockStatus st = self->runSyncMiCommand(ctx, rank, cmd, &payload, true);
+    if (st != GRIDLOCK_OK) {
+      return (st == GRIDLOCK_ERR_EVAL_FAILED) ? GRIDLOCK_ERR_MEMORY_READ_FAILED : st;
+    }
+    const QString hex = extractMiField(payload, QStringLiteral("contents"));
+    if (hex.isEmpty()) return GRIDLOCK_ERR_MEMORY_READ_FAILED;
+    const QByteArray decoded = QByteArray::fromHex(hex.toLatin1());
+    const size_t n = (std::min)(numBytes, static_cast<size_t>(decoded.size()));
+    if (n == 0u) return GRIDLOCK_ERR_MEMORY_READ_FAILED;
+    std::memcpy(outBytes, decoded.constData(), n);
+    if (outRead != nullptr) *outRead = n;
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbWriteMemory(
+    void* hostCtx, int32_t rank, uint64_t address,
+    const void* inBytes, size_t numBytes, size_t* outWritten) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtxExec(hostCtx, &ctx);
+    if (self == nullptr || rank < 0 || numBytes > kMaxPluginMemoryIoBytes ||
+        (numBytes > 0u && inBytes == nullptr) ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    if (!ctx->workspaceTrusted) return GRIDLOCK_ERR_PERMISSION_DENIED;
+    if (outWritten != nullptr) *outWritten = 0u;
+    if (numBytes == 0u) return GRIDLOCK_OK;
+
+    const QByteArray raw(static_cast<const char*>(inBytes), static_cast<qsizetype>(numBytes));
+    const QString hex = QString::fromLatin1(raw.toHex());
+    const QString cmd = QStringLiteral("-data-write-memory-bytes 0x%1 \"%2\"")
+                            .arg(address, 0, 16)
+                            .arg(hex);
+    QString payload;
+    const GridLockStatus st = self->runSyncMiCommand(ctx, rank, cmd, &payload, true);
+    if (st != GRIDLOCK_OK) {
+      return (st == GRIDLOCK_ERR_EVAL_FAILED) ? GRIDLOCK_ERR_MEMORY_READ_FAILED : st;
+    }
+    if (outWritten != nullptr) *outWritten = numBytes;
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbQueryTypeInfo(
+    void* hostCtx, int32_t rank, const char* exprUtf8, GridLockTypeInfo* outInfo) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtxExec(hostCtx, &ctx);
+    QString expr;
+    if (self == nullptr || rank < 0 || outInfo == nullptr || !isSafeMiExpr(exprUtf8, &expr) ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    if (outInfo->struct_size < sizeof(GridLockTypeInfo)) return GRIDLOCK_ERR_ABI_MISMATCH;
+
+    const QString esc = escapeMiQuoted(expr);
+    QString varPayload;
+    const GridLockStatus varSt = self->runSyncMiCommand(
+        ctx, rank, QStringLiteral("-var-create - * \"%1\"").arg(esc), &varPayload, true);
+    if (varSt != GRIDLOCK_OK) return varSt;
+
+    const QString varName = extractMiField(varPayload, QStringLiteral("name"));
+    const QString typeName = extractMiField(varPayload, QStringLiteral("type"));
+    if (!varName.isEmpty()) {
+      QString delPayload;
+      (void)self->runSyncMiCommand(
+          ctx, rank, QStringLiteral("-var-delete \"%1\"").arg(escapeMiQuoted(varName)), &delPayload, false);
+    }
+    if (typeName.isEmpty()) return GRIDLOCK_ERR_EVAL_FAILED;
+
+    uint64_t byteSize = 0u;
+    QString szPayload;
+    if (self->runSyncMiCommand(
+            ctx, rank, QStringLiteral("-data-evaluate-expression \"sizeof(%1)\"").arg(esc),
+            &szPayload, true) == GRIDLOCK_OK) {
+      (void)parseU64FromMiValue(extractMiField(szPayload, QStringLiteral("value")), &byteSize);
+    }
+
+    const uint32_t savedSize = outInfo->struct_size;
+    std::memset(outInfo, 0, sizeof(GridLockTypeInfo));
+    outInfo->struct_size = savedSize;
+    outInfo->abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
+    outInfo->abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
+    outInfo->byte_size = byteSize;
+    outInfo->is_pointer = (typeName.trimmed().endsWith(QLatin1Char('*')) ||
+                           typeName.contains(QLatin1String("(*)")))
+                              ? 1
+                              : 0;
+    outInfo->is_contiguous_container = isContiguousContainerType(typeName) ? 1 : 0;
+    copyUtf8Field(outInfo->type_name_utf8, sizeof(outInfo->type_name_utf8), typeName);
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbResolveContiguousRange(
+    void* hostCtx, int32_t rank, const char* exprUtf8, GridLockContiguousRange* outRange) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtxExec(hostCtx, &ctx);
+    QString expr;
+    if (self == nullptr || rank < 0 || outRange == nullptr || !isSafeMiExpr(exprUtf8, &expr) ||
+        ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    if (outRange->struct_size < sizeof(GridLockContiguousRange)) return GRIDLOCK_ERR_ABI_MISMATCH;
+
+    GridLockTypeInfo ti{};
+    ti.struct_size = static_cast<uint32_t>(sizeof(ti));
+    const GridLockStatus tiSt = cbQueryTypeInfo(hostCtx, rank, exprUtf8, &ti);
+    if (tiSt != GRIDLOCK_OK) return tiSt;
+
+    const QString containerType = QString::fromUtf8(ti.type_name_utf8).trimmed();
+    auto evalU64 = [&](const QString& e, uint64_t* outV) -> bool {
+      QString p;
+      if (self->runSyncMiCommand(
+              ctx, rank, QStringLiteral("-data-evaluate-expression \"%1\"").arg(escapeMiQuoted(e)),
+              &p, true) != GRIDLOCK_OK) {
+        return false;
+      }
+      return parseU64FromMiValue(extractMiField(p, QStringLiteral("value")), outV);
+    };
+
+    uint64_t dataAddr = 0u;
+    uint64_t elemCount = 0u;
+    uint64_t elemSize = 0u;
+    QString elemType;
+    bool resolved = false;
+
+    static const QRegularExpression kFixedArrRe(QStringLiteral("^(.+?)\\s*\\[\\s*(\\d+)\\s*\\]$"));
+    if (const auto am = kFixedArrRe.match(containerType); am.hasMatch()) {
+      elemType = am.captured(1).trimmed();
+      elemCount = am.captured(2).toULongLong();
+      if (evalU64(QStringLiteral("(unsigned long long)&((%1)[0])").arg(expr), &dataAddr) &&
+          evalU64(QStringLiteral("sizeof((%1)[0])").arg(expr), &elemSize)) {
+        resolved = true;
+      }
+    } else if (containerType.contains(QLatin1String("std::vector<")) ||
+               containerType.contains(QLatin1String("std::__1::vector<"))) {
+      elemType = extractFirstTemplateArg(containerType);
+      uint64_t finishAddr = 0u;
+      const bool libstd =
+          evalU64(QStringLiteral("(unsigned long long)((%1)._M_impl._M_start)").arg(expr), &dataAddr) &&
+          evalU64(QStringLiteral("(unsigned long long)((%1)._M_impl._M_finish)").arg(expr), &finishAddr) &&
+          evalU64(QStringLiteral("sizeof(*((%1)._M_impl._M_start))").arg(expr), &elemSize);
+      const bool libcxx = !libstd &&
+          evalU64(QStringLiteral("(unsigned long long)((%1).__begin_)").arg(expr), &dataAddr) &&
+          evalU64(QStringLiteral("(unsigned long long)((%1).__end_)").arg(expr), &finishAddr) &&
+          evalU64(QStringLiteral("sizeof(*((%1).__begin_))").arg(expr), &elemSize);
+      if ((libstd || libcxx) && elemSize > 0u && finishAddr >= dataAddr) {
+        elemCount = (finishAddr - dataAddr) / elemSize;
+        resolved = true;
+      }
+    } else if (containerType.contains(QLatin1String("std::span<")) ||
+               containerType.contains(QLatin1String("std::__1::span<"))) {
+      elemType = extractFirstTemplateArg(containerType);
+      const bool libstd =
+          evalU64(QStringLiteral("(unsigned long long)((%1)._M_ptr)").arg(expr), &dataAddr) &&
+          evalU64(QStringLiteral("(unsigned long long)((%1)._M_extent._M_extent_value)").arg(expr), &elemCount) &&
+          evalU64(QStringLiteral("sizeof(*((%1)._M_ptr))").arg(expr), &elemSize);
+      const bool libcxx = !libstd &&
+          evalU64(QStringLiteral("(unsigned long long)((%1).__data_)").arg(expr), &dataAddr) &&
+          evalU64(QStringLiteral("(unsigned long long)((%1).__size_)").arg(expr), &elemCount) &&
+          evalU64(QStringLiteral("sizeof(*((%1).__data_))").arg(expr), &elemSize);
+      resolved = libstd || libcxx;
+    } else if (containerType.contains(QLatin1String("std::array<")) ||
+               containerType.contains(QLatin1String("std::__1::array<"))) {
+      elemType = extractFirstTemplateArg(containerType);
+      const bool ok =
+          (evalU64(QStringLiteral("(unsigned long long)&((%1)._M_elems[0])").arg(expr), &dataAddr) ||
+           evalU64(QStringLiteral("(unsigned long long)&((%1).__elems_[0])").arg(expr), &dataAddr)) &&
+          evalU64(QStringLiteral("sizeof((%1)._M_elems[0])").arg(expr), &elemSize);
+      if (ok && elemSize > 0u) {
+        elemCount = ti.byte_size / elemSize;
+        resolved = true;
+      }
+    }
+
+    if (!resolved) return GRIDLOCK_ERR_UNSUPPORTED;
+
+    const uint32_t savedSize = outRange->struct_size;
+    std::memset(outRange, 0, sizeof(GridLockContiguousRange));
+    outRange->struct_size = savedSize;
+    outRange->abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
+    outRange->abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
+    outRange->data_address = dataAddr;
+    outRange->element_count = elemCount;
+    outRange->element_size = elemSize;
+    copyUtf8Field(outRange->element_type_utf8, sizeof(outRange->element_type_utf8), elemType);
+    copyUtf8Field(outRange->container_type_utf8, sizeof(outRange->container_type_utf8), containerType);
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbRegisterVariableAction(
+    void* hostCtx, const char* actionId, const char* menuLabel, const char* typeRegex,
+    GridLockVariableActionCallback cb, void* pluginCtx) noexcept {
+  try {
+    PluginBindingContext* ctx = nullptr;
+    DebuggerExtensionRegistry* self = dbgRegFromHostCtxExec(hostCtx, &ctx);
+    if (self == nullptr || actionId == nullptr || menuLabel == nullptr || typeRegex == nullptr ||
+        cb == nullptr || ctx->shuttingDown.load(std::memory_order_acquire)) {
+      return GRIDLOCK_ERR_INVALID_ARG;
+    }
+    const QString id = QString::fromUtf8(actionId).trimmed();
+    const QString label = QString::fromUtf8(menuLabel).trimmed();
+    const QString pattern = QString::fromUtf8(typeRegex);
+    if (id.isEmpty() || label.isEmpty() || pattern.isEmpty()) return GRIDLOCK_ERR_INVALID_ARG;
+    QRegularExpression compiled(pattern);
+    if (!compiled.isValid()) return GRIDLOCK_ERR_INVALID_ARG;
+
+    RegisteredVariableAction act;
+    act.pluginId = ctx->pluginId;
+    act.actionId = id;
+    act.menuLabel = label;
+    act.typeRegexPattern = pattern;
+    act.compiledRegex = std::move(compiled);
+    act.callback = cb;
+    act.pluginCtx = pluginCtx;
+    act.hostApi = ctx->boundApi ? ctx->boundApi : ctx->bridge->hostApi();
+
+    std::lock_guard<std::mutex> lock(self->m_mutex);
+    for (auto& existing : self->m_variableActions) {
+      if (existing.ownerPluginId == ctx->numericPluginId && existing.action.actionId == id) {
+        existing.action = std::move(act);
+        return GRIDLOCK_OK;
+      }
+    }
+    self->m_variableActions.push_back(OwnedVariableAction{ctx->numericPluginId, std::move(act)});
+    return GRIDLOCK_OK;
+  } catch (...) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+}
+
+QVector<RegisteredVariableAction> DebuggerExtensionRegistry::variableActions() const {
+  std::lock_guard<std::mutex> lock(m_mutex);
+  QVector<RegisteredVariableAction> out;
+  out.reserve(static_cast<qsizetype>(m_variableActions.size()));
+  for (const auto& entry : m_variableActions) out.append(entry.action);
+  return out;
+}
+
+QVector<RegisteredVariableAction> DebuggerExtensionRegistry::matchingVariableActions(
+    const QString& typeName) const {
+  std::lock_guard<std::mutex> lock(m_mutex);
+  QVector<RegisteredVariableAction> out;
+  for (const auto& entry : m_variableActions) {
+    if (entry.action.compiledRegex.isValid() &&
+        entry.action.compiledRegex.match(typeName).hasMatch()) {
+      out.append(entry.action);
+    }
+  }
+  return out;
+}
+
+std::optional<RegisteredVariableAction> DebuggerExtensionRegistry::findVariableAction(
+    const QString& actionId) const {
+  std::lock_guard<std::mutex> lock(m_mutex);
+  for (const auto& entry : m_variableActions) {
+    if (entry.action.actionId == actionId) return entry.action;
+  }
+  return std::nullopt;
 }
 
 }  // namespace gridlock::core::plugins

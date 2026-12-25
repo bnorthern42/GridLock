@@ -19,6 +19,7 @@ def define_core_libs():
             "include/gridlock/plugin_autocmd_api.h",
             "include/gridlock/plugin_buf_api.h",
             "include/gridlock/plugin_core_api.h",
+            "include/gridlock/plugin_cpp_helpers.hpp",
             "include/gridlock/plugin_dbg_api.h",
             "include/gridlock/plugin_editor_extras_api.h",
             "include/gridlock/plugin_keymap_api.h",

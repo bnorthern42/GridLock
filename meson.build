@@ -862,11 +862,13 @@ compiled_resources = qt6.compile_resources(
 install_headers(
   'include/gridlock/plugin_api.h',
   'include/gridlock/plugin_core_api.h',
+  'include/gridlock/plugin_cpp_helpers.hpp',
   'include/gridlock/plugin_buf_api.h',
   'include/gridlock/plugin_keymap_api.h',
   'include/gridlock/plugin_autocmd_api.h',
   'include/gridlock/plugin_dbg_api.h',
   'include/gridlock/plugin_ui_api.h',
+  'include/gridlock/plugin_mcp_api.h',
   'include/gridlock/plugin_editor_extras_api.h',
   subdir : 'gridlock',
 )

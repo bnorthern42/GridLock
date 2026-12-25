@@ -4,14 +4,18 @@
  *        MCP plugin vtable/reserved slots, and v0.17 folding/inlay/snippet/split-pane hooks.
  */
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <stdexcept>
 
 #include <QScopeGuard>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtTest/QtTest>
 
+#include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/plugins/PluginHostBridge.hpp"
 #include "core/plugins/autocmds/AutocmdDispatcher.hpp"
@@ -20,6 +24,7 @@
 #include "core/plugins/keymaps/KeymapTrieEngine.hpp"
 #include "core/plugins/ui_surfaces/DeclarativeUiRegistry.hpp"
 #include "gridlock/plugin_api.h"
+#include "gridlock/plugin_cpp_helpers.hpp"
 
 class TestPluginAbiV2 : public QObject {
   Q_OBJECT
@@ -545,6 +550,165 @@ class TestPluginAbiV2 : public QObject {
     QCOMPARE(artSpy.count(), 1);
     QCOMPARE(bridge.uiRegistry()->publishedProfileArtifacts().size(), 1);
     QCOMPARE(bridge.uiRegistry()->publishedProfileArtifacts().first().format, QStringLiteral("darshan"));
+  }
+
+  void testDbgApiFiveFilledSlotsAndCpp23Wrapper() {
+    namespace gp = gridlock::plugin;
+    static_assert(gp::kAbiVersion == 0x00020001u);
+
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(1);
+    coord.processGdbOutput(
+        0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"/tmp/app.cpp\",line=\"10\",args=[]}\n"));
+
+    QStringList sentCmds;
+    QObject::connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb,
+                     this, [&](int rank, const QString& rawCmd) {
+      sentCmds.append(rawCmd.trimmed());
+      const QString cmd = rawCmd.trimmed();
+      const qsizetype dash = cmd.indexOf(QLatin1Char('-'));
+      if (dash <= 0) return;
+      const QString tok = cmd.left(dash);
+      const QString body = cmd.mid(dash);
+      QString reply;
+      if (body.startsWith(QLatin1String("-data-read-memory-bytes"))) {
+        reply = QStringLiteral("%1^done,memory=[{begin=\"0x1000\",offset=\"0x0\",end=\"0x1004\",contents=\"deadbeef\"}]\n").arg(tok);
+      } else if (body.startsWith(QLatin1String("-data-write-memory-bytes"))) {
+        reply = QStringLiteral("%1^done\n").arg(tok);
+      } else if (body.startsWith(QLatin1String("-var-create"))) {
+        reply = QStringLiteral("%1^done,name=\"var_tmp_1\",numchild=\"0\",type=\"std::vector<double>\"\n").arg(tok);
+      } else if (body.startsWith(QLatin1String("-var-delete"))) {
+        reply = QStringLiteral("%1^done,ndeleted=\"1\"\n").arg(tok);
+      } else if (body.contains(QLatin1String("sizeof(vec)"))) {
+        reply = QStringLiteral("%1^done,value=\"24\"\n").arg(tok);
+      } else if (body.contains(QLatin1String("_M_start))")) && body.contains(QLatin1String("sizeof"))) {
+        reply = QStringLiteral("%1^done,value=\"8\"\n").arg(tok);
+      } else if (body.contains(QLatin1String("_M_start"))) {
+        reply = QStringLiteral("%1^done,value=\"0x2000\"\n").arg(tok);
+      } else if (body.contains(QLatin1String("_M_finish"))) {
+        reply = QStringLiteral("%1^done,value=\"0x2020\"\n").arg(tok);
+      } else {
+        reply = QStringLiteral("%1^error,msg=\"unexpected command\"\n").arg(tok);
+      }
+      QTimer::singleShot(0, &coord, [&coord, rank, reply]() {
+        coord.processGdbOutput(rank, reply);
+      });
+    });
+
+    gridlock::core::plugins::PluginHostBridge bridge(&coord);
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.numericPluginId = 77u;
+    ctx.pluginId = QStringLiteral("org.gridlock.test.dbg_slots");
+    ctx.workspaceTrusted = true;
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+    ctx.boundApi = &api;
+
+    // 1. All 5 previously nullptr slots in gridlock_dbg_api_t are populated.
+    QVERIFY(api.dbg != nullptr);
+    QVERIFY(api.dbg->read_memory != nullptr);
+    QVERIFY(api.dbg->write_memory != nullptr);
+    QVERIFY(api.dbg->query_type_info != nullptr);
+    QVERIFY(api.dbg->resolve_contiguous_range != nullptr);
+    QVERIFY(api.dbg->register_variable_action != nullptr);
+
+    // 2. C++23 wrapper ABI validation accepts v2.1 and rejects legacy v1.0.
+    QCOMPARE(gp::validateHostAbi(&api), GRIDLOCK_OK);
+    gridlock_host_api_t legacyV1 = api;
+    legacyV1.api_version = GRIDLOCK_MAKE_API_VERSION(1u, 0u);
+    QCOMPARE(gp::validateHostAbi(&legacyV1), GRIDLOCK_ERR_ABI_MISMATCH);
+
+    gridlock_plugin_descriptor_t desc{};
+    QCOMPARE(gp::initPluginDescriptorHeader(&desc), GRIDLOCK_OK);
+    QCOMPARE(desc.api_version, GRIDLOCK_PLUGIN_API_VERSION);
+    QCOMPARE(desc.struct_size, static_cast<uint32_t>(sizeof(desc)));
+    QCOMPARE(gp::catchToStatus([]() -> GridLockStatus { throw std::runtime_error("boom"); }),
+             GRIDLOCK_ERR_UNSUPPORTED);
+
+    // 3. Invalid arguments are rejected safely without crashing.
+    size_t ioCount = 99u;
+    QCOMPARE(api.dbg->read_memory(api.host_ctx, -1, 0x1000u, nullptr, 4u, &ioCount),
+             GRIDLOCK_ERR_INVALID_ARG);
+    QCOMPARE(api.dbg->write_memory(api.host_ctx, 0, 0x1000u, nullptr, 4u, &ioCount),
+             GRIDLOCK_ERR_INVALID_ARG);
+    GridLockTypeInfo badTi{};
+    badTi.struct_size = 4u;
+    QCOMPARE(api.dbg->query_type_info(api.host_ctx, 0, "vec", &badTi), GRIDLOCK_ERR_ABI_MISMATCH);
+    GridLockContiguousRange badRng{};
+    badRng.struct_size = 4u;
+    QCOMPARE(api.dbg->resolve_contiguous_range(api.host_ctx, 0, "vec", &badRng),
+             GRIDLOCK_ERR_ABI_MISMATCH);
+    QCOMPARE(api.dbg->register_variable_action(api.host_ctx, "a", "lbl", "[invalid(", nullptr, nullptr),
+             GRIDLOCK_ERR_INVALID_ARG);
+
+    // 4. Live read_memory & write_memory through HostView + untrusted-workspace write guard.
+    gp::HostView host(&api);
+    std::array<std::byte, 4> rx{};
+    const auto rd = host.readBytes(0, 0x1000u, rx);
+    QVERIFY2(rd.has_value(), "read_memory must succeed on stopped mock rank");
+    QCOMPARE(*rd, static_cast<size_t>(4u));
+    QCOMPARE(static_cast<unsigned>(rx[0]), 0xDEu);
+    QCOMPARE(static_cast<unsigned>(rx[1]), 0xADu);
+    QCOMPARE(static_cast<unsigned>(rx[2]), 0xBEu);
+    QCOMPARE(static_cast<unsigned>(rx[3]), 0xEFu);
+
+    const std::array<std::byte, 4> tx = {
+        std::byte{0xCA}, std::byte{0xFE}, std::byte{0xBA}, std::byte{0xBE}};
+    const auto wr = host.writeBytes(0, 0x1000u, tx);
+    QVERIFY2(wr.has_value(), "write_memory must succeed in trusted workspace");
+    QCOMPARE(*wr, static_cast<size_t>(4u));
+    QVERIFY(sentCmds.back().contains(QStringLiteral("-data-write-memory-bytes 0x1000 \"cafebabe\"")));
+
+    ctx.workspaceTrusted = false;
+    const auto wrBlocked = host.writeBytes(0, 0x1000u, tx);
+    QVERIFY(!wrBlocked.has_value());
+    QCOMPARE(wrBlocked.error(), GRIDLOCK_ERR_PERMISSION_DENIED);
+    ctx.workspaceTrusted = true;
+
+    // 5. query_type_info & resolve_contiguous_range zero-inferior-call resolution.
+    const auto ti = host.queryTypeInfo(0, "vec");
+    QVERIFY2(ti.has_value(), "query_type_info must resolve vector type");
+    QCOMPARE(QString::fromUtf8(ti->type_name_utf8), QStringLiteral("std::vector<double>"));
+    QCOMPARE(ti->byte_size, static_cast<uint64_t>(24u));
+    QCOMPARE(ti->is_pointer, 0);
+    QCOMPARE(ti->is_contiguous_container, 1);
+
+    const auto rng = host.resolveContiguousRange(0, "vec");
+    QVERIFY2(rng.has_value(), "resolve_contiguous_range must resolve std::vector<double>");
+    QCOMPARE(rng->data_address, static_cast<uint64_t>(0x2000u));
+    QCOMPARE(rng->element_count, static_cast<uint64_t>(4u));
+    QCOMPARE(rng->element_size, static_cast<uint64_t>(8u));
+    QCOMPARE(QString::fromUtf8(rng->element_type_utf8), QStringLiteral("double"));
+    QCOMPARE(QString::fromUtf8(rng->container_type_utf8), QStringLiteral("std::vector<double>"));
+
+    // 6. register_variable_action wires into PluginHostBridge & cleans up on plugin unload.
+    int invokedCount = 0;
+    auto varCb = +[](void* pctx, const gridlock_host_api_t* h, const GridLockVariableContext* vc) -> GridLockStatus {
+      if (!pctx || !h || !vc || !vc->expression_utf8) return GRIDLOCK_ERR_INVALID_ARG;
+      ++(*static_cast<int*>(pctx));
+      return GRIDLOCK_OK;
+    };
+    QCOMPARE(gp::registerVariableAction(&api, "mesh.dump", "Dump Mesh", ".*Mesh.*", varCb, &invokedCount),
+             GRIDLOCK_OK);
+    QCOMPARE(bridge.variableActions().size(), 1);
+    QCOMPARE(bridge.matchingVariableActions(QStringLiteral("FemMesh")).size(), 1);
+    QVERIFY(bridge.matchingVariableActions(QStringLiteral("double")).isEmpty());
+
+    GridLockVariableContext vctx{};
+    vctx.struct_size = static_cast<uint32_t>(sizeof(vctx));
+    vctx.rank = 0;
+    vctx.expression_utf8 = "mesh";
+    QCOMPARE(bridge.invokeVariableAction(QStringLiteral("mesh.dump"), vctx), GRIDLOCK_OK);
+    QCOMPARE(invokedCount, 1);
+
+    // Host allocator helpers cleanly allocate and release without leaks.
+    auto* pod = gp::hostNew<uint64_t>(&api, 0x12345678u);
+    QVERIFY(pod != nullptr);
+    QCOMPARE(*pod, static_cast<uint64_t>(0x12345678u));
+    gp::hostDelete(&api, pod);
+
+    bridge.notifyPluginUnloading(77u, ctx.pluginId);
+    QVERIFY(bridge.variableActions().isEmpty());
   }
 };
 

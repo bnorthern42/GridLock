@@ -240,73 +240,59 @@ GridLockStatus exportMeshSnapshot(
       "mesh_step_" + std::to_string(rank) + "_" + std::to_string(stepIndex) + ".vtk";
   const std::string fullPath = ctx->output_dir + "/" + fileName;
   if (!writeLegacyVtkPoints(ctx->output_dir, fullPath, rank, stepIndex, elementCount, xyzCoords)) {
-    if (host->log_message != nullptr) {
-      host->log_message(
-          host->host_ctx, GRIDLOCK_LOG_ERROR, "domain_mesh_probe: failed to write VTK step file");
-    }
+    (void)gp::logMessage(host, GRIDLOCK_LOG_ERROR, "domain_mesh_probe: failed to write VTK step file");
     return GRIDLOCK_ERR_UNSUPPORTED;
   }
 
-  if (host->emit_structured_event != nullptr) {
-    const std::string jsonPayload =
-        std::string("{\"rank\":") + std::to_string(rank) +
-        ",\"step\":" + std::to_string(stepIndex) +
-        ",\"trigger\":\"" + escapeJson(triggerSource) + "\"" +
-        ",\"expression\":\"" + escapeJson(baseExpr) + "\"" +
-        ",\"num_vertices\":" + std::to_string(clampedVertices) +
-        ",\"num_elements\":" + std::to_string(elementCount) +
-        ",\"file\":\"" + escapeJson(fileName) + "\"" +
-        ",\"vtk_path\":\"" + escapeJson(fullPath) + "\"}";
-    host->emit_structured_event(host->host_ctx, "domain.mesh_probe.step", jsonPayload.c_str());
-  }
+  const std::string jsonPayload =
+      std::string("{\"rank\":") + std::to_string(rank) +
+      ",\"step\":" + std::to_string(stepIndex) +
+      ",\"trigger\":\"" + escapeJson(triggerSource) + "\"" +
+      ",\"expression\":\"" + escapeJson(baseExpr) + "\"" +
+      ",\"num_vertices\":" + std::to_string(clampedVertices) +
+      ",\"num_elements\":" + std::to_string(elementCount) +
+      ",\"file\":\"" + escapeJson(fileName) + "\"" +
+      ",\"vtk_path\":\"" + escapeJson(fullPath) + "\"}";
+  (void)gp::emitStructuredEvent(host, "domain.mesh_probe.step", jsonPayload);
 
-  if (host->log_message != nullptr) {
-    const std::string msg = "domain_mesh_probe: wrote " + fullPath;
-    host->log_message(host->host_ctx, GRIDLOCK_LOG_INFO, msg.c_str());
-  }
+  (void)gp::logMessage(host, GRIDLOCK_LOG_INFO, "domain_mesh_probe: wrote " + fullPath);
   return GRIDLOCK_OK;
 }
 
 GridLockStatus GRIDLOCK_CALL onDumpMeshVariableAction(
     void* pluginCtx,
-    const GridLockHostApi* host,
+    const gridlock_host_api_t* host,
     const GridLockVariableContext* varCtx) noexcept {
-  try {
+  return gp::catchToStatus([&]() -> GridLockStatus {
     auto* ctx = static_cast<MeshProbeContext*>(pluginCtx);
     if (ctx == nullptr || host == nullptr || varCtx == nullptr || varCtx->expression_utf8 == nullptr) {
       return GRIDLOCK_ERR_INVALID_ARG;
     }
     ctx->auto_probe_expr = varCtx->expression_utf8;
     return exportMeshSnapshot(ctx, host, varCtx->rank, varCtx->expression_utf8, "variable_action");
-  } catch (...) {
-    return GRIDLOCK_ERR_UNSUPPORTED;
-  }
+  });
 }
 
 GridLockStatus GRIDLOCK_CALL onSessionStart(
     void* pluginCtx,
-    const GridLockHostApi* host,
+    const gridlock_host_api_t* host,
     int32_t rankCount) noexcept {
-  try {
+  return gp::catchToStatus([&]() -> GridLockStatus {
     auto* ctx = static_cast<MeshProbeContext*>(pluginCtx);
     if (ctx == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
     ctx->step_counter = 0u;
-    if (host != nullptr && host->log_message != nullptr) {
-      const std::string msg =
-          "domain_mesh_probe: session started across " + std::to_string(rankCount) + " MPI ranks";
-      host->log_message(host->host_ctx, GRIDLOCK_LOG_DEBUG, msg.c_str());
-    }
+    (void)gp::logMessage(
+        host, GRIDLOCK_LOG_DEBUG,
+        "domain_mesh_probe: session started across " + std::to_string(rankCount) + " MPI ranks");
     return GRIDLOCK_OK;
-  } catch (...) {
-    return GRIDLOCK_ERR_UNSUPPORTED;
-  }
+  });
 }
 
 GridLockStatus GRIDLOCK_CALL onRankStopped(
     void* pluginCtx,
-    const GridLockHostApi* host,
+    const gridlock_host_api_t* host,
     const GridLockStopInfo* stopInfo) noexcept {
-  try {
+  return gp::catchToStatus([&]() -> GridLockStatus {
     auto* ctx = static_cast<MeshProbeContext*>(pluginCtx);
     if (ctx == nullptr || host == nullptr || stopInfo == nullptr) {
       return GRIDLOCK_ERR_INVALID_ARG;
@@ -314,72 +300,60 @@ GridLockStatus GRIDLOCK_CALL onRankStopped(
     if (ctx->auto_probe_expr.empty()) return GRIDLOCK_OK;
     (void)exportMeshSnapshot(ctx, host, stopInfo->rank, ctx->auto_probe_expr, "on_rank_stopped");
     return GRIDLOCK_OK;
-  } catch (...) {
-    return GRIDLOCK_ERR_UNSUPPORTED;
-  }
+  });
 }
 
-GridLockStatus GRIDLOCK_CALL onSessionEnd(void* pluginCtx, const GridLockHostApi* /*host*/) noexcept {
+GridLockStatus GRIDLOCK_CALL onSessionEnd(void* pluginCtx, const gridlock_host_api_t* /*host*/) noexcept {
   auto* ctx = static_cast<MeshProbeContext*>(pluginCtx);
   if (ctx == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
   ctx->step_counter = 0u;
   return GRIDLOCK_OK;
 }
 
-void GRIDLOCK_CALL onShutdown(void* pluginCtx, const GridLockHostApi* /*host*/) noexcept {
-  delete static_cast<MeshProbeContext*>(pluginCtx);
+void GRIDLOCK_CALL onShutdown(void* pluginCtx, const gridlock_host_api_t* host) noexcept {
+  gp::hostDelete(host, static_cast<MeshProbeContext*>(pluginCtx));
 }
 
-GridLockStatus initMeshProbePlugin(const GridLockHostApi* host,
-                                   GridLockPluginDescriptor* outDesc) noexcept {
-  try {
-    GridLockStatus status = gp::validateHostAbi(host);
-    if (status != GRIDLOCK_OK) return status;
-    status = gp::initPluginDescriptorHeader(outDesc);
-    if (status != GRIDLOCK_OK) return status;
+GridLockStatus initMeshProbePlugin(const gridlock_host_api_t* host,
+                                   gridlock_plugin_descriptor_t* outDesc) {
+  GridLockStatus status = gp::validateHostAbi(host);
+  if (status != GRIDLOCK_OK) return status;
+  status = gp::initPluginDescriptorHeader(outDesc);
+  if (status != GRIDLOCK_OK) return status;
 
-    auto ctx = std::make_unique<MeshProbeContext>();
-    ctx->output_dir = resolveDefaultOutputDir();
-    if (const char* envExpr = std::getenv("GRIDLOCK_MESH_PROBE_EXPR");
-        envExpr != nullptr && envExpr[0] != '\0') {
-      ctx->auto_probe_expr = envExpr;
-    }
-
-    if (host->register_variable_action != nullptr) {
-      status = host->register_variable_action(
-          host->host_ctx,
-          "mesh_probe.dump_refinement_step",
-          "Dump Mesh Refinement Step",
-          ".*Mesh.*",
-          &onDumpMeshVariableAction,
-          ctx.get());
-      if (status != GRIDLOCK_OK) return status;
-    }
-
-    outDesc->plugin_id_utf8 = "org.gridlock.examples.domain_mesh_probe";
-    outDesc->plugin_name_utf8 = "Domain Mesh Probe";
-    outDesc->plugin_version_utf8 = "1.0.0";
-    outDesc->description_utf8 =
-        "Exports stopped MPI rank FEM mesh refinement coordinates to VTK files and structured events.";
-    outDesc->plugin_ctx = ctx.release();
-    outDesc->on_session_start = &onSessionStart;
-    outDesc->on_rank_stopped = &onRankStopped;
-    outDesc->on_session_end = &onSessionEnd;
-    outDesc->shutdown = &onShutdown;
-    return GRIDLOCK_OK;
-  } catch (...) {
-    return GRIDLOCK_ERR_UNSUPPORTED;
+  auto* ctx = gp::hostNew<MeshProbeContext>(host);
+  if (ctx == nullptr) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
+  ctx->output_dir = resolveDefaultOutputDir();
+  if (const char* envExpr = std::getenv("GRIDLOCK_MESH_PROBE_EXPR");
+      envExpr != nullptr && envExpr[0] != '\0') {
+    ctx->auto_probe_expr = envExpr;
   }
+
+  status = gp::registerVariableAction(
+      host,
+      "mesh_probe.dump_refinement_step",
+      "Dump Mesh Refinement Step",
+      ".*Mesh.*",
+      &onDumpMeshVariableAction,
+      ctx);
+  if (status != GRIDLOCK_OK) {
+    gp::hostDelete(host, ctx);
+    return status;
+  }
+
+  outDesc->plugin_id_utf8 = "org.gridlock.examples.domain_mesh_probe";
+  outDesc->plugin_name_utf8 = "Domain Mesh Probe";
+  outDesc->plugin_version_utf8 = "2.1.0";
+  outDesc->description_utf8 =
+      "Exports stopped MPI rank FEM mesh refinement coordinates to VTK files and structured events.";
+  outDesc->plugin_ctx = ctx;
+  outDesc->on_session_start = &onSessionStart;
+  outDesc->on_rank_stopped = &onRankStopped;
+  outDesc->on_session_end = &onSessionEnd;
+  outDesc->shutdown = &onShutdown;
+  return GRIDLOCK_OK;
 }
 
 }  // namespace
 
-GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init_v1(
-    const GridLockHostApi* host,
-    GridLockPluginDescriptor* outDesc) {
-  try {
-    return initMeshProbePlugin(host, outDesc);
-  } catch (...) {
-    return GRIDLOCK_ERR_UNSUPPORTED;
-  }
-}
+GRIDLOCK_DEFINE_PLUGIN_INIT(initMeshProbePlugin)

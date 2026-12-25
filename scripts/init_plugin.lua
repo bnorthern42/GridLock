@@ -1,13 +1,17 @@
 #!/usr/bin/env lua
 -- scripts/init_plugin.lua
--- Interactive and flag-driven generator for out-of-tree GridLock native plugins.
+-- Interactive and flag-driven generator for out-of-tree GridLock plugins (ABI v2.1 & Lua gl.*).
 -- Compatible with Lua 5.1, 5.3, 5.4, and LuaJIT.
 
 local VALID_LICENSES = {
   ["MIT"] = true, ["Apache-2.0"] = true, ["BSD-3-Clause"] = true,
   ["GPL-3.0-or-later"] = true, ["Unlicense"] = true,
 }
-local VALID_LANGS = { ["c++23"] = true, ["cpp"] = "c++23", ["cxx"] = "c++23", ["c99"] = true, ["c"] = "c99" }
+local VALID_LANGS = {
+  ["c++23"] = true, ["cpp"] = "c++23", ["cxx"] = "c++23",
+  ["c99"] = true, ["c"] = "c99",
+  ["lua"] = true,
+}
 local VALID_BUILDS = { ["meson"] = true, ["cmake"] = true, ["make"] = true }
 local FLAG_MAP = {
   name = "name", slug = "slug", id = "id", version = "version",
@@ -64,7 +68,7 @@ local function print_help()
   io.stdout:write([=[
 Usage: lua scripts/init_plugin.lua [options]
 
-Scaffolds a ready-to-build out-of-tree GridLock native plugin repository.
+Scaffolds a ready-to-build out-of-tree GridLock plugin repository (ABI v2.1 or Tier-2 Lua).
 
 Options:
   -y, --yes                 Accept defaults without interactive prompts
@@ -75,8 +79,8 @@ Options:
       --description <text>  One-line capability summary
       --author <name>       Author or organization (default: git config user.name)
       --license <spdx>      MIT | Apache-2.0 | BSD-3-Clause | GPL-3.0-or-later | Unlicense
-      --lang <std>          c++23 (default) | c99
-      --build <sys>         meson (default) | cmake | make
+      --lang <std>          c++23 (default) | c99 | lua
+      --build <sys>         meson (default) | cmake | make (native langs only)
       --dir <path>          Output directory (default: ./<slug>)
   -h, --help                Show this help text and exit
 ]=])
@@ -159,7 +163,7 @@ local function normalize_build(v)
 end
 
 local function render_version_script()
-  return "{\n  global:\n    gridlock_plugin_init_v1;\n  local:\n    *;\n};\n"
+  return "{\n  global:\n    gridlock_plugin_init;\n  local:\n    *;\n};\n"
 end
 
 local function render_gitignore()
@@ -177,17 +181,14 @@ end
 local function render_cpp_source(cfg)
   return string.format([=[/**
  * @file plugin.cpp
- * @brief %s (%s) - GridLock C++23 plugin scaffold.
+ * @brief %s (%s) - GridLock C++23 plugin scaffold (ABI v2.1).
  *
  * Quick-Start Map:
  *   1. Add custom per-session fields to `PluginState` below.
- *   2. Implement inspection and UI logic in the `on*` callbacks (`noexcept` is
- *      required across the C ABI boundary so C++ exceptions never unwind into
- *      the GridLock host).
- *   3. Register menu actions, context-menu actions, and status badges in
- *      `gridlock_plugin_init_v1`.
- *   4. Update `plugin_version_utf8` and `description_utf8` in `out_desc`
- *      before publishing or tagging a release.
+ *   2. Implement inspection and UI logic in the `on*` callbacks (wrapped in
+ *      `gp::catchToStatus` so C++ exceptions never unwind across C ABI frames).
+ *   3. Register commands, variable actions, and status segments inside
+ *      `initPlugin` (exported as `gridlock_plugin_init`).
  */
 
 #include "gridlock/plugin_api.h"
@@ -195,130 +196,106 @@ local function render_cpp_source(cfg)
 
 #include <cstdio>
 #include <cstring>
-#include <new>
+#include <string>
+#include <vector>
 
 namespace gp = gridlock::plugin;
 
 namespace {
 
-// ---------------------------------------------------------------------------
-// 1. Plugin Instance State
-// ---------------------------------------------------------------------------
-// Allocate `PluginState` with `host->alloc_bytes` and release it in
-// `onShutdown` via `host->free_bytes` rather than using mutable file-scope
-// globals. Host-managed allocation keeps multiple reloads clean during
-// in-place Hot-Reload Now.
 struct PluginState {
-  const GridLockHostApi* host = nullptr;
+  const gridlock_host_api_t* host = nullptr;
+  gridlock_buf_id_t summary_buf_id = GRIDLOCK_INVALID_BUF_ID;
   int32_t session_ranks = 0;
   int32_t stop_events = 0;
   int32_t is_dark_theme = 1;
   char accent_hex[16] = "#38bdf8";
-
-  // TODO: Add your own per-session fields here (counters, cached addresses,
-  // thresholds, or pointers to host-allocated analysis buffers).
 };
 
-// ---------------------------------------------------------------------------
-// 2. Menu & Context-Menu Action Callbacks
-// ---------------------------------------------------------------------------
-// Triggered from Tools -> Plugins -> <Menu Path>.
-GridLockStatus GRIDLOCK_CALL onMenuSummary(
-    void* plugin_ctx, const GridLockHostApi* host, const GridLockCommandSpec* spec) noexcept {
-  auto* st = static_cast<PluginState*>(plugin_ctx);
-  if (st == nullptr || host == nullptr || spec == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-
-  // TODO: Replace this starter summary with your own report content.
-  // `host->publish_report_view(...)` supports three declarative formats:
-  //   - GRIDLOCK_REPORT_MARKDOWN        : Rich Markdown text document
-  //   - GRIDLOCK_REPORT_KEY_VALUE_TABLE : Two-column table (JSON object or `key=value` lines)
-  //   - GRIDLOCK_REPORT_JSON_TREE       : Expandable hierarchical JSON tree
-  char md[512];
-  std::snprintf(md, sizeof(md),
-                "### %s\n\n"
-                "* **Plugin ID**: `%s`\n"
-                "* **Active Rank**: `%%d` / `%%d`\n"
-                "* **Recorded Stops**: `%%d`\n"
-                "* **Theme**: `%%s` (`%%s`)\n",
-                static_cast<int>(spec->active_rank), static_cast<int>(spec->rank_count),
-                static_cast<int>(st->stop_events),
-                st->is_dark_theme != 0 ? "dark" : "light", st->accent_hex);
-
-  (void)host->publish_report_view(
-      host->host_ctx, "%s.report", "%s", GRIDLOCK_REPORT_MARKDOWN, md);
-  return host->show_toast(
-      host->host_ctx, GRIDLOCK_DIALOG_INFO, "%s", "Updated report panel.", 2500);
-}
-
-// Triggered when the user right-clicks an item on a registered surface.
-GridLockStatus GRIDLOCK_CALL onInspectContext(
-    void* plugin_ctx, const GridLockHostApi* host, const GridLockSurfaceContext* ctx) noexcept {
-  if (plugin_ctx == nullptr || host == nullptr || ctx == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-
-  // TODO: Inspect `ctx->surface` (Variables, Code Editor, Call Stack,
-  // Breakpoints, or Rank List), `ctx->rank`, and `ctx->symbol_utf8`.
-  // Use `gp::resolveContiguousRange(...)` for zero-inferior-call container
-  // inspection, then read target bytes via `host->read_memory(...)` (or
-  // `gp::readBytes(...)` / `gp::readPod<T>(...)` from `plugin_cpp_helpers.hpp`).
-  if (ctx->symbol_utf8 != nullptr && ctx->rank >= 0) {
-    if (const auto rng = gp::resolveContiguousRange(host, ctx->rank, ctx->symbol_utf8); rng.has_value()) {
-      char msg[384];
-      std::snprintf(msg, sizeof(msg), "%%s [%%llu elements @ 0x%%llx]",
-                    rng->container_type_utf8,
-                    static_cast<unsigned long long>(rng->element_count),
-                    static_cast<unsigned long long>(rng->data_address));
-      return host->show_toast(host->host_ctx, GRIDLOCK_DIALOG_INFO, "%s", msg, 3000);
-    }
+GridLockStatus updateStatusSegment(PluginState* st, const char* text) noexcept {
+  if (st == nullptr || st->host == nullptr || st->host->ui == nullptr ||
+      st->host->ui->set_status_segment == nullptr) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
   }
-  return host->log_message(host->host_ctx, GRIDLOCK_LOG_INFO, "Context action triggered.");
+  gridlock_status_segment_desc_t seg{};
+  seg.struct_size = static_cast<uint32_t>(sizeof(seg));
+  seg.priority = 50;
+  seg.segment_id_utf8 = "%s.status";
+  seg.text_utf8 = text;
+  seg.tooltip_utf8 = "%s status segment";
+  seg.color_token_utf8 = "accent";
+  seg.plugin_ctx = st;
+  return st->host->ui->set_status_segment(st->host->host_ctx, &seg);
 }
 
-// Triggered when the user clicks this plugin's status-bar badge.
-GridLockStatus GRIDLOCK_CALL onStatusClicked(
-    void* plugin_ctx, const GridLockHostApi* host, const char* /*item_id_utf8*/) noexcept {
-  auto* st = static_cast<PluginState*>(plugin_ctx);
-  if (st == nullptr || host == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
-  char note[128];
-  std::snprintf(note, sizeof(note), "Ranks: %%d, stops observed: %%d",
-                static_cast<int>(st->session_ranks), static_cast<int>(st->stop_events));
-  return host->show_toast(host->host_ctx, GRIDLOCK_DIALOG_INFO, "%s", note, 2500);
+GridLockStatus GRIDLOCK_CALL onOpenSummaryCommand(
+    void* plugin_ctx, const char* /*command_id_utf8*/, const char* /*args_utf8*/) noexcept {
+  return gp::catchToStatus([&]() -> GridLockStatus {
+    auto* st = static_cast<PluginState*>(plugin_ctx);
+    if (st == nullptr || st->host == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
+
+    if (st->summary_buf_id == GRIDLOCK_INVALID_BUF_ID) {
+      const auto bufRes = gp::openVirtualBuffer(
+          st->host, "gridlock://%s-summary", "%s Summary",
+          GRIDLOCK_BUF_FLAG_READONLY | GRIDLOCK_BUF_FLAG_SCRATCH | GRIDLOCK_BUF_FLAG_FOCUS_TAB);
+      if (!bufRes.has_value()) return bufRes.error();
+      st->summary_buf_id = *bufRes;
+    }
+
+    const auto activeR = gp::activeRank(st->host).value_or(-1);
+    const auto totalR = gp::rankCount(st->host).value_or(st->session_ranks);
+    const std::vector<std::string> lines = {
+        "%s (%s)",
+        "------------------------------------------------------------",
+        "Active Rank: " + std::to_string(activeR) + " / " + std::to_string(totalR),
+        "Recorded Stops: " + std::to_string(st->stop_events),
+        std::string("Theme: ") + (st->is_dark_theme != 0 ? "dark" : "light") +
+            " (" + st->accent_hex + ")",
+    };
+    (void)gp::setBufferLines(st->host, st->summary_buf_id, 0, -1, lines);
+    return gp::showToast(st->host, GRIDLOCK_DIALOG_INFO, "%s", "Updated summary buffer.", 2500);
+  });
 }
 
-// ---------------------------------------------------------------------------
-// 3. MPI Debug Session Lifecycle & Theme Hooks
-// ---------------------------------------------------------------------------
-// Called once when a parallel debug session begins with `rank_count` MPI ranks.
+GridLockStatus GRIDLOCK_CALL onInspectVariable(
+    void* plugin_ctx, const gridlock_host_api_t* host, const GridLockVariableContext* var_ctx) noexcept {
+  return gp::catchToStatus([&]() -> GridLockStatus {
+    if (plugin_ctx == nullptr || host == nullptr || var_ctx == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
+    if (var_ctx->expression_utf8 != nullptr && var_ctx->rank >= 0) {
+      if (const auto rng = gp::resolveContiguousRange(host, var_ctx->rank, var_ctx->expression_utf8);
+          rng.has_value()) {
+        const std::string msg = std::string(rng->container_type_utf8) + " [" +
+                                std::to_string(rng->element_count) + " elements]";
+        return gp::showToast(host, GRIDLOCK_DIALOG_INFO, "%s", msg, 3000);
+      }
+    }
+    return gp::logMessage(host, GRIDLOCK_LOG_INFO, "Variable action triggered.");
+  });
+}
+
 GridLockStatus GRIDLOCK_CALL onSessionStart(
-    void* plugin_ctx, const GridLockHostApi* host, int32_t rank_count) noexcept {
+    void* plugin_ctx, const gridlock_host_api_t* host, int32_t rank_count) noexcept {
   auto* st = static_cast<PluginState*>(plugin_ctx);
   if (st == nullptr || host == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
   st->session_ranks = rank_count;
   st->stop_events = 0;
-  // TODO: Reset per-session analysis state or allocate per-rank buffers here.
   return GRIDLOCK_OK;
 }
 
-// Called whenever an MPI rank halts (breakpoint, signal, watchpoint, or step).
 GridLockStatus GRIDLOCK_CALL onRankStopped(
-    void* plugin_ctx, const GridLockHostApi* host, const GridLockStopInfo* info) noexcept {
+    void* plugin_ctx, const gridlock_host_api_t* host, const GridLockStopInfo* info) noexcept {
   auto* st = static_cast<PluginState*>(plugin_ctx);
   if (st == nullptr || host == nullptr || info == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
   st->stop_events += 1;
-
-  // TODO: Inspect `info->rank`, `info->reason_utf8`, `info->file_utf8`, and
-  // `info->line` to run automated checks or update inline editor annotations.
   char badge[64];
   std::snprintf(badge, sizeof(badge), "%s: %%d", static_cast<int>(st->stop_events));
-  return host->set_status_item(
-      host->host_ctx, "%s.status", badge, "%s status badge", "accent", &onStatusClicked, st);
+  return updateStatusSegment(st, badge);
 }
 
-// Called when the active MPI debug session terminates or detaches.
-GridLockStatus GRIDLOCK_CALL onSessionEnd(void* plugin_ctx, const GridLockHostApi* host) noexcept {
+GridLockStatus GRIDLOCK_CALL onSessionEnd(void* plugin_ctx, const gridlock_host_api_t* host) noexcept {
   auto* st = static_cast<PluginState*>(plugin_ctx);
   if (st == nullptr || host == nullptr) return GRIDLOCK_ERR_INVALID_ARG;
   st->session_ranks = 0;
-  // TODO: Clear session-scoped annotations or close temporary report views here.
   return GRIDLOCK_OK;
 }
 
@@ -330,58 +307,45 @@ void GRIDLOCK_CALL onThemeChanged(void* plugin_ctx, const GridLockThemeInfo* the
   st->accent_hex[sizeof(st->accent_hex) - 1] = '\0';
 }
 
-void GRIDLOCK_CALL onShutdown(void* plugin_ctx, const GridLockHostApi* host) noexcept {
-  if (plugin_ctx != nullptr && host != nullptr && host->free_bytes != nullptr) {
-    static_cast<PluginState*>(plugin_ctx)->~PluginState();
-    host->free_bytes(host->host_ctx, plugin_ctx);
-  }
+void GRIDLOCK_CALL onShutdown(void* plugin_ctx, const gridlock_host_api_t* host) noexcept {
+  gp::hostDelete(host, static_cast<PluginState*>(plugin_ctx));
 }
 
-}  // namespace
-
-// ---------------------------------------------------------------------------
-// 4. Single Exported ABI Entry Point (visible in plugin.map)
-// ---------------------------------------------------------------------------
-extern "C" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init_v1(
-    const GridLockHostApi* host, GridLockPluginDescriptor* out_desc) {
+GridLockStatus initPlugin(const gridlock_host_api_t* host, gridlock_plugin_descriptor_t* out_desc) {
   if (const GridLockStatus abi = gp::validateHostAbi(host); abi != GRIDLOCK_OK) return abi;
   if (const GridLockStatus hdr = gp::initPluginDescriptorHeader(out_desc); hdr != GRIDLOCK_OK) return hdr;
 
-  void* raw_mem = host->alloc_bytes(host->host_ctx, sizeof(PluginState));
-  if (raw_mem == nullptr) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
-  auto* st = new (raw_mem) PluginState{};
+  auto* st = gp::hostNew<PluginState>(host);
+  if (st == nullptr) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
   st->host = host;
 
   if (const auto theme = gp::getThemeInfo(host); theme.has_value()) {
     onThemeChanged(st, &(*theme));
   }
 
-  // TODO: Customize menu actions, context surfaces, and status-bar badges:
-  // - `register_menu_action`: `"MenuName/Action Label"` creates nested items
-  //   under Tools -> Plugins (up to 4 path segments).
-  // - `register_context_action`: target `GRIDLOCK_SURFACE_VARIABLES`,
-  //   `GRIDLOCK_SURFACE_CODE_EDITOR`, `GRIDLOCK_SURFACE_CALL_STACK`,
-  //   `GRIDLOCK_SURFACE_BREAKPOINTS`, or `GRIDLOCK_SURFACE_RANK_LIST`, and
-  //   narrow the regex filter from `".*"` to a type/symbol pattern (e.g.
-  //   `".*(std::vector|MeshField).*"`).
-  GridLockStatus rc = host->register_menu_action(
-      host->host_ctx, "%s.summary", "%s/Open Summary Report", nullptr, &onMenuSummary, st);
-  if (rc == GRIDLOCK_OK) {
-    rc = host->register_context_action(
-        host->host_ctx, GRIDLOCK_SURFACE_VARIABLES, "%s.inspect_var",
-        "Inspect with %s", ".*", &onInspectContext, st);
+  GridLockStatus rc = GRIDLOCK_OK;
+  if (host->keymap != nullptr && host->keymap->register_command != nullptr) {
+    gridlock_command_desc_t cmd{};
+    cmd.struct_size = static_cast<uint32_t>(sizeof(cmd));
+    cmd.command_id_utf8 = "%s.summary";
+    cmd.title_utf8 = "%s: Open Summary Buffer";
+    cmd.description_utf8 = "Opens a read-only scratch buffer with plugin telemetry.";
+    cmd.callback = &onOpenSummaryCommand;
+    cmd.plugin_ctx = st;
+    rc = host->keymap->register_command(host->host_ctx, &cmd);
   }
   if (rc == GRIDLOCK_OK) {
-    rc = host->set_status_item(
-        host->host_ctx, "%s.status", "%s: Ready", "%s status badge", "accent", &onStatusClicked, st);
+    rc = gp::registerVariableAction(
+        host, "%s.inspect_var", "Inspect with %s", ".*", &onInspectVariable, st);
+  }
+  if (rc == GRIDLOCK_OK) {
+    (void)updateStatusSegment(st, "%s: Ready");
   }
   if (rc != GRIDLOCK_OK) {
-    st->~PluginState();
-    host->free_bytes(host->host_ctx, raw_mem);
+    gp::hostDelete(host, st);
     return rc;
   }
 
-  // TODO: Update `plugin_version_utf8` and `description_utf8` before publishing.
   out_desc->plugin_id_utf8 = "%s";
   out_desc->plugin_name_utf8 = "%s";
   out_desc->plugin_version_utf8 = "%s";
@@ -394,31 +358,28 @@ extern "C" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_i
   out_desc->on_theme_changed = &onThemeChanged;
   return GRIDLOCK_OK;
 }
+
+}  // namespace
+
+GRIDLOCK_DEFINE_PLUGIN_INIT(initPlugin)
 ]=],
     cfg.c_name, cfg.c_id,
+    cfg.c_stem, cfg.c_name,
+    cfg.c_stem, cfg.c_name,
     cfg.c_name, cfg.c_id,
-    cfg.c_stem, cfg.c_name, cfg.c_name,
     cfg.c_name,
     cfg.c_name,
-    cfg.c_name, cfg.c_stem, cfg.c_name,
+    cfg.c_name,
     cfg.c_stem, cfg.c_name,
     cfg.c_stem, cfg.c_name,
-    cfg.c_stem, cfg.c_name, cfg.c_name,
+    cfg.c_name,
     cfg.c_id, cfg.c_name, cfg.c_version, cfg.c_desc)
 end
 
 local function render_c99_source(cfg)
   return string.format([=[/**
  * @file plugin.c
- * @brief %s (%s) - GridLock pure C99 plugin scaffold.
- *
- * Quick-Start Map:
- *   1. Add custom per-session fields to `PluginState` below.
- *   2. Implement inspection and UI logic in the `on_*` callbacks.
- *   3. Register menu actions, context-menu actions, and status badges in
- *      `gridlock_plugin_init_v1`.
- *   4. Update `plugin_version_utf8` and `description_utf8` in `out_desc`
- *      before publishing or tagging a release.
+ * @brief %s (%s) - GridLock pure C99 plugin scaffold (ABI v2.1).
  */
 
 #include "gridlock/plugin_api.h"
@@ -428,123 +389,121 @@ local function render_c99_source(cfg)
 #include <stdio.h>
 #include <string.h>
 
-/* -------------------------------------------------------------------------
- * 1. Plugin Instance State
- * -------------------------------------------------------------------------
- * Allocate `PluginState` with `host->alloc_bytes` and release it in
- * `on_shutdown` via `host->free_bytes` instead of mutable file-scope globals
- * so in-place Hot-Reload Now unloads and reloads cleanly.
- */
 typedef struct PluginState {
-  const GridLockHostApi* host;
+  const gridlock_host_api_t* host;
+  gridlock_buf_id_t summary_buf_id;
   int32_t session_ranks;
   int32_t stop_events;
   int32_t is_dark_theme;
   char accent_hex[16];
-
-  /* TODO: Add your own per-session fields here (counters, cached addresses,
-   * thresholds, or pointers to host-allocated analysis buffers). */
 } PluginState;
 
-/* -------------------------------------------------------------------------
- * 2. Menu & Context-Menu Action Callbacks
- * ------------------------------------------------------------------------- */
-static GridLockStatus GRIDLOCK_CALL on_status_clicked(
-    void* plugin_ctx, const GridLockHostApi* host, const char* item_id_utf8) {
-  PluginState* st = (PluginState*)plugin_ctx;
-  char note[128];
-  (void)item_id_utf8;
-  if (st == NULL || host == NULL) return GRIDLOCK_ERR_INVALID_ARG;
-  (void)snprintf(note, sizeof(note), "Ranks: %%d, stops observed: %%d",
-                 (int)st->session_ranks, (int)st->stop_events);
-  return host->show_toast(host->host_ctx, GRIDLOCK_DIALOG_INFO, "%s", note, 2500);
+static GridLockStatus update_status_segment(PluginState* st, const char* text) {
+  gridlock_status_segment_desc_t seg;
+  if (st == NULL || st->host == NULL || st->host->ui == NULL ||
+      st->host->ui->set_status_segment == NULL) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+  memset(&seg, 0, sizeof(seg));
+  seg.struct_size = (uint32_t)sizeof(seg);
+  seg.priority = 50;
+  seg.segment_id_utf8 = "%s.status";
+  seg.text_utf8 = text;
+  seg.tooltip_utf8 = "%s status segment";
+  seg.color_token_utf8 = "accent";
+  seg.plugin_ctx = st;
+  return st->host->ui->set_status_segment(st->host->host_ctx, &seg);
 }
 
-/* Triggered from Tools -> Plugins -> <Menu Path>. */
-static GridLockStatus GRIDLOCK_CALL on_menu_summary(
-    void* plugin_ctx, const GridLockHostApi* host, const GridLockCommandSpec* spec) {
+static GridLockStatus GRIDLOCK_CALL on_open_summary(
+    void* plugin_ctx, const char* command_id_utf8, const char* args_utf8) {
   PluginState* st = (PluginState*)plugin_ctx;
-  char md[512];
-  if (st == NULL || host == NULL || spec == NULL) return GRIDLOCK_ERR_INVALID_ARG;
+  int32_t active_rank = -1;
+  int32_t total_ranks = 0;
+  char l0[160];
+  char l1[160];
+  char l2[160];
+  const char* lines[3];
+  (void)command_id_utf8;
+  (void)args_utf8;
 
-  /* TODO: Replace this starter summary with your own report content.
-   * `host->publish_report_view(...)` supports:
-   *   - GRIDLOCK_REPORT_MARKDOWN        : Rich Markdown text document
-   *   - GRIDLOCK_REPORT_KEY_VALUE_TABLE : Two-column table (JSON or `key=value` lines)
-   *   - GRIDLOCK_REPORT_JSON_TREE       : Expandable hierarchical JSON tree */
-  (void)snprintf(md, sizeof(md),
-                 "### %s\n\n"
-                 "* **Plugin ID**: `%s`\n"
-                 "* **Active Rank**: `%%d` / `%%d`\n"
-                 "* **Recorded Stops**: `%%d`\n"
-                 "* **Theme**: `%%s` (`%%s`)\n",
-                 (int)spec->active_rank, (int)spec->rank_count,
-                 (int)st->stop_events,
+  if (st == NULL || st->host == NULL || st->host->buf == NULL) return GRIDLOCK_ERR_INVALID_ARG;
+  if (st->summary_buf_id == GRIDLOCK_INVALID_BUF_ID) {
+    if (st->host->buf->open_virtual(
+            st->host->host_ctx, "gridlock://%s-summary", "%s Summary",
+            GRIDLOCK_BUF_FLAG_READONLY | GRIDLOCK_BUF_FLAG_SCRATCH | GRIDLOCK_BUF_FLAG_FOCUS_TAB,
+            &st->summary_buf_id) != GRIDLOCK_OK) {
+      return GRIDLOCK_ERR_EVAL_FAILED;
+    }
+  }
+  if (st->host->dbg != NULL && st->host->dbg->active_rank != NULL) {
+    (void)st->host->dbg->active_rank(st->host->host_ctx, &active_rank);
+  }
+  if (st->host->dbg != NULL && st->host->dbg->rank_count != NULL) {
+    (void)st->host->dbg->rank_count(st->host->host_ctx, &total_ranks);
+  }
+  (void)snprintf(l0, sizeof(l0), "%s (%s)", "%s", "%s");
+  (void)snprintf(l1, sizeof(l1), "Active Rank: %%d / %%d | Stops: %%d",
+                 (int)active_rank, (int)total_ranks, (int)st->stop_events);
+  (void)snprintf(l2, sizeof(l2), "Theme: %%s (%%s)",
                  st->is_dark_theme != 0 ? "dark" : "light", st->accent_hex);
-
-  (void)host->publish_report_view(
-      host->host_ctx, "%s.report", "%s", GRIDLOCK_REPORT_MARKDOWN, md);
-  return host->show_toast(
-      host->host_ctx, GRIDLOCK_DIALOG_INFO, "%s", "Updated report panel.", 2500);
+  lines[0] = l0;
+  lines[1] = l1;
+  lines[2] = l2;
+  (void)st->host->buf->set_lines(st->host->host_ctx, st->summary_buf_id, 0, -1, lines, 3u);
+  if (st->host->ui != NULL && st->host->ui->show_toast != NULL) {
+    return st->host->ui->show_toast(
+        st->host->host_ctx, GRIDLOCK_DIALOG_INFO, "%s", "Updated summary buffer.", 2500);
+  }
+  return GRIDLOCK_OK;
 }
 
-/* Triggered when the user right-clicks an item on a registered surface. */
-static GridLockStatus GRIDLOCK_CALL on_inspect_context(
-    void* plugin_ctx, const GridLockHostApi* host, const GridLockSurfaceContext* ctx) {
-  if (plugin_ctx == NULL || host == NULL || ctx == NULL) return GRIDLOCK_ERR_INVALID_ARG;
-
-  /* TODO: Inspect `ctx->surface`, `ctx->rank`, and `ctx->symbol_utf8`.
-   * Use `host->resolve_contiguous_range(...)` to locate contiguous buffers
-   * without calling inferior functions, then read target bytes with
-   * `host->read_memory(...)`. */
-  if (ctx->symbol_utf8 != NULL && ctx->rank >= 0) {
+static GridLockStatus GRIDLOCK_CALL on_inspect_var(
+    void* plugin_ctx, const gridlock_host_api_t* host, const GridLockVariableContext* var_ctx) {
+  if (plugin_ctx == NULL || host == NULL || var_ctx == NULL) return GRIDLOCK_ERR_INVALID_ARG;
+  if (var_ctx->expression_utf8 != NULL && var_ctx->rank >= 0 &&
+      host->dbg != NULL && host->dbg->resolve_contiguous_range != NULL) {
     GridLockContiguousRange rng;
     memset(&rng, 0, sizeof(rng));
     rng.struct_size = (uint32_t)sizeof(rng);
-    rng.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
-    rng.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
-    if (host->resolve_contiguous_range(host->host_ctx, ctx->rank, ctx->symbol_utf8, &rng) == GRIDLOCK_OK) {
+    if (host->dbg->resolve_contiguous_range(
+            host->host_ctx, var_ctx->rank, var_ctx->expression_utf8, &rng) == GRIDLOCK_OK &&
+        host->ui != NULL && host->ui->show_toast != NULL) {
       char msg[384];
       (void)snprintf(msg, sizeof(msg), "%%s [%%llu elements]",
                      rng.container_type_utf8, (unsigned long long)rng.element_count);
-      return host->show_toast(host->host_ctx, GRIDLOCK_DIALOG_INFO, "%s", msg, 3000);
+      return host->ui->show_toast(host->host_ctx, GRIDLOCK_DIALOG_INFO, "%s", msg, 3000);
     }
   }
-  return host->log_message(host->host_ctx, GRIDLOCK_LOG_INFO, "Context action triggered.");
+  if (host->core != NULL && host->core->log_message != NULL) {
+    return host->core->log_message(host->host_ctx, GRIDLOCK_LOG_INFO, "Variable action triggered.");
+  }
+  return GRIDLOCK_OK;
 }
 
-/* -------------------------------------------------------------------------
- * 3. MPI Debug Session Lifecycle & Theme Hooks
- * ------------------------------------------------------------------------- */
 static GridLockStatus GRIDLOCK_CALL on_session_start(
-    void* plugin_ctx, const GridLockHostApi* host, int32_t rank_count) {
+    void* plugin_ctx, const gridlock_host_api_t* host, int32_t rank_count) {
   PluginState* st = (PluginState*)plugin_ctx;
   if (st == NULL || host == NULL) return GRIDLOCK_ERR_INVALID_ARG;
   st->session_ranks = rank_count;
   st->stop_events = 0;
-  /* TODO: Reset per-session analysis state here. */
   return GRIDLOCK_OK;
 }
 
 static GridLockStatus GRIDLOCK_CALL on_rank_stopped(
-    void* plugin_ctx, const GridLockHostApi* host, const GridLockStopInfo* info) {
+    void* plugin_ctx, const gridlock_host_api_t* host, const GridLockStopInfo* info) {
   PluginState* st = (PluginState*)plugin_ctx;
   char badge[64];
   if (st == NULL || host == NULL || info == NULL) return GRIDLOCK_ERR_INVALID_ARG;
   st->stop_events += 1;
-
-  /* TODO: Inspect `info->rank`, `info->reason_utf8`, `info->file_utf8`, and
-   * `info->line` to run automated checks or update inline editor annotations. */
   (void)snprintf(badge, sizeof(badge), "%s: %%d", (int)st->stop_events);
-  return host->set_status_item(
-      host->host_ctx, "%s.status", badge, "%s status badge", "accent", &on_status_clicked, st);
+  return update_status_segment(st, badge);
 }
 
-static GridLockStatus GRIDLOCK_CALL on_session_end(void* plugin_ctx, const GridLockHostApi* host) {
+static GridLockStatus GRIDLOCK_CALL on_session_end(void* plugin_ctx, const gridlock_host_api_t* host) {
   PluginState* st = (PluginState*)plugin_ctx;
   if (st == NULL || host == NULL) return GRIDLOCK_ERR_INVALID_ARG;
   st->session_ranks = 0;
-  /* TODO: Clear session-scoped annotations or close temporary report views here. */
   return GRIDLOCK_OK;
 }
 
@@ -556,73 +515,66 @@ static void GRIDLOCK_CALL on_theme_changed(void* plugin_ctx, const GridLockTheme
   st->accent_hex[sizeof(st->accent_hex) - 1] = '\0';
 }
 
-static void GRIDLOCK_CALL on_shutdown(void* plugin_ctx, const GridLockHostApi* host) {
-  if (plugin_ctx != NULL && host != NULL && host->free_bytes != NULL) {
-    host->free_bytes(host->host_ctx, plugin_ctx);
+static void GRIDLOCK_CALL on_shutdown(void* plugin_ctx, const gridlock_host_api_t* host) {
+  if (plugin_ctx != NULL && host != NULL && host->core != NULL && host->core->free_bytes != NULL) {
+    host->core->free_bytes(host->host_ctx, plugin_ctx);
   }
 }
 
-/* -------------------------------------------------------------------------
- * 4. Single Exported ABI Entry Point (visible in plugin.map)
- * ------------------------------------------------------------------------- */
-GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init_v1(
-    const GridLockHostApi* host, GridLockPluginDescriptor* out_desc) {
+GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(
+    const gridlock_host_api_t* host, gridlock_plugin_descriptor_t* out_desc) {
   PluginState* st = NULL;
   GridLockThemeInfo theme;
+  gridlock_command_desc_t cmd;
   GridLockStatus rc = GRIDLOCK_OK;
 
   if (host == NULL || out_desc == NULL) return GRIDLOCK_ERR_INVALID_ARG;
-  if (host->abi_major != GRIDLOCK_PLUGIN_ABI_MAJOR ||
-      host->struct_size < offsetof(GridLockHostApi, reserved)) {
-    return GRIDLOCK_ERR_ABI_MISMATCH;
-  }
-  if (out_desc->struct_size != 0u && out_desc->struct_size < sizeof(GridLockPluginDescriptor)) {
+  if (GRIDLOCK_API_VERSION_MAJOR(host->api_version) != GRIDLOCK_PLUGIN_ABI_MAJOR ||
+      host->struct_size < (uint32_t)sizeof(gridlock_host_api_t) ||
+      host->core == NULL || host->dbg == NULL) {
     return GRIDLOCK_ERR_ABI_MISMATCH;
   }
 
-  st = (PluginState*)host->alloc_bytes(host->host_ctx, sizeof(PluginState));
+  st = (PluginState*)host->core->alloc_bytes(host->host_ctx, sizeof(PluginState));
   if (st == NULL) return GRIDLOCK_ERR_BUFFER_TOO_SMALL;
   memset(st, 0, sizeof(*st));
   st->host = host;
   st->is_dark_theme = 1;
   (void)snprintf(st->accent_hex, sizeof(st->accent_hex), "%%s", "#38bdf8");
 
-  memset(&theme, 0, sizeof(theme));
-  theme.struct_size = (uint32_t)sizeof(theme);
-  theme.abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
-  theme.abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
-  if (host->get_theme_info(host->host_ctx, &theme) == GRIDLOCK_OK) {
-    on_theme_changed(st, &theme);
+  if (host->ui != NULL && host->ui->get_theme_info != NULL) {
+    memset(&theme, 0, sizeof(theme));
+    theme.struct_size = (uint32_t)sizeof(theme);
+    if (host->ui->get_theme_info(host->host_ctx, &theme) == GRIDLOCK_OK) {
+      on_theme_changed(st, &theme);
+    }
   }
 
-  /* TODO: Customize menu actions, context surfaces, and status-bar badges:
-   * - `register_menu_action`: `"MenuName/Action Label"` creates nested items
-   *   under Tools -> Plugins (up to 4 path segments).
-   * - `register_context_action`: target `GRIDLOCK_SURFACE_VARIABLES`,
-   *   `GRIDLOCK_SURFACE_CODE_EDITOR`, `GRIDLOCK_SURFACE_CALL_STACK`,
-   *   `GRIDLOCK_SURFACE_BREAKPOINTS`, or `GRIDLOCK_SURFACE_RANK_LIST`, and
-   *   narrow the regex filter from `".*"` to a type/symbol pattern. */
-  rc = host->register_menu_action(
-      host->host_ctx, "%s.summary", "%s/Open Summary Report", NULL, &on_menu_summary, st);
-  if (rc == GRIDLOCK_OK) {
-    rc = host->register_context_action(
-        host->host_ctx, GRIDLOCK_SURFACE_VARIABLES, "%s.inspect_var",
-        "Inspect with %s", ".*", &on_inspect_context, st);
+  if (host->keymap != NULL && host->keymap->register_command != NULL) {
+    memset(&cmd, 0, sizeof(cmd));
+    cmd.struct_size = (uint32_t)sizeof(cmd);
+    cmd.command_id_utf8 = "%s.summary";
+    cmd.title_utf8 = "%s: Open Summary Buffer";
+    cmd.description_utf8 = "Opens a read-only scratch buffer with plugin telemetry.";
+    cmd.callback = &on_open_summary;
+    cmd.plugin_ctx = st;
+    rc = host->keymap->register_command(host->host_ctx, &cmd);
+  }
+  if (rc == GRIDLOCK_OK && host->dbg->register_variable_action != NULL) {
+    rc = host->dbg->register_variable_action(
+        host->host_ctx, "%s.inspect_var", "Inspect with %s", ".*", &on_inspect_var, st);
   }
   if (rc == GRIDLOCK_OK) {
-    rc = host->set_status_item(
-        host->host_ctx, "%s.status", "%s: Ready", "%s status badge", "accent", &on_status_clicked, st);
+    (void)update_status_segment(st, "%s: Ready");
   }
   if (rc != GRIDLOCK_OK) {
-    host->free_bytes(host->host_ctx, st);
+    host->core->free_bytes(host->host_ctx, st);
     return rc;
   }
 
-  /* TODO: Update `plugin_version_utf8` and `description_utf8` before publishing. */
   memset(out_desc, 0, sizeof(*out_desc));
-  out_desc->struct_size = (uint32_t)sizeof(GridLockPluginDescriptor);
-  out_desc->abi_major = GRIDLOCK_PLUGIN_ABI_MAJOR;
-  out_desc->abi_minor = GRIDLOCK_PLUGIN_ABI_MINOR;
+  out_desc->api_version = GRIDLOCK_PLUGIN_API_VERSION;
+  out_desc->struct_size = (uint32_t)sizeof(gridlock_plugin_descriptor_t);
   out_desc->plugin_id_utf8 = "%s";
   out_desc->plugin_name_utf8 = "%s";
   out_desc->plugin_version_utf8 = "%s";
@@ -637,15 +589,120 @@ GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init_v1(
 }
 ]=],
     cfg.c_name, cfg.c_id,
-    cfg.c_name,
-    cfg.c_name, cfg.c_id,
-    cfg.c_stem, cfg.c_name, cfg.c_name,
-    cfg.c_name,
-    cfg.c_name, cfg.c_stem, cfg.c_name,
     cfg.c_stem, cfg.c_name,
     cfg.c_stem, cfg.c_name,
-    cfg.c_stem, cfg.c_name, cfg.c_name,
+    "%s", "%s", cfg.c_name, cfg.c_id,
+    cfg.c_name,
+    cfg.c_name,
+    cfg.c_name,
+    cfg.c_stem, cfg.c_name,
+    cfg.c_stem, cfg.c_name,
+    cfg.c_name,
     cfg.c_id, cfg.c_name, cfg.c_version, cfg.c_desc)
+end
+
+local function render_lua_source(cfg)
+  return string.format([=[-- %s (%s) - GridLock Tier-2 Lua Plugin (ABI v2.1 gl.* host API)
+-- Copy to `<config-dir>/init.lua` or `<config-dir>/plugins/%s/init.lua`.
+
+local state = {
+  stops = 0,
+  ranks = {},
+  buf_id = nil,
+  ns_id = nil,
+  panel_id = nil,
+}
+
+local function refresh_views()
+  local lines = {
+    "%s (Lua ABI " .. tostring(gl.api.abi_version) .. ")",
+    "------------------------------------------------------------",
+    "Recorded Stops: " .. tostring(state.stops),
+  }
+  local rows = {}
+  for rank, info in pairs(state.ranks) do
+    local loc = (info.file ~= "" and info.line > 0) and (info.file .. ":" .. tostring(info.line)) or "-"
+    lines[#lines + 1] = string.format("Rank %%d | %%s | %%s", rank, loc, info.reason)
+    rows[#rows + 1] = {
+      id = "rank_" .. tostring(rank),
+      cells = { tostring(rank), loc, info.reason },
+      color = "accent",
+    }
+  end
+  if state.buf_id ~= nil then
+    gl.buf.set_lines(state.buf_id, 0, -1, lines)
+    if state.ns_id ~= nil then
+      gl.buf.clear_namespace(state.buf_id, state.ns_id)
+      gl.buf.set_extmark(state.buf_id, state.ns_id, {
+        line = 1,
+        col = 0,
+        sign_text = "GL",
+        sign_hl = "accent",
+        virt_text = "[" .. tostring(state.stops) .. " stops]",
+        virt_text_hl = "info",
+      })
+    end
+  end
+  if state.panel_id ~= nil then
+    gl.ui.update_panel_rows(state.panel_id, rows)
+  end
+  gl.ui.set_status_segment("%s.status", "%s: " .. tostring(state.stops), {
+    color = "accent",
+    tooltip = "%s status segment",
+    on_click = function() refresh_views() end,
+  })
+end
+
+state.buf_id = gl.buf.open_buffer("gridlock://%s-summary", "%s Summary", {
+  readonly = true,
+  scratch = true,
+})
+state.ns_id = gl.buf.create_namespace("%s.ns")
+state.panel_id = gl.ui.create_panel({
+  key = "%s.panel",
+  title = "%s",
+  kind = "table",
+  dock = "bottom",
+  columns = { "Rank", "Location", "Reason" },
+})
+
+gl.keymap.register_command("%s.refresh", "%s: Refresh Summary", function()
+  refresh_views()
+  gl.api.log("info", "%s:refreshed")
+end, "%s")
+
+gl.keymap.set("normal", "<leader>p r", "%s.refresh", {
+  desc = "%s: Refresh Summary",
+})
+
+gl.autocmd.create("RankStopped", {
+  pattern = "*",
+  priority = 10,
+  group = "%s",
+  callback = function(ev)
+    state.stops = state.stops + 1
+    state.ranks[ev.rank_id] = {
+      file = ev.file or "",
+      line = ev.line or 0,
+      reason = ev.reason or "stopped",
+    }
+    refresh_views()
+  end,
+})
+
+refresh_views()
+gl.api.log("info", "%s:initialized")
+]=],
+    cfg.c_name, cfg.c_id, cfg.slug,
+    cfg.c_name,
+    cfg.c_stem, cfg.c_name, cfg.c_name,
+    cfg.c_stem, cfg.c_name,
+    cfg.c_stem,
+    cfg.c_stem, cfg.c_name,
+    cfg.c_stem, cfg.c_name, cfg.c_stem, cfg.c_desc,
+    cfg.c_stem, cfg.c_name,
+    cfg.c_stem,
+    cfg.c_stem)
 end
 
 local function render_meson_files(cfg)
@@ -715,12 +772,9 @@ local function render_makefile(cfg)
   local invoke = is_cpp and "$(CXX) $(CXXFLAGS) $(EXTRA_CXXFLAGS)" or "$(CC) $(CFLAGS) $(EXTRA_CFLAGS)"
   local src_rel = is_cpp and "src/plugin.cpp" or "src/plugin.c"
   local extra_src_hint = is_cpp and "src/analyzer.cpp" or "src/analyzer.c"
-  return string.format([=[# GridLock native plugin Makefile
+  return string.format([=[# GridLock native plugin Makefile (ABI v2.1)
 %s
 
-# Path to the directory containing `gridlock/plugin_api.h`:
-# - Local GridLock checkout: make GRIDLOCK_INCLUDE_DIR=/path/to/GridLock/include
-# - System-wide install    : /usr/local/include (default)
 GRIDLOCK_INCLUDE_DIR ?= /usr/local/include
 
 %s
@@ -728,11 +782,10 @@ GRIDLOCK_INCLUDE_DIR ?= /usr/local/include
 # Append additional source files here as your plugin grows (e.g. %s):
 SRCS := %s
 
-# Optional third-party compiler flags and libraries:
 %s
 # LDLIBS += -lm
 
-# `plugin.map` hides all symbols except `gridlock_plugin_init_v1` on Linux to
+# `plugin.map` hides all symbols except `gridlock_plugin_init` on Linux to
 # prevent symbol collisions and `STB_GNU_UNIQUE` pinning during dlopen hot-reload.
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
@@ -759,6 +812,11 @@ clean:
 end
 
 local function build_commands_for(cfg)
+  if cfg.lang == "lua" then
+    return {
+      "cp init.lua ~/.config/gridlock/init.lua  # or ~/.config/gridlock/plugins/" .. cfg.slug .. "/init.lua",
+    }
+  end
   local so_path = "build/lib" .. cfg.target_name .. ".so"
   if cfg.build == "meson" then
     return {
@@ -781,67 +839,54 @@ end
 
 local function render_readme(cfg)
   local cmds = build_commands_for(cfg)
+  if cfg.lang == "lua" then
+    return string.format([=[# %s
+
+%s
+
+* **Plugin ID**: `%s`
+* **Version**: `%s`
+* **Language**: `lua` (Tier-2 `gl.*` ABI v2.1)
+* **License**: `%s`
+
+## Usage
+
+```bash
+%s
+```
+]=], cfg.name, cfg.description, cfg.id, cfg.version, cfg.license, table.concat(cmds, "\n"))
+  end
   local src_rel = (cfg.lang == "c++23") and "src/plugin.cpp" or "src/plugin.c"
   local build_files = "Makefile"
-  local rebuild_cmd = "make GRIDLOCK_INCLUDE_DIR=/path/to/GridLock/include"
   if cfg.build == "meson" then
     build_files = "meson.build`, `meson_options.txt"
-    rebuild_cmd = "ninja -C build"
   elseif cfg.build == "cmake" then
     build_files = "CMakeLists.txt"
-    rebuild_cmd = "cmake --build build"
   end
-  local so_path = "build/lib" .. cfg.target_name .. ".so"
   return string.format([=[# %s
 
 %s
 
 * **Plugin ID**: `%s`
 * **Version**: `%s`
-* **Language / Build**: `%s` (`%s`)
+* **Language / Build**: `%s` (`%s`, ABI v2.1)
 * **License**: `%s`
 
-## Project Structure & Where to Add Your Code
+## Project Structure
 
 | File | Purpose |
 | :--- | :--- |
-| `%s` | Main plugin source: `PluginState`, `on*` lifecycle/UI callbacks, and `gridlock_plugin_init_v1` registration entry point. Look for `TODO:` markers to plug in your own inspection logic. |
-| `%s` | Build configuration: set `GRIDLOCK_INCLUDE_DIR`, add extra source files, or link third-party libraries. |
-| `plugin.map` | GNU/LLVM linker version script that exports only `gridlock_plugin_init_v1` so symbol collisions and `STB_GNU_UNIQUE` pinning do not block hot-reload. |
+| `%s` | Main plugin source exporting `gridlock_plugin_init` (ABI v2.1). |
+| `%s` | Build configuration (`GRIDLOCK_INCLUDE_DIR`). |
+| `plugin.map` | GNU/LLVM linker version script exporting only `gridlock_plugin_init`. |
 
 ## Building & Verifying Locally
 
 ```bash
 %s
 ```
-
-## Local Development & Hot-Reload Loop
-
-1. Edit `%s` (add state to `PluginState`, implement inspection logic in `onInspectContext` / `onRankStopped`, or customize menu/report output).
-2. Rebuild the shared library:
-   ```bash
-   %s
-   ```
-3. Verify ABI headers, exported symbol hygiene, and zero allocator leaks:
-   ```bash
-   gridlock --verify-plugin %s
-   ```
-4. Copy or symlink `%s` into `~/.config/gridlock/plugins/` (or `<workspace>/.gridlock/plugins/`) and click **Hot-Reload Now** in **Preferences -> Plugins** to reload without ending your active MPI debug session.
-
-## Declarative Installation (`plugins.toml`)
-
-Add the following entry to `~/.config/gridlock/plugins.toml` (Global) or `<workspace>/.gridlock/plugins.toml` (Workspace):
-
-```toml
-[[plugins]]
-repo = "%s/%s"
-ref = "main"
-build = "%s"
-enabled = true
-```
 ]=], cfg.name, cfg.description, cfg.id, cfg.version, cfg.lang, cfg.build, cfg.license,
-    src_rel, build_files, table.concat(cmds, "\n"), src_rel, rebuild_cmd, so_path, so_path,
-    cfg.author_slug, cfg.slug, cfg.build)
+    src_rel, build_files, table.concat(cmds, "\n"))
 end
 
 local function main(argv)
@@ -850,7 +895,7 @@ local function main(argv)
   if git_author == "" then git_author = os.getenv("USER") or "developer" end
 
   if not opts.yes then
-    io.stdout:write("GridLock Plugin Project Generator (ABI v1.0)\n")
+    io.stdout:write("GridLock Plugin Project Generator (ABI v2.1)\n")
     io.stdout:write("--------------------------------------------\n")
   end
 
@@ -866,8 +911,9 @@ local function main(argv)
   local license = prompt_value(
     opts.yes, opts.license, "6. License (MIT / Apache-2.0 / BSD-3-Clause / GPL-3.0-or-later / Unlicense)",
     "MIT", normalize_license)
-  local lang = prompt_value(opts.yes, opts.lang, "7. Language (c++23 / c99)", "c++23", normalize_lang)
-  local build = prompt_value(opts.yes, opts.build, "8. Build System (meson / cmake / make)", "meson", normalize_build)
+  local lang = prompt_value(opts.yes, opts.lang, "7. Language (c++23 / c99 / lua)", "c++23", normalize_lang)
+  local build = (lang == "lua") and "none"
+    or prompt_value(opts.yes, opts.build, "8. Build System (meson / cmake / make)", "meson", normalize_build)
   local out_dir = prompt_value(opts.yes, opts.dir, "9. Output Directory", "./" .. slug)
 
   local c_stem = slugify(slug, "_")
@@ -880,8 +926,9 @@ local function main(argv)
     c_version = c_escape(version), c_desc = c_escape(description),
   }
 
-  if not ensure_dir(out_dir .. "/src") then
-    io.stderr:write("error: failed to create output directory: " .. out_dir .. "\n")
+  local target_dir = (lang == "lua") and out_dir or (out_dir .. "/src")
+  if not ensure_dir(target_dir) then
+    io.stderr:write("error: failed to create output directory: " .. target_dir .. "\n")
     os.exit(1)
   end
 
@@ -892,18 +939,21 @@ local function main(argv)
     created[#created + 1] = full
   end
 
-  emit_file(lang == "c++23" and "src/plugin.cpp" or "src/plugin.c",
-            lang == "c++23" and render_cpp_source(cfg) or render_c99_source(cfg))
-  emit_file("plugin.map", render_version_script())
-
-  if build == "meson" then
-    local meson_build, meson_opts = render_meson_files(cfg)
-    emit_file("meson.build", meson_build)
-    emit_file("meson_options.txt", meson_opts)
-  elseif build == "cmake" then
-    emit_file("CMakeLists.txt", render_cmake_file(cfg))
+  if lang == "lua" then
+    emit_file("init.lua", render_lua_source(cfg))
   else
-    emit_file("Makefile", render_makefile(cfg))
+    emit_file(lang == "c++23" and "src/plugin.cpp" or "src/plugin.c",
+              lang == "c++23" and render_cpp_source(cfg) or render_c99_source(cfg))
+    emit_file("plugin.map", render_version_script())
+    if build == "meson" then
+      local meson_build, meson_opts = render_meson_files(cfg)
+      emit_file("meson.build", meson_build)
+      emit_file("meson_options.txt", meson_opts)
+    elseif build == "cmake" then
+      emit_file("CMakeLists.txt", render_cmake_file(cfg))
+    else
+      emit_file("Makefile", render_makefile(cfg))
+    end
   end
 
   emit_file("README.md", render_readme(cfg))
