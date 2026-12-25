@@ -1,18 +1,15 @@
 /**
  * @file GitHistoryBisectTab.cpp
- * @brief Implementation of the History, Reflog & interactive Bisect tab.
+ * @brief Implementation of the dedicated Reflog & Commit Signatures tab.
  */
 
 #include "GitHistoryBisectTab.hpp"
-#include "DetachablePaneHost.hpp"
 #include "core/git/GitProcessTeardown.hpp"
-#include "GitCommitGraphView.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
 
 #include <QAbstractItemView>
 #include <QFontMetrics>
-#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -20,9 +17,8 @@
 #include <QMenu>
 #include <QProcess>
 #include <QPushButton>
+#include <QSizePolicy>
 #include <QSplitter>
-#include <QTabBar>
-#include <QTabWidget>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QTimer>
@@ -118,101 +114,44 @@ GitHistoryBisectTab::GitHistoryBisectTab(QWidget* parent) : QWidget(parent) {
   m_notesService = new core::git::GitNotesService(this);
 
   auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(6, 6, 6, 6);
-  root->setSpacing(6);
+  root->setContentsMargins(4, 3, 4, 3);
+  root->setSpacing(4);
 
-  // Interactive Bisect status & action bar
-  m_bisectBar = new QFrame(this);
-  m_bisectBar->setObjectName(QStringLiteral("gitBisectBar"));
-  auto* bisectLayout = new QHBoxLayout(m_bisectBar);
-  bisectLayout->setContentsMargins(8, 5, 8, 5);
-  bisectLayout->setSpacing(6);
-
-  m_bisectStatusLabel = new QLabel(tr("Bisect inactive"), m_bisectBar);
-  m_bisectStatusLabel->setObjectName(QStringLiteral("gitBisectStatusLabel"));
-  m_bisectStatusLabel->setAccessibleName(tr("Git bisect status"));
-
-  m_bisectStartBtn = new QPushButton(tr("Start Bisect"), m_bisectBar);
-  m_bisectStartBtn->setObjectName(QStringLiteral("gitBisectStartBtn"));
-  m_bisectStartBtn->setAccessibleName(tr("Start git bisect session"));
-  m_bisectGoodBtn = new QPushButton(tr("Good"), m_bisectBar);
-  m_bisectGoodBtn->setObjectName(QStringLiteral("gitBisectGoodBtn"));
-  m_bisectGoodBtn->setAccessibleName(tr("Mark current commit good in bisect"));
-  m_bisectBadBtn = new QPushButton(tr("Bad"), m_bisectBar);
-  m_bisectBadBtn->setObjectName(QStringLiteral("gitBisectBadBtn"));
-  m_bisectBadBtn->setAccessibleName(tr("Mark current commit bad in bisect"));
-  m_bisectSkipBtn = new QPushButton(tr("Skip"), m_bisectBar);
-  m_bisectSkipBtn->setObjectName(QStringLiteral("gitBisectSkipBtn"));
-  m_bisectSkipBtn->setAccessibleName(tr("Skip current commit in bisect"));
-  m_bisectResetBtn = new QPushButton(tr("Reset"), m_bisectBar);
-  m_bisectResetBtn->setObjectName(QStringLiteral("gitBisectResetBtn"));
-  m_bisectResetBtn->setAccessibleName(tr("Reset and end git bisect session"));
-  m_refreshBtn = new QPushButton(tr("Refresh"), m_bisectBar);
-  m_refreshBtn->setObjectName(QStringLiteral("gitHistoryRefreshBtn"));
-  m_refreshBtn->setAccessibleName(tr("Refresh commit history, reflog, and bisect status"));
-
-  bisectLayout->addWidget(m_bisectStatusLabel, 1);
-  bisectLayout->addWidget(m_bisectStartBtn);
-  bisectLayout->addWidget(m_bisectGoodBtn);
-  bisectLayout->addWidget(m_bisectBadBtn);
-  bisectLayout->addWidget(m_bisectSkipBtn);
-  bisectLayout->addWidget(m_bisectResetBtn);
-  bisectLayout->addWidget(m_refreshBtn);
-  root->addWidget(m_bisectBar);
-
-  // Split: Commit History (top) + Reflog Viewer (bottom)
-  auto* splitter = new QSplitter(Qt::Vertical, this);
+  // Horizontal splitter: left = Reflog recovery table, right = Commit Log & Signatures.
+  auto* splitter = new QSplitter(Qt::Horizontal, this);
   splitter->setObjectName(QStringLiteral("gitHistoryReflogSplitter"));
   splitter->setChildrenCollapsible(false);
 
-  // Top pane: Commit History table
-  auto* historyPane = new QWidget(splitter);
-  auto* historyLayout = new QVBoxLayout(historyPane);
-  historyLayout->setContentsMargins(0, 0, 0, 0);
-  historyLayout->setSpacing(4);
-
-  auto* historyHdr = new QLabel(tr("Commit History (right-click for Note, Cherry-pick, Revert, Fixup, Branch, Bisect)"), historyPane);
-  historyHdr->setObjectName(QStringLiteral("gitHistorySectionLabel"));
-  historyLayout->addWidget(historyHdr);
-
-  m_historyTable = new EmptyStateItemView<QTableWidget>(
-      []() { return QObject::tr("No commits loaded. Open a Git repository to inspect history, signatures, and notes."); },
-      historyPane);
-  m_historyTable->setObjectName(QStringLiteral("gitHistoryTable"));
-  m_historyTable->setColumnCount(6);
-  m_historyTable->setHorizontalHeaderLabels(
-      {tr("Hash"), tr("Signature"), tr("Note"), tr("Author"), tr("Date"), tr("Subject")});
-  m_historyTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-  m_historyTable->setSelectionMode(QAbstractItemView::SingleSelection);
-  m_historyTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-  m_historyTable->setAlternatingRowColors(true);
-  m_historyTable->setContextMenuPolicy(Qt::CustomContextMenu);
-  m_historyTable->verticalHeader()->setVisible(false);
-  m_historyTable->horizontalHeader()->setStretchLastSection(true);
-  m_historyTable->setAccessibleName(tr("Git commit history table"));
-  historyLayout->addWidget(m_historyTable, 1);
-
-  // Bottom pane: Reflog viewer + recovery buttons
+  // Left pane: Reflog viewer + recovery buttons.
   auto* reflogPane = new QWidget(splitter);
   auto* reflogLayout = new QVBoxLayout(reflogPane);
   reflogLayout->setContentsMargins(0, 0, 0, 0);
   reflogLayout->setSpacing(4);
 
-  auto* reflogBar = new QHBoxLayout();
-  reflogBar->setContentsMargins(0, 0, 0, 0);
-  reflogBar->setSpacing(6);
-  auto* reflogHdr = new QLabel(tr("Reflog"), reflogPane);
+  m_reflogBar = new QWidget(reflogPane);
+  m_reflogBar->setObjectName(QStringLiteral("gitReflogHeaderBar"));
+  m_reflogBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  auto* reflogBarLay = new QHBoxLayout(m_reflogBar);
+  reflogBarLay->setContentsMargins(0, 0, 0, 0);
+  reflogBarLay->setSpacing(4);
+
+  auto* reflogHdr = new QLabel(tr("Reflog"), m_reflogBar);
   reflogHdr->setObjectName(QStringLiteral("gitReflogSectionLabel"));
-  m_reflogBranchBtn = new QPushButton(tr("Recover Branch..."), reflogPane);
+  m_reflogBranchBtn = new QPushButton(tr("Recover Branch..."), m_reflogBar);
   m_reflogBranchBtn->setObjectName(QStringLiteral("gitReflogBranchBtn"));
   m_reflogBranchBtn->setAccessibleName(tr("Create recovery branch from selected reflog entry"));
-  m_reflogDetachBtn = new QPushButton(tr("Checkout Detached"), reflogPane);
+  m_reflogDetachBtn = new QPushButton(tr("Checkout Detached"), m_reflogBar);
   m_reflogDetachBtn->setObjectName(QStringLiteral("gitReflogDetachBtn"));
   m_reflogDetachBtn->setAccessibleName(tr("Checkout selected reflog entry as detached HEAD"));
-  reflogBar->addWidget(reflogHdr, 1);
-  reflogBar->addWidget(m_reflogBranchBtn);
-  reflogBar->addWidget(m_reflogDetachBtn);
-  reflogLayout->addLayout(reflogBar);
+  m_refreshBtn = new QPushButton(tr("Refresh"), m_reflogBar);
+  m_refreshBtn->setObjectName(QStringLiteral("gitHistoryRefreshBtn"));
+  m_refreshBtn->setAccessibleName(tr("Refresh reflog and commit history"));
+
+  reflogBarLay->addWidget(reflogHdr, 1);
+  reflogBarLay->addWidget(m_reflogBranchBtn);
+  reflogBarLay->addWidget(m_reflogDetachBtn);
+  reflogBarLay->addWidget(m_refreshBtn);
+  reflogLayout->addWidget(m_reflogBar);
 
   m_reflogTable = new EmptyStateItemView<QTableWidget>(
       []() { return QObject::tr("No reflog entries available."); },
@@ -231,74 +170,55 @@ GitHistoryBisectTab::GitHistoryBisectTab(QWidget* parent) : QWidget(parent) {
   m_reflogTable->setAccessibleName(tr("Git reflog table"));
   reflogLayout->addWidget(m_reflogTable, 1);
 
-  splitter->addWidget(historyPane);
-  splitter->addWidget(reflogPane);
-  splitter->setStretchFactor(0, 62);
-  splitter->setStretchFactor(1, 38);
+  // Right pane: Commit History & Signature verification table.
+  auto* historyPane = new QWidget(splitter);
+  auto* historyLayout = new QVBoxLayout(historyPane);
+  historyLayout->setContentsMargins(0, 0, 0, 0);
+  historyLayout->setSpacing(4);
 
-  m_subTabs = new QTabWidget(this);
-  m_subTabs->setObjectName(QStringLiteral("gitHistorySubTabs"));
-  m_subTabs->setDocumentMode(true);
-  m_graphView = new GitCommitGraphView(m_subTabs);
-  connect(m_graphView, &GitCommitGraphView::openCommitNoteRequested, this,
-          &GitHistoryBisectTab::openCommitNoteRequested);
-  connect(m_graphView, &GitCommitGraphView::openFileRequested, this,
-          &GitHistoryBisectTab::openFileRequested);
-  connect(m_graphView, &GitCommitGraphView::statusMessage, this, [this](const QString& msg) {
-    if (m_statusLabel) m_statusLabel->setText(msg);
-    emit statusMessage(msg);
-  });
-  m_subTabs->addTab(m_graphView, tr("Commit Graph"));
-  m_subTabs->addTab(splitter, tr("History && Reflog"));
-  m_graphHost = new DetachablePaneHost(
-      QStringLiteral("git.graph"), tr("Commit Graph"), m_graphView, this);
-  m_graphHost->attachToTabSlot(m_subTabs, tr("Commit Graph"));
-  m_graphHost->attachToggleButton(m_graphView->popOutButton());
-  m_reflogHost = new DetachablePaneHost(
-      QStringLiteral("git.reflog"), tr("Git History & Reflog"), splitter, this);
-  m_reflogHost->attachToTabSlot(m_subTabs, tr("History && Reflog"));
-  connect(m_graphView, &GitCommitGraphView::moveMenuRequested, this,
-          [this](const QPoint& globalPos) {
-            if (m_graphHost) m_graphHost->showContextMenu(globalPos, m_graphView);
-          });
-  if (QTabBar* subBar = m_subTabs->tabBar()) {
-    subBar->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(subBar, &QTabBar::customContextMenuRequested, this, [this, subBar](const QPoint& pos) {
-      int idx = subBar->tabAt(pos);
-      if (idx < 0) idx = subBar->currentIndex();
-      DetachablePaneHost* targetHost = (idx == 0) ? m_graphHost : ((idx == 1) ? m_reflogHost : nullptr);
-      if (targetHost) {
-        targetHost->showContextMenu(subBar->mapToGlobal(pos), subBar);
-      }
-    });
-  }
-  root->addWidget(m_subTabs, 1);
+  m_historyBar = new QWidget(historyPane);
+  m_historyBar->setObjectName(QStringLiteral("gitHistoryHeaderBar"));
+  m_historyBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  auto* historyBarLay = new QHBoxLayout(m_historyBar);
+  historyBarLay->setContentsMargins(0, 0, 0, 0);
+  historyBarLay->setSpacing(4);
+  auto* historyHdr = new QLabel(tr("Commit Log & Signatures"), m_historyBar);
+  historyHdr->setObjectName(QStringLiteral("gitHistorySectionLabel"));
+  historyHdr->setToolTip(tr("Right-click a commit for Note, Cherry-pick, Revert, Fixup, Branch, or Bisect"));
+  historyBarLay->addWidget(historyHdr, 1);
+  historyLayout->addWidget(m_historyBar);
+
+  m_historyTable = new EmptyStateItemView<QTableWidget>(
+      []() { return QObject::tr("No commits loaded. Open a Git repository to inspect history, signatures, and notes."); },
+      historyPane);
+  m_historyTable->setObjectName(QStringLiteral("gitHistoryTable"));
+  m_historyTable->setColumnCount(6);
+  m_historyTable->setHorizontalHeaderLabels(
+      {tr("Hash"), tr("Signature"), tr("Note"), tr("Author"), tr("Date"), tr("Subject")});
+  m_historyTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+  m_historyTable->setSelectionMode(QAbstractItemView::SingleSelection);
+  m_historyTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  m_historyTable->setAlternatingRowColors(true);
+  m_historyTable->setContextMenuPolicy(Qt::CustomContextMenu);
+  m_historyTable->verticalHeader()->setVisible(false);
+  m_historyTable->horizontalHeader()->setStretchLastSection(true);
+  m_historyTable->setAccessibleName(tr("Git commit history table"));
+  historyLayout->addWidget(m_historyTable, 1);
+
+  splitter->addWidget(reflogPane);
+  splitter->addWidget(historyPane);
+  splitter->setStretchFactor(0, 52);
+  splitter->setStretchFactor(1, 48);
+  root->addWidget(splitter, 1);
 
   m_statusLabel = new QLabel(this);
   m_statusLabel->setObjectName(QStringLiteral("gitHistoryStatusLabel"));
-  m_statusLabel->setAccessibleName(tr("Git history and bisect status message"));
+  m_statusLabel->setAccessibleName(tr("Git reflog and history status message"));
+  m_statusLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   root->addWidget(m_statusLabel);
 
-  // Wire buttons
+  // Wire buttons & context menus.
   connect(m_refreshBtn, &QPushButton::clicked, this, &GitHistoryBisectTab::refresh);
-  connect(m_bisectStartBtn, &QPushButton::clicked, this, [this]() {
-    if (m_repoRoot.isEmpty()) return;
-    const QString sel = selectedHistoryHash();
-    m_powerOps->bisectStart(m_repoRoot, sel.isEmpty() ? QStringLiteral("HEAD") : sel);
-  });
-  connect(m_bisectGoodBtn, &QPushButton::clicked, this, [this]() {
-    if (!m_repoRoot.isEmpty()) m_powerOps->bisectGood(m_repoRoot);
-  });
-  connect(m_bisectBadBtn, &QPushButton::clicked, this, [this]() {
-    if (!m_repoRoot.isEmpty()) m_powerOps->bisectBad(m_repoRoot);
-  });
-  connect(m_bisectSkipBtn, &QPushButton::clicked, this, [this]() {
-    if (!m_repoRoot.isEmpty()) m_powerOps->bisectSkip(m_repoRoot);
-  });
-  connect(m_bisectResetBtn, &QPushButton::clicked, this, [this]() {
-    if (!m_repoRoot.isEmpty()) m_powerOps->bisectReset(m_repoRoot);
-  });
-
   connect(m_historyTable, &QTableWidget::customContextMenuRequested,
           this, &GitHistoryBisectTab::showHistoryContextMenu);
   connect(m_reflogTable, &QTableWidget::customContextMenuRequested,
@@ -314,7 +234,7 @@ GitHistoryBisectTab::GitHistoryBisectTab(QWidget* parent) : QWidget(parent) {
     }
   });
 
-  // Wire services
+  // Wire services.
   connect(m_notesService, &core::git::GitNotesService::notesListed, this,
           [this](quint64, const QVector<core::git::GitNoteEntry>& entries,
                  const core::git::GitNotesOpResult& res) {
@@ -325,23 +245,6 @@ GitHistoryBisectTab::GitHistoryBisectTab(QWidget* parent) : QWidget(parent) {
               m_notedCommits.insert(e.objectHash);
             }
             rebuildHistoryTable();
-          });
-
-  connect(m_powerOps, &core::git::GitPowerOpsService::bisectUpdated, this,
-          [this](quint64, const core::git::GitBisectState& state,
-                 const core::git::GitOpResult& res) {
-            if (res.op == QLatin1String("bisect-status")) m_bisectInFlight = false;
-            updateBisectUi(state);
-            if (!res.ok && !res.errorMessage.isEmpty()) {
-              m_statusLabel->setText(res.errorMessage);
-              emit statusMessage(res.errorMessage);
-            } else if (!state.summary.isEmpty()) {
-              m_statusLabel->setText(state.summary);
-            }
-            if (res.ok && res.op != QLatin1String("bisect-status")) {
-              refreshHistoryLog();
-              refreshReflog();
-            }
           });
 
   connect(m_powerOps, &core::git::GitPowerOpsService::reflogListed, this,
@@ -374,7 +277,6 @@ GitHistoryBisectTab::GitHistoryBisectTab(QWidget* parent) : QWidget(parent) {
             if (res.ok) scheduleRefresh();
           });
 
-  updateBisectUi(core::git::GitBisectState{});
   reloadStyle();
 }
 
@@ -382,6 +284,8 @@ GitHistoryBisectTab::~GitHistoryBisectTab() {
   ++m_generation;
   m_logProc = nullptr;
   m_auxProc = nullptr;
+  if (m_powerOps) m_powerOps->cancelAll();
+  if (m_notesService) m_notesService->cancelAll();
   core::git::stopAndReapChildGitProcesses(this);
 }
 
@@ -392,7 +296,6 @@ void GitHistoryBisectTab::setRepositoryRoot(const QString& repoRoot, bool loadNo
   m_powerOps->cancelAll();
   m_notesService->cancelAll();
   m_refreshScheduled = false;
-  m_bisectInFlight = false;
   m_reflogInFlight = false;
   m_notesInFlight = false;
   m_repoRoot = repoRoot.trimmed();
@@ -401,9 +304,7 @@ void GitHistoryBisectTab::setRepositoryRoot(const QString& repoRoot, bool loadNo
   m_notedCommits.clear();
   m_historyTable->setRowCount(0);
   m_reflogTable->setRowCount(0);
-  if (m_graphView) m_graphView->setRepositoryRoot(m_repoRoot, false);
   m_statusLabel->clear();
-  updateBisectUi(core::git::GitBisectState{});
   if (loadNow && !m_repoRoot.isEmpty()) scheduleRefresh();
 }
 
@@ -420,20 +321,12 @@ void GitHistoryBisectTab::scheduleRefresh() {
 
 void GitHistoryBisectTab::refresh() {
   if (m_repoRoot.isEmpty()) return;
-  if (m_graphView) m_graphView->refresh();
   refreshHistoryLog();
   refreshNotesIndex();
-  refreshBisect();
   refreshReflog();
 }
 
-void GitHistoryBisectTab::focusBisectSection() {
-  if (m_bisectBar) m_bisectBar->setFocus();
-  if (!m_repoRoot.isEmpty()) refreshBisect();
-}
-
 void GitHistoryBisectTab::focusReflogSection() {
-  if (m_subTabs) m_subTabs->setCurrentIndex(1);
   if (m_reflogTable) m_reflogTable->setFocus();
   if (!m_repoRoot.isEmpty()) refreshReflog();
 }
@@ -471,12 +364,6 @@ void GitHistoryBisectTab::refreshNotesIndex() {
   if (m_repoRoot.isEmpty() || m_notesInFlight) return;
   m_notesInFlight = true;
   m_notesService->listNotes(m_repoRoot);
-}
-
-void GitHistoryBisectTab::refreshBisect() {
-  if (m_repoRoot.isEmpty() || m_bisectInFlight) return;
-  m_bisectInFlight = true;
-  m_powerOps->bisectStatus(m_repoRoot);
 }
 
 void GitHistoryBisectTab::refreshReflog() {
@@ -520,31 +407,6 @@ void GitHistoryBisectTab::rebuildHistoryTable() {
   m_historyTable->resizeColumnToContents(4);
 }
 
-void GitHistoryBisectTab::updateBisectUi(const core::git::GitBisectState& state) {
-  m_bisectState = state;
-  const bool active = state.active;
-  if (active) {
-    QString text = tr("Bisect active");
-    if (state.stepsRemaining >= 0) {
-      text += tr(" (~%1 steps left)").arg(state.stepsRemaining);
-    } else if (state.remainingCommits >= 0) {
-      text += tr(" (%1 commits left)").arg(state.remainingCommits);
-    }
-    if (!state.currentHead.isEmpty()) {
-      text += tr(" at %1").arg(state.currentHead.left(10));
-    }
-    m_bisectStatusLabel->setText(text);
-  } else {
-    m_bisectStatusLabel->setText(tr("Bisect inactive"));
-  }
-  const bool hasRepo = !m_repoRoot.isEmpty();
-  m_bisectStartBtn->setEnabled(hasRepo && !active);
-  m_bisectGoodBtn->setEnabled(hasRepo && active);
-  m_bisectBadBtn->setEnabled(hasRepo && active);
-  m_bisectSkipBtn->setEnabled(hasRepo && active);
-  m_bisectResetBtn->setEnabled(hasRepo && active);
-}
-
 QString GitHistoryBisectTab::selectedHistoryHash() const {
   const int row = m_historyTable ? m_historyTable->currentRow() : -1;
   if (row < 0) return {};
@@ -576,7 +438,7 @@ void GitHistoryBisectTab::showHistoryContextMenu(const QPoint& pos) {
   menu.addAction(tr("Create Fixup"), this, [this, hash]() { m_powerOps->commitFixup(m_repoRoot, hash); });
   menu.addAction(tr("Create Branch..."), this, [this, hash]() { promptCreateBranchFromCommit(hash); });
   menu.addSeparator();
-  menu.addAction(tr("Start Bisect Here"), this, [this, hash]() { m_powerOps->bisectStart(m_repoRoot, hash); });
+  menu.addAction(tr("Start Bisect Here"), this, [this, hash]() { emit startBisectRequested(hash); });
   menu.exec(m_historyTable->viewport()->mapToGlobal(pos));
 }
 
@@ -642,17 +504,15 @@ void GitHistoryBisectTab::runGitAsync(const QStringList& args, const QString& la
 void GitHistoryBisectTab::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
   const QFont uiF = core::ThemeManager::uiFont();
-  const int rowH = (std::max)(22, QFontMetrics(uiF).height() + 6);
+  const QFont codeF = core::ThemeManager::codeFont();
+  const int rowH = (std::max)(22, QFontMetrics(codeF).height() + 6);
   if (m_historyTable) m_historyTable->verticalHeader()->setDefaultSectionSize(rowH);
   if (m_reflogTable) m_reflogTable->verticalHeader()->setDefaultSectionSize(rowH);
-  if (m_graphView) m_graphView->reloadStyle();
 
   setStyleSheet(QStringLiteral(
-      "QFrame#gitBisectBar { background-color: %1; border: 1px solid %2; border-radius: 4px; }"
-      "QLabel#gitBisectStatusLabel { color: %3; font-weight: 600; }"
-      "QLabel#gitHistorySectionLabel, QLabel#gitReflogSectionLabel { color: %3; font-weight: 600; }"
-      "QLabel#gitHistoryStatusLabel { color: %4; }")
-                    .arg(pal.surfaceHex, pal.borderHex, pal.textHex, pal.mutedTextHex));
+      "QLabel#gitHistorySectionLabel, QLabel#gitReflogSectionLabel { color: %1; font-weight: 500; }"
+      "QLabel#gitHistoryStatusLabel { color: %2; }")
+                    .arg(pal.textHex, pal.mutedTextHex));
   if (!m_commits.isEmpty()) rebuildHistoryTable();
 }
 

@@ -26,6 +26,8 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QPushButton>
+#include <QResizeEvent>
+#include <QSizePolicy>
 #include <QSplitter>
 #include <QTableView>
 #include <QTimer>
@@ -59,11 +61,12 @@ GitCommitGraphView::GitCommitGraphView(QWidget* parent) : QWidget(parent) {
   m_delegate = new GitCommitGraphDelegate(m_model, this);
 
   auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(4, 4, 4, 4);
-  root->setSpacing(5);
+  root->setContentsMargins(4, 2, 4, 2);
+  root->setSpacing(3);
 
   m_headerBar = new QWidget(this);
   m_headerBar->setObjectName(QStringLiteral("gitCommitGraphHeaderBar"));
+  m_headerBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   m_headerBar->setFocusPolicy(Qt::ClickFocus);
   m_headerBar->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(m_headerBar, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
@@ -71,7 +74,7 @@ GitCommitGraphView::GitCommitGraphView(QWidget* parent) : QWidget(parent) {
   });
   auto* bar = new QHBoxLayout(m_headerBar);
   bar->setContentsMargins(0, 0, 0, 0);
-  bar->setSpacing(6);
+  bar->setSpacing(4);
 
   m_popOutBtn = DetachablePaneHost::createPopOutToolButton(
       m_headerBar, QStringLiteral("gitGraphPopOutBtn"), tr("Commit Graph"));
@@ -82,6 +85,12 @@ GitCommitGraphView::GitCommitGraphView(QWidget* parent) : QWidget(parent) {
   m_filterEdit->setClearButtonEnabled(true);
   m_filterEdit->setAccessibleName(tr("Filter commit graph rows"));
   connect(m_filterEdit, &QLineEdit::textChanged, this, &GitCommitGraphView::applyFilter);
+
+  m_bisectActiveChip = new QPushButton(tr("Bisect active"), m_headerBar);
+  m_bisectActiveChip->setObjectName(QStringLiteral("gitGraphBisectActiveChip"));
+  m_bisectActiveChip->setAccessibleName(tr("Active git bisect indicator; click to open Bisect tab"));
+  m_bisectActiveChip->setVisible(false);
+  connect(m_bisectActiveChip, &QPushButton::clicked, this, &GitCommitGraphView::openBisectRequested);
 
   m_refreshBtn = new QPushButton(tr("Refresh"), m_headerBar);
   m_refreshBtn->setObjectName(QStringLiteral("gitCommitGraphRefreshBtn"));
@@ -101,18 +110,19 @@ GitCommitGraphView::GitCommitGraphView(QWidget* parent) : QWidget(parent) {
 
   bar->addWidget(m_popOutBtn);
   bar->addWidget(m_filterEdit, 1);
+  bar->addWidget(m_bisectActiveChip);
   bar->addWidget(m_countLabel);
   bar->addWidget(m_loadMoreBtn);
   bar->addWidget(m_refreshBtn);
   root->addWidget(m_headerBar);
 
-  auto* splitter = new QSplitter(Qt::Vertical, this);
-  splitter->setObjectName(QStringLiteral("gitCommitGraphSplitter"));
-  splitter->setChildrenCollapsible(false);
+  m_splitter = new QSplitter(Qt::Horizontal, this);
+  m_splitter->setObjectName(QStringLiteral("gitCommitGraphSplitter"));
+  m_splitter->setChildrenCollapsible(false);
 
   m_tableView = new EmptyStateItemView<QTableView>(
       []() { return QObject::tr("No commits loaded. Open a Git repository to view the commit graph."); },
-      splitter);
+      m_splitter);
   m_tableView->setObjectName(QStringLiteral("gitCommitGraphTableView"));
   m_tableView->setModel(m_model);
   m_tableView->setItemDelegate(m_delegate);
@@ -138,19 +148,19 @@ GitCommitGraphView::GitCommitGraphView(QWidget* parent) : QWidget(parent) {
     }
   });
 
-  m_inspector = new GitCommitInspectorWidget(splitter);
+  m_inspector = new GitCommitInspectorWidget(m_splitter);
   connect(m_inspector, &GitCommitInspectorWidget::openFileRequested, this,
           &GitCommitGraphView::openFileRequested);
 
-  splitter->addWidget(m_tableView);
-  splitter->addWidget(m_inspector);
-  splitter->setStretchFactor(0, 56);
-  splitter->setStretchFactor(1, 44);
-  root->addWidget(splitter, 1);
+  m_splitter->addWidget(m_tableView);
+  m_splitter->addWidget(m_inspector);
+  m_splitter->setStretchFactor(0, 48);
+  m_splitter->setStretchFactor(1, 52);
+  root->addWidget(m_splitter, 1);
 
   m_inspectorHost = new DetachablePaneHost(
       QStringLiteral("git.inspector"), tr("Commit Diff Inspector"), m_inspector, this);
-  m_inspectorHost->attachToSplitterSlot(splitter, 1, 44);
+  m_inspectorHost->attachToSplitterSlot(m_splitter, 1, 52);
   m_inspectorHost->attachToggleButton(m_inspector->popOutButton());
   connect(m_inspector, &GitCommitInspectorWidget::moveMenuRequested, this,
           [this](const QPoint& globalPos) {
@@ -219,6 +229,25 @@ void GitCommitGraphView::refresh() {
 void GitCommitGraphView::loadMore() {
   if (m_repoRoot.isEmpty() || !m_allHasMore) return;
   fetchLogPage(m_loadedCount, true);
+}
+
+void GitCommitGraphView::setBisectActive(bool active, const QString& summary) {
+  if (!m_bisectActiveChip) return;
+  m_bisectActiveChip->setVisible(active);
+  if (active) {
+    m_bisectActiveChip->setToolTip(
+        summary.isEmpty() ? tr("Git bisect is active. Click to open Bisect tab.") : summary);
+  }
+}
+
+void GitCommitGraphView::resizeEvent(QResizeEvent* event) {
+  QWidget::resizeEvent(event);
+  if (!m_splitter) return;
+  const Qt::Orientation desired =
+      (width() > 0 && width() < 720 && height() > 420) ? Qt::Vertical : Qt::Horizontal;
+  if (m_splitter->orientation() != desired) {
+    m_splitter->setOrientation(desired);
+  }
 }
 
 void GitCommitGraphView::fetchLogPage(int skipCount, bool append) {
@@ -384,7 +413,7 @@ void GitCommitGraphView::createTagAtCommit(const QString& sha) {
 
 void GitCommitGraphView::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
-  const int rowH = (std::max)(24, QFontMetrics(core::ThemeManager::uiFont()).height() + 8);
+  const int rowH = (std::max)(22, QFontMetrics(core::ThemeManager::uiFont()).height() + 6);
   if (m_tableView) {
     m_tableView->verticalHeader()->setDefaultSectionSize(rowH);
     m_tableView->viewport()->update();
@@ -394,8 +423,11 @@ void GitCommitGraphView::reloadStyle() {
   setStyleSheet(QStringLiteral(
       "QTableView#gitCommitGraphTableView { background-color: %1; color: %2; border: 1px solid %3; "
       "  selection-background-color: transparent; }"
-      "QLabel#gitCommitGraphCountLabel { color: %4; }")
-                    .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.mutedTextHex));
+      "QLabel#gitCommitGraphCountLabel { color: %4; }"
+      "QPushButton#gitGraphBisectActiveChip { background-color: %5; color: %2; border: 1px solid %6; "
+      "  border-radius: 9px; padding: 1px 8px; font-weight: 500; }")
+                    .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.mutedTextHex,
+                         pal.surfaceHex, pal.warningHex));
 }
 
 }  // namespace gridlock::ui

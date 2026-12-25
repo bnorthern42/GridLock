@@ -650,9 +650,8 @@ void GitBranchesTagsRemotesTab::onRangeDiffPrompt() {
 
 void GitBranchesTagsRemotesTab::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
-  const QFont uiF = core::ThemeManager::uiFont();
   const QFont codeF = core::ThemeManager::codeFont();
-  const int rowH = (std::max)(22, QFontMetrics(uiF).height() + 6);
+  const int rowH = (std::max)(22, QFontMetrics(codeF).height() + 6);
   for (QTableWidget* tbl : {m_branchesTable, m_tagsTable, m_remotesTable}) {
     if (!tbl) continue;
     tbl->setFont(codeF);
@@ -661,7 +660,7 @@ void GitBranchesTagsRemotesTab::reloadStyle() {
   if (m_outputView) m_outputView->setFont(codeF);
   setStyleSheet(QStringLiteral(
       "QLabel#gitBranchesSectionLabel, QLabel#gitTagsSectionLabel, QLabel#gitRemotesSectionLabel {"
-      " color: %1; font-weight: 600; }"
+      " color: %1; font-weight: 500; }"
       "QLabel#gitWorkflowStatusLabel { color: %2; }")
                     .arg(pal.textHex, pal.mutedTextHex));
 }

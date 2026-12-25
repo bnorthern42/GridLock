@@ -342,9 +342,9 @@ class TestGitDetachablePanes final : public QObject {
     auto* gitDock = mw.gitDockWidget();
     QVERIFY(gitDock != nullptr);
     QCOMPARE(countPhysicalMoveButtons(gitDock), 0);
-    gitDock->openHistoryTab();
+    gitDock->openGraphTab();
     QApplication::processEvents();
-    auto* graphView = gitDock->historyTab()->graphView();
+    auto* graphView = gitDock->graphView();
     auto* inspector = graphView ? graphView->inspector() : nullptr;
     QVERIFY(graphView && inspector);
     QCOMPARE(qobject_cast<QHBoxLayout*>(graphView->headerBar()->layout())->indexOf(graphView->popOutButton()), 0);
@@ -370,8 +370,8 @@ class TestGitDetachablePanes final : public QObject {
           "         'unexpected location for ' .. id .. ': ' .. tostring(loc))\n"
           "end\n"
           "local required = {\n"
-          "  'git.dock','git.graph','git.reflog','git.inspector','git.staging','git.notes',\n"
-          "  'git.history','git.worktrees','git.branches','memory.view','terminal.sessions',\n"
+          "  'git.dock','git.staging','git.stashes','git.graph','git.inspector','git.reflog',\n"
+          "  'git.bisect','git.branches','git.worktrees','git.notes','memory.view','terminal.sessions',\n"
           "  'build.diagnostics','diagnostics.code','search.find_in_files','debug.program_output',\n"
           "  'debug.gdb_console','debug.evaluator','mpi.diagnostics','mpi.caliper',\n"
           "  'threads.openmp','threads.os','tools.packages','docs.reference',\n"

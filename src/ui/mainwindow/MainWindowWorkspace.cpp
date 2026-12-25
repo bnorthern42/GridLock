@@ -678,14 +678,26 @@ void MainWindow::openGitDock(int tabIndex, bool focusReflog, bool focusBisect) {
     gitDock->setRepositoryRoot(wsRoot);
   }
   activateBottomTab(gitDock);
-  if (tabIndex == 0) {
-    gitDock->openNotesTab();
-  } else if (tabIndex == 2 || focusReflog || focusBisect) {
-    gitDock->openHistoryTab(focusReflog, focusBisect);
-  } else if (tabIndex == 3) {
-    gitDock->openWorktreesTab();
-  } else if (tabIndex == 4) {
+  if (focusBisect) {
+    gitDock->openBisectTab();
+  } else if (focusReflog) {
+    gitDock->openReflogTab();
+  } else if (tabIndex == GitDockWidget::TabChanges) {
+    gitDock->openChangesTab();
+  } else if (tabIndex == GitDockWidget::TabStashes) {
+    gitDock->openStashesTab();
+  } else if (tabIndex == GitDockWidget::TabGraph) {
+    gitDock->openGraphTab();
+  } else if (tabIndex == GitDockWidget::TabReflog) {
+    gitDock->openReflogTab();
+  } else if (tabIndex == GitDockWidget::TabBisect) {
+    gitDock->openBisectTab();
+  } else if (tabIndex == GitDockWidget::TabBranches) {
     gitDock->openBranchesTab();
+  } else if (tabIndex == GitDockWidget::TabWorktrees) {
+    gitDock->openWorktreesTab();
+  } else if (tabIndex == GitDockWidget::TabNotes) {
+    gitDock->openNotesTab();
   } else if (tabIndex >= 0 && gitDock->tabWidget() && tabIndex < gitDock->tabWidget()->count()) {
     gitDock->tabWidget()->setCurrentIndex(tabIndex);
   }

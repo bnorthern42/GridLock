@@ -195,21 +195,14 @@ void GitStagingTab::setRepositoryRoot(const QString& repoRoot, bool loadNow) {
   m_repoRoot = repoRoot.trimmed();
   m_powerOps->cancelAll();
   m_refreshScheduled = false;
-  m_stashListInFlight = false;
   m_conflictCount = 0;
-  m_previewSource = PreviewSource::None;
+  m_hasActiveFileDiff = false;
   clearFileDiffPreview();
   if (m_filesTable) {
     const QSignalBlocker tableBlocker(m_filesTable);
     std::optional<QSignalBlocker> selBlocker;
     if (auto* sel = m_filesTable->selectionModel()) selBlocker.emplace(sel);
     m_filesTable->setRowCount(0);
-  }
-  if (m_stashesTable) {
-    const QSignalBlocker tableBlocker(m_stashesTable);
-    std::optional<QSignalBlocker> selBlocker;
-    if (auto* sel = m_stashesTable->selectionModel()) selBlocker.emplace(sel);
-    m_stashesTable->setRowCount(0);
   }
   updateMergeBannerState();
   if (m_repoRoot.isEmpty()) {
@@ -233,24 +226,18 @@ void GitStagingTab::scheduleRefresh() {
 void GitStagingTab::refreshAll() {
   if (m_repoRoot.isEmpty()) return;
   refreshStatus();
-  if (!m_stashListInFlight) {
-    m_stashListInFlight = true;
-    m_powerOps->stashList(m_repoRoot);
-  }
 }
 
 void GitStagingTab::clearFileDiffPreview() {
   cancelProc(m_diffProc);
   m_currentHunks.clear();
   m_previewFilePath.clear();
-  if (m_previewSource == PreviewSource::FileDiff) {
-    m_previewSource = PreviewSource::None;
-  }
+  m_hasActiveFileDiff = false;
   if (m_hunkCombo) {
     const QSignalBlocker comboBlocker(m_hunkCombo);
     m_hunkCombo->clear();
   }
-  if (m_hunkPreview && m_previewSource != PreviewSource::StashPatch) {
+  if (m_hunkPreview) {
     m_hunkPreview->clear();
   }
 }
@@ -262,7 +249,7 @@ void GitStagingTab::refreshStatus() {
                 if (!m_filesTable) return;
                 const FilesTableSelectionSnapshot snap = captureFilesTableSelection(
                     m_filesTable, m_hunkPreview, m_hunkCombo,
-                    m_previewSource == PreviewSource::FileDiff, m_previewFilePath);
+                    m_hasActiveFileDiff, m_previewFilePath);
                 m_conflictCount = 0;
                 int matchedRow = -1;
                 int restoredRow = -1;
@@ -295,7 +282,7 @@ void GitStagingTab::refreshStatus() {
                         ++m_conflictCount;
                         const QColor errColor(pal.errorHex);
                         QFont boldF = m_filesTable->font();
-                        boldF.setBold(true);
+                        boldF.setWeight(QFont::DemiBold);
                         const QString tip =
                             tr("Unmerged conflict (%1%2). Right-click or click Resolve Conflict.")
                                 .arg(idxCol, wtCol);
@@ -336,29 +323,25 @@ void GitStagingTab::refreshStatus() {
                 }
 
                 if (!ok) {
-                  if (m_previewSource == PreviewSource::FileDiff) {
-                    clearFileDiffPreview();
-                  }
+                  clearFileDiffPreview();
                   updateMergeBannerState();
                   setStatusText(err, true);
                   return;
                 }
 
-                if (m_previewSource != PreviewSource::StashPatch) {
-                  if (matchedRow >= 0) {
-                    const std::optional<int> preferredHunk =
-                        (snap.previewWasFileDiff && m_previewFilePath == snap.filePath &&
-                         snap.hunkIndex >= 0)
-                            ? std::optional<int>(snap.hunkIndex)
-                            : std::nullopt;
-                    loadDiffForSelectedFile(m_showingCachedDiff, snap.previewScrollValue,
-                                            preferredHunk);
-                  } else if (snap.hadSelection && restoredRow >= 0) {
-                    clearFileDiffPreview();
-                    loadDiffForSelectedFile(m_showingCachedDiff);
-                  } else if (snap.hadSelection || snap.previewWasFileDiff) {
-                    clearFileDiffPreview();
-                  }
+                if (matchedRow >= 0) {
+                  const std::optional<int> preferredHunk =
+                      (snap.previewWasFileDiff && m_previewFilePath == snap.filePath &&
+                       snap.hunkIndex >= 0)
+                          ? std::optional<int>(snap.hunkIndex)
+                          : std::nullopt;
+                  loadDiffForSelectedFile(m_showingCachedDiff, snap.previewScrollValue,
+                                          preferredHunk);
+                } else if (snap.hadSelection && restoredRow >= 0) {
+                  clearFileDiffPreview();
+                  loadDiffForSelectedFile(m_showingCachedDiff);
+                } else if (snap.hadSelection || snap.previewWasFileDiff) {
+                  clearFileDiffPreview();
                 }
 
                 updateMergeBannerState();
@@ -384,7 +367,7 @@ void GitStagingTab::loadDiffForSelectedFile(bool cached,
     clearFileDiffPreview();
     return;
   }
-  m_previewSource = PreviewSource::FileDiff;
+  m_hasActiveFileDiff = true;
   m_previewFilePath = path;
 
   QStringList args = {QStringLiteral("diff"), QStringLiteral("--no-color")};
@@ -393,7 +376,7 @@ void GitStagingTab::loadDiffForSelectedFile(bool cached,
   runGitAsync(QStringLiteral("diff"), args, {},
               [this, path, preservedScroll, preferredHunkIndex](
                   bool ok, const QString& out, const QString& err) {
-                if (m_previewSource != PreviewSource::FileDiff) return;
+                if (!m_hasActiveFileDiff) return;
                 if (!ok) {
                   setStatusText(err, true);
                   return;

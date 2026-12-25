@@ -1,6 +1,6 @@
 /**
  * @file GitHistoryBisectTab.hpp
- * @brief History, Reflog & interactive Bisect tab for the Git Dock.
+ * @brief Dedicated Reflog & Commit Signatures tab for the Git Dock.
  */
 
 #pragma once
@@ -16,21 +16,16 @@
 
 #include <cstdint>
 
-class QFrame;
 class QLabel;
 class QProcess;
 class QPushButton;
-class QTabWidget;
 class QTableWidget;
 
 namespace gridlock::ui {
 
-class DetachablePaneHost;
-class GitCommitGraphView;
-
 /**
  * @struct GitHistoryCommitRow
- * @brief Parsed commit row with signature verification info for the History table.
+ * @brief Parsed commit row with signature verification info for the Commit Log table.
  */
 struct GitHistoryCommitRow {
   QString hash;
@@ -44,8 +39,7 @@ struct GitHistoryCommitRow {
 
 /**
  * @class GitHistoryBisectTab
- * @brief Displays repository commit history with signature badges and note indicators,
- *        a reflog viewer with branch recovery/detached checkout, and an interactive bisect bar.
+ * @brief Dedicated Reflog tab with side-by-side Reflog recovery viewer and signed Commit Log table.
  */
 class GitHistoryBisectTab final : public QWidget {
   Q_OBJECT
@@ -59,34 +53,27 @@ class GitHistoryBisectTab final : public QWidget {
 
   void refresh();
   void scheduleRefresh();
-  void focusBisectSection();
   void focusReflogSection();
   void reloadStyle();
 
-  [[nodiscard]] QFrame* bisectBar() const noexcept { return m_bisectBar; }
-  [[nodiscard]] QLabel* bisectStatusLabel() const noexcept { return m_bisectStatusLabel; }
   [[nodiscard]] QTableWidget* historyTable() const noexcept { return m_historyTable; }
   [[nodiscard]] QTableWidget* reflogTable() const noexcept { return m_reflogTable; }
-  [[nodiscard]] GitCommitGraphView* graphView() const noexcept { return m_graphView; }
-  [[nodiscard]] DetachablePaneHost* graphPaneHost() const noexcept { return m_graphHost; }
-  [[nodiscard]] DetachablePaneHost* reflogPaneHost() const noexcept { return m_reflogHost; }
-  [[nodiscard]] QTabWidget* subTabWidget() const noexcept { return m_subTabs; }
+  [[nodiscard]] QWidget* reflogHeaderBar() const noexcept { return m_reflogBar; }
+  [[nodiscard]] QWidget* historyHeaderBar() const noexcept { return m_historyBar; }
 
   /** @brief Pure parser for formatted `git log` output (`%H`, `%h`, `%G?`, `%GS`, `%an`, `%ad`, `%s`). */
   [[nodiscard]] static QVector<GitHistoryCommitRow> parseHistoryLogOutput(const QString& stdoutText);
 
  signals:
   void openCommitNoteRequested(const QString& commitHash);
-  void openFileRequested(const QString& absFilePath);
+  void startBisectRequested(const QString& commitHash);
   void statusMessage(const QString& message);
 
  private:
   void refreshHistoryLog();
   void refreshNotesIndex();
-  void refreshBisect();
   void refreshReflog();
   void rebuildHistoryTable();
-  void updateBisectUi(const core::git::GitBisectState& state);
   void showHistoryContextMenu(const QPoint& pos);
   void showReflogContextMenu(const QPoint& pos);
   void promptCreateBranchFromCommit(const QString& commitHash);
@@ -98,7 +85,6 @@ class GitHistoryBisectTab final : public QWidget {
   QString m_repoRoot;
   uint64_t m_generation = 1;
   bool m_refreshScheduled = false;
-  bool m_bisectInFlight = false;
   bool m_reflogInFlight = false;
   bool m_notesInFlight = false;
   core::git::GitPowerOpsService* m_powerOps = nullptr;
@@ -109,25 +95,14 @@ class GitHistoryBisectTab final : public QWidget {
   QVector<GitHistoryCommitRow> m_commits;
   QVector<core::git::GitReflogEntry> m_reflogEntries;
   QSet<QString> m_notedCommits;
-  core::git::GitBisectState m_bisectState;
 
-  QFrame* m_bisectBar = nullptr;
-  QLabel* m_bisectStatusLabel = nullptr;
-  QPushButton* m_bisectStartBtn = nullptr;
-  QPushButton* m_bisectGoodBtn = nullptr;
-  QPushButton* m_bisectBadBtn = nullptr;
-  QPushButton* m_bisectSkipBtn = nullptr;
-  QPushButton* m_bisectResetBtn = nullptr;
-  QPushButton* m_refreshBtn = nullptr;
-
-  QTabWidget* m_subTabs = nullptr;
-  GitCommitGraphView* m_graphView = nullptr;
-  DetachablePaneHost* m_graphHost = nullptr;
-  DetachablePaneHost* m_reflogHost = nullptr;
+  QWidget* m_reflogBar = nullptr;
+  QWidget* m_historyBar = nullptr;
   QTableWidget* m_historyTable = nullptr;
   QTableWidget* m_reflogTable = nullptr;
   QPushButton* m_reflogBranchBtn = nullptr;
   QPushButton* m_reflogDetachBtn = nullptr;
+  QPushButton* m_refreshBtn = nullptr;
   QLabel* m_statusLabel = nullptr;
 };
 

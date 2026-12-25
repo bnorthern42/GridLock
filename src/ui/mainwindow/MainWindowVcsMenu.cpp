@@ -15,6 +15,7 @@
 #include "../docks/git/GitPlumbingInspectorDialog.hpp"
 #include "../docks/git/GitSetupConfigDialog.hpp"
 #include "../docks/git/GitStagingTab.hpp"
+#include "../docks/git/GitStashesTab.hpp"
 #include "../docks/git/GitWorktreesMaintenanceTab.hpp"
 #include "../utils/FileDialogHelper.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
@@ -178,12 +179,12 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
 
   vcsMenu->addSeparator();
 
-  // --- Section 2: Staging & Stash ---
-  addVcsAction(tr("Open &Staging && Hunks"), QStringLiteral("actionVcsOpenStaging"), false,
-               [this]() { openGitDock(1); });
+  // --- Section 2: Changes & Stashes ---
+  addVcsAction(tr("Open &Changes && Hunks"), QStringLiteral("actionVcsOpenStaging"), false,
+               [this]() { openGitDock(GitDockWidget::TabChanges); });
   addVcsAction(tr("Resolve &Merge Conflicts..."), QStringLiteral("actionVcsResolveConflicts"), true,
                [this]() {
-                 openGitDock(1);
+                 openGitDock(GitDockWidget::TabChanges);
                  if (auto* gd = gitDockWidget(); gd && gd->stagingTab()) {
                    const QString firstConflict = gd->stagingTab()->firstConflictedFilePath();
                    if (!firstConflict.isEmpty()) {
@@ -192,7 +193,7 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
                      gd->stagingTab()->refreshAll();
                      if (statusBar()) {
                        statusBar()->showMessage(
-                           tr("Opened Staging view and refreshed conflict status."), 4000);
+                           tr("Opened Changes view and refreshed conflict status."), 4000);
                      }
                    }
                  }
@@ -206,17 +207,17 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
                      this, tr("Stash Changes"), tr("Optional stash message:"),
                      QLineEdit::Normal, QString(), &ok).trimmed();
                  if (!ok) return;
-                 openGitDock(1);
-                 if (auto* gd = gitDockWidget(); gd && gd->stagingTab() && gd->stagingTab()->powerOps()) {
-                   gd->stagingTab()->powerOps()->stashPush(root, msg, false, false);
+                 openGitDock(GitDockWidget::TabStashes);
+                 if (auto* gd = gitDockWidget(); gd && gd->stashesTab() && gd->stashesTab()->powerOps()) {
+                   gd->stashesTab()->powerOps()->stashPush(root, msg, false, false);
                  }
                });
   addVcsAction(tr("&Pop Stash"), QStringLiteral("actionVcsPopStash"), true, [this, activeRepoRoot]() {
     const QString root = activeRepoRoot();
     if (root.isEmpty()) return;
-    openGitDock(1);
-    if (auto* gd = gitDockWidget(); gd && gd->stagingTab() && gd->stagingTab()->powerOps()) {
-      gd->stagingTab()->powerOps()->stashPop(root);
+    openGitDock(GitDockWidget::TabStashes);
+    if (auto* gd = gitDockWidget(); gd && gd->stashesTab() && gd->stashesTab()->powerOps()) {
+      gd->stashesTab()->powerOps()->stashPop(root);
     }
   });
 
@@ -224,7 +225,7 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
 
   // --- Section 3: Branches, Tags & Remotes ---
   addVcsAction(tr("Open &Branches / Tags / Remotes"), QStringLiteral("actionVcsOpenBranches"), false,
-               [this]() { openGitDock(4); });
+               [this]() { openGitDock(GitDockWidget::TabBranches); });
   addVcsAction(tr("&Fetch"), QStringLiteral("actionVcsFetch"), true, [this, activeRepoRoot]() {
     const QString root = activeRepoRoot();
     if (root.isEmpty()) return;
@@ -244,15 +245,15 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
 
   vcsMenu->addSeparator();
 
-  // --- Section 4: History, Bisect & Notes ---
-  addVcsAction(tr("Open &History / Reflog / Bisect"), QStringLiteral("actionVcsOpenHistory"), false,
-               [this]() { openGitDock(2); });
+  // --- Section 4: Graph, Reflog, Bisect & Notes ---
+  addVcsAction(tr("Open &Graph / History"), QStringLiteral("actionVcsOpenHistory"), false,
+               [this]() { openGitDock(GitDockWidget::TabGraph); });
   addVcsAction(tr("Start &Bisect..."), QStringLiteral("actionVcsStartBisect"), true,
-               [this]() { openGitDock(2, false, true); });
+               [this]() { openGitDock(GitDockWidget::TabBisect, false, true); });
   addVcsAction(tr("Open &Notes"), QStringLiteral("actionVcsOpenNotes"), false,
-               [this]() { openGitDock(0); });
+               [this]() { openGitDock(GitDockWidget::TabNotes); });
   addVcsAction(tr("Add &Note..."), QStringLiteral("actionVcsAddNote"), true, [this]() {
-    openGitDock(0);
+    openGitDock(GitDockWidget::TabNotes);
     if (auto* gd = gitDockWidget(); gd && gd->notesTab() && gd->notesTab()->noteEditor()) {
       gd->notesTab()->noteEditor()->setFocus();
     }
@@ -262,12 +263,12 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
 
   // --- Section 5: Worktrees & Maintenance ---
   addVcsAction(tr("Open &Worktrees && Maintenance"), QStringLiteral("actionVcsOpenWorktrees"), false,
-               [this]() { openGitDock(3); });
+               [this]() { openGitDock(GitDockWidget::TabWorktrees); });
   addVcsAction(tr("Clean Pre&view..."), QStringLiteral("actionVcsCleanPreview"), true,
                [this, activeRepoRoot]() {
                  const QString root = activeRepoRoot();
                  if (root.isEmpty()) return;
-                 openGitDock(3);
+                 openGitDock(GitDockWidget::TabWorktrees);
                  runAsyncVcsGit(this, root, {QStringLiteral("clean"), QStringLiteral("-ndx")},
                                 tr("Clean Preview (dry-run)"));
                });
@@ -280,7 +281,7 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
                      tr("Run 'git gc --auto' and 'git fsck --no-progress' on this repository?"),
                      QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
                  if (ans != QMessageBox::Yes) return;
-                 openGitDock(3);
+                 openGitDock(GitDockWidget::TabWorktrees);
                  runAsyncVcsGit(this, root, {QStringLiteral("gc"), QStringLiteral("--auto")}, tr("Git GC"),
                                 [this, root](bool ok, const QString&, const QString&) {
                                   if (ok) {

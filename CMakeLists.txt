@@ -910,6 +910,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/PaneLayoutController.cpp
   src/ui/docks/git/GitDockWidget.cpp
   src/ui/docks/git/GitAdminMaintenancePanel.cpp
+  src/ui/docks/git/GitBisectTab.cpp
   src/ui/docks/git/GitBranchesTagsRemotesTab.cpp
   src/ui/docks/git/GitCommitGraphDelegate.cpp
   src/ui/docks/git/GitCommitInspectorWidget.cpp
@@ -922,6 +923,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/git/GitPlumbingInspectorDialog.cpp
   src/ui/docks/git/GitStagingTab.cpp
   src/ui/docks/git/GitStagingTabOperations.cpp
+  src/ui/docks/git/GitStashesTab.cpp
   src/ui/docks/git/GitSetupConfigDialog.cpp
   src/ui/docks/git/GitWorktreesMaintenanceTab.cpp
   src/ui/widgets/CaliperReportWidget.cpp
@@ -1063,6 +1065,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/PaneLayoutController.hpp
   src/ui/docks/git/GitDockWidget.hpp
   src/ui/docks/git/GitAdminMaintenancePanel.hpp
+  src/ui/docks/git/GitBisectTab.hpp
   src/ui/docks/git/GitBranchesTagsRemotesTab.hpp
   src/ui/docks/git/GitCommitGraphDelegate.hpp
   src/ui/docks/git/GitCommitInspectorWidget.hpp
@@ -1074,6 +1077,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/git/GitPatchEmailDialog.hpp
   src/ui/docks/git/GitPlumbingInspectorDialog.hpp
   src/ui/docks/git/GitStagingTab.hpp
+  src/ui/docks/git/GitStashesTab.hpp
   src/ui/docks/git/GitSetupConfigDialog.hpp
   src/ui/docks/git/GitWorktreesMaintenanceTab.hpp
   src/ui/widgets/CaliperReportWidget.hpp

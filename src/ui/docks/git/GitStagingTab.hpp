@@ -1,6 +1,6 @@
 /**
  * @file GitStagingTab.hpp
- * @brief Qt6 Widgets Staging, Hunks, Commit, and Stash tab for GitDockWidget.
+ * @brief Qt6 Widgets Changes (Staging, Hunks, and Commit) tab for GitDockWidget.
  */
 
 #pragma once
@@ -32,8 +32,8 @@ class GitDiffHighlighter;
 
 /**
  * @class GitStagingTab
- * @brief Provides async file/hunk staging, commit composition (amend/fixup/sign-off),
- *        and stash management wired to GitPowerOpsService.
+ * @brief Provides async file/hunk staging and commit composition (amend/fixup/sign-off)
+ *        with side-by-side changed files and diff hunk preview.
  */
 class GitStagingTab final : public QWidget {
   Q_OBJECT
@@ -50,7 +50,6 @@ class GitStagingTab final : public QWidget {
   void reloadStyle();
 
   [[nodiscard]] QTableWidget* filesTable() const noexcept { return m_filesTable; }
-  [[nodiscard]] QTableWidget* stashesTable() const noexcept { return m_stashesTable; }
   [[nodiscard]] QPlainTextEdit* hunkPreview() const noexcept { return m_hunkPreview; }
   [[nodiscard]] core::git::GitPowerOpsService* powerOps() const noexcept { return m_powerOps; }
   [[nodiscard]] QFrame* mergeBanner() const noexcept { return m_mergeBanner; }
@@ -62,12 +61,6 @@ class GitStagingTab final : public QWidget {
   void openFileRequested(const QString& absFilePath);
 
  private:
-  enum class PreviewSource {
-    None,
-    FileDiff,
-    StashPatch,
-  };
-
   struct ParsedPatchHunk {
     QString header;
     QString fullPatch;
@@ -93,19 +86,17 @@ class GitStagingTab final : public QWidget {
   void setStatusText(const QString& text, bool isError = false);
   [[nodiscard]] QString selectedFilePath() const;
   [[nodiscard]] bool selectedFileIsConflicted() const;
-  [[nodiscard]] QString selectedStashSelector() const;
 
   core::git::GitPowerOpsService* m_powerOps = nullptr;
   QString m_repoRoot;
   uint64_t m_generation = 1;
   bool m_refreshScheduled = false;
-  bool m_stashListInFlight = false;
   QPointer<QProcess> m_statusProc;
   QPointer<QProcess> m_diffProc;
   QPointer<QProcess> m_mutProc;
   QVector<ParsedPatchHunk> m_currentHunks;
-  PreviewSource m_previewSource = PreviewSource::None;
   QString m_previewFilePath;
+  bool m_hasActiveFileDiff = false;
   bool m_showingCachedDiff = false;
   bool m_statusIsError = false;
   int m_conflictCount = 0;
@@ -117,34 +108,30 @@ class GitStagingTab final : public QWidget {
   QPushButton* m_abortMergeBtn = nullptr;
   GitDiffHighlighter* m_diffHighlighter = nullptr;
 
+  QWidget* m_filesActionBar = nullptr;
   QTableWidget* m_filesTable = nullptr;
   QPushButton* m_refreshBtn = nullptr;
   QPushButton* m_stageFileBtn = nullptr;
   QPushButton* m_unstageFileBtn = nullptr;
   QPushButton* m_viewUnstagedBtn = nullptr;
   QPushButton* m_viewStagedBtn = nullptr;
+
+  QWidget* m_hunkBar = nullptr;
   QComboBox* m_hunkCombo = nullptr;
   QPushButton* m_stageHunkBtn = nullptr;
   QPushButton* m_unstageHunkBtn = nullptr;
   QPlainTextEdit* m_hunkPreview = nullptr;
 
+  QWidget* m_commitBar = nullptr;
+  QWidget* m_commitOptsDrawer = nullptr;
   QPlainTextEdit* m_commitMsgEdit = nullptr;
+  QPushButton* m_commitOptsToggleBtn = nullptr;
   QLineEdit* m_fixupTargetEdit = nullptr;
   QCheckBox* m_amendCheck = nullptr;
   QCheckBox* m_fixupCheck = nullptr;
   QCheckBox* m_signoffCheck = nullptr;
   QCheckBox* m_noVerifyCheck = nullptr;
   QPushButton* m_commitBtn = nullptr;
-
-  QLineEdit* m_stashMsgEdit = nullptr;
-  QCheckBox* m_stashUntrackedCheck = nullptr;
-  QCheckBox* m_stashKeepIndexCheck = nullptr;
-  QPushButton* m_stashPushBtn = nullptr;
-  QPushButton* m_stashApplyBtn = nullptr;
-  QPushButton* m_stashPopBtn = nullptr;
-  QPushButton* m_stashDropBtn = nullptr;
-  QPushButton* m_stashBranchBtn = nullptr;
-  QTableWidget* m_stashesTable = nullptr;
   QLabel* m_statusLabel = nullptr;
 };
 

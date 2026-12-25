@@ -20,6 +20,8 @@ class QLineEdit;
 class QPoint;
 class QProcess;
 class QPushButton;
+class QResizeEvent;
+class QSplitter;
 class QTableView;
 class QToolButton;
 
@@ -55,6 +57,7 @@ class GitCommitGraphView final : public QWidget, public IDetachablePane {
   void refresh();
   void scheduleRefresh();
   void loadMore();
+  void setBisectActive(bool active, const QString& summary = QString());
   void reloadStyle();
 
   [[nodiscard]] core::git::GitCommitGraphModel* model() const noexcept { return m_model; }
@@ -64,12 +67,18 @@ class GitCommitGraphView final : public QWidget, public IDetachablePane {
   [[nodiscard]] QToolButton* popOutButton() const noexcept { return m_popOutBtn; }
   [[nodiscard]] QWidget* headerBar() const noexcept { return m_headerBar; }
   [[nodiscard]] QPushButton* loadMoreButton() const noexcept { return m_loadMoreBtn; }
+  [[nodiscard]] QPushButton* bisectActiveChip() const noexcept { return m_bisectActiveChip; }
+  [[nodiscard]] QSplitter* splitter() const noexcept { return m_splitter; }
 
  signals:
   void openCommitNoteRequested(const QString& commitHash);
   void openFileRequested(const QString& absFilePath);
+  void openBisectRequested();
   void moveMenuRequested(const QPoint& globalPos);
   void statusMessage(const QString& message);
+
+ protected:
+  void resizeEvent(QResizeEvent* event) override;
 
  private:
   void fetchLogPage(int skipCount, bool append);
@@ -95,9 +104,11 @@ class GitCommitGraphView final : public QWidget, public IDetachablePane {
   QWidget* m_headerBar = nullptr;
   QToolButton* m_popOutBtn = nullptr;
   QLineEdit* m_filterEdit = nullptr;
+  QPushButton* m_bisectActiveChip = nullptr;
   QPushButton* m_refreshBtn = nullptr;
   QPushButton* m_loadMoreBtn = nullptr;
   QLabel* m_countLabel = nullptr;
+  QSplitter* m_splitter = nullptr;
   QTableView* m_tableView = nullptr;
   GitCommitInspectorWidget* m_inspector = nullptr;
   DetachablePaneHost* m_inspectorHost = nullptr;

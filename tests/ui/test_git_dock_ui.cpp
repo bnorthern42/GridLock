@@ -9,6 +9,7 @@
 #include "../../src/ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "../../src/ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "../../src/ui/docks/git/GitDockWidget.hpp"
+#include "../../src/ui/docks/git/GitBisectTab.hpp"
 #include "../../src/ui/docks/git/GitBranchesTagsRemotesTab.hpp"
 #include "../../src/ui/docks/git/GitCommitGraphView.hpp"
 #include "../../src/ui/docks/git/GitCommitInspectorWidget.hpp"
@@ -18,6 +19,7 @@
 #include "../../src/ui/docks/git/GitPlumbingInspectorDialog.hpp"
 #include "../../src/ui/docks/git/GitSetupConfigDialog.hpp"
 #include "../../src/ui/docks/git/GitStagingTab.hpp"
+#include "../../src/ui/docks/git/GitStashesTab.hpp"
 #include "../../src/ui/docks/git/GitWorktreesMaintenanceTab.hpp"
 #include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/views/editor/GitGutterPopovers.hpp"
@@ -76,18 +78,22 @@ class TestGitDockUi final : public QObject {
     QVERIFY(dock.contentStack() != nullptr);
     QVERIFY(dock.emptyStateView() != nullptr);
     QVERIFY(dock.tabWidget() != nullptr);
-    QVERIFY(dock.notesTab() != nullptr);
     QVERIFY(dock.stagingTab() != nullptr);
-    QVERIFY(dock.historyTab() != nullptr);
+    QVERIFY(dock.stashesTab() != nullptr);
+    QVERIFY(dock.graphView() != nullptr);
+    QVERIFY(dock.reflogTab() != nullptr);
+    QVERIFY(dock.bisectTab() != nullptr);
+    QVERIFY(dock.branchesTab() != nullptr);
     QVERIFY(dock.worktreesTab() != nullptr);
     QVERIFY(dock.worktreesTab()->adminPanel() != nullptr);
-    QVERIFY(dock.branchesTab() != nullptr);
+    QVERIFY(dock.notesTab() != nullptr);
 
     // Initially no repo is open: EmptyStateItemView must be the active page, tables empty.
     QCOMPARE(dock.contentStack()->currentWidget(), static_cast<QWidget*>(dock.emptyStateView()));
     QCOMPARE(dock.emptyStateView()->count(), 0);
-    QCOMPARE(dock.historyTab()->historyTable()->rowCount(), 0);
-    QCOMPARE(dock.historyTab()->reflogTable()->rowCount(), 0);
+    QCOMPARE(dock.reflogTab()->historyTable()->rowCount(), 0);
+    QCOMPARE(dock.reflogTab()->reflogTable()->rowCount(), 0);
+    QCOMPARE(dock.stashesTab()->stashesTable()->rowCount(), 0);
     QCOMPARE(dock.worktreesTab()->worktreesTable()->rowCount(), 0);
     QCOMPARE(dock.worktreesTab()->submodulesTable()->rowCount(), 0);
     QCOMPARE(dock.branchesTab()->branchesTable()->rowCount(), 0);
@@ -132,29 +138,30 @@ class TestGitDockUi final : public QObject {
       ign.close();
     }
 
-    // Opening a valid Git repository switches to the 5-tab Git workbench view.
+    // Opening a valid Git repository switches to the 8-tab focused Git workbench view.
     dock.setRepositoryRoot(tmp.path());
     QCOMPARE(dock.contentStack()->currentWidget(), static_cast<QWidget*>(dock.tabWidget()));
-    QCOMPARE(dock.tabWidget()->count(), 5);
+    QCOMPARE(dock.tabWidget()->count(), 8);
 
-    // Wait for lazy Notes tab, then switch to History and Worktrees to trigger their lazy loads.
+    // Switch to Notes, Reflog, Worktrees, and Branches to verify lazy loads across focused tabs.
     QTimer waitTimer;
     waitTimer.setSingleShot(true);
+    dock.openNotesTab();
     waitTimer.start(5000);
     while (waitTimer.isActive() && dock.notesTab()->notesTable()->rowCount() == 0) {
       QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
     }
     QCOMPARE(dock.notesTab()->notesTable()->rowCount(), 1);
 
-    dock.openHistoryTab();
+    dock.openReflogTab();
     waitTimer.start(5000);
     while (waitTimer.isActive() &&
-           (dock.historyTab()->historyTable()->rowCount() == 0 ||
-            dock.historyTab()->reflogTable()->rowCount() == 0)) {
+           (dock.reflogTab()->historyTable()->rowCount() == 0 ||
+            dock.reflogTab()->reflogTable()->rowCount() == 0)) {
       QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
     }
-    QVERIFY(dock.historyTab()->historyTable()->rowCount() >= 1);
-    QVERIFY(dock.historyTab()->reflogTable()->rowCount() >= 1);
+    QVERIFY(dock.reflogTab()->historyTable()->rowCount() >= 1);
+    QVERIFY(dock.reflogTab()->reflogTable()->rowCount() >= 1);
 
     dock.openWorktreesTab();
     waitTimer.start(5000);
@@ -174,7 +181,7 @@ class TestGitDockUi final : public QObject {
     // Clearing repo root returns to empty state cleanly.
     dock.setRepositoryRoot(QString());
     QCOMPARE(dock.contentStack()->currentWidget(), static_cast<QWidget*>(dock.emptyStateView()));
-    QCOMPARE(dock.historyTab()->historyTable()->rowCount(), 0);
+    QCOMPARE(dock.reflogTab()->historyTable()->rowCount(), 0);
     QCOMPARE(dock.worktreesTab()->worktreesTable()->rowCount(), 0);
     QCOMPARE(dock.branchesTab()->branchesTable()->rowCount(), 0);
   }
@@ -265,9 +272,9 @@ class TestGitDockUi final : public QObject {
 
     auto* gitDock = mw.gitDockWidget();
     QVERIFY(gitDock != nullptr);
-    QCOMPARE(gitDock->tabWidget()->count(), 5);
-    // Last invoked command was "Git: Show Reflog", which focuses tab 2 (History, Reflog & Bisect).
-    QCOMPARE(gitDock->tabWidget()->currentWidget(), static_cast<QWidget*>(gitDock->historyTab()));
+    QCOMPARE(gitDock->tabWidget()->count(), 8);
+    // Last invoked command was "Git: Show Reflog", which focuses the dedicated Reflog tab.
+    QCOMPARE(gitDock->tabWidget()->currentWidget(), static_cast<QWidget*>(gitDock->reflogTab()));
   }
 
   void testPreferencesEnableGitDockPreservesSourcePerspectiveAndNoForkStorm() {
@@ -353,14 +360,17 @@ class TestGitDockUi final : public QObject {
     QVERIFY(termRailBtn && !termRailBtn->isHidden());
     QVERIFY(docsRailBtn && !docsRailBtn->isHidden());
 
-    // 3. Switch across all 5 Git tabs and confirm async refreshes settle cleanly with zero fork storm.
+    // 3. Switch across all 8 Git tabs and confirm async refreshes settle cleanly with zero fork storm.
     auto* gitDock = mw.gitDockWidget();
     QVERIFY(gitDock != nullptr);
-    gitDock->openNotesTab();
-    gitDock->tabWidget()->setCurrentIndex(1);
-    gitDock->openHistoryTab();
-    gitDock->openWorktreesTab();
+    gitDock->openChangesTab();
+    gitDock->openStashesTab();
+    gitDock->openGraphTab();
+    gitDock->openReflogTab();
+    gitDock->openBisectTab();
     gitDock->openBranchesTab();
+    gitDock->openWorktreesTab();
+    gitDock->openNotesTab();
 
     QTimer settleTimer;
     settleTimer.setSingleShot(true);
@@ -369,8 +379,10 @@ class TestGitDockUi final : public QObject {
       QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
       if (gitDock->notesTab()->notesService()->activeRequestCount() == 0 &&
           gitDock->stagingTab()->powerOps()->activeRequestCount() == 0 &&
+          gitDock->stashesTab()->powerOps()->activeRequestCount() == 0 &&
+          gitDock->bisectTab()->powerOps()->activeRequestCount() == 0 &&
           gitDock->branchesTab()->workflowService()->activeRequestCount() == 0 &&
-          gitDock->historyTab()->historyTable()->rowCount() >= 1 &&
+          gitDock->reflogTab()->historyTable()->rowCount() >= 1 &&
           gitDock->worktreesTab()->worktreesTable()->rowCount() >= 1 &&
           gitDock->branchesTab()->branchesTable()->rowCount() >= 1) {
         break;
@@ -385,6 +397,8 @@ class TestGitDockUi final : public QObject {
     }
     QCOMPARE(gitDock->notesTab()->notesService()->activeRequestCount(), 0);
     QCOMPARE(gitDock->stagingTab()->powerOps()->activeRequestCount(), 0);
+    QCOMPARE(gitDock->stashesTab()->powerOps()->activeRequestCount(), 0);
+    QCOMPARE(gitDock->bisectTab()->powerOps()->activeRequestCount(), 0);
     QCOMPARE(gitDock->branchesTab()->workflowService()->activeRequestCount(), 0);
   }
 
@@ -627,7 +641,7 @@ class TestGitDockUi final : public QObject {
 
     auto* gitDock = mw.gitDockWidget();
     QVERIFY(gitDock != nullptr);
-    auto* graphView = gitDock->historyTab()->graphView();
+    auto* graphView = gitDock->graphView();
     QVERIFY(graphView != nullptr);
     auto* inspector = graphView->inspector();
     QVERIFY(inspector != nullptr);
@@ -749,14 +763,19 @@ class TestGitDockUi final : public QObject {
     if (hasGit) {
       auto dock = std::make_unique<gridlock::ui::GitDockWidget>();
       dock->setRepositoryRoot(repoDir.path());
-      dock->openNotesTab();
-      dock->tabWidget()->setCurrentIndex(1);
-      dock->openHistoryTab();
-      dock->openWorktreesTab();
+      dock->openChangesTab();
+      dock->openStashesTab();
+      dock->openGraphTab();
+      dock->openReflogTab();
+      dock->openBisectTab();
       dock->openBranchesTab();
-      if (dock->historyTab() && dock->historyTab()->graphView()) dock->historyTab()->graphView()->refresh();
+      dock->openWorktreesTab();
+      dock->openNotesTab();
+      if (dock->graphView()) dock->graphView()->refresh();
       if (dock->stagingTab()) dock->stagingTab()->refreshAll();
-      if (dock->historyTab()) dock->historyTab()->refresh();
+      if (dock->stashesTab()) dock->stashesTab()->refresh();
+      if (dock->reflogTab()) dock->reflogTab()->refresh();
+      if (dock->bisectTab()) dock->bisectTab()->refresh();
       if (dock->notesTab()) dock->notesTab()->refreshAll();
       if (dock->branchesTab()) dock->branchesTab()->refresh();
       // Destroy immediately while async git processes are in flight.

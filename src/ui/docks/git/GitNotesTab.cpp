@@ -385,7 +385,11 @@ void GitNotesTab::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
   const QFont uiF = core::ThemeManager::uiFont();
   const QFont codeF = core::ThemeManager::codeFont();
-  if (m_notesTable) m_notesTable->setFont(codeF);
+  const int rowH = (std::max)(22, QFontMetrics(codeF).height() + 6);
+  if (m_notesTable) {
+    m_notesTable->setFont(codeF);
+    m_notesTable->verticalHeader()->setDefaultSectionSize(rowH);
+  }
   if (m_noteEditor) m_noteEditor->setFont(codeF);
   if (m_remoteEdit) {
     m_remoteEdit->setMaximumWidth(

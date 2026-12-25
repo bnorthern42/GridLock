@@ -512,16 +512,16 @@ void GitWorktreesMaintenanceTab::onExportArchive() {
 
 void GitWorktreesMaintenanceTab::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
-  const QFont uiF = core::ThemeManager::uiFont();
-  const int rowH = (std::max)(22, QFontMetrics(uiF).height() + 6);
+  const QFont codeF = core::ThemeManager::codeFont();
+  const int rowH = (std::max)(22, QFontMetrics(codeF).height() + 6);
   if (m_worktreesTable) m_worktreesTable->verticalHeader()->setDefaultSectionSize(rowH);
   if (m_submodulesTable) m_submodulesTable->verticalHeader()->setDefaultSectionSize(rowH);
   if (m_outputHighlighter) m_outputHighlighter->reloadStyle();
 
   setStyleSheet(QStringLiteral(
-      "QFrame#gitMaintenanceInfoBar { background-color: %1; border: 1px solid %2; border-radius: 4px; }"
+      "QFrame#gitMaintenanceInfoBar { background-color: %1; border: 1px solid %2; border-radius: 3px; }"
       "QLabel#gitWorktreesSectionLabel, QLabel#gitSubmodulesSectionLabel, "
-      "QLabel#gitMaintenanceToolbarLabel { color: %3; font-weight: 600; }"
+      "QLabel#gitMaintenanceToolbarLabel { color: %3; font-weight: 500; }"
       "QLabel#gitLfsStatusLabel, QLabel#gitBlameIgnoreRevsLabel { color: %3; }"
       "QLabel#gitMaintenanceStatusLabel { color: %4; }")
                     .arg(pal.surfaceHex, pal.borderHex, pal.textHex, pal.mutedTextHex));

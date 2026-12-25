@@ -73,7 +73,7 @@ int GitCommitGraphDelegate::preferredGraphWidth(int maxLanes) noexcept {
 
 QSize GitCommitGraphDelegate::sizeHint(const QStyleOptionViewItem& option,
                                        const QModelIndex& index) const {
-  const int h = (std::max)(24, QFontMetrics(core::ThemeManager::uiFont()).height() + 8);
+  const int h = (std::max)(22, QFontMetrics(core::ThemeManager::uiFont()).height() + 6);
   if (index.column() == core::git::GitCommitGraphModel::ColGraph && m_model) {
     return QSize(preferredGraphWidth(m_model->maxLanes()), h);
   }
@@ -247,7 +247,7 @@ void GitCommitGraphDelegate::paintMessageCell(QPainter* painter,
   QFont badgeF = uiF;
   const qreal basePt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
   badgeF.setPointSizeF((std::max)(7.5, basePt - 1.0));
-  badgeF.setBold(true);
+  badgeF.setWeight(QFont::Medium);
 
   const QFontMetrics badgeFm(badgeF);
   int x = rect.left();

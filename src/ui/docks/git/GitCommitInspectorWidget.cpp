@@ -27,6 +27,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QResizeEvent>
+#include <QSizePolicy>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QTextBlock>
@@ -337,27 +338,65 @@ GitCommitInspectorWidget::GitCommitInspectorWidget(QWidget* parent) : QWidget(pa
 
   auto* root = new QVBoxLayout(this);
   root->setContentsMargins(0, 0, 0, 0);
-  root->setSpacing(4);
+  root->setSpacing(2);
 
-  // Summary bar: [Left Pop Out] "Commit <sha>: <subject>" + Info toggle
+  // Single compact summary + diff-controls bar:
+  // [Left Pop Out] "Commit <sha>: <subject>" | Context: [3] [Wrap] [Whitespace] [Info]
   m_summaryBar = new QFrame(this);
   m_summaryBar->setObjectName(QStringLiteral("gitCommitSummaryBar"));
+  m_summaryBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   m_summaryBar->setFocusPolicy(Qt::ClickFocus);
   m_summaryBar->setContextMenuPolicy(Qt::CustomContextMenu);
   connect(m_summaryBar, &QFrame::customContextMenuRequested, this, [this](const QPoint& pos) {
     if (m_summaryBar) emit moveMenuRequested(m_summaryBar->mapToGlobal(pos));
   });
   auto* sumLay = new QHBoxLayout(m_summaryBar);
-  sumLay->setContentsMargins(6, 4, 8, 4);
-  sumLay->setSpacing(6);
+  sumLay->setContentsMargins(3, 0, 3, 0);
+  sumLay->setSpacing(4);
 
   m_popOutBtn = DetachablePaneHost::createPopOutToolButton(
       m_summaryBar, QStringLiteral("gitInspectorPopOutBtn"), tr("Commit Diff Inspector"));
 
   m_summaryLabel = new QLabel(tr("Select a commit to inspect changed files and diffs."), m_summaryBar);
   m_summaryLabel->setObjectName(QStringLiteral("gitCommitSummaryLabel"));
+  m_summaryLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  m_summaryLabel->setMinimumWidth(0);
   m_summaryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
   m_summaryLabel->setAccessibleName(tr("Selected commit summary"));
+
+  auto* diffBarWidget = new QWidget(m_summaryBar);
+  diffBarWidget->setObjectName(QStringLiteral("gitDiffControlsBar"));
+  diffBarWidget->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+  auto* diffBar = new QHBoxLayout(diffBarWidget);
+  diffBar->setContentsMargins(0, 0, 0, 0);
+  diffBar->setSpacing(4);
+  diffBar->addWidget(new QLabel(tr("Context:"), diffBarWidget));
+  m_contextSpin = new QSpinBox(diffBarWidget);
+  m_contextSpin->setObjectName(QStringLiteral("gitDiffContextSpin"));
+  m_contextSpin->setRange(0, 20);
+  m_contextSpin->setValue(3);
+  m_contextSpin->setAccessibleName(tr("Diff context line count"));
+  connect(m_contextSpin, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) {
+    if (!m_currentSha.isEmpty()) fetchDiffForFile(m_selectedFile);
+  });
+
+  m_wrapBtn = new QPushButton(tr("Wrap"), diffBarWidget);
+  m_wrapBtn->setObjectName(QStringLiteral("gitDiffWrapToggleBtn"));
+  m_wrapBtn->setCheckable(true);
+  m_wrapBtn->setAccessibleName(tr("Toggle soft word wrap in diff viewer"));
+  connect(m_wrapBtn, &QPushButton::toggled, this,
+          [this](bool on) { m_diffView->setSoftWrapEnabled(on); });
+
+  m_wsBtn = new QPushButton(tr("Whitespace"), diffBarWidget);
+  m_wsBtn->setObjectName(QStringLiteral("gitDiffWhitespaceToggleBtn"));
+  m_wsBtn->setCheckable(true);
+  m_wsBtn->setAccessibleName(tr("Toggle visible whitespace characters in diff viewer"));
+  connect(m_wsBtn, &QPushButton::toggled, this,
+          [this](bool on) { m_diffView->setShowWhitespace(on); });
+
+  diffBar->addWidget(m_contextSpin);
+  diffBar->addWidget(m_wrapBtn);
+  diffBar->addWidget(m_wsBtn);
 
   m_infoToggleBtn = new QPushButton(tr("Info"), m_summaryBar);
   m_infoToggleBtn->setObjectName(QStringLiteral("gitCommitInfoToggleBtn"));
@@ -369,6 +408,7 @@ GitCommitInspectorWidget::GitCommitInspectorWidget(QWidget* parent) : QWidget(pa
 
   sumLay->addWidget(m_popOutBtn);
   sumLay->addWidget(m_summaryLabel, 1);
+  sumLay->addWidget(diffBarWidget);
   sumLay->addWidget(m_infoToggleBtn);
   root->addWidget(m_summaryBar);
 
@@ -393,6 +433,7 @@ GitCommitInspectorWidget::GitCommitInspectorWidget(QWidget* parent) : QWidget(pa
 
   m_changesCountLabel = new QLabel(tr("0 changes:"), leftPane);
   m_changesCountLabel->setObjectName(QStringLiteral("gitCommitChangesCountLabel"));
+  m_changesCountLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   leftLay->addWidget(m_changesCountLabel);
 
   m_filesList = new EmptyStateItemView<QListWidget>(
@@ -423,40 +464,7 @@ GitCommitInspectorWidget::GitCommitInspectorWidget(QWidget* parent) : QWidget(pa
   auto* rightPane = new QWidget(split);
   auto* rightLay = new QVBoxLayout(rightPane);
   rightLay->setContentsMargins(0, 0, 0, 0);
-  rightLay->setSpacing(3);
-
-  auto* diffBar = new QHBoxLayout();
-  diffBar->setContentsMargins(0, 0, 0, 0);
-  diffBar->setSpacing(6);
-  diffBar->addWidget(new QLabel(tr("Context:"), rightPane));
-  m_contextSpin = new QSpinBox(rightPane);
-  m_contextSpin->setObjectName(QStringLiteral("gitDiffContextSpin"));
-  m_contextSpin->setRange(0, 20);
-  m_contextSpin->setValue(3);
-  m_contextSpin->setAccessibleName(tr("Diff context line count"));
-  connect(m_contextSpin, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) {
-    if (!m_currentSha.isEmpty()) fetchDiffForFile(m_selectedFile);
-  });
-
-  m_wrapBtn = new QPushButton(tr("Wrap"), rightPane);
-  m_wrapBtn->setObjectName(QStringLiteral("gitDiffWrapToggleBtn"));
-  m_wrapBtn->setCheckable(true);
-  m_wrapBtn->setAccessibleName(tr("Toggle soft word wrap in diff viewer"));
-  connect(m_wrapBtn, &QPushButton::toggled, this,
-          [this](bool on) { m_diffView->setSoftWrapEnabled(on); });
-
-  m_wsBtn = new QPushButton(tr("Whitespace"), rightPane);
-  m_wsBtn->setObjectName(QStringLiteral("gitDiffWhitespaceToggleBtn"));
-  m_wsBtn->setCheckable(true);
-  m_wsBtn->setAccessibleName(tr("Toggle visible whitespace characters in diff viewer"));
-  connect(m_wsBtn, &QPushButton::toggled, this,
-          [this](bool on) { m_diffView->setShowWhitespace(on); });
-
-  diffBar->addWidget(m_contextSpin);
-  diffBar->addWidget(m_wrapBtn);
-  diffBar->addWidget(m_wsBtn);
-  diffBar->addStretch(1);
-  rightLay->addLayout(diffBar);
+  rightLay->setSpacing(0);
 
   m_diffView = new GitDiffCodeView(rightPane);
   rightLay->addWidget(m_diffView, 1);
@@ -707,9 +715,9 @@ void GitCommitInspectorWidget::reloadStyle() {
   if (m_diffView) m_diffView->reloadStyle();
 
   setStyleSheet(QStringLiteral(
-      "QFrame#gitCommitSummaryBar { background-color: %1; border: 1px solid %2; border-radius: 3px; }"
-      "QLabel#gitCommitSummaryLabel { color: %3; font-weight: 600; }"
-      "QLabel#gitCommitChangesCountLabel { color: %4; font-weight: 600; }"
+      "QFrame#gitCommitSummaryBar { background-color: %1; border: none; border-bottom: 1px solid %2; }"
+      "QLabel#gitCommitSummaryLabel { color: %3; font-weight: 500; }"
+      "QLabel#gitCommitChangesCountLabel { color: %4; font-weight: 500; }"
       "QListWidget#gitCommitFilesList { background-color: %5; color: %3; border: 1px solid %2; }"
       "QPlainTextEdit#gitCommitMetadataPane { background-color: %5; color: %3; border: 1px solid %2; }"
       "QPlainTextEdit#gitCommitDiffView { background-color: %5; color: %3; border: 1px solid %2; padding: 0px; }")

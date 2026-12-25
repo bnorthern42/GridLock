@@ -5,13 +5,20 @@
 
 #include "core/git/GitConflictResolver.hpp"
 #include "core/managers/ThemeManager.hpp"
+#include "ui/docks/git/GitBisectTab.hpp"
+#include "ui/docks/git/GitCommitGraphView.hpp"
 #include "ui/docks/git/GitCommitInspectorWidget.hpp"
 #include "ui/docks/git/GitConflictResolverDialog.hpp"
 #include "ui/docks/git/GitDiffHighlighter.hpp"
+#include "ui/docks/git/GitDockWidget.hpp"
+#include "ui/docks/git/GitHistoryBisectTab.hpp"
 #include "ui/docks/git/GitPatchEmailDialog.hpp"
 #include "ui/docks/git/GitPlumbingInspectorDialog.hpp"
 #include "ui/docks/git/GitStagingTab.hpp"
+#include "ui/docks/git/GitStashesTab.hpp"
+#include "ui/mainwindow/MainWindow.hpp"
 
+#include <QAction>
 #include <QApplication>
 #include <QComboBox>
 #include <QDeadlineTimer>
@@ -20,15 +27,23 @@
 #include <QFileInfo>
 #include <QFrame>
 #include <QItemSelectionModel>
+#include <QLabel>
 #include <QListWidget>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSignalSpy>
+#include <QSpinBox>
+#include <QSplitter>
 #include <QStandardPaths>
+#include <QTabBar>
+#include <QTabWidget>
+#include <QTableView>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QtTest/QtTest>
 
 #include <algorithm>
@@ -697,6 +712,185 @@ class TestGitDiffAndConflicts : public QObject {
     QCOMPARE(staging.filesTable()->currentRow(), -1);
     QVERIFY(staging.filesTable()->selectedItems().isEmpty());
     QVERIFY(staging.hunkPreview()->toPlainText().isEmpty());
+  }
+
+  void testDockedGitTabsLayoutInvariantsAt1080pAnd720p() {
+    if (QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+      QSKIP("git executable not available");
+    }
+    QTemporaryDir cfgDir;
+    QTemporaryDir repoDir;
+    QVERIFY(cfgDir.isValid() && repoDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("init"), QStringLiteral("-b"), QStringLiteral("main")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("t@gridlock.local")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Tester")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("config"), QStringLiteral("commit.gpgsign"), QStringLiteral("false")}));
+
+    const QString fPath = QDir(repoDir.path()).filePath(QStringLiteral("main.cpp"));
+    QVERIFY(writeTextFile(fPath, QStringLiteral("int main() {\n  return 0;\n}\n")));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("add"), QStringLiteral("main.cpp")}));
+    QVERIFY(runGit(repoDir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("initial commit")}));
+    QVERIFY(writeTextFile(fPath, QStringLiteral("int main() {\n  return 42;\n}\n")));
+
+    gridlock::ui::MainWindow mw;
+    mw.show();
+    QApplication::processEvents();
+    (void)mw.switchWorkspaceDirectory(repoDir.path());
+    mw.openGitDock(gridlock::ui::GitDockWidget::TabChanges);
+    QApplication::processEvents();
+
+    auto* gitDock = mw.gitDockWidget();
+    QVERIFY(gitDock != nullptr);
+    QTabWidget* tabs = gitDock->tabWidget();
+    QVERIFY(tabs != nullptr);
+    QCOMPARE(tabs->count(), 8);
+    QCOMPARE(tabs->tabText(0), QStringLiteral("Changes"));
+    QCOMPARE(tabs->tabText(1), QStringLiteral("Stashes"));
+    QCOMPARE(tabs->tabText(2), QStringLiteral("Graph"));
+    QCOMPARE(tabs->tabText(3), QStringLiteral("Reflog"));
+    QCOMPARE(tabs->tabText(4), QStringLiteral("Bisect"));
+    QCOMPARE(tabs->tabText(5), QStringLiteral("Branches"));
+    QCOMPARE(tabs->tabText(6), QStringLiteral("Worktrees"));
+    QCOMPARE(tabs->tabText(7), QStringLiteral("Notes"));
+
+    // Right corner widget holds only the single compact More dropdown (not two wide text buttons).
+    QWidget* rightCorner = tabs->cornerWidget(Qt::TopRightCorner);
+    QVERIFY(rightCorner != nullptr);
+    QVERIFY(rightCorner->findChildren<QPushButton*>().isEmpty());
+    QVERIFY(gitDock->moreButton() != nullptr);
+    QVERIFY(gitDock->moreMenu() != nullptr);
+    QVERIFY(gitDock->moreMenu()->findChild<QAction*>(QStringLiteral("gitDockMorePatchEmailAction")) != nullptr);
+    QVERIFY(gitDock->moreMenu()->findChild<QAction*>(QStringLiteral("gitDockMorePlumbingAction")) != nullptr);
+    QVERIFY(gitDock->moreMenu()->findChild<QAction*>(QStringLiteral("gitDockMoreRunCommandAction")) != nullptr);
+    // VCS menu still exposes Patches & Email and Plumbing actions.
+    QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionVcsPatchOps")) != nullptr);
+    QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionVcsPlumbingCommand")) != nullptr);
+
+    // Graph view has no permanent Bisect toolbar and hides the active chip when bisect is inactive.
+    auto* graphView = gitDock->graphView();
+    QVERIFY(graphView != nullptr);
+    QVERIFY(graphView->findChild<QFrame*>(QStringLiteral("gitBisectBar")) == nullptr);
+    QVERIFY(graphView->findChild<QTabWidget*>() == nullptr);
+    QVERIFY(graphView->bisectActiveChip() != nullptr);
+    QVERIFY(graphView->bisectActiveChip()->isHidden());
+
+    auto mappedRect = [](QWidget* w, QWidget* root) {
+      return QRect(w->mapTo(root, QPoint(0, 0)), w->size());
+    };
+    auto assertNoVerticalOverlap = [&](QWidget* root, QWidget* a, QWidget* b, const char* msg) {
+      QVERIFY2(a && b && a->isVisibleTo(root) && b->isVisibleTo(root), msg);
+      const QRect ra = mappedRect(a, root);
+      const QRect rb = mappedRect(b, root);
+      QVERIFY2(!ra.intersects(rb),
+               qPrintable(QStringLiteral("%1: rects overlap (%2,%3 %4x%5) vs (%6,%7 %8x%9)")
+                              .arg(QString::fromLatin1(msg))
+                              .arg(ra.x()).arg(ra.y()).arg(ra.width()).arg(ra.height())
+                              .arg(rb.x()).arg(rb.y()).arg(rb.width()).arg(rb.height())));
+    };
+    auto assertReadableControls = [&](QWidget* page) {
+      for (QWidget* child : page->findChildren<QWidget*>()) {
+        if (!child || !child->isVisibleTo(page)) continue;
+        const bool isCtrl = qobject_cast<QPushButton*>(child) || qobject_cast<QComboBox*>(child) ||
+                            qobject_cast<QSpinBox*>(child) || qobject_cast<QLabel*>(child);
+        if (!isCtrl) continue;
+        const int fmH = child->fontMetrics().height();
+        QVERIFY2(child->height() >= fmH,
+                 qPrintable(QStringLiteral("Control %1 height %2 < fontMetrics().height() %3")
+                                .arg(child->objectName()).arg(child->height()).arg(fmH)));
+      }
+    };
+
+    for (const QSize& winSize : {QSize(1920, 1080), QSize(1280, 720)}) {
+      mw.resize(winSize);
+      QApplication::processEvents();
+
+      // 1. Changes tab
+      gitDock->openChangesTab();
+      QApplication::processEvents();
+      auto* changes = gitDock->stagingTab();
+      auto* filesBar = changes->findChild<QWidget*>(QStringLiteral("gitStagingFilesActionBar"));
+      auto* commitBar = changes->findChild<QWidget*>(QStringLiteral("gitStagingCommitBar"));
+      auto* hunkBar = changes->findChild<QWidget*>(QStringLiteral("gitStagingHunkBar"));
+      assertNoVerticalOverlap(changes, filesBar, changes->filesTable(), "Changes filesBar vs filesTable");
+      assertNoVerticalOverlap(changes, changes->filesTable(), commitBar, "Changes filesTable vs commitBar");
+      assertNoVerticalOverlap(changes, hunkBar, changes->hunkPreview(), "Changes hunkBar vs hunkPreview");
+      assertReadableControls(changes);
+      const int changesMinTableH = 3 * changes->filesTable()->fontMetrics().height();
+      QVERIFY2(changes->filesTable()->height() >= changesMinTableH,
+               qPrintable(QStringLiteral("Changes filesTable height %1 < %2").arg(changes->filesTable()->height()).arg(changesMinTableH)));
+      QVERIFY2(changes->hunkPreview()->height() >= 3 * changes->hunkPreview()->fontMetrics().height(),
+               qPrintable(QStringLiteral("Changes hunkPreview height %1 too small").arg(changes->hunkPreview()->height())));
+
+      // 2. Stashes tab
+      gitDock->openStashesTab();
+      QApplication::processEvents();
+      auto* stashes = gitDock->stashesTab();
+      assertNoVerticalOverlap(stashes, stashes->createBar(), stashes->actionsBar(), "Stashes createBar vs actionsBar");
+      assertNoVerticalOverlap(stashes, stashes->actionsBar(), stashes->stashesTable(), "Stashes actionsBar vs table");
+      assertReadableControls(stashes);
+
+      // 3. Graph tab (side-by-side horizontal splitter at docked wide resolutions)
+      gitDock->openGraphTab();
+      QApplication::processEvents();
+      QCOMPARE(graphView->splitter()->orientation(), Qt::Horizontal);
+      auto* insp = graphView->inspector();
+      auto* diffBar = insp->findChild<QWidget*>(QStringLiteral("gitDiffControlsBar"));
+      assertNoVerticalOverlap(graphView, graphView->headerBar(), graphView->tableView(), "Graph header vs table");
+      assertNoVerticalOverlap(insp, insp->summaryBar(), insp->filesList(), "Inspector summary vs files");
+      assertNoVerticalOverlap(insp, diffBar, insp->diffView(), "Inspector diffBar vs diffView");
+      assertReadableControls(graphView);
+      const int graphMinH = 3 * graphView->tableView()->fontMetrics().height();
+      QVERIFY2(graphView->tableView()->height() >= graphMinH,
+               qPrintable(QStringLiteral("Graph tableView height %1 < %2").arg(graphView->tableView()->height()).arg(graphMinH)));
+      QVERIFY2(insp->diffView()->height() >= 3 * insp->diffView()->fontMetrics().height(),
+               qPrintable(QStringLiteral("Graph diffView height %1 too small").arg(insp->diffView()->height())));
+
+      // 4. Reflog tab
+      gitDock->openReflogTab();
+      QApplication::processEvents();
+      auto* reflog = gitDock->reflogTab();
+      assertNoVerticalOverlap(reflog, reflog->reflogHeaderBar(), reflog->reflogTable(), "Reflog bar vs table");
+      assertNoVerticalOverlap(reflog, reflog->historyHeaderBar(), reflog->historyTable(), "History bar vs table");
+      assertReadableControls(reflog);
+
+      // 5. Bisect tab
+      gitDock->openBisectTab();
+      QApplication::processEvents();
+      auto* bisect = gitDock->bisectTab();
+      assertNoVerticalOverlap(bisect, bisect->bisectBar(), bisect->logView(), "Bisect bar vs logView");
+      assertReadableControls(bisect);
+
+      if (winSize == QSize(1920, 1080)) {
+        gitDock->openChangesTab();
+        QApplication::processEvents();
+        qInfo().noquote() << QStringLiteral(
+            "DOCKED_1080P_METRICS: gitDockH=%1 tabBarH=%2 moreBtnW=%3 "
+            "changes(filesBarH=%4 filesTableH=%5 commitBarH=%6 hunkBarH=%7 diffH=%8) "
+            "stashes(createH=%9 actionsH=%10 tableH=%11) "
+            "graph(headerH=%12 tableH=%13 summaryH=%14 diffBarH=%15 diffH=%16) "
+            "reflog(barH=%17 tableH=%18) bisect(barH=%19 logH=%20)")
+            .arg(gitDock->height()).arg(tabs->tabBar()->height()).arg(gitDock->moreButton()->width())
+            .arg(filesBar->height()).arg(changes->filesTable()->height()).arg(commitBar->height())
+            .arg(hunkBar->height()).arg(changes->hunkPreview()->height())
+            .arg(stashes->createBar()->height()).arg(stashes->actionsBar()->height()).arg(stashes->stashesTable()->height())
+            .arg(graphView->headerBar()->height()).arg(graphView->tableView()->height())
+            .arg(insp->summaryBar()->height()).arg(diffBar->height()).arg(insp->diffView()->height())
+            .arg(reflog->reflogHeaderBar()->height()).arg(reflog->reflogTable()->height())
+            .arg(bisect->bisectBar()->height()).arg(bisect->logView()->height());
+      }
+    }
+
+    // Verify Bisect active chip appears in Graph only when bisect is active and jumps to Bisect tab.
+    graphView->setBisectActive(true, QStringLiteral("Bisect active (~3 steps left)"));
+    QVERIFY(!graphView->bisectActiveChip()->isHidden());
+    gitDock->openGraphTab();
+    QCOMPARE(tabs->currentIndex(), static_cast<int>(gridlock::ui::GitDockWidget::TabGraph));
+    graphView->bisectActiveChip()->click();
+    QCOMPARE(tabs->currentIndex(), static_cast<int>(gridlock::ui::GitDockWidget::TabBisect));
+    graphView->setBisectActive(false);
+    QVERIFY(graphView->bisectActiveChip()->isHidden());
   }
 };
 
