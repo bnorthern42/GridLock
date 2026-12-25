@@ -159,6 +159,11 @@ bool applyInitLuaSetting(const QString& rawKey,
     cfg.setDataDocHighlightingEnabled(b);
     return true;
   }
+  if (key == QLatin1String("editor.show_whitespace")) {
+    if (!requireBool(key, value, &b, warningOut)) return false;
+    cfg.setShowWhitespaceEnabled(b);
+    return true;
+  }
   if (key == QLatin1String("editor.inline_variable_values")) {
     if (!requireBool(key, value, &b, warningOut)) return false;
     cfg.setInlineVariableValuesEnabled(b);

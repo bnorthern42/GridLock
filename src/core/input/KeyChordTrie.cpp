@@ -611,4 +611,17 @@ KeyChordEvalResult KeyChordTrie::evaluate(const QVector<KeyStroke>& seq,
   return res;
 }
 
+QVector<KeyChordLeaf> KeyChordTrie::allBoundLeaves() const {
+  QVector<KeyChordLeaf> out;
+  auto walk = [&](auto&& self, const Node& node) -> void {
+    if (node.leaf.valid) out.append(node.leaf);
+    for (const auto& [ks, child] : node.children) {
+      (void)ks;
+      if (child) self(self, *child);
+    }
+  };
+  walk(walk, m_root);
+  return out;
+}
+
 }  // namespace gridlock::core::input

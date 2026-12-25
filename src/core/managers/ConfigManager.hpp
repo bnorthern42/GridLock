@@ -435,11 +435,22 @@ class ConfigManager {
   bool rainbowBracketsEnabled() const;
   /** @brief Sets and persists whether Rainbow Brackets depth coloring is enabled and broadcasts live update. */
   void setRainbowBracketsEnabled(bool enabled);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `rainbowBracketsEnabled()` changes. */
+  void registerRainbowBracketsListener(QObject* context, std::function<void(bool)> callback);
 
   /** @brief Returns whether TOML, YAML, Markdown, and CSV syntax highlighting is enabled (default: true). */
   bool dataDocHighlightingEnabled() const;
   /** @brief Sets and persists whether TOML/YAML/Markdown/CSV syntax highlighting is enabled and broadcasts live update. */
   void setDataDocHighlightingEnabled(bool enabled);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `dataDocHighlightingEnabled()` changes. */
+  void registerDataDocHighlightingListener(QObject* context, std::function<void(bool)> callback);
+
+  /** @brief Returns whether invisible whitespace glyphs (spaces/tabs) are rendered in editors (default: false). */
+  bool showWhitespaceEnabled() const;
+  /** @brief Sets and persists whether invisible whitespace glyphs are rendered and broadcasts live update. */
+  void setShowWhitespaceEnabled(bool enabled);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `showWhitespaceEnabled()` changes. */
+  void registerShowWhitespaceListener(QObject* context, std::function<void(bool)> callback);
 
   /** @brief Returns whether CLion-style inline variable ghost values are shown when paused (default: true). */
   bool inlineVariableValuesEnabled() const;
@@ -773,6 +784,9 @@ class ConfigManager {
   std::vector<std::pair<QPointer<QObject>, std::function<void(const TreeSitterConfig&)>>> m_treeSitterConfigListeners; ///< Live `[treesitter]` configuration observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_gitBlameGutterListeners; ///< Live multi-pane Git Blame gutter visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_relativeLineNumbersListeners; ///< Live hybrid relative line number observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_rainbowBracketsListeners; ///< Live Rainbow Brackets depth coloring observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_dataDocHighlightingListeners; ///< Live TOML/YAML/Markdown/CSV highlighting observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_showWhitespaceListeners; ///< Live editor whitespace glyph visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(CompletionPreviewMode)>>> m_completionPreviewModeListeners; ///< Live completion documentation preview mode observers.
 
   static constexpr const char* kOrg = "gridlock"; ///< QSettings organization identifier.

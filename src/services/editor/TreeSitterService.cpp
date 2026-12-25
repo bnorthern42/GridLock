@@ -79,6 +79,9 @@ std::string_view TreeSitterService::language_id(EditorLanguage lang) noexcept {
     case EditorLanguage::Odin: return "odin";
     case EditorLanguage::Zig: return "zig";
     case EditorLanguage::Rust: return "rust";
+    case EditorLanguage::Toml: return "toml";
+    case EditorLanguage::Yaml: return "yaml";
+    case EditorLanguage::Csv: return "csv";
     case EditorLanguage::PlainText:
     default: return "plaintext";
   }
@@ -103,6 +106,9 @@ EditorLanguage TreeSitterService::language_from_id(std::string_view id) noexcept
   if (ieq("odin")) return EditorLanguage::Odin;
   if (ieq("zig")) return EditorLanguage::Zig;
   if (ieq("rust") || ieq("rs")) return EditorLanguage::Rust;
+  if (ieq("toml")) return EditorLanguage::Toml;
+  if (ieq("yaml") || ieq("yml")) return EditorLanguage::Yaml;
+  if (ieq("csv") || ieq("tsv")) return EditorLanguage::Csv;
   return EditorLanguage::PlainText;
 }
 
@@ -142,6 +148,9 @@ EditorLanguage TreeSitterService::detect_from_filename(std::string_view path,
   if (ieq(".odin")) return EditorLanguage::Odin;
   if (ieq(".zig") || ieq(".zon")) return EditorLanguage::Zig;
   if (ieq(".rs")) return EditorLanguage::Rust;
+  if (ieq(".toml")) return EditorLanguage::Toml;
+  if (ieq(".yaml") || ieq(".yml")) return EditorLanguage::Yaml;
+  if (ieq(".csv") || ieq(".tsv")) return EditorLanguage::Csv;
   return EditorLanguage::PlainText;
 }
 
@@ -156,6 +165,9 @@ std::string_view TreeSitterService::language_display_name(EditorLanguage lang) n
     case EditorLanguage::Odin: return "Odin";
     case EditorLanguage::Zig: return "Zig";
     case EditorLanguage::Rust: return "Rust";
+    case EditorLanguage::Toml: return "TOML";
+    case EditorLanguage::Yaml: return "YAML";
+    case EditorLanguage::Csv: return "CSV / TSV";
     case EditorLanguage::PlainText:
     default: return "Plain Text";
   }

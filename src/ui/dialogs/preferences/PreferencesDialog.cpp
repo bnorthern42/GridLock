@@ -469,6 +469,7 @@ void PreferencesDialog::apply() {
         cfg.setCompletionPreviewMode(m_editingPage->completionPreviewMode());
         cfg.setRainbowBracketsEnabled(m_editingPage->rainbowBrackets());
         cfg.setDataDocHighlightingEnabled(m_editingPage->dataDocHighlighting());
+        cfg.setShowWhitespaceEnabled(m_editingPage->showWhitespace());
         cfg.setInlineVariableValuesEnabled(m_editingPage->inlineVariableValues());
         cfg.setHideInlayHintsInZenMode(m_editingPage->hideInlayHintsInZenMode());
         cfg.setInlayHintBlockEnd(m_editingPage->inlayHintBlockEnd());

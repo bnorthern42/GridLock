@@ -305,10 +305,12 @@ public:
     using LanguageMode = services::editor::EditorLanguage;
     void setLanguageMode(LanguageMode mode);
     LanguageMode languageMode() const { return m_languageMode; }
-    void setRainbowBracketsEnabled(bool enabled) { m_rainbowBracketsEnabled = enabled; }
+    void setRainbowBracketsEnabled(bool enabled);
     bool rainbowBracketsEnabled() const { return m_rainbowBracketsEnabled; }
     void setDataDocHighlightingEnabled(bool enabled);
     bool dataDocHighlightingEnabled() const { return m_dataDocHighlightingEnabled; }
+    void setShowWhitespaceEnabled(bool enabled);
+    bool showWhitespaceEnabled() const { return m_showWhitespaceEnabled; }
     void rehighlightDocument();
     QColor activeCanvasBackgroundColor() const;
 
@@ -675,6 +677,7 @@ private:
     LanguageMode m_languageMode = LanguageMode::Cpp;
     bool m_rainbowBracketsEnabled = true;
     bool m_dataDocHighlightingEnabled = true;
+    bool m_showWhitespaceEnabled = false;
     bool m_readOnly = false;
     bool m_isModified = false;
     bool m_largeFileMode = false;

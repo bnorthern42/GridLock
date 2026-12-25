@@ -99,6 +99,20 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
             refreshFoldRegions();
         });
     m_editorViewport->set_reduced_motion(core::ConfigManager::instance().reducedMotion());
+    m_rainbowBracketsEnabled = core::ConfigManager::instance().rainbowBracketsEnabled();
+    m_dataDocHighlightingEnabled = core::ConfigManager::instance().dataDocHighlightingEnabled();
+    m_showWhitespaceEnabled = core::ConfigManager::instance().showWhitespaceEnabled();
+    m_editorViewport->set_rainbow_brackets_enabled(m_rainbowBracketsEnabled);
+    m_editorViewport->set_show_whitespace(m_showWhitespaceEnabled);
+    core::ConfigManager::instance().registerRainbowBracketsListener(this, [this](bool on) {
+        setRainbowBracketsEnabled(on);
+    });
+    core::ConfigManager::instance().registerDataDocHighlightingListener(this, [this](bool on) {
+        setDataDocHighlightingEnabled(on);
+    });
+    core::ConfigManager::instance().registerShowWhitespaceListener(this, [this](bool on) {
+        setShowWhitespaceEnabled(on);
+    });
     m_gitBlameEnabled = core::ConfigManager::instance().showGitBlameGutter();
     core::ConfigManager::instance().registerGitBlameGutterListener(this, [this](bool on) {
         setGitBlameGutterEnabled(on);

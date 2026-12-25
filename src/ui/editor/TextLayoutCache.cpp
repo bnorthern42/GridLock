@@ -194,6 +194,49 @@ QList<QTextLayout::FormatRange> TextLayoutCache::line_formats(size_t line) const
   return it->second.formats;
 }
 
+void TextLayoutCache::clear_all_base_formats() {
+  for (auto& [ln, entry] : m_entries) {
+    if (!entry.formats.isEmpty()) {
+      entry.formats.clear();
+      apply_composed_formats_if_shaped(ln, entry);
+    }
+  }
+}
+
+void TextLayoutCache::set_rainbow_brackets_enabled(bool enabled) {
+  if (m_rainbowEnabled == enabled) return;
+  m_rainbowEnabled = enabled;
+  refresh_all_shaped_formats();
+}
+
+void TextLayoutCache::set_line_rainbow_formats(size_t line, QList<QTextLayout::FormatRange> formats) {
+  auto it = m_entries.find(line);
+  if (it == m_entries.end()) {
+    if (formats.isEmpty()) return;
+    CachedLine pending;
+    pending.rainbow_formats = std::move(formats);
+    m_entries.emplace(line, std::move(pending));
+    return;
+  }
+  CachedLine& entry = it->second;
+  entry.rainbow_formats = std::move(formats);
+  apply_composed_formats_if_shaped(line, entry);
+}
+
+QList<QTextLayout::FormatRange> TextLayoutCache::line_rainbow_formats(size_t line) const {
+  const auto it = m_entries.find(line);
+  return (it != m_entries.end()) ? it->second.rainbow_formats : QList<QTextLayout::FormatRange>{};
+}
+
+void TextLayoutCache::clear_all_rainbow_formats() {
+  for (auto& [ln, entry] : m_entries) {
+    if (!entry.rainbow_formats.isEmpty()) {
+      entry.rainbow_formats.clear();
+      apply_composed_formats_if_shaped(ln, entry);
+    }
+  }
+}
+
 void TextLayoutCache::set_line_semantic_formats(size_t line,
                                                 QList<QTextLayout::FormatRange> formats) {
   auto it = m_entries.find(line);
@@ -381,7 +424,8 @@ QList<QTextLayout::FormatRange> TextLayoutCache::compose_formats(size_t line,
                                                                  qsizetype utf16_len) const {
   const bool inactive = is_line_inactive_effective(line);
   const bool withSem = m_semanticOverlaysEnabled && !entry.semantic_formats.isEmpty();
-  if (!inactive && !withSem) {
+  const bool withRainbow = m_rainbowEnabled && !entry.rainbow_formats.isEmpty();
+  if (!inactive && !withSem && !withRainbow) {
     return entry.formats;
   }
 
@@ -403,7 +447,7 @@ QList<QTextLayout::FormatRange> TextLayoutCache::compose_formats(size_t line,
 
   QList<QTextLayout::FormatRange> out;
   out.reserve(entry.formats.size() + (withSem ? entry.semantic_formats.size() : 0) +
-              (inactive ? 1 : 0));
+              (withRainbow ? entry.rainbow_formats.size() : 0) + (inactive ? 1 : 0));
 
   if (inactive && utf16_len > 0) {
     QTextCharFormat baseDim;
@@ -420,6 +464,11 @@ QList<QTextLayout::FormatRange> TextLayoutCache::compose_formats(size_t line,
   }
   if (withSem && m_preferLspSemantic) {
     for (const auto& r : entry.semantic_formats) {
+      out.push_back(QTextLayout::FormatRange{r.start, r.length, maybeDimFormat(r.format)});
+    }
+  }
+  if (withRainbow) {
+    for (const auto& r : entry.rainbow_formats) {
       out.push_back(QTextLayout::FormatRange{r.start, r.length, maybeDimFormat(r.format)});
     }
   }

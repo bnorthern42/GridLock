@@ -280,6 +280,48 @@ bool KeyChordDispatcher::processKeyEvent(QKeyEvent* event, QWidget* targetWidget
   return true;
 }
 
+bool KeyChordDispatcher::isBuiltinCommandHandled(const QString& commandId) {
+  static const QSet<QString> kHandled = {
+      QStringLiteral("debug.toggle_breakpoint"),
+      QStringLiteral("debug.run_restart"),
+      QStringLiteral("mpi.rank_selector"),
+      QStringLiteral("mpi.collective_queue"),
+      QStringLiteral("mpi.topology_view"),
+      QStringLiteral("mpi.openmp_stragglers"),
+      QStringLiteral("code.code_actions"),
+      QStringLiteral("code.refactor"),
+      QStringLiteral("code.format_document"),
+      QStringLiteral("code.format_selection"),
+      QStringLiteral("code.comment_selection"),
+      QStringLiteral("code.switch_header_source"),
+      QStringLiteral("code.goto_definition"),
+      QStringLiteral("snippets.insert_picker"),
+      QStringLiteral("editor.snippet.expand"),
+      QStringLiteral("window.split_vertical"),
+      QStringLiteral("window.split_horizontal"),
+      QStringLiteral("window.close_pane"),
+      QStringLiteral("window.only_current"),
+      QStringLiteral("emacs.save_buffer"),
+      QStringLiteral("emacs.find_file"),
+      QStringLiteral("emacs.switch_buffer"),
+      QStringLiteral("emacs.kill_buffer"),
+      QStringLiteral("emacs.mark_whole_buffer"),
+  };
+  return kHandled.contains(commandId.trimmed());
+}
+
+bool KeyChordDispatcher::hasHandlerForCommand(const QString& commandId) const {
+  const QString cmd = commandId.trimmed();
+  if (cmd.isEmpty()) return false;
+  if (isBuiltinCommandHandled(cmd)) return true;
+  if (m_mainWindow && m_mainWindow->findChild<QAction*>(cmd) != nullptr) return true;
+  if (m_pluginBridge && m_pluginBridge->commandRegistry() &&
+      m_pluginBridge->commandRegistry()->hasCommand(cmd)) {
+    return true;
+  }
+  return false;
+}
+
 void KeyChordDispatcher::executeLeaf(const core::input::KeyChordLeaf& leaf,
                                      SourceCodeView* editor) {
   if (leaf.isSnippet && !leaf.snippetPrefix.isEmpty()) {
@@ -292,16 +334,30 @@ void KeyChordDispatcher::executeLeaf(const core::input::KeyChordLeaf& leaf,
   const QString& cmd = leaf.commandId;
   if (cmd == QLatin1String("debug.toggle_breakpoint")) {
     if (editor) editor->toggleBreakpoint(editor->currentLineNumber());
+  } else if (cmd == QLatin1String("debug.run_restart")) {
+    if (m_mainWindow) m_mainWindow->runOrRestartDebugWorkflow();
+  } else if (cmd == QLatin1String("mpi.rank_selector")) {
+    if (m_mainWindow) m_mainWindow->openMpiRankSelector();
+  } else if (cmd == QLatin1String("mpi.collective_queue")) {
+    if (m_mainWindow) m_mainWindow->openMpiCollectiveQueueView();
+  } else if (cmd == QLatin1String("mpi.topology_view")) {
+    if (m_mainWindow) m_mainWindow->openMpiTopologyView();
+  } else if (cmd == QLatin1String("mpi.openmp_stragglers")) {
+    if (m_mainWindow) m_mainWindow->openOpenMpStragglersView();
   } else if (cmd == QLatin1String("code.code_actions") || cmd == QLatin1String("code.refactor")) {
     if (editor) (void)editor->triggerCodeActionsAtCursor();
   } else if (cmd == QLatin1String("code.format_document")) {
     if (editor) editor->formatDocument();
   } else if (cmd == QLatin1String("code.format_selection")) {
     if (editor) editor->formatSelection();
+  } else if (cmd == QLatin1String("code.comment_selection")) {
+    if (editor) editor->toggleLineComment();
   } else if (cmd == QLatin1String("code.switch_header_source")) {
     if (m_mainWindow && m_mainWindow->editorTabManager()) {
       (void)m_mainWindow->editorTabManager()->switchHeaderSource();
     }
+  } else if (cmd == QLatin1String("code.goto_definition")) {
+    if (m_mainWindow) (void)m_mainWindow->goToDefinitionAtCursor();
   } else if (cmd == QLatin1String("snippets.insert_picker")) {
     if (editor) editor->openSnippetCompletionPicker();
   } else if (cmd == QLatin1String("window.split_vertical")) {

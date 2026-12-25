@@ -52,6 +52,9 @@ enum class EditorLanguage : uint8_t {
   Odin = 7,
   Zig = 8,
   Rust = 9,
+  Toml = 10,
+  Yaml = 11,
+  Csv = 12,
 };
 
 /** @brief Semantic/lexical highlight token categories. */
@@ -238,6 +241,12 @@ class TreeSitterService : public QObject {
 
   /** @brief Returns a human-readable display name for `lang` (e.g., `"C++"`, `"Odin"`, `"Zig"`, `"Rust"`). */
   [[nodiscard]] static std::string_view language_display_name(EditorLanguage lang) noexcept;
+
+  /** @brief Returns true for config/doc formats gated by `editor.highlighting.data_doc` (TOML, YAML, Markdown, CSV/TSV). */
+  [[nodiscard]] static constexpr bool is_data_doc_language(EditorLanguage lang) noexcept {
+    return lang == EditorLanguage::Markdown || lang == EditorLanguage::Toml ||
+           lang == EditorLanguage::Yaml || lang == EditorLanguage::Csv;
+  }
 
   /** @brief Returns true when this build has Tree-sitter compiled in and a grammar is available for @p lang. */
   [[nodiscard]] static bool is_grammar_available(EditorLanguage lang,

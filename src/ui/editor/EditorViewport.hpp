@@ -229,6 +229,42 @@ class EditorViewport : public QAbstractScrollArea {
   [[nodiscard]] QTextCharFormat build_semantic_token_format(
       const core::LspSemanticToken& token) const;
 
+  /// @name Rainbow Brackets & Visible Whitespace Glyphs
+  /// @{
+  struct RainbowBracketSpan {
+    size_t line = 0;
+    size_t byte_col = 0;
+    int depth = 0;
+    bool unmatched = false;
+  };
+  enum class WhitespaceKind : uint8_t { Space = 0, Tab = 1 };
+  struct WhitespaceMarker {
+    size_t byte_col = 0;
+    WhitespaceKind kind = WhitespaceKind::Space;
+    bool trailing = false;
+  };
+
+  /** @brief Enables or disables theme-adaptive Rainbow Brackets depth coloring. */
+  void set_rainbow_brackets_enabled(bool enabled);
+  [[nodiscard]] bool rainbow_brackets_enabled() const noexcept { return m_rainbowBracketsEnabled; }
+
+  /** @brief Enables or disables rendering of subtle space dots and tab arrows on visible lines. */
+  void set_show_whitespace(bool enabled);
+  [[nodiscard]] bool show_whitespace() const noexcept { return m_showWhitespace; }
+
+  /** @brief Classifies nested `()`, `[]`, `{}` bracket depths while skipping string/comment literals. */
+  [[nodiscard]] static std::vector<RainbowBracketSpan> classify_rainbow_brackets(
+      const std::vector<std::string>& lines);
+
+  /** @brief Resolves a contrast-safe foreground color for bracket nesting `depth` or unmatched closers. */
+  [[nodiscard]] static QColor rainbow_bracket_color(int depth,
+                                                    bool unmatched,
+                                                    const EditorViewportPalette& palette);
+
+  /** @brief Classifies spaces and tabs on a single UTF-8 line, flagging trailing whitespace. */
+  [[nodiscard]] static std::vector<WhitespaceMarker> classify_line_whitespace(std::string_view utf8);
+  /// @}
+
   /// @}
 
   /** @brief Scrolls pixel scrollbars minimally so the primary caret is fully visible in `viewport()`. */
@@ -344,6 +380,13 @@ class EditorViewport : public QAbstractScrollArea {
   void paint_edge_column_background(QPainter& painter, const QRect& clip_rect) const;
   void reapply_cached_semantic_tokens();
   void shift_semantic_tokens_for_change(const core::editor::BufferChangeEvent& event);
+  void refresh_rainbow_brackets();
+  void paint_line_whitespace(QPainter& painter,
+                             size_t line,
+                             QTextLayout& layout,
+                             qreal base_x_vp,
+                             qreal y_top_vp,
+                             qreal line_h) const;
 
   struct PositionedInlayPill {
     QString label;
@@ -401,6 +444,8 @@ class EditorViewport : public QAbstractScrollArea {
   bool m_inlayZenSuppressed = false;
   bool m_semanticHighlightingEnabled = true;
   bool m_preferLspSemantic = true;
+  bool m_rainbowBracketsEnabled = false;
+  bool m_showWhitespace = false;
   void recompute_wrap_layout();
   void ensure_wrap_prefix_fresh() const;
   [[nodiscard]] size_t visual_row_to_buffer_line_sub(size_t visual_row,

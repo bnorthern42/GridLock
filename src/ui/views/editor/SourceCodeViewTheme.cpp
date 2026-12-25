@@ -191,6 +191,9 @@ void SourceCodeView::reloadStyle() {
         m_editorViewport->set_edge_column_config(
             cfg.edgeColumn(), cfg.showEdgeColumn(),
             lineHex.isEmpty() ? QColor() : QColor(lineHex));
+        setRainbowBracketsEnabled(cfg.rainbowBracketsEnabled());
+        setDataDocHighlightingEnabled(cfg.dataDocHighlightingEnabled());
+        setShowWhitespaceEnabled(cfg.showWhitespaceEnabled());
     }
     if (m_treeSitter) {
         auto syn = services::editor::SyntaxPalette::forTheme(

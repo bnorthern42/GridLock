@@ -276,4 +276,236 @@ void EditorViewport::paint_edge_column_background(QPainter& painter, const QRect
                    effective_edge_column_line_color());
 }
 
+std::vector<EditorViewport::RainbowBracketSpan> EditorViewport::classify_rainbow_brackets(
+    const std::vector<std::string>& lines) {
+  std::vector<RainbowBracketSpan> out;
+  std::vector<char> stack;
+  stack.reserve(32);
+  bool in_block_comment = false;
+
+  auto matching_open = [](char close_ch) noexcept -> char {
+    if (close_ch == ')') return '(';
+    if (close_ch == ']') return '[';
+    if (close_ch == '}') return '{';
+    return '\0';
+  };
+
+  for (size_t ln = 0; ln < lines.size(); ++ln) {
+    const std::string_view line = lines[ln];
+    const size_t n = line.size();
+    bool in_str = false;
+    char str_quote = '\0';
+    for (size_t i = 0; i < n; ++i) {
+      const char c = line[i];
+      if (in_block_comment) {
+        if (c == '*' && i + 1 < n && line[i + 1] == '/') {
+          in_block_comment = false;
+          ++i;
+        }
+        continue;
+      }
+      if (in_str) {
+        if (c == '\\' && i + 1 < n) {
+          ++i;
+          continue;
+        }
+        if (c == str_quote) in_str = false;
+        continue;
+      }
+      if (c == '/' && i + 1 < n) {
+        if (line[i + 1] == '/') break;
+        if (line[i + 1] == '*') {
+          in_block_comment = true;
+          ++i;
+          continue;
+        }
+      }
+      if (c == '"' || c == '\'') {
+        in_str = true;
+        str_quote = c;
+        continue;
+      }
+      if (c == '(' || c == '[' || c == '{') {
+        const int depth = static_cast<int>(stack.size());
+        stack.push_back(c);
+        out.push_back(RainbowBracketSpan{ln, i, depth, false});
+      } else if (c == ')' || c == ']' || c == '}') {
+        const char expected = matching_open(c);
+        if (!stack.empty() && stack.back() == expected) {
+          stack.pop_back();
+          out.push_back(RainbowBracketSpan{ln, i, static_cast<int>(stack.size()), false});
+        } else {
+          out.push_back(RainbowBracketSpan{ln, i, 0, true});
+        }
+      }
+    }
+  }
+  return out;
+}
+
+QColor EditorViewport::rainbow_bracket_color(int depth,
+                                             bool unmatched,
+                                             const EditorViewportPalette& palette) {
+  const bool is_dark = palette.background.lightness() < 128;
+  if (unmatched) {
+    if (palette.virt_error_fg.isValid()) return palette.virt_error_fg;
+    return QColor(is_dark ? QStringLiteral("#f87171") : QStringLiteral("#dc2626"));
+  }
+  static constexpr const char* kDarkColors[6] = {
+      "#facc15", "#c084fc", "#38bdf8", "#4ade80", "#fb923c", "#f472b6",
+  };
+  static constexpr const char* kLightColors[6] = {
+      "#b45309", "#7e22ce", "#0369a1", "#15803d", "#c2410c", "#be185d",
+  };
+  const int idx = ((depth % 6) + 6) % 6;
+  return QColor(QLatin1String(is_dark ? kDarkColors[idx] : kLightColors[idx]));
+}
+
+std::vector<EditorViewport::WhitespaceMarker> EditorViewport::classify_line_whitespace(
+    std::string_view utf8) {
+  std::vector<WhitespaceMarker> out;
+  size_t last_non_ws = 0;
+  bool has_non_ws = false;
+  for (size_t i = 0; i < utf8.size(); ++i) {
+    if (utf8[i] != ' ' && utf8[i] != '\t' && utf8[i] != '\r') {
+      last_non_ws = i;
+      has_non_ws = true;
+    }
+  }
+  for (size_t i = 0; i < utf8.size(); ++i) {
+    if (utf8[i] == ' ' || utf8[i] == '\t') {
+      const bool trailing = !has_non_ws || i > last_non_ws;
+      out.push_back(WhitespaceMarker{
+          i, utf8[i] == '\t' ? WhitespaceKind::Tab : WhitespaceKind::Space, trailing});
+    }
+  }
+  return out;
+}
+
+void EditorViewport::set_rainbow_brackets_enabled(bool enabled) {
+  if (m_rainbowBracketsEnabled == enabled) return;
+  m_rainbowBracketsEnabled = enabled;
+  m_layoutCache.set_rainbow_brackets_enabled(enabled);
+  if (enabled) {
+    refresh_rainbow_brackets();
+  } else {
+    m_layoutCache.clear_all_rainbow_formats();
+  }
+  if (viewport()) viewport()->update();
+}
+
+void EditorViewport::set_show_whitespace(bool enabled) {
+  if (m_showWhitespace == enabled) return;
+  m_showWhitespace = enabled;
+  if (viewport()) viewport()->update();
+}
+
+void EditorViewport::refresh_rainbow_brackets() {
+  m_layoutCache.clear_all_rainbow_formats();
+  if (!m_rainbowBracketsEnabled || m_buffer == nullptr || m_buffer->line_count() == 0) return;
+  constexpr size_t kMaxRainbowBytes = 2 * 1024 * 1024;
+  if (m_buffer->byte_length() > kMaxRainbowBytes) return;
+
+  const size_t line_cnt = m_buffer->line_count();
+  std::vector<std::string> lines;
+  lines.reserve(line_cnt);
+  for (size_t ln = 0; ln < line_cnt; ++ln) {
+    lines.push_back(m_buffer->line_text(ln));
+  }
+  const auto spans = classify_rainbow_brackets(lines);
+  if (spans.empty()) return;
+
+  std::unordered_map<size_t, QList<QTextLayout::FormatRange>> by_line;
+  for (const auto& sp : spans) {
+    const std::string_view lsv = lines[sp.line];
+    int u16_col = 0;
+    size_t pos = 0;
+    while (pos < lsv.size() && pos < sp.byte_col) {
+      size_t next = 0;
+      const uint32_t cp = core::editor::utf8::decode_next(lsv, pos, &next);
+      if (next > sp.byte_col) break;
+      u16_col += (cp >= 0x10000u) ? 2 : 1;
+      pos = next;
+    }
+    QTextCharFormat fmt;
+    const QColor col = rainbow_bracket_color(sp.depth, sp.unmatched, m_palette);
+    fmt.setForeground(col);
+    if (sp.unmatched) {
+      fmt.setFontWeight(QFont::Bold);
+      QColor bg = col;
+      bg.setAlpha(48);
+      fmt.setBackground(bg);
+    }
+    by_line[sp.line].push_back(QTextLayout::FormatRange{u16_col, 1, fmt});
+  }
+  for (auto& [ln, fmts] : by_line) {
+    m_layoutCache.set_line_rainbow_formats(ln, std::move(fmts));
+  }
+}
+
+void EditorViewport::paint_line_whitespace(QPainter& painter,
+                                           size_t line,
+                                           QTextLayout& layout,
+                                           qreal base_x_vp,
+                                           qreal y_top_vp,
+                                           qreal line_h) const {
+  if (!m_showWhitespace || m_buffer == nullptr || line >= m_buffer->line_count() ||
+      layout.lineCount() == 0) {
+    return;
+  }
+  const std::string utf8 = m_buffer->line_text(line);
+  const auto markers = classify_line_whitespace(utf8);
+  if (markers.empty()) return;
+
+  const bool is_dark = m_palette.background.lightness() < 128;
+  QColor normal_col = m_palette.virtual_text_fg.isValid() ? m_palette.virtual_text_fg : m_palette.foreground;
+  normal_col.setAlpha(is_dark ? 110 : 120);
+  QColor trailing_col = m_palette.virt_warning_fg.isValid() ? m_palette.virt_warning_fg : normal_col;
+  trailing_col.setAlpha(is_dark ? 165 : 175);
+
+  const qreal space_w = std::max<qreal>(4.0, m_layoutCache.space_advance());
+  painter.save();
+  painter.setRenderHint(QPainter::Antialiasing, true);
+
+  for (const auto& m : markers) {
+    qreal x0_doc = 0.0;
+    qreal x1_doc = 0.0;
+    qreal sub_y = y_top_vp;
+    if (m_wordWrapEnabled) {
+      const auto p0 = m_layoutCache.utf8_byte_to_visual_pos(line, m.byte_col);
+      const auto p1 = m_layoutCache.utf8_byte_to_visual_pos(line, m.byte_col + 1);
+      x0_doc = p0.x;
+      x1_doc = (p1.sub_line == p0.sub_line && p1.x > p0.x) ? p1.x : (p0.x + space_w);
+      sub_y = y_top_vp + static_cast<qreal>(p0.sub_line) * line_h;
+    } else {
+      x0_doc = byte_to_visual_x(line, m.byte_col);
+      const qreal next_x = byte_to_visual_x(line, m.byte_col + 1);
+      x1_doc = (next_x > x0_doc) ? next_x : (x0_doc + space_w);
+    }
+
+    const qreal x0 = base_x_vp + x0_doc;
+    const qreal x1 = base_x_vp + x1_doc;
+    const qreal y_mid = sub_y + line_h * 0.52;
+    const QColor col = m.trailing ? trailing_col : normal_col;
+
+    if (m.kind == WhitespaceKind::Space) {
+      const qreal cx = (x0 + x1) * 0.5;
+      painter.setPen(Qt::NoPen);
+      painter.setBrush(col);
+      painter.drawEllipse(QPointF(cx, y_mid), 1.15, 1.15);
+    } else {
+      const qreal pad = std::min<qreal>(2.5, (x1 - x0) * 0.18);
+      const qreal lx = x0 + pad;
+      const qreal rx = (std::max)(lx + 3.0, x1 - pad);
+      const qreal head = std::min<qreal>(3.0, (rx - lx) * 0.35);
+      painter.setPen(QPen(col, 1.1));
+      painter.setBrush(Qt::NoBrush);
+      painter.drawLine(QPointF(lx, y_mid), QPointF(rx, y_mid));
+      painter.drawLine(QPointF(rx - head, y_mid - head), QPointF(rx, y_mid));
+      painter.drawLine(QPointF(rx - head, y_mid + head), QPointF(rx, y_mid));
+    }
+  }
+  painter.restore();
+}
+
 }  // namespace gridlock::ui::editor

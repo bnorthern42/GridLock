@@ -119,6 +119,9 @@ void EditorViewport::handle_buffer_change(const core::editor::BufferChangeEvent&
   }
   shift_semantic_tokens_for_change(event);
   m_layoutCache.invalidate_for_change(event);
+  if (m_rainbowBracketsEnabled) {
+    refresh_rainbow_brackets();
+  }
   m_wrapPrefixDirty = true;
   m_maxKnownWidthPx = (std::max)(m_maxKnownWidthPx, m_layoutCache.max_cached_width());
   update_scrollbars();

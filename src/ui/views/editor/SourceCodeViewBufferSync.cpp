@@ -337,14 +337,32 @@ bool SourceCodeView::revertGitHunk(const core::git::GitDiffHunk& hunk) {
 
 void SourceCodeView::updateSyntaxServiceLanguage() {
     if (!m_treeSitter) return;
-    if (m_largeFileMode || isPlainDataFile(m_currentFilePath)) {
+    if (m_largeFileMode) {
         m_treeSitter->set_language(services::editor::EditorLanguage::PlainText);
+        if (m_editorViewport) m_editorViewport->layout_cache().clear_all_base_formats();
+        return;
+    }
+    const QString ext = QFileInfo(m_currentFilePath).suffix().toLower();
+    const bool isUnstructuredData = (ext == QStringLiteral("dat") || ext == QStringLiteral("log"));
+    if (isUnstructuredData) {
+        m_treeSitter->set_language(services::editor::EditorLanguage::PlainText);
+        if (m_editorViewport) m_editorViewport->layout_cache().clear_all_base_formats();
         return;
     }
     const auto tsCfg = core::ConfigManager::instance().treeSitterConfig();
     const auto detected = services::editor::TreeSitterService::detect_from_filename(
         m_currentFilePath.toStdString(), &tsCfg);
-    m_treeSitter->set_language(detected != services::editor::EditorLanguage::PlainText ? detected : m_languageMode);
+    const auto resolved = (detected != services::editor::EditorLanguage::PlainText) ? detected : m_languageMode;
+    if (!m_dataDocHighlightingEnabled &&
+        services::editor::TreeSitterService::is_data_doc_language(resolved)) {
+        m_treeSitter->set_language(services::editor::EditorLanguage::PlainText);
+        if (m_editorViewport) {
+            m_editorViewport->layout_cache().clear_all_base_formats();
+            m_editorViewport->viewport()->update();
+        }
+        return;
+    }
+    m_treeSitter->set_language(resolved);
 }
 
 void SourceCodeView::setCurrentFile(const QString& filePath) {
@@ -399,7 +417,22 @@ void SourceCodeView::changeEvent(QEvent* event) {
 }
 
 void SourceCodeView::setLanguageMode(LanguageMode mode) { m_languageMode = mode; updateSyntaxServiceLanguage(); }
-void SourceCodeView::setDataDocHighlightingEnabled(bool enabled) { m_dataDocHighlightingEnabled = enabled; updateSyntaxServiceLanguage(); }
+void SourceCodeView::setRainbowBracketsEnabled(bool enabled) {
+    m_rainbowBracketsEnabled = enabled;
+    if (m_editorViewport) m_editorViewport->set_rainbow_brackets_enabled(enabled);
+    if (viewport()) viewport()->update();
+}
+void SourceCodeView::setDataDocHighlightingEnabled(bool enabled) {
+    m_dataDocHighlightingEnabled = enabled;
+    updateSyntaxServiceLanguage();
+    if (m_treeSitter && enabled) m_treeSitter->rehighlight();
+    if (viewport()) viewport()->update();
+}
+void SourceCodeView::setShowWhitespaceEnabled(bool enabled) {
+    m_showWhitespaceEnabled = enabled;
+    if (m_editorViewport) m_editorViewport->set_show_whitespace(enabled);
+    if (viewport()) viewport()->update();
+}
 void SourceCodeView::rehighlightDocument() {
     updateSyntaxServiceLanguage();
     if (m_treeSitter) m_treeSitter->rehighlight();

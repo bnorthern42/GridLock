@@ -6,6 +6,7 @@
  */
 
 #include <QKeyEvent>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -15,13 +16,16 @@
 #include "core/managers/ConfigManager.hpp"
 #include "core/plugins/PluginHostBridge.hpp"
 #include "gridlock/plugin_api.h"
+#include "services/editor/TreeSitterService.hpp"
 #include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "ui/editor/EditorController.hpp"
 #include "ui/editor/EditorViewport.hpp"
 #include "ui/input/KeyChordDispatcher.hpp"
+#include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/editor/SnippetHoverCard.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 #include "ui/widgets/WhatKeyPopup.hpp"
+#include "ui/widgets/mpi/MpiDiagnosticsWidget.hpp"
 
 using namespace gridlock;
 using namespace gridlock::core;
@@ -317,6 +321,109 @@ class TestWhatKeyAndPreviews : public QObject {
     QVERIFY(dispatcher.processKeyEvent(&ctrlX, &view));
     QVERIFY(dispatcher.processKeyEvent(&keyM, &view));
     QCOMPARE(g_c99ChordInvocations, 1);
+  }
+
+  void allDefaultKeyChordTrieBindingsResolveToLiveHandlers() {
+    QTemporaryDir isoCfg;
+    QVERIFY(isoCfg.isValid());
+    auto& cfg = ConfigManager::instance();
+    const QString prevCfg = cfg.hasConfigDirectoryOverride() ? cfg.configDirectory() : QString();
+    cfg.setConfigDirectoryOverride(isoCfg.path());
+    const auto restore = qScopeGuard([&]() { cfg.setConfigDirectoryOverride(prevCfg); });
+
+    MainWindow mw;
+    KeyChordDispatcher* dispatcher = mw.keyChordDispatcher();
+    QVERIFY(dispatcher != nullptr);
+
+    KeyChordTrie defaultTrie;
+    defaultTrie.populateDefaults();
+    const auto leaves = defaultTrie.allBoundLeaves();
+    QVERIFY2(!leaves.isEmpty(), "Default KeyChordTrie must contain bound chords");
+
+    for (const auto& leaf : leaves) {
+      QVERIFY2(!leaf.commandId.isEmpty(), qPrintable(leaf.title));
+      QVERIFY2(dispatcher->hasHandlerForCommand(leaf.commandId),
+               qPrintable(QStringLiteral("Default KeyChordTrie command '%1' (%2) has no live handler")
+                              .arg(leaf.commandId, leaf.title)));
+    }
+
+    // Verify formerly no-op Ctrl+K Ctrl+C comments the active editor line.
+    SourceCodeView view;
+    view.setCurrentFile(isoCfg.filePath(QStringLiteral("chord_comment.cpp")));
+    view.setSourceCode(QStringLiteral("int x = 42;\n"));
+    view.setCursorByteOffset(0);
+    KeyChordDispatcher standalone;
+    standalone.setStandaloneEditor(&view);
+    QKeyEvent ctrlK(QEvent::KeyPress, Qt::Key_K, Qt::ControlModifier);
+    QKeyEvent ctrlC(QEvent::KeyPress, Qt::Key_C, Qt::ControlModifier);
+    QVERIFY(standalone.processKeyEvent(&ctrlK, &view));
+    QVERIFY(standalone.processKeyEvent(&ctrlC, &view));
+    QVERIFY2(view.toPlainText().startsWith(QStringLiteral("//")), qPrintable(view.toPlainText()));
+
+    // Verify formerly no-op MPI chord opens Collective Alignment view on MainWindow.
+    mw.openMpiCollectiveQueueView();
+    QVERIFY(mw.mpiDiagnosticsWidget() != nullptr);
+    QCOMPARE(mw.mpiDiagnosticsWidget()->activeSubView(),
+             MpiDiagnosticsWidget::DiagnosticsSubView::CollectiveAlignment);
+  }
+
+  void editorPrefsRainbowBracketsDataDocAndShowWhitespaceLiveToggle() {
+    QTemporaryDir isoCfg;
+    QVERIFY(isoCfg.isValid());
+    auto& cfg = ConfigManager::instance();
+    const QString prevCfg = cfg.hasConfigDirectoryOverride() ? cfg.configDirectory() : QString();
+    cfg.setConfigDirectoryOverride(isoCfg.path());
+    const auto restore = qScopeGuard([&]() { cfg.setConfigDirectoryOverride(prevCfg); });
+
+    cfg.setRainbowBracketsEnabled(true);
+    cfg.setDataDocHighlightingEnabled(true);
+    cfg.setShowWhitespaceEnabled(false);
+
+    SourceCodeView view;
+    view.resize(480, 240);
+    view.setCurrentFile(isoCfg.filePath(QStringLiteral("config.toml")));
+    view.setSourceCode(QStringLiteral("[editor]\nitems = [1, (2 + 3)]\n"));
+    view.show();
+
+    QVERIFY(view.rainbowBracketsEnabled());
+    QVERIFY(view.editorViewport()->rainbow_brackets_enabled());
+    QVERIFY(!view.editorViewport()->layout_cache().line_rainbow_formats(1).isEmpty());
+    QVERIFY(!view.showWhitespaceEnabled());
+    QVERIFY(!view.editorViewport()->show_whitespace());
+    QVERIFY(view.dataDocHighlightingEnabled());
+
+    // Wait for initial TOML highlight batch to land.
+    QTRY_VERIFY_WITH_TIMEOUT(
+        !view.editorViewport()->layout_cache().line_formats(0).isEmpty(), 2000);
+
+    // 1. Live toggle Rainbow Brackets OFF -> immediately clears rainbow formats.
+    cfg.setRainbowBracketsEnabled(false);
+    QVERIFY(!view.rainbowBracketsEnabled());
+    QVERIFY(!view.editorViewport()->rainbow_brackets_enabled());
+    QVERIFY(view.editorViewport()->layout_cache().line_rainbow_formats(1).isEmpty());
+
+    // Toggle back ON -> restores rainbow formats immediately.
+    cfg.setRainbowBracketsEnabled(true);
+    QVERIFY(view.rainbowBracketsEnabled());
+    QVERIFY(!view.editorViewport()->layout_cache().line_rainbow_formats(1).isEmpty());
+
+    // 2. Live toggle Show Whitespace ON -> OFF updates viewport state immediately.
+    cfg.setShowWhitespaceEnabled(true);
+    QVERIFY(view.showWhitespaceEnabled());
+    QVERIFY(view.editorViewport()->show_whitespace());
+    cfg.setShowWhitespaceEnabled(false);
+    QVERIFY(!view.showWhitespaceEnabled());
+    QVERIFY(!view.editorViewport()->show_whitespace());
+
+    // 3. Live toggle data_doc highlighting OFF -> clears TOML highlighting; ON -> restores it.
+    cfg.setDataDocHighlightingEnabled(false);
+    QVERIFY(!view.dataDocHighlightingEnabled());
+    QVERIFY(view.editorViewport()->layout_cache().line_formats(0).isEmpty());
+
+    cfg.setDataDocHighlightingEnabled(true);
+    QVERIFY(view.dataDocHighlightingEnabled());
+    QTRY_VERIFY_WITH_TIMEOUT(
+        !view.editorViewport()->layout_cache().line_formats(0).isEmpty(), 2000);
   }
 };
 

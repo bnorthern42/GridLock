@@ -107,6 +107,7 @@ void EditorViewport::set_buffer(core::editor::BufferEngine* buffer) {
   m_layoutCache.set_default_foreground(m_palette.foreground, 115);
   m_layoutCache.set_semantic_overlays_enabled(m_semanticHighlightingEnabled);
   m_layoutCache.set_prefer_lsp_semantic(m_preferLspSemantic);
+  m_layoutCache.set_rainbow_brackets_enabled(m_rainbowBracketsEnabled);
 
   if (m_buffer != nullptr) {
     m_layoutCache.set_tab_width(m_buffer->tab_width());
@@ -114,6 +115,7 @@ void EditorViewport::set_buffer(core::editor::BufferEngine* buffer) {
         [this](const core::editor::BufferChangeEvent& ev) { handle_buffer_change(ev); });
   }
 
+  refresh_rainbow_brackets();
   update_scrollbars();
   refresh_sticky_headers();
   refresh_blink_state();
@@ -137,6 +139,7 @@ void EditorViewport::set_palette_colors(const EditorViewportPalette& palette) {
   m_palette = palette;
   m_layoutCache.set_default_foreground(m_palette.foreground, 115);
   reapply_cached_semantic_tokens();
+  refresh_rainbow_brackets();
   viewport()->update();
 }
 
@@ -504,6 +507,10 @@ void EditorViewport::paintEvent(QPaintEvent* event) {
     const qreal y_top = line_y_vp(ln);
     const qreal line_w = paint_line_with_inlay_hints(
         painter, ln, *layout, m_leftPaddingPx - static_cast<qreal>(scroll_x), y_top, line_h);
+    if (m_showWhitespace) {
+      paint_line_whitespace(painter, ln, *layout, m_leftPaddingPx - static_cast<qreal>(scroll_x),
+                            y_top, line_h);
+    }
     qreal post_line_w = line_w;
 
     const QString fold_badge = collapsed_fold_badge_text(ln);

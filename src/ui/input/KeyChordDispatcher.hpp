@@ -55,6 +55,11 @@ class KeyChordDispatcher : public QObject {
   [[nodiscard]] int whatKeyDelayMs() const noexcept { return m_delayMs; }
   void setWhatKeyDelayMs(int delayMs);
 
+  /// @brief Returns true when `commandId` resolves to a built-in handler, a `MainWindow` `QAction`, or a plugin command.
+  [[nodiscard]] bool hasHandlerForCommand(const QString& commandId) const;
+  /// @brief Returns true when `commandId` is dispatched directly by `KeyChordDispatcher::executeLeaf()`.
+  [[nodiscard]] static bool isBuiltinCommandHandled(const QString& commandId);
+
  signals:
   void commandExecuted(const QString& commandId, const QString& args);
   void snippetExpanded(const QString& snippetPrefix);

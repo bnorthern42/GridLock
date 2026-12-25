@@ -123,6 +123,9 @@ class KeyChordTrie {
                                             bool allowLeaderChords,
                                             bool allowEmacsChords = false) const;
 
+  /// @brief Returns every bound leaf currently registered in the trie (deterministic key order).
+  [[nodiscard]] QVector<KeyChordLeaf> allBoundLeaves() const;
+
   /// @brief Formats a breadcrumb string like `"SPC d -"` for `seq`.
   [[nodiscard]] static QString formatBreadcrumb(const QVector<KeyStroke>& seq);
 

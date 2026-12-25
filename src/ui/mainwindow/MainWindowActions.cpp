@@ -28,9 +28,16 @@
 #include "../../core/managers/ShortcutManager.hpp"
 #include "../../core/hpc/system/HpcIpcCleaner.hpp"
 #include "../EditorTabManager.hpp"
-#include "../widgets/explorer/ProjectExplorerWidget.hpp"
+#include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
+#include "../views/mpi/MpiCartesianGridWidget.hpp"
+#include "../views/mpi/ServerRackView.hpp"
+#include "../widgets/OpenMpInspectorWidget.hpp"
+#include "../widgets/explorer/ProjectExplorerWidget.hpp"
+#include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
+
+#include <QDockWidget>
 
 namespace gridlock::ui {
 
@@ -347,5 +354,54 @@ void MainWindow::setRestoringBreakpoints(bool restoring) noexcept { m_state->deb
 bool MainWindow::isRestoringBreakpoints() const noexcept { return m_state->debug.restoringEventPoints; }
 bool MainWindow::isSessionDirty() const noexcept { return m_state->debug.sessionDirty; }
 QTimer* MainWindow::sessionAutoSaveTimer() const noexcept { return m_state->debug.sessionAutoSaveTimer; }
+
+void MainWindow::runOrRestartDebugWorkflow() {
+  if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
+  if (m_state->chrome.buildDiagnosticsDock && m_state->chrome.buildDiagnosticsDock->isBuildRunning()) return;
+  if (m_state->debug.debugSessionActive) {
+    stopTargetWorkflow();
+  }
+  m_state->debug.sessionRestoredEmptyBps = false;
+  startTargetWorkflow();
+  if (!m_state->debug.isShuttingDown && !m_state->debug.isClosing) updateDebugToolbarState();
+}
+
+void MainWindow::openMpiRankSelector() {
+  if (auto* rackDock = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"))) {
+    rackDock->setVisible(true);
+    rackDock->raise();
+  }
+  if (auto* rack = serverRackView()) {
+    rack->setVisible(true);
+    rack->setFocus();
+  } else if (m_state->chrome.executionScopeCombo && m_state->chrome.executionScopeCombo->isVisible()) {
+    m_state->chrome.executionScopeCombo->setFocus();
+  }
+}
+
+void MainWindow::openMpiCollectiveQueueView() {
+  if (auto* mpi = mpiDiagnosticsWidget()) {
+    mpi->setActiveSubView(MpiDiagnosticsWidget::DiagnosticsSubView::CollectiveAlignment);
+  }
+  setBottomTabVisibleByName(QStringLiteral("MpiDiagnosticsWidget"), QStringLiteral("MPI"), true);
+}
+
+void MainWindow::openMpiTopologyView() {
+  if (auto* rackDock = findChild<QDockWidget*>(QStringLiteral("ServerRackDock"))) {
+    rackDock->setVisible(true);
+    rackDock->raise();
+  }
+  if (auto* cart = serverRackCartesianGrid()) {
+    cart->setVisible(true);
+    cart->setFocus();
+  }
+}
+
+void MainWindow::openOpenMpStragglersView() {
+  setOpenMpInspectorDockVisible(true);
+  if (auto* omp = openMpInspectorWidget()) {
+    omp->setFocus();
+  }
+}
 
 }  // namespace gridlock::ui

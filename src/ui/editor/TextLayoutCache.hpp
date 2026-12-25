@@ -77,6 +77,14 @@ class TextLayoutCache {
   /** @brief Attaches base syntax `QTextLayout::FormatRange` spans to `line` without reallocating other lines. */
   void set_line_formats(size_t line, QList<QTextLayout::FormatRange> formats);
   [[nodiscard]] QList<QTextLayout::FormatRange> line_formats(size_t line) const;
+  void clear_all_base_formats();
+
+  /** @brief Layers Rainbow Bracket depth `FormatRange` spans on top of syntax/semantic formats. */
+  void set_rainbow_brackets_enabled(bool enabled);
+  [[nodiscard]] bool rainbow_brackets_enabled() const noexcept { return m_rainbowEnabled; }
+  void set_line_rainbow_formats(size_t line, QList<QTextLayout::FormatRange> formats);
+  [[nodiscard]] QList<QTextLayout::FormatRange> line_rainbow_formats(size_t line) const;
+  void clear_all_rainbow_formats();
 
   /** @brief Layers LSP semantic token `FormatRange` spans on top of `line`'s base syntax formats. */
   void set_line_semantic_formats(size_t line, QList<QTextLayout::FormatRange> formats);
@@ -141,6 +149,7 @@ class TextLayoutCache {
     std::string utf8_text;
     QList<QTextLayout::FormatRange> formats;
     QList<QTextLayout::FormatRange> semantic_formats;
+    QList<QTextLayout::FormatRange> rainbow_formats;
     std::shared_ptr<QTextLayout> layout;
     bool ascii_only = true;
   };
@@ -168,6 +177,7 @@ class TextLayoutCache {
   int m_inactiveAlpha = 115;
   bool m_semanticOverlaysEnabled = true;
   bool m_preferLspSemantic = true;
+  bool m_rainbowEnabled = false;
 };
 
 }  // namespace gridlock::ui::editor

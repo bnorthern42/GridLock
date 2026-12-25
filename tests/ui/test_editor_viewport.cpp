@@ -321,6 +321,111 @@ class EditorViewportTests : public QObject {
              qPrintable(QStringLiteral("Expected line 1 caret top >= %1px, got %2")
                             .arg(expectedTopPad).arg(line1Caret.top())));
   }
+
+  void testRainbowBracketsDepthSkippingStringsCommentsAndUnmatched() {
+    using gridlock::ui::editor::EditorViewport;
+    using gridlock::ui::editor::EditorViewportPalette;
+
+    const std::vector<std::string> lines = {
+        "void f(int a[2]) { // ignored ( [ {",
+        "  const char* s = \"([{}])\"; /* ignored ( */",
+        "  return (a[0]); ]",
+        "}",
+    };
+    const auto spans = EditorViewport::classify_rainbow_brackets(lines);
+    // Line 0: '(' d0, '[' d1, ']' d1, ')' d0, '{' d0  (5 brackets)
+    // Line 1: 0 brackets (all inside string/comment)
+    // Line 2: '(' d1, '[' d2, ']' d2, ')' d1, ']' unmatched  (5 brackets)
+    // Line 3: '}' d0  (1 bracket)
+    QCOMPARE(spans.size(), static_cast<size_t>(11u));
+    QCOMPARE(spans[0].line, static_cast<size_t>(0));
+    QCOMPARE(spans[0].depth, 0);
+    QVERIFY(!spans[0].unmatched);
+    QCOMPARE(spans[1].depth, 1);
+    QCOMPARE(spans[2].depth, 1);
+    QCOMPARE(spans[3].depth, 0);
+    QCOMPARE(spans[4].depth, 0);
+    QCOMPARE(spans[5].line, static_cast<size_t>(2));
+    QCOMPARE(spans[5].depth, 1);
+    QCOMPARE(spans[6].depth, 2);
+    QCOMPARE(spans[7].depth, 2);
+    QCOMPARE(spans[8].depth, 1);
+    QVERIFY(spans[9].unmatched);
+    QCOMPARE(spans[10].line, static_cast<size_t>(3));
+    QCOMPARE(spans[10].depth, 0);
+    QVERIFY(!spans[10].unmatched);
+
+    EditorViewportPalette darkPal;
+    darkPal.background = QColor(QStringLiteral("#16181d"));
+    EditorViewportPalette lightPal;
+    lightPal.background = QColor(QStringLiteral("#f5f6f8"));
+    QVERIFY(EditorViewport::rainbow_bracket_color(0, false, darkPal) !=
+            EditorViewport::rainbow_bracket_color(1, false, darkPal));
+    QVERIFY(EditorViewport::rainbow_bracket_color(0, false, darkPal) !=
+            EditorViewport::rainbow_bracket_color(0, false, lightPal));
+    QVERIFY(EditorViewport::rainbow_bracket_color(0, true, darkPal) !=
+            EditorViewport::rainbow_bracket_color(0, false, darkPal));
+
+    gridlock::core::editor::BufferEngine engine("int v = (a[0]);\n");
+    EditorViewport vp;
+    vp.set_editor_font(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    vp.set_buffer(&engine);
+    QVERIFY(!vp.rainbow_brackets_enabled());
+    QVERIFY(vp.layout_cache().line_rainbow_formats(0).isEmpty());
+
+    vp.set_rainbow_brackets_enabled(true);
+    QCOMPARE(vp.layout_cache().line_rainbow_formats(0).size(), 4);
+    QVERIFY(!vp.layout_cache().effective_line_formats(0).isEmpty());
+
+    vp.set_rainbow_brackets_enabled(false);
+    QVERIFY(vp.layout_cache().line_rainbow_formats(0).isEmpty());
+    QVERIFY(vp.layout_cache().effective_line_formats(0).isEmpty());
+  }
+
+  void testShowWhitespaceClassificationAndViewportRender() {
+    using gridlock::ui::editor::EditorViewport;
+    using gridlock::ui::editor::EditorViewportPalette;
+
+    const auto markers = EditorViewport::classify_line_whitespace("\t int a = 1;  \t");
+    QCOMPARE(markers.size(), static_cast<size_t>(8u));
+    QCOMPARE(markers[0].kind, EditorViewport::WhitespaceKind::Tab);
+    QVERIFY(!markers[0].trailing);
+    QCOMPARE(markers[1].kind, EditorViewport::WhitespaceKind::Space);
+    QVERIFY(!markers[1].trailing);
+    QVERIFY(!markers[2].trailing);
+    QVERIFY(!markers[3].trailing);
+    QVERIFY(!markers[4].trailing);
+    QVERIFY(markers[5].trailing);
+    QCOMPARE(markers[5].kind, EditorViewport::WhitespaceKind::Space);
+    QVERIFY(markers[6].trailing);
+    QVERIFY(markers[7].trailing);
+    QCOMPARE(markers[7].kind, EditorViewport::WhitespaceKind::Tab);
+
+    gridlock::core::editor::BufferEngine engine("    \tx\n");
+    EditorViewport vp;
+    EditorViewportPalette pal;
+    pal.background = QColor(QStringLiteral("#16181d"));
+    pal.foreground = QColor(QStringLiteral("#e2e8f0"));
+    pal.current_line_bg = pal.background;
+    pal.virtual_text_fg = QColor(QStringLiteral("#94a3b8"));
+    vp.set_palette_colors(pal);
+    vp.set_editor_font(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    vp.set_buffer(&engine);
+    vp.resize(300, 100);
+    vp.show();
+    QCoreApplication::processEvents();
+
+    const QImage offImg = vp.viewport()->grab().toImage();
+    vp.set_show_whitespace(true);
+    QCoreApplication::processEvents();
+    const QImage onImg = vp.viewport()->grab().toImage();
+    QVERIFY2(offImg != onImg, "Enabling show_whitespace must paint visible space/tab markers");
+    QCOMPARE(QString::fromStdString(engine.line_text(0)), QStringLiteral("    \tx"));
+
+    vp.set_show_whitespace(false);
+    QCoreApplication::processEvents();
+    QCOMPARE(vp.viewport()->grab().toImage(), offImg);
+  }
 };
 
 }  // namespace

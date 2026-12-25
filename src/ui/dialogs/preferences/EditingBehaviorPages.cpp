@@ -534,8 +534,7 @@ void EditingSettingsPage::loadFromSettings() {
     m_tabWidthBox->setValue(s.value("editing/tab_width", 4).toInt());
     m_indentModeCombo->setCurrentIndex(
         s.value("editing/insert_spaces", true).toBool() ? 0 : 1);
-    m_whitespaceCombo->setCurrentIndex(
-        s.value("editing/show_whitespace", false).toBool() ? 1 : 0);
+    m_whitespaceCombo->setCurrentIndex(cfg.showWhitespaceEnabled() ? 1 : 0);
     m_wordWrapCheck->setChecked(s.value("editing/word_wrap", false).toBool());
     m_showEdgeColumnCheck->setChecked(cfg.showEdgeColumn());
     m_edgeColumnBox->setValue(cfg.edgeColumn());

@@ -148,6 +148,16 @@ public:
     QString lastCliAutomationError() const;
     /** @brief Starts the target debugging workflow, spawning configured MPI ranks and pausing at entry. */
     void startTargetWorkflow();
+    /** @brief Starts or restarts the active debugging session (`<leader> d r`). */
+    void runOrRestartDebugWorkflow();
+    /** @brief Opens and focuses the MPI Server Rack rank selector (`<leader> m r`). */
+    void openMpiRankSelector();
+    /** @brief Opens the MPI Collective Alignment & Message Queue diagnostics view (`<leader> m q`). */
+    void openMpiCollectiveQueueView();
+    /** @brief Opens and focuses the MPI Cartesian Topology grid in Server Rack (`<leader> m t`). */
+    void openMpiTopologyView();
+    /** @brief Opens and focuses the OpenMP Teams/Barriers/Stragglers Inspector (`<leader> m s`). */
+    void openOpenMpStragglersView();
     /** @brief Evaluates vetoable `DebugLaunchPre` plugin autocmds before launching @p targetBinaryPath; returns true if vetoed. */
     bool checkPluginDebugLaunchVeto(const QString& targetBinaryPath, int rankCount);
     /** @brief Executes the active target or launch configuration directly via QProcess without GDB/DAP (`Ctrl+F5`). */

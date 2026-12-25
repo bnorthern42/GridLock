@@ -638,6 +638,186 @@ void lex_line(std::string_view line,
   }
 }
 
+void lex_toml_value_tokens(std::string_view line, size_t start_pos, std::vector<HighlightSpan>& out) {
+  const size_t n = line.size();
+  auto push = [&](size_t s, size_t len, TokenKind k, uint8_t flags = HighlightStyle::None) {
+    if (len > 0) out.push_back(HighlightSpan{s, len, k, flags});
+  };
+  size_t i = start_pos;
+  while (i < n) {
+    const char c = line[i];
+    if (c == '#') { push(i, n - i, TokenKind::Comment); return; }
+    if (c == '"' || c == '\'') {
+      const char q = c;
+      const size_t s = i++;
+      while (i < n) {
+        if (q == '"' && line[i] == '\\' && i + 1 < n) { i += 2; continue; }
+        if (line[i++] == q) break;
+      }
+      push(s, i - s, TokenKind::String);
+      continue;
+    }
+    if (std::isdigit(static_cast<unsigned char>(c)) != 0 ||
+        ((c == '-' || c == '+') && i + 1 < n && std::isdigit(static_cast<unsigned char>(line[i + 1])) != 0)) {
+      const size_t s = i++;
+      while (i < n && (std::isalnum(static_cast<unsigned char>(line[i])) != 0 || line[i] == '.' ||
+                       line[i] == '_' || line[i] == '-' || line[i] == ':')) {
+        ++i;
+      }
+      push(s, i - s, TokenKind::Number);
+      continue;
+    }
+    if (is_ident_start(c)) {
+      const size_t s = i++;
+      while (i < n && (is_ident_char(line[i]) || line[i] == '-')) ++i;
+      const std::string_view w = line.substr(s, i - s);
+      if (w == "true" || w == "false" || w == "inf" || w == "nan") {
+        push(s, w.size(), TokenKind::Keyword);
+      }
+      continue;
+    }
+    ++i;
+  }
+}
+
+void lex_toml_line(std::string_view line, std::vector<HighlightSpan>& out) {
+  const size_t n = line.size();
+  size_t i = 0;
+  while (i < n && (line[i] == ' ' || line[i] == '\t')) ++i;
+  if (i >= n) return;
+  if (line[i] == '#') {
+    out.push_back(HighlightSpan{i, n - i, TokenKind::Comment, HighlightStyle::None});
+    return;
+  }
+  if (line[i] == '[') {
+    const size_t endBracket = line.find(']', i + 1);
+    const size_t hdrEnd = (endBracket != std::string_view::npos)
+                              ? ((endBracket + 1 < n && line[endBracket + 1] == ']') ? endBracket + 2 : endBracket + 1)
+                              : n;
+    out.push_back(HighlightSpan{i, hdrEnd - i, TokenKind::Type, HighlightStyle::Bold});
+    if (hdrEnd < n) lex_toml_value_tokens(line, hdrEnd, out);
+    return;
+  }
+  const size_t eq = line.find('=', i);
+  if (eq != std::string_view::npos && eq > i) {
+    size_t keyEnd = eq;
+    while (keyEnd > i && (line[keyEnd - 1] == ' ' || line[keyEnd - 1] == '\t')) --keyEnd;
+    if (keyEnd > i) {
+      out.push_back(HighlightSpan{i, keyEnd - i, TokenKind::Function, HighlightStyle::None});
+    }
+    out.push_back(HighlightSpan{eq, 1, TokenKind::Operator, HighlightStyle::None});
+    lex_toml_value_tokens(line, eq + 1, out);
+    return;
+  }
+  lex_toml_value_tokens(line, i, out);
+}
+
+void lex_yaml_line(std::string_view line, std::vector<HighlightSpan>& out) {
+  const size_t n = line.size();
+  size_t i = 0;
+  while (i < n && (line[i] == ' ' || line[i] == '\t')) ++i;
+  if (i >= n) return;
+  if (line[i] == '#') {
+    out.push_back(HighlightSpan{i, n - i, TokenKind::Comment, HighlightStyle::None});
+    return;
+  }
+  const std::string_view rest = line.substr(i);
+  if (rest == "---" || rest == "...") {
+    out.push_back(HighlightSpan{i, rest.size(), TokenKind::Preprocessor, HighlightStyle::Bold});
+    return;
+  }
+  if (line[i] == '-' && (i + 1 == n || line[i + 1] == ' ' || line[i + 1] == '\t')) {
+    out.push_back(HighlightSpan{i, 1, TokenKind::Operator, HighlightStyle::Bold});
+    ++i;
+    while (i < n && (line[i] == ' ' || line[i] == '\t')) ++i;
+  }
+  size_t colon = std::string_view::npos;
+  bool inQ = false;
+  char qChar = '\0';
+  for (size_t k = i; k < n; ++k) {
+    const char ch = line[k];
+    if (inQ) {
+      if (ch == '\\' && qChar == '"' && k + 1 < n) { ++k; continue; }
+      if (ch == qChar) inQ = false;
+      continue;
+    }
+    if (ch == '"' || ch == '\'') { inQ = true; qChar = ch; continue; }
+    if (ch == '#') break;
+    if (ch == ':' && (k + 1 == n || line[k + 1] == ' ' || line[k + 1] == '\t')) {
+      colon = k;
+      break;
+    }
+  }
+  if (colon != std::string_view::npos && colon > i) {
+    out.push_back(HighlightSpan{i, colon - i, TokenKind::Function, HighlightStyle::None});
+    out.push_back(HighlightSpan{colon, 1, TokenKind::Operator, HighlightStyle::None});
+    size_t vPos = colon + 1;
+    while (vPos < n && (line[vPos] == ' ' || line[vPos] == '\t')) ++vPos;
+    if (vPos < n) {
+      size_t vEnd = n;
+      for (size_t k = vPos; k < n; ++k) {
+        if (line[k] == '#' && (k == vPos || line[k - 1] == ' ' || line[k - 1] == '\t')) {
+          vEnd = k;
+          break;
+        }
+      }
+      size_t trimmedEnd = vEnd;
+      while (trimmedEnd > vPos && (line[trimmedEnd - 1] == ' ' || line[trimmedEnd - 1] == '\t')) --trimmedEnd;
+      const std::string_view val = line.substr(vPos, trimmedEnd - vPos);
+      if (!val.empty()) {
+        if (val == "true" || val == "false" || val == "null" || val == "~" || val == "yes" || val == "no") {
+          out.push_back(HighlightSpan{vPos, val.size(), TokenKind::Keyword, HighlightStyle::None});
+        } else if (val.front() == '"' || val.front() == '\'') {
+          out.push_back(HighlightSpan{vPos, val.size(), TokenKind::String, HighlightStyle::None});
+        } else if (std::isdigit(static_cast<unsigned char>(val.front())) != 0 ||
+                   (val.size() > 1 && (val.front() == '-' || val.front() == '+') &&
+                    std::isdigit(static_cast<unsigned char>(val[1])) != 0)) {
+          out.push_back(HighlightSpan{vPos, val.size(), TokenKind::Number, HighlightStyle::None});
+        } else {
+          out.push_back(HighlightSpan{vPos, val.size(), TokenKind::String, HighlightStyle::None});
+        }
+      }
+      if (vEnd < n) out.push_back(HighlightSpan{vEnd, n - vEnd, TokenKind::Comment, HighlightStyle::None});
+    }
+    return;
+  }
+  lex_toml_value_tokens(line, i, out);
+}
+
+void lex_csv_line(std::string_view line, size_t line_idx, std::vector<HighlightSpan>& out) {
+  const size_t n = line.size();
+  if (n == 0) return;
+  const char delim = (line.find('\t') != std::string_view::npos && line.find(',') == std::string_view::npos)
+                         ? '\t'
+                         : ',';
+  constexpr std::array<TokenKind, 5> kColPalette = {
+      TokenKind::Function, TokenKind::String, TokenKind::Number, TokenKind::Type, TokenKind::Preprocessor};
+  size_t i = 0;
+  size_t col = 0;
+  while (i < n) {
+    const size_t start = i;
+    bool inQuotes = false;
+    while (i < n) {
+      if (line[i] == '"') {
+        inQuotes = !inQuotes;
+      } else if (line[i] == delim && !inQuotes) {
+        break;
+      }
+      ++i;
+    }
+    if (i > start) {
+      const TokenKind tk = (line_idx == 0) ? TokenKind::Type : kColPalette[col % kColPalette.size()];
+      const uint8_t flags = (line_idx == 0) ? HighlightStyle::Bold : HighlightStyle::None;
+      out.push_back(HighlightSpan{start, i - start, tk, flags});
+    }
+    if (i < n && line[i] == delim) {
+      out.push_back(HighlightSpan{i, 1, TokenKind::Operator, HighlightStyle::None});
+      ++i;
+      ++col;
+    }
+  }
+}
+
 }  // namespace
 
 namespace detail {
@@ -650,10 +830,17 @@ void lex_snapshot_range(const core::editor::PieceTable::Snapshot& snapshot,
   bool in_block = false;
   MarkdownLexState md_state;
   for (size_t i = 0; i < span_cnt; ++i) {
+    const size_t ln = first_ln + i;
     if (language == EditorLanguage::Markdown) {
-      lex_markdown_line(snapshot.line_text(first_ln + i), md_state, line_spans[i]);
+      lex_markdown_line(snapshot.line_text(ln), md_state, line_spans[i]);
+    } else if (language == EditorLanguage::Toml) {
+      lex_toml_line(snapshot.line_text(ln), line_spans[i]);
+    } else if (language == EditorLanguage::Yaml) {
+      lex_yaml_line(snapshot.line_text(ln), line_spans[i]);
+    } else if (language == EditorLanguage::Csv) {
+      lex_csv_line(snapshot.line_text(ln), ln, line_spans[i]);
     } else {
-      lex_line(snapshot.line_text(first_ln + i), language, in_block, line_spans[i]);
+      lex_line(snapshot.line_text(ln), language, in_block, line_spans[i]);
     }
   }
 }

@@ -300,6 +300,10 @@ ConfigReloadResult ConfigManager::reloadGlobalConfigStaged(const QString& filePa
                      std::clamp(static_cast<int>(*iv), 50, 3000));
         iniChanged = true;
       }
+      if (auto bv = (*ed)["show_whitespace"].value<bool>()) {
+        ini.setValue(QStringLiteral("editing/show_whitespace"), *bv);
+        iniChanged = true;
+      }
       if (const auto* hl = (*ed)["highlighting"].as_table()) {
         if (auto bv = (*hl)["semantic"].value<bool>()) {
           ini.setValue(QStringLiteral("editor.semantic_highlighting"), *bv);
@@ -308,6 +312,10 @@ ConfigReloadResult ConfigManager::reloadGlobalConfigStaged(const QString& filePa
         }
         if (auto bv = (*hl)["rainbow_brackets"].value<bool>()) {
           ini.setValue(QStringLiteral("editing/rainbow_brackets"), *bv);
+          iniChanged = true;
+        }
+        if (auto bv = (*hl)["data_doc"].value<bool>()) {
+          ini.setValue(QStringLiteral("editing/data_doc_highlighting"), *bv);
           iniChanged = true;
         }
         if (auto bv = (*hl)["inline_variable_values"].value<bool>()) {
@@ -350,6 +358,12 @@ ConfigReloadResult ConfigManager::reloadGlobalConfigStaged(const QString& filePa
   for (const auto& [ctx, cb] : m_inlayHintsListeners) { if (ctx && cb) cb(ihOn); }
   const bool relOn = relativeLineNumbersEnabled();
   for (const auto& [ctx, cb] : m_relativeLineNumbersListeners) { if (ctx && cb) cb(relOn); }
+  const bool rbOn = rainbowBracketsEnabled();
+  for (const auto& [ctx, cb] : m_rainbowBracketsListeners) { if (ctx && cb) cb(rbOn); }
+  const bool ddOn = dataDocHighlightingEnabled();
+  for (const auto& [ctx, cb] : m_dataDocHighlightingListeners) { if (ctx && cb) cb(ddOn); }
+  const bool wsOn = showWhitespaceEnabled();
+  for (const auto& [ctx, cb] : m_showWhitespaceListeners) { if (ctx && cb) cb(wsOn); }
   const bool blameOn = showGitBlameGutter();
   for (const auto& [ctx, cb] : m_gitBlameGutterListeners) { if (ctx && cb) cb(blameOn); }
   const bool winCtrlOn = showMenuBarWindowControls();

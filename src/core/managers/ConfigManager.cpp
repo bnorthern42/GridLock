@@ -430,6 +430,18 @@ void ConfigManager::setRainbowBracketsEnabled(bool enabled) {
     app->setProperty("gridlock_rainbow_brackets", enabled);
     app->setProperty("gridlock_editor_highlight_rev", app->property("gridlock_editor_highlight_rev").toInt() + 1);
   }
+  for (const auto& [ctx, cb] : m_rainbowBracketsListeners) {
+    if (ctx && cb) cb(enabled);
+  }
+}
+
+void ConfigManager::registerRainbowBracketsListener(QObject* context, std::function<void(bool)> callback) {
+  if (!context || !callback) return;
+  m_rainbowBracketsListeners.erase(
+      std::remove_if(m_rainbowBracketsListeners.begin(), m_rainbowBracketsListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_rainbowBracketsListeners.end());
+  m_rainbowBracketsListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
 }
 
 /** @brief Sets and persists TOML/YAML/Markdown/CSV syntax highlighting and broadcasts a live editor rehighlight property. */
@@ -442,6 +454,54 @@ void ConfigManager::setDataDocHighlightingEnabled(bool enabled) {
     app->setProperty("gridlock_data_doc_highlighting", enabled);
     app->setProperty("gridlock_editor_highlight_rev", app->property("gridlock_editor_highlight_rev").toInt() + 1);
   }
+  for (const auto& [ctx, cb] : m_dataDocHighlightingListeners) {
+    if (ctx && cb) cb(enabled);
+  }
+}
+
+void ConfigManager::registerDataDocHighlightingListener(QObject* context, std::function<void(bool)> callback) {
+  if (!context || !callback) return;
+  m_dataDocHighlightingListeners.erase(
+      std::remove_if(m_dataDocHighlightingListeners.begin(), m_dataDocHighlightingListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_dataDocHighlightingListeners.end());
+  m_dataDocHighlightingListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
+}
+
+/** @brief Returns whether invisible whitespace glyphs are rendered in source editors (default: false). */
+bool ConfigManager::showWhitespaceEnabled() const {
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editing/show_whitespace"))) {
+    return s.value(QStringLiteral("editing/show_whitespace"), false).toBool();
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("show_whitespace"); v && v->is_boolean()) return v->as_boolean()->get();
+  }
+  return false;
+}
+
+/** @brief Sets and persists whitespace glyph rendering and broadcasts live editor refresh. */
+void ConfigManager::setShowWhitespaceEnabled(bool enabled) {
+  detail::ensureChildTable(m_tomlState->config, "editor").insert_or_assign("show_whitespace", enabled);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editing/show_whitespace"), enabled);
+  s.sync();
+  if (auto* app = QCoreApplication::instance()) {
+    app->setProperty("gridlock_show_whitespace", enabled);
+  }
+  for (const auto& [ctx, cb] : m_showWhitespaceListeners) {
+    if (ctx && cb) cb(enabled);
+  }
+}
+
+void ConfigManager::registerShowWhitespaceListener(QObject* context, std::function<void(bool)> callback) {
+  if (!context || !callback) return;
+  m_showWhitespaceListeners.erase(
+      std::remove_if(m_showWhitespaceListeners.begin(), m_showWhitespaceListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_showWhitespaceListeners.end());
+  m_showWhitespaceListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
 }
 
 /** @brief Returns whether inline variable ghost values are shown when paused (default: true). */
