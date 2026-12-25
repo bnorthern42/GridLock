@@ -21,9 +21,9 @@ Before making changes, review the architecture and extension guides on the [Grid
 
 GridLock maintains three build systems registered in lockstep (`bazel/*.bzl` loaded by root `BUILD.bazel`, `CMakeLists.txt`, and `meson.build`):
 
-* **Bazel (primary CI & fast developer loop):** Canonical Bzlmod build and headless test runner (**112** `cc_test` targets). Register libraries in `bazel/libs_core.bzl` or `bazel/libs_ui.bzl`, binaries/plugins in `bazel/apps_and_plugins.bzl`, shared flags in `bazel/common.bzl`, and tests in `bazel/tests_core.bzl` or `bazel/tests_ui.bzl`.
-* **CMake (first-class user build):** Recommended source build for workstation users and IDEs (`Qt-Advanced-Stylesheets` submodule built once; **121** CTest targets, covering the 9 CMake/Meson-only targets in CI alongside 5 smoke tests).
-* **Meson + Ninja (supported):** Supported source build and release packaging path (`meson >= 1.3.0`; **121** test targets).
+* **Bazel (primary CI, release packaging & fast developer loop):** Canonical Bzlmod build, release build system in `.github/workflows/release.yml`, and headless test runner (**113** `cc_test` targets; default `bazel/common.bzl` `HOST_COPTS`: `GRIDLOCK_HAS_QT_SVG=1`, `GRIDLOCK_HAS_QT_SQL=1`, `HAVE_QTERMWIDGET6=0`, `GRIDLOCK_HAS_CAPSTONE=0`, `GRIDLOCK_HAS_LIBDW=0`, `GRIDLOCK_HAS_TREESITTER=0`, `GRIDLOCK_HAS_LUA=0`). Register libraries in `bazel/libs_core.bzl` or `bazel/libs_ui.bzl`, binaries/plugins in `bazel/apps_and_plugins.bzl`, shared flags in `bazel/common.bzl`, and tests in `bazel/tests_core.bzl` or `bazel/tests_ui.bzl`.
+* **CMake (first-class user build):** Recommended source build for workstation users and IDEs (`Qt-Advanced-Stylesheets` submodule built once; **123** CTest targets, covering the CMake/Meson-only targets in CI alongside smoke tests).
+* **Meson + Ninja (supported):** Supported source build (`meson >= 1.3.0`; **122** test targets).
 
 Requires **Qt 6** and a C++23 compiler (**GCC `13+`**, **Clang `17+`**, or Intel oneAPI **`icpx` `2024+`**).
 
@@ -103,7 +103,7 @@ Follow **Red-Green TDD** for every bug fix, parser change, or new capability:
 * **Documentation Prose Rules**: Write clear, direct technical prose without em-dashes, en-dashes, or marketing filler in `CHANGELOG.md`. Update the corresponding `docs/` guide and per-directory `README.md` whenever adding, moving, or splitting files.
 
 ### 3.5 Frozen Plugin C99 ABI v2.1 Stability (`include/gridlock/plugin_*.h`)
-* Native plugin ABI headers (`include/gridlock/plugin_api.h` and its 8 sub-table headers: `plugin_core_api.h`, `plugin_buf_api.h`, `plugin_keymap_api.h`, `plugin_autocmd_api.h`, `plugin_dbg_api.h`, `plugin_ui_api.h`, `plugin_editor_extras_api.h`, and `plugin_mcp_api.h`) use strict **C99** with zero C++ standard library, Qt6, or `liblua` dependencies.
+* Native plugin ABI headers (`include/gridlock/plugin_api.h` and its 8 sub-table headers: `plugin_core_api.h`, `plugin_buf_api.h`, `plugin_keymap_api.h`, `plugin_autocmd_api.h`, `plugin_dbg_api.h`, `plugin_ui_api.h`, `plugin_editor_extras_api.h`, and `plugin_mcp_api.h`) use strict **C99** with zero C++ standard library, Qt6, or `liblua` dependencies. C++23 authors can optionally include the header-only wrapper `include/gridlock/plugin_cpp_helpers.hpp` layered strictly on top of `<gridlock/plugin_api.h>` (not a separate C++ ABI).
 * Every callback uses `GRIDLOCK_CALL`, fixed-width integers (`int32_t`, `uint32_t`, `uint64_t`), and `struct_size` / `api_version` (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020001u`, `MAJOR == 2`, binary-compatible with `v2.0`) handshake headers.
 * **Never reorder, remove, or change the signature of existing function pointers** in `gridlock_host_api_t`, `gridlock_plugin_descriptor_t`, or any of the 9 sub-tables (`core`, `buf`, `keymap`, `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`, `mcp`, with `marks_regs` and `diag` sharing `plugin_editor_extras_api.h`). Lock struct layouts with `static_assert` in `tests/core/test_plugin_abi.cpp`.
 * Extensions for external languages (such as Lua/LuaJIT, Rust, Zig, or Odin) or domain-specific visualizers must target `gridlock_plugin_init` (ABI v2.1, `MAJOR == 2`) rather than adding heavy language runtimes to core `gridlock`.

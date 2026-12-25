@@ -1,6 +1,6 @@
 # Developer Architecture and Testing
 
-GridLock is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt 6 Widgets with **Bazel** (`BUILD.bazel` + `bazel/*.bzl`) as the primary CI and developer test runner, **CMake** (`CMakeLists.txt`) as the first-class end-user build system, and **Meson** (`meson.build`, `>= 1.3.0`) supported for builds and packaging. Every `.h`, `.hpp`, `.c`, and `.cpp` file under `include/`, `src/`, `plugins/`, and `tests/` must remain strictly under **950 lines** (see `agent.md` and `AGENTS.md`). For GridLock's required C++23 language/library idioms and Qt 6 ownership, threading, and HiDPI layout invariants, see the companion [C++23 Concepts & Qt 6 Developer Reference](Cpp23-and-Qt6-Developer-Reference).
+GridLock is written in C++23 (`-Wall -Wextra -Wpedantic`) on Qt 6 Widgets with **Bazel** (`BUILD.bazel` + `bazel/*.bzl`) as the primary CI, release packaging (`.github/workflows/release.yml`), and developer test runner (**113** `cc_test` targets), **CMake** (`CMakeLists.txt`, **123** CTest targets) as the first-class end-user build system, and **Meson** (`meson.build`, `>= 1.3.0`, **122** test targets) supported for source builds. Every `.h`, `.hpp`, `.c`, and `.cpp` file under `include/`, `src/`, `plugins/`, and `tests/` must remain strictly under **950 lines** (see `agent.md` and `AGENTS.md`). For GridLock's required C++23 language/library idioms and Qt 6 ownership, threading, and HiDPI layout invariants, see the companion [C++23 Concepts & Qt 6 Developer Reference](Cpp23-and-Qt6-Developer-Reference).
 
 ---
 
@@ -11,14 +11,14 @@ GridLock/
 ├── BUILD.bazel                     # Thin root Bazel entry point loading domain macros from bazel/*.bzl
 ├── bazel/                          # Modular Starlark rules: common.bzl, libs_core.bzl, libs_ui.bzl, apps_and_plugins.bzl, tests_core.bzl, tests_ui.bzl
 ├── CMakeLists.txt                  # First-class end-user CMake build definition (>= 3.25)
-├── meson.build                     # Supported Meson build & packaging definition (use meson test --list)
+├── meson.build                     # Supported Meson build definition (use meson test --list)
 ├── meson_options.txt               # Build options (-Dtreesitter, -Dlua, -Dplugin_playground, -Dcapstone, -Dlibdw, etc.)
 ├── agent.md                        # Architectural invariants, build rules, and < 950-line ceiling
-├── include/gridlock/               # Pure-C99 Plugin ABI v2.1 headers (plugin_api.h + sub-table headers)
+├── include/gridlock/               # Frozen pure-C99 Plugin ABI v2.1 headers (plugin_api.h + sub-table headers) + header-only plugin_cpp_helpers.hpp
 ├── plugins/
 │   ├── gridlock_lua/               # Optional Tier-2 Lua / LuaJIT scripting host (libgridlock_lua.so, zero core linkage)
-│   └── examples/                   # Reference v2.0 C99 (sparse_matrix_viz) & Lua (mpi_workflow_lua) plugins
-├── examples/plugins/               # Standalone out-of-tree C++23 plugin examples (domain_mesh_probe)
+│   └── examples/                   # Reference v2.1 C99 (sparse_matrix_viz) & Lua (mpi_workflow_lua) plugins
+├── examples/plugins/               # Standalone out-of-tree C++23 ABI v2.1 plugin example (domain_mesh_probe)
 ├── external/
 │   ├── Qt-Advanced-Stylesheets/    # Submodule providing dynamic SVG/QSS theming (libqtadvancedcss)
 │   └── tomlplusplus.wrap           # Meson wrap fallback for toml++ 3.4.0
@@ -57,9 +57,8 @@ GridLock/
         ├── EditorTabManager.*      # Multi-tab, shared-BufferEngine split panes, and virtual/playground buffer coordinator
         ├── widgets/console/GdbConsoleWidget.* # 60 FPS coalesced GDB/MI console with readline history, Ctrl+R, Tab complete
         ├── dialogs/                # Organized into plotter/, graph/, calculator/, debugger/, project/, search/, preferences/, tutorial/
-        ├── docks/                  # Variables, CallStack, BreakpointsDockWidget, TerminalDockWidget, PluginReportDockWidget
-        ├── shaders/                # Precompiled SPIR-V GLSL 450 heatmap shaders
-        ├── views/                  # editor/ (SourceCodeView* facade, InlineFindBar), disassembly/, memory/, mpi/
+        ├── docks/                  # Variables, CallStack, BreakpointsDockWidget, TerminalDockWidget, 8-tab GitDockWidget, PluginReportDockWidget
+        ├── views/                  # editor/ (SourceCodeView* facade, InlineFindBar), disassembly/ (CFG + Heuristic Pseudo-C), memory/, mpi/
         └── widgets/                # mpi/, console/, explorer/, playground/ (PluginPlaygroundSidebarWidget)
 ```
 
@@ -105,7 +104,7 @@ GridLock's source and disassembly editor stack uses zero `QPlainTextEdit`, `QTex
    * `AnchorStore` tracks byte-anchored ranges across 5 categories-`Breakpoint`, `RankPC`, `Diagnostic`, `GitDiff`, and `Extmark` (EOL virtual text)-shifting anchors deterministically across edits and undo/redo (`Left` vs `Right` gravity).
    * `BufferEngine` wraps `PieceTable`, `EditHistory`, and `AnchorStore` inside `std::shared_ptr<BufferEngine>` so split editor panes (`Ctrl+\`) share one underlying buffer, undo stack, and breakpoint/extmark set while keeping independent `EditorViewport` scroll offsets and `SelectionSet` cursors.
 3. **`TreeSitterService`, `AstOutline`, `StickyScopeResolver` & `InlineRankLensService` (`src/services/editor/`)**:
-   * `TreeSitterService` (`-Dtreesitter=auto`) parses `PieceTable` chunks incrementally via `TSInput`, driving theme-aware syntax spans, instant document symbol extraction (`AstOutline` for `Ctrl+Shift+O` / `@`), `ancestorsAtByteOffset` structural selection, `StickyScopeResolver` pinned scope headers (`editor.sticky_scroll`), and automatic `2 MB` viewport-windowed highlighting on huge files.
+   * `TreeSitterService` runs asynchronously off `PieceTable::Snapshot` revisions, driving theme-aware syntax spans, instant document symbol extraction (`AstOutline` for `Ctrl+Shift+O` / `@`), `ancestorsAtByteOffset` structural selection, `StickyScopeResolver` pinned scope headers (`editor.sticky_scroll`), and automatic `2 MB` viewport-windowed highlighting on huge files. When compiled with `GRIDLOCK_HAS_TREESITTER=1` (`-Dtreesitter=auto`), it optionally loads trusted user/system grammar `.so` libraries via `<tree_sitter/api.h>` + `QLibrary` (refusing `.so` paths inside untrusted workspaces); when compiled with `GRIDLOCK_HAS_TREESITTER=0` (default Bazel build) or when a grammar is absent, it honestly reports `BuiltInLexer` (or `Plain` when `on_missing_grammar = "plain"`) using the built-in `TreeSitterLexer`.
    * `InlineRankLensService` samples referenced identifiers on active/visible source lines across stopped MPI ranks and attaches compact `// r0: iter=14 | r1..3: iter=15` EOL virtual text via `AnchorStore` extmarks.
 4. **`EditorViewport`, `EditorController`, `EditorGutter` & `TextLayoutCache` (`src/ui/editor/`)**:
    * Direct `QAbstractScrollArea` viewport painting visible lines only via LRU-cached `QTextLayout` (`TextLayoutCache`), rendering sticky scope headers, multi-rank PC badges (`[R0, R2..R7]`), hollow-diamond logpoints, wavy diagnostic underlines, box/multi-cursor carets, and EOL virtual-text lenses.
@@ -123,14 +122,14 @@ GridLock's source and disassembly editor stack uses zero `QPlainTextEdit`, `QTex
      * `DebugStepModeController` detects sourceless stop frames (missing file/line or unmapped build path), lights the `[ASM STEP]` toolbar badge, opens the disassembly split (`m_preAutoAsmViewMode`), routes `F11`/`F10` to `-exec-step-instruction` / `-exec-next-instruction`, and restores the user's source layout when stepping back into a frame with debug symbols.
      * `SysVAmd64AbiDecoder` annotates `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, `rax`, and `xmm0..xmm7` in `RegisterView` at `call` sites and function prologues, paired with one-click `Cast Address as Type...` (`(Type*)0x...`) handoff to `MemView` and `Variables`.
 2. **`DapCoordinator` (`DapCoordinator.cpp`, `DapCoordinatorRequests.cpp`)**:
-   * Speaks JSON-RPC 2.0 (`Content-Length` framing) to `lldb-dap` (or `lldb-vscode`), mapping 0-based `rankId` to 1-based DAP `threadId`, supporting `launch`, `attach`, `setBreakpoints` (`condition`, `hitCondition`, `logMessage`), `dataBreakpointInfo` / `setDataBreakpoints`, `stackTrace`, `scopes`, `variables`, `evaluate`, `readMemory` (with `NativeMemoryReader` fast path for reads `> 1024` doubles), and `stepBack` / `reverseContinue`.
+   * Speaks JSON-RPC 2.0 (`Content-Length` framing) to `lldb-dap` (or `lldb-vscode`), mapping 0-based `rankId` to 1-based DAP `threadId`, supporting `launch` (including newline-delimited `KEY=VALUE` environment blocks), `attach`, `setBreakpoints` (`condition`, `hitCondition`, `logMessage`), `dataBreakpointInfo` / `setDataBreakpoints`, `stackTrace`, `scopes`, `variables`, `evaluate`, `readMemory` (with `NativeMemoryReader` fast path for reads `> 1024` doubles), and `stepBack` / `reverseContinue`. `BackendCapabilities` accurately gates LLDB-DAP to supported capabilities (without advertising unsupported signal disposition, catchpoint, or symbolic-breakpoint no-ops).
 
 > [!WARNING]
 > **Coordinator & Translation-Unit Invariants (`agent.md`):** Disassembly and register queries must never run until a `*stopped` record (with valid thread/frame context) has been parsed, and every `.h`/`.hpp`/`.c`/`.cpp` file under `src/`, `include/`, `plugins/`, and `tests/` must remain strictly under **950 lines**. Always register added/moved/removed source files in all three build systems (`bazel/*.bzl`, `CMakeLists.txt`, and `meson.build`).
 
 ### Startup Performance, QSS Disk Cache & Knowledge Graph
 
-* **Asynchronous Binary Launch & QSS Disk Cache (`ThemeManager`, `MainWindowExecution`)**: Compiled theme stylesheets from `Qt-Advanced-Stylesheets` are hashed and cached under `AppConfigLocation/acss`, and binary launch avoids synchronous disassembly/symbol stalls on the UI thread.
+* **Asynchronous Binary Launch & QSS Disk Cache (`ThemeManager`, `MainWindowExecution`)**: Compiled theme stylesheets from `Qt-Advanced-Stylesheets` are hashed, pruned, and cached under `$XDG_CACHE_HOME/gridlock/acss` (or `<config-dir>/cache/acss` under `--config-dir`), and binary launch avoids synchronous disassembly/symbol stalls on the UI thread.
 * **Deferred Bottom-Tab Initialization**: Hidden bottom-rail tabs (**`Package Manager`**, **`Terminal`**, and **`Reference Manual`**) initialize lazily on first activation or explicit lookup (`F1`), while all builds route into the unified **`Build`** tab (`BuildDiagnosticsDockWidget`).
 * **AST Knowledge Graph (`graphify-out/`)**: Developers and coding agents query `graphify` (`graphify query ...`, `graphify path ...`, `graphify explain ...`) alongside local `README.md` guides to trace cross-module dependencies before modifying translation units.
 
@@ -155,18 +154,18 @@ ninja -C /tmp/my_mesh_probe/build
 
 ## 3. Running Bazel (Primary), CMake, Meson, Python Script Tests & Wiki Verification
 
-Use **Bazel** for primary CI and headless verification (**112** `cc_test` targets; `.bazelrc` `--config=ci` forwards `QT_QPA_PLATFORM=offscreen` and `OMPI_ALLOW_RUN_AS_ROOT*`, and CI containers install `qt6-svg-plugins`, `fonts-dejavu-core`, and `--cap-add=SYS_PTRACE`). **CMake** and **Meson** each register **121** test targets, adding the 9 CMake/Meson-only suites (`ui_tests_part1`..`4`, `mpi_queue_analyzer_tests`, `debugger_lifetimes_tests`, `gdb_crash_resilience_tests`, `libdw_dwarf_tests`, and `test_fortran_toolchain`), which run sequentially in `.github/workflows/ci.yml` (`cmake-build-check`) and `.github/workflows/release.yml`:
+Use **Bazel** for primary CI, official release builds (`.github/workflows/release.yml`), and headless verification (**113** `cc_test` targets; `.bazelrc` `--config=ci` forwards `QT_QPA_PLATFORM=offscreen` and `OMPI_ALLOW_RUN_AS_ROOT*`, and CI containers install `qt6-svg-plugins`, `fonts-dejavu-core`, and `--cap-add=SYS_PTRACE`). Default `bazel/common.bzl` `HOST_COPTS` enable `GRIDLOCK_HAS_QT_SVG=1` and `GRIDLOCK_HAS_QT_SQL=1`, and leave optional native libraries off by default (`HAVE_QTERMWIDGET6=0`, `GRIDLOCK_HAS_CAPSTONE=0`, `GRIDLOCK_HAS_LIBDW=0`, `GRIDLOCK_HAS_TREESITTER=0`, `GRIDLOCK_HAS_LUA=0`). **CMake** registers **123** CTest targets and **Meson** registers **122** test targets, adding the CMake/Meson-only suites (`ui_tests_part1`..`4`, `mpi_queue_analyzer_tests`, `debugger_lifetimes_tests`, `gdb_crash_resilience_tests`, `libdw_dwarf_tests`, and `test_fortran_toolchain`), which run sequentially in `.github/workflows/ci.yml` (`cmake-build-check`):
 
 ```bash
-# Primary Bazel build & headless test runner (112 test targets):
-bazel query 'kind(".*_test", //...)'
+# Primary Bazel build & headless test runner (113 cc_test targets):
+bazel query 'kind("cc_test", //...)'
 bazel build //...
 QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors
 
-# First-class CMake build & headless CTest runner (121 test targets):
+# First-class CMake build & headless CTest runner (123 test targets):
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
 
-# Supported Meson build (121 test targets; discover exact configured suites with --list):
+# Supported Meson build (122 test targets; discover exact configured suites with --list):
 meson test -C builddir --list
 QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 
@@ -193,9 +192,9 @@ Major test categories discovered by `bazel query` / `meson test --list` include:
 | 34–37 | `dap_parser_tests`, `dap_variables_tests`, `dap_lifecycle_tests`, `dap_native_bridge_tests` | DAP framing, variables/tree lazy loading, lifecycle/SLURM/timeouts, and hybrid DAP native memory bridge |
 | 38–39 | `test_hpc_core_suite` | `MemoryBoundsValidator` / stride security, `MiSanitizer`, `NativeMemoryReader`, `MemoryExporter`, and `TelemetryObfuscator` |
 | 40–48 | `advanced_features_tests`, `mi_parser_tests`, `cliparser_tests`, `project_scaffolder_tests`, `code_folding_tests` (`gridlock_code_folding_tests` in Meson), `workspace_replace_tests`, `launch_config_tests`, `build_profiles_tests` | `ElfBinaryInspector`, `MemoryProfiler`, GDB/MI3 parser, `CliParser`, `ProjectScaffolder`, `CodeFoldingEngine`, `WorkspaceReplaceEngine`, launch configs, and build profiles |
-| 49–52 | `plugin_abi_tests`, `plugin_manager_tests`, `capstone_decoder_tests`, `libdw_dwarf_tests` | Modular ABI v2.0 (`0x00020000u`) layout gates, `PluginManager` / `PluginVerifier` / `PluginInstaller`, Capstone disassembly, and `libdw` DWARF5 struct layout / cache-line decoding |
-| 53–60 | `finalize_wait_detection_tests`, `mpi_collective_analyzer_tests`, `mpi_queue_analyzer_tests`, `gdb_crash_resilience_tests`, `filesystem_resilience_tests`, `state_recovery_tests`, `workspace_security_tests`, `adversarial_parser_tests` | MPI finalize/wait, `[MPI WAIT]` collective progress-spin analysis, point-to-point message queue & `MPI_Request` leak/mismatch inspector (`libgridlock_pmpi.so` SHM + `MPIR`), GDB crash resilience, `SafeFileLoader`, `BufferRecoveryJournal`, Trojan Source / ANSI guards, and adversarial MI/DAP fuzzing |
-| 61–63 | `lua_plugin_tests`, `test_lua_api_doc_coverage`, `plugin_playground_tests` | Optional `libgridlock_lua.so` host (`gl.*` bindings, `gl.editor.vim_mode`, `gl.marks` `virt_lines`, `gl.dbg.event_points`, `gl.dbg.add_event_point`, `gl.dbg.timepoints`, `eval`, `add_breakpoint`, `collectives`, `queues`, `defer_fn`, `send_mi_async`, 2D canvas, watchdog, sandbox), runtime `gl.*` introspection vs. `docs/Lua-API.md` coverage check, and opt-in `PLAYGROUND` sidebar |
+| 49-52 | `plugin_abi_tests`, `plugin_abi_v2_tests`, `plugin_manager_tests`, `capstone_decoder_tests`, `libdw_dwarf_tests` | Modular ABI v2.1 (`0x00020001u`) layout gates + `plugin_cpp_helpers.hpp`, `PluginManager` / `PluginVerifier` / `PluginInstaller`, Capstone disassembly, and `libdw` DWARF5 struct layout / cache-line decoding |
+| 53-60 | `finalize_wait_detection_tests`, `mpi_collective_analyzer_tests`, `mpi_queue_analyzer_tests`, `gdb_crash_resilience_tests`, `filesystem_resilience_tests`, `state_recovery_tests`, `workspace_security_tests`, `adversarial_parser_tests` | MPI finalize/wait, `[MPI WAIT]` collective progress-spin analysis, point-to-point message queue & `MPI_Request` leak/mismatch inspector (`libgridlock_pmpi.so` SHM + `MPIR`), GDB crash resilience, `SafeFileLoader`, `BufferRecoveryJournal`, Trojan Source / ANSI guards, and adversarial MI/DAP fuzzing |
+| 61-62 | `lua_plugin_tests`, `plugin_playground_tests` | Optional `libgridlock_lua.so` host (`gl.*` bindings, `gl.editor.vim_mode`, `gl.marks` `virt_lines`, `gl.dbg.event_points`, `gl.dbg.add_event_point`, `gl.dbg.timepoints`, `eval`, `add_breakpoint`, `collectives`, `queues`, `defer_fn`, `send_mi_async`, 2D canvas, watchdog, sandbox) and opt-in `PLAYGROUND` sidebar |
 
 ### Developer Scripts (`scripts/README.md`), GPU Opt-In Suites & Coverage
 

@@ -10,7 +10,7 @@
 ![platform Linux](https://img.shields.io/badge/platform-Linux-orange?style=flat-square)
 [![license MIT](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](LICENSE)
 
-**GridLock** is a native Linux IDE written in C++23 and Qt 6 where **parallel and distributed development (MPI, OpenMP, and multi-rank debugging)** sits at the core of the editor, execution model, and inspection tools - not bolted on as an afterthought. It combines a custom zero-copy `PieceTable` editor engine, Tree-sitter AST navigation, optional Vim modal editing, and synchronized multi-rank GDB (`GDB/MI3`) + LLDB (`DAP`) debugging inside one lightweight binary with zero licensing overhead.
+**GridLock** is a native Linux IDE written in C++23 and Qt 6 where **parallel and distributed development (MPI, OpenMP, and multi-rank debugging)** sits at the core of the editor, execution model, and inspection tools - not bolted on as an afterthought. It combines a custom zero-copy `PieceTable` editor engine, built-in polyglot syntax highlighting with optional Tree-sitter runtime support, optional Vim/Emacs modal editing, and synchronized multi-rank GDB (`GDB/MI3`) + LLDB (`DAP`) debugging inside one lightweight binary with zero licensing overhead.
 
 [Download](#getting-started) · [Docs Site](https://bnorthern42.github.io/GridLock/) · [Documentation](#documentation) · [Quickstart](docs/Quickstart-and-Workflows.md) · [Roadmap](#roadmap)
 
@@ -63,18 +63,18 @@ GridLock unifies editing, building, parallel debugging, memory analysis, and bin
 
 ### 2. Native Editor Engine
 
-Powered by a custom C++23 Piece Table and Tree-sitter architecture, independent of `QTextDocument`.
+Powered by a custom C++23 Piece Table editor architecture with built-in lexical highlighting and optional `<tree_sitter/api.h>` runtime support, independent of `QTextDocument`.
 
 | Capability | Features |
 | :--- | :--- |
 | Large Files | `SafeFileLoader` caps editable text-buffer loads at `32 MiB` (larger files open in bounded `2 MiB` read-only preview mode in `EditorTabManager`, while the underlying `PieceTable` supports `QFile::map` mapped buffers directly) |
 | Editing | Split panes, multi-cursor, rectangular selection, soft word wrap, formatting and navigation history |
-| Code Intelligence | LSP 3.17, completions, diagnostics, quick fixes, inlay hints, signature help and type/call hierarchies |
+| Code Intelligence | LSP 3.17 (`clangd` scoped strictly to C/C++, `fortls` for Fortran), completions, diagnostics, quick fixes, inlay hints, signature help and type/call hierarchies |
 | AST Navigation | Symbol search, structural selection, code folding and sticky scope headers |
-| Git & VCS | Top-level VCS menu, standalone Git dock, multi-lane commit graph, split diff inspector, inline blame, diff gutters, hunk staging/reversion, notes, bisect, worktrees and reflog |
+| Git & VCS | Top-level VCS menu, standalone 8-tab Git dock (`Changes`, `Stashes`, `Graph`, `Reflog`, `Bisect`, `Branches`, `Worktrees`, `Notes`), multi-lane commit graph, split diff inspector, inline blame, diff gutters and hunk staging/reversion |
 | Modal Editing | Vim modes, optional Emacs mode, macros, registers, text objects, Ex commands and What-Key chords |
 | Documentation | Offline Dash/Zeal docsets, Unix man pages and reference navigation |
-| Customization | Themes, theme importer, global `init.lua`, snippets, configurable gutters, keybindings and optional file/tab color highlighting |
+| Customization | 21 catalog themes (28 total built-ins), theme importer, unified `config.toml` (`schema_version = 1` on `master`), global `init.lua`, snippets, 15 Preferences pages, configurable gutters, keybindings and optional file/tab color highlighting |
 
 <details>
 <summary><b>Editor engine & tooling: technical details</b></summary>
@@ -95,7 +95,7 @@ A centralized interface for managing debugger events, execution policies and run
 | Action Pipelines | Ordered on-hit actions, conditional activation and hit-count policies |
 | Runtime Control | POSIX signal disposition, scheduler locking and execution scopes |
 | Checkpoints | Per-rank copy-on-write snapshots, hazard detection and rolling retention |
-| Debugger Backends | GDB/MI3 and LLDB-DAP with capability-aware validation |
+| Debugger Backends | GDB/MI3 (full breakpoints, watchpoints, catchpoints, signals, checkpoints) and LLDB-DAP (capability-gated breakpoints, watchpoints, variables, memory and stepping) |
 | Automation | Lua scripting, debugger commands, notifications and TOML/JSON presets |
 
 ### 4. Binary Analysis, Visualization & Extensibility
@@ -103,12 +103,12 @@ A centralized interface for managing debugger events, execution policies and run
 | Capability | Features |
 | :--- | :--- |
 | Assembly Debugging | Native x86/ARM assembly builds, instruction stepping and register inspection |
-| Binary Analysis | Disassembly, control-flow graphs, pseudo-C decompilation, ABI decoding and binary patching |
+| Binary Analysis | Disassembly, control-flow graphs, heuristic Pseudo-C lifting, ABI decoding and binary patching |
 | Memory Analysis | Live per-rank/thread memory diffing, DWARF layouts, cache-line inspection, typed overlays and pointer graphs |
 | Scientific Visualization | Multi-rank 1D/2D/3D array and tensor plotting with PNG, SVG and CSV export |
 | Performance Profiling | LLNL Caliper integration, flamegraphs, timelines and multi-run comparison |
 | Workspace Profiles | Dedicated Source, Debug and Binary perspectives with customizable layouts |
-| Plugin System | C99 ABI v2.1, C++23 and LuaJIT/Lua 5.4 extensions, custom panels, menu separators, patch/email hooks, file color highlights, canvases and debugger automation |
+| Plugin System | Frozen C99 ABI v2.1 (`0x00020001u`), header-only C++23 helpers (`include/gridlock/plugin_cpp_helpers.hpp`), and LuaJIT/Lua 5.4 extensions with custom panels, menu separators, patch/email hooks, file color highlights, canvases and debugger automation |
 
 <details>
 <summary><b>Plugin ABI v2.1 & LuaJIT host: technical details</b></summary>
@@ -299,7 +299,7 @@ cmake -S . -B build-cmake -G Ninja -DBUILD_TESTING=ON
 cmake --build build-cmake -j
 ./build-cmake/gridlock
 
-# 3. Run headless CTest suites (121 test targets):
+# 3. Run headless CTest suites (123 test targets):
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
 ```
 
@@ -332,20 +332,20 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
 </details>
 
 <details>
-<summary><strong>Bazel (Primary CI / Fast Developer Build) &amp; Meson (Supported)</strong></summary>
+<summary><strong>Bazel (Primary CI, Release &amp; Fast Developer Build) &amp; Meson (Supported)</strong></summary>
 
 ```bash
-# Bazel (primary CI and fast incremental developer loop; 112 headless test targets; .bazelrc configures offscreen Qt6/OpenMPI):
+# Bazel (primary CI, release build in release.yml, and fast developer loop; 113 cc_test targets; .bazelrc configures offscreen Qt6/OpenMPI):
 bazel build //...
 bazel test //... --test_output=errors
 
-# Meson (supported build & release packaging system; 121 headless test targets):
+# Meson (supported source build; 122 headless test targets):
 meson setup builddir
 meson compile -C builddir
 QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 ```
 
-Bazel registers 112 headless test targets; the remaining 9 targets in CMake and Meson (121 total) cover the monolithic `ui_tests_part1`..`4` splits and host-toolchain/optional-library suites (`mpi_queue_analyzer_tests`, `debugger_lifetimes_tests`, `gdb_crash_resilience_tests`, `libdw_dwarf_tests`, and `test_fortran_toolchain`).
+Bazel registers **113** headless `cc_test` targets and drives official `.deb` and AppImage release builds in `.github/workflows/release.yml` (default `bazel/common.bzl` `HOST_COPTS`: `GRIDLOCK_HAS_QT_SVG=1`, `GRIDLOCK_HAS_QT_SQL=1`, `HAVE_QTERMWIDGET6=0`, `GRIDLOCK_HAS_CAPSTONE=0`, `GRIDLOCK_HAS_LIBDW=0`, `GRIDLOCK_HAS_TREESITTER=0`, `GRIDLOCK_HAS_LUA=0`). **CMake** registers **123** CTest targets and **Meson** registers **122** test targets, adding the monolithic `ui_tests_part1`..`4` shards and host-toolchain/optional-library suites (`mpi_queue_analyzer_tests`, `debugger_lifetimes_tests`, `gdb_crash_resilience_tests`, `libdw_dwarf_tests`, and `test_fortran_toolchain`).
 
 See [Installation and Building](docs/Installation-and-Building.md) for distro dependency lists, system-wide install and tutorial paths, optional LLNL Caliper runtime integration, AppImage / `.deb` packaging, and troubleshooting.
 
@@ -355,9 +355,9 @@ See [Installation and Building](docs/Installation-and-Building.md) for distro de
 
 ## Roadmap
 
-**`v0.18.1` is released** on `master` (multi-language refactoring and code generation, unified detachable panes with Lua layout scripting, full asynchronous Git workbench and `VCS` menu, OS-thread deadlock/contention visibility, LSP completion and UI/UX polish, and Bazel primary CI with CMake first-class and Meson supported).
+**`v0.18.1` is released** (and **`master`** adds the unified `config.toml` `schema_version = 1` + XDG state/cache layout, `[treesitter]` per-language configuration and optional `<tree_sitter/api.h>` runtime, in-IDE config editing with autoreload, the 8-tab Git dock refactor, GNU Make/Autotools project support, `include/gridlock/plugin_cpp_helpers.hpp`, and Bazel-driven release packaging in `.github/workflows/release.yml`).
 
-The next milestone is **`v0.18.5`**, strictly a maintenance and **E2E test harness** update under `tests/e2e/` (no major new IDE features planned). Major new feature work (such as additional language refactor providers, optional runtime HPC tool integrations, and hardening toward `v1.0`) is deferred to **`v0.19.0+`**. See [ROADMAP.md](ROADMAP.md), the [v0.18.0 & v0.18.5 Roadmap](docs/Roadmap-v0.18.md), [v0.17 Roadmap](docs/Roadmap.md), and [Stability and Dependency Audit](docs/Stability-Audit.md).
+The next milestone is **`v0.18.5`**, strictly a maintenance and **E2E test harness** update under `tests/e2e/` (no major new IDE features planned). Major new feature work (such as additional language refactor providers, optional runtime HPC tool integrations, and hardening toward `v1.0`) is deferred to **`v0.19.0+`**. See the [v0.18.0 & v0.18.5 Roadmap](docs/Roadmap-v0.18.md), [v0.17 Roadmap](docs/Roadmap.md), and [Stability and Dependency Audit](docs/Stability-Audit.md).
 
 ---
 

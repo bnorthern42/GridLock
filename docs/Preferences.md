@@ -1,14 +1,16 @@
 # Preferences Reference (`Edit -> Preferences` / `Ctrl+,`)
 
-GridLock organizes all global workstation, editor, debugger, MPI/HPC, terminal, docset, and plugin settings inside the **Preferences** dialog (`Edit -> Preferences` or `Ctrl+,`). Every change previews live where supported, saves cleanly to `~/.config/gridlock/config.toml` and `~/.config/gridlock/debugger.conf`, and can be canceled without side effects.
+GridLock organizes all global workstation, dock layout, editor, snippet, refactor, Git, debugger, MPI/HPC, terminal, docset, and plugin settings across **15 pages** inside the **Preferences** dialog (`Edit -> Preferences` or `Ctrl+,`), plus an **`Open Config File...`** button in the dialog footer for direct raw-TOML editing with debounced `ConfigAutoReloader` refresh on save. Every change previews live where supported, saves cleanly to `~/.config/gridlock/config.toml` (`schema_version = 1` on `master`, plus legacy debugger/HPC fields in `debugger.conf`; `v0.18.1` also used `workstation.conf`), and can be canceled without side effects.
 
 This page covers **visible UI controls** inside **Edit -> Preferences**. For task-based customization guides, see [Configuration and Customization](Configuration-and-Customization). For persisted TOML keys and defaults, see [TOML Configuration Reference](TOML-Configuration-Reference). For scripted Lua startup, see [Global `init.lua` Configuration](Init-Lua).
+
+**All 15 Preferences Pages (Sidebar Order):** `Appearance`, `Appearance -> Toolbar`, `Docks & Panels`, `Editing`, `Snippets`, `Refactor`, `Git`, `Behavior`, `Keybindings`, `Debugger`, `HPC / Cluster`, `HPC Integration`, `Terminal`, `Docsets` *(shown when Qt SQL docset indexing is compiled in)*, and `Plugins`.
 
 ---
 
 ## 1. Appearance
 
-Configures the active color theme (`19` curated dark and light palettes with staged Apply/OK committing, interactive **5-Swatch Color Pickers** for `Canvas`, `Header`, `Border`, `Accent`, and `Text` plus **Reset to Default**), Memory Map color palette (`Distinct`, `Viridis`, `Plasma`, `Ocean`, `HighContrast`), File Tree density (`Compact`, `Comfortable`, `Large`), colorful file icons, UI and code font families/sizes, **Reduce Motion**, **Search Everywhere Popup Size** (`Small`, `Medium`, `Large`, `X-Large`), and **Window Chrome** (menu-bar window controls). Theme selections and custom swatch overrides defer global restyling until **Apply** or **OK**, lazily retheming hidden docks and unvisited tabs on first show.
+Configures the active color theme (`21` selectable catalog dark and light palettes, `14` dark and `7` light including High-Contrast Dark/Light, out of `28` total built-in theme descriptors, with staged Apply/OK committing, interactive **5-Swatch Color Pickers** for `Canvas`, `Header`, `Border`, `Accent`, and `Text` plus **Reset to Default**), Memory Map color palette (`Distinct`, `Viridis`, `Plasma`, `Ocean`, `HighContrast`), File Tree density (`Compact`, `Comfortable`, `Large`), colorful file icons, UI and code font families/sizes, **Reduce Motion**, **Search Everywhere Popup Size** (`Small`, `Medium`, `Large`, `X-Large`), and **Window Chrome** (menu-bar window controls). Theme selections and custom swatch overrides defer global restyling until **Apply** or **OK**, lazily retheming hidden docks and unvisited tabs on first show.
 
 ### Interactive Palette Swatch Color Picker
 
@@ -62,11 +64,13 @@ Customizes the **Execution & Stepping Toolbar** presentation and the full ordere
 
 ---
 
-## 3. Editing & Snippets
+## 3. Docks & Panels, Editing, Snippets, Refactor & Git
 
-Controls `PieceTable` editor indentation (`Tab Width`, `Spaces` vs. `Tabs`), visible whitespace, word wrap, edge column guide, **Rainbow Brackets**, **LSP Inlay Hints** (with automatic hiding in ZEN mode), **LSP Semantic Highlighting & Inactive `#if 0` Dimming**, **Format on Save** (`clang-format` / `fprettify`), config/doc syntax highlighting (`TOML`, `YAML`, `Markdown`, `CSV`), inline variable value lenses when paused, **Sticky Scope Headers** (`editor.sticky_scroll`), **Relative Line Numbers** (`editor.relative_line_numbers`, hybrid Vim-style numbering keeping the current absolute line visible while displaying distance for surrounding lines), opt-in **Vim modal editing** (`editor.vim_mode`), and **Mouse-Resizable Dynamic Gutter** width bounds (`Min` / `Max` px, plus drag-to-resize on the right gutter edge with double-click reset).
-
-The dedicated **Snippets** category manages global (`~/.config/gridlock/snippets.toml`), workspace (`.gridlock/snippets.toml`), and imported `snippets.d/snippets-<slug>.toml` templates across **Installed Snippets** and **Import Snippet Packs** (GitHub, GitLab, Codeberg, Gitea/Forgejo, custom Git, Gist, and Pastebin). See the full [Snippets & Multi-Forge Pack Importer Guide](Snippets).
+* **Docks & Panels:** Configures detachable pane layout profiles, default dock placements, and live profile previews.
+* **Editing:** Controls `PieceTable` editor indentation (`Tab Width`, `Spaces` vs. `Tabs`), visible whitespace, word wrap, edge column guide, **Rainbow Brackets**, **LSP Inlay Hints** (with automatic hiding in ZEN mode), **LSP Semantic Highlighting & Inactive `#if 0` Dimming**, **Format on Save** (`clang-format` / `fprettify`), config/doc syntax highlighting (`TOML`, `YAML`, `Markdown`, `CSV`), inline variable value lenses when paused, **Sticky Scope Headers** (`editor.sticky_scroll`), **Relative Line Numbers** (`editor.relative_line_numbers`, hybrid Vim-style numbering keeping the current absolute line visible while displaying distance for surrounding lines), opt-in **Vim** and **Emacs** modal editing, **Mouse-Resizable Dynamic Gutter** width bounds (`Min` / `Max` px, plus drag-to-resize on the right gutter edge with double-click reset), and **`[treesitter]` Syntax Engine** settings (`enabled`, `highlight`, `injections`, `folds`, `indents`, `prefer_lsp_semantic`, `max_file_size_kb`, `on_missing_grammar`, and per-language override rows).
+* **Snippets:** Dedicated page managing global (`~/.config/gridlock/snippets.toml`), workspace (`.gridlock/snippets.toml`), and imported `snippets.d/snippets-<slug>.toml` templates across **Installed Snippets** and **Import Snippet Packs** (GitHub, GitLab, Codeberg, Gitea/Forgejo, custom Git, Gist, and Pastebin). See the full [Snippets & Multi-Forge Pack Importer Guide](Snippets).
+* **Refactor:** Configures LSP completion preview drawer behavior and multi-language refactoring preferences.
+* **Git:** Configures the Git executable path, VCS status-bar badge visibility, and local per-repo ignore patterns (`.git/info/exclude`), complementing the 8-tab Git dock (`Changes`, `Stashes`, `Graph`, `Reflog`, `Bisect`, `Branches`, `Worktrees`, `Notes`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/prefs_editing-dark.png">
@@ -108,7 +112,7 @@ Filterable shortcut catalog covering every menu, editor, debugger, and navigatio
 
 ## 6. Debugger
 
-Configures the local debugger engine (`GNU GDB`, `LLVM LLDB-DAP`, `NVIDIA CUDA-GDB`, `AMD ROCm GDB`), default disassembly view (`Control Flow Graph`, `Linear Assembly List`, `Split CFG + Decompiler`), executable paths (`clangd`, `lldb-dap`, `gdb`), MPI launcher family and extra flags, default rank count (`1..256`), floating-point exception trapping (`SIGFPE`), opt-in `.gdbinit` / Python pretty-printers, pseudo-C decompiler co-display, and DWARF **Source Path Mappings** (`-gdb-set substitute-path`).
+Configures the local debugger engine (`GNU GDB`, `LLVM LLDB-DAP`, `NVIDIA CUDA-GDB`, `AMD ROCm GDB`), default disassembly view (`Control Flow Graph`, `Linear Assembly List`, `Split CFG + Pseudo-C (Heuristic)`), executable paths (`clangd`, `lldb-dap`, `gdb`), MPI launcher family and extra flags, default rank count (`1..256`), floating-point exception trapping (`SIGFPE`), opt-in `.gdbinit` / Python pretty-printers, Pseudo-C (Heuristic) pane co-display (`Show Pseudo-C (Heuristic) pane when Source Editor is visible`), localhost MCP Server (`127.0.0.1` SSE), and DWARF **Source Path Mappings** (`-gdb-set substitute-path`).
 
 ### Debugger (Top - Engine, Tool Paths & MPI Launcher Settings)
 
@@ -188,7 +192,7 @@ Configures the offline Dash/Zeal `.docset` folder, **Auto-Detect Zeal Docsets**,
 
 ## 11. Plugins
 
-Manages native C99 ABI v2.0 `.so` plugins and Lua/LuaJIT host plugins, `plugins.toml` / `plugins-lock.toml` synchronization, multi-forge installation, workspace `SHA-256` trust approval, and live **Hot-Reload Now**. See [Using Plugins in GridLock](Plugins).
+Manages native C99 ABI v2.1 (`0x00020001u`) `.so` plugins and Lua/LuaJIT host plugins, `plugins.toml` / `plugins-lock.toml` synchronization, multi-forge installation, workspace `SHA-256` trust approval, and live **Hot-Reload Now**. See [Using Plugins in GridLock](Plugins).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/prefs_plugins-dark.png">

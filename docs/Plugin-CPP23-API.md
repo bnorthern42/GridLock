@@ -1,20 +1,23 @@
 # GridLock C++23 Plugin & Host Extension Guide
 
-C++23 plugins compile directly against the pure-C99 headers in `include/gridlock/plugin_api.h` using `extern "C"` entry-point linkage (`GRIDLOCK_PLUGIN_EXPORT`), letting you use modern C++23 (`std::expected`, `std::span`, `std::string_view`, RAII) internally while maintaining a zero-Qt, compiler-independent C99 ABI v2.0 boundary.
+C++23 plugins compile directly against the frozen pure-C99 headers in `include/gridlock/plugin_api.h` (**ABI v2.1**, `0x00020001u`, binary-compatible with v2.0) using `extern "C"` entry-point linkage (`GRIDLOCK_PLUGIN_EXPORT`). GridLock does **not** define a separate C++23 binary ABI; instead, `master` provides an optional header-only convenience wrapper, `include/gridlock/plugin_cpp_helpers.hpp`, strictly layered on top of `<gridlock/plugin_api.h>` so you can write modern C++23 (`std::expected`, `std::span`, `std::string_view`, RAII) internally while keeping a zero-Qt, compiler-independent C99 ABI boundary.
+
+> [!NOTE]
+> **Bundled & Reference Plugins on `master`:** GridLock ships `plugins/gridlock_lua/` (optional Tier-2 Lua / LuaJIT host `libgridlock_lua.so`), `plugins/examples/sparse_matrix_viz/` (C99 ABI v2.1 reference plugin), `plugins/examples/mpi_workflow_lua/` (Lua `gl.*` workflow plugin), `examples/plugins/domain_mesh_probe/` (standalone C++23 ABI v2.1 example using `plugin_cpp_helpers.hpp`), and `scripts/init_plugin.lua` (interactive/CLI scaffolder for C++23, C99, and Lua plugins).
 
 ---
 
 ## 1. ABI & Exception Firewall Rules
 
-1. **Never unwind C++ exceptions across C ABI frames:** Every callback passed to GridLock (`gridlock_plugin_init`, `shutdown`, command callbacks, autocmds, type visualizers, variable actions, canvas click/key handlers) **must** catch all exceptions (`try { ... } catch (...) { return GRIDLOCK_ERR_UNSUPPORTED; }`) and be marked `noexcept`.
-2. **Keep `gridlock_plugin_init` in `extern "C"`:** `include/gridlock/plugin_api.h` wraps declarations in `extern "C" { ... }` under `__cplusplus`. Export `gridlock_plugin_init` with `GRIDLOCK_PLUGIN_EXPORT` and hide internal symbols via `-fvisibility=hidden -fvisibility-inlines-hidden` plus a `plugin.map` linker version script (see [C99 ABI v2.0 Reference](Plugin-C99-ABI#symbol-hiding-linker-version-script-pluginmap)).
-3. **Deterministic RAII State Ownership:** Store plugin state in a `struct` owned via `std::unique_ptr` (released into `out_desc->plugin_ctx` on success and deleted inside `shutdown`) or allocate tracked host buffers via `host->core->alloc_bytes` wrapped in a custom RAII deleter that runs before `shutdown()` returns.
+1. **Never unwind C++ exceptions across C ABI frames:** Every callback passed to GridLock (`gridlock_plugin_init`, `shutdown`, command callbacks, autocmds, type visualizers, variable actions, canvas click/key handlers) **must** catch all exceptions (`gridlock::plugin::catchToStatus(...)` or `try { ... } catch (...) { return GRIDLOCK_ERR_UNSUPPORTED; }`) and be marked `noexcept`.
+2. **Keep `gridlock_plugin_init` in `extern "C"`:** `include/gridlock/plugin_api.h` wraps declarations in `extern "C" { ... }` under `__cplusplus`. Export `gridlock_plugin_init` with `GRIDLOCK_PLUGIN_EXPORT` and hide internal symbols via `-fvisibility=hidden -fvisibility-inlines-hidden` plus a `plugin.map` linker version script (see [C99 ABI v2.1 Reference](Plugin-C99-ABI#symbol-hiding-linker-version-script-pluginmap)).
+3. **Deterministic RAII State Ownership:** Store plugin state in a `struct` owned via `std::unique_ptr` (released into `out_desc->plugin_ctx` on success and deleted inside `shutdown`) or allocate tracked host buffers via `gridlock::plugin::hostNew` / `hostDelete` or `host->core->alloc_bytes` wrapped in a custom RAII deleter that runs before `shutdown()` returns.
 
 ---
 
-## 2. RAII & `std::expected` / `std::span` Helpers
+## 2. Header-Only C++23 Wrapper (`include/gridlock/plugin_cpp_helpers.hpp`)
 
-Wrap C99 sub-table calls in lightweight `noexcept` helpers so domain code remains expressive and leak-free without any external wrapper header:
+On `master`, include `<gridlock/plugin_cpp_helpers.hpp>` (header-only over `<gridlock/plugin_api.h>`, zero Qt6 or STL ABI exposure) for ready-made `noexcept` ABI handshake, exception firewall, RAII host allocation, and `std::expected` / `std::span` helpers (`validateHostAbi`, `initPluginDescriptorHeader`, `catchToStatus`, `hostNew`, `hostDelete`, `evalExpr`, `readMemory`, `logMessage`, etc.). You can also write minimal self-contained wrappers directly on top of `<gridlock/plugin_api.h>`:
 
 ```cpp
 #include <gridlock/plugin_api.h>
@@ -124,7 +127,7 @@ sequenceDiagram
 
 ### Key C++23 Engineering Patterns Illustrated
 
-1. **ABI Version & Size Handshake:** Validates `host->api_version` (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`), `host->struct_size`, and required sub-tables (`host->dbg`, `host->ui`, `host->core`) before registering any callbacks.
+1. **ABI Version & Size Handshake:** Uses `gridlock::plugin::validateHostAbi(host)` and `initPluginDescriptorHeader(out_desc)` from `include/gridlock/plugin_cpp_helpers.hpp` to validate `GRIDLOCK_PLUGIN_API_VERSION` (`0x00020001u`, `MAJOR == 2`), `host->struct_size`, and required sub-tables (`host->dbg`, `host->ui`, `host->core`) before registering any callbacks.
 2. **Regex Variable Action (`host->dbg->register_variable_action`):** Registers `"mesh_probe.dump_refinement_step"` with `type_regex = ".*Mesh.*"`, matching any C/C++ struct or class containing `Mesh` in its debugger type name, and records `varCtx->expression_utf8` in `ctx->auto_probe_expr` so subsequent `on_rank_stopped` events automatically emit a continuous VTK time series (`mesh_step_<rank>_<step>.vtk`).
 3. **Bounded Memory Reads (`std::expected` + `std::span`):** Caps vertex reads at `kMaxProbeVertices = 65536u` (`1.5 MiB` per step) and reads raw `double` coordinates directly into `std::vector<double>` via `readBytes(...)`, propagating errors cleanly without throwing across C ABI frames.
 4. **Symlink-Safe Private File Output:** Resolves `$GRIDLOCK_MESH_PROBE_DIR`, `$XDG_RUNTIME_DIR/gridlock/mesh_probe`, or `/tmp/gridlock-<uid>/mesh_probe`, enforces `0700` ownership via `lstat()` + `geteuid()`, and opens VTK files with `O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC` (`0600`) followed by `fstat()` `S_ISREG` verification.
@@ -208,7 +211,7 @@ extern "C" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_i
     out_desc->plugin_id_utf8 = "org.example.convergence_cpp23";
     out_desc->plugin_name_utf8 = "Convergence Plotter (C++23)";
     out_desc->plugin_version_utf8 = "1.0.0";
-    out_desc->description_utf8 = "C++23 ABI v2.0 canvas plugin";
+    out_desc->description_utf8 = "C++23 ABI v2.1 canvas plugin";
     out_desc->plugin_ctx = state.release();
     out_desc->shutdown = &onShutdown;
     return GRIDLOCK_OK;
@@ -222,7 +225,7 @@ extern "C" GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_i
 
 ## 5. Build Recipes (Meson & CMake with `plugin.map`)
 
-Include `plugin.map` (see [C99 ABI v2.0 Reference](Plugin-C99-ABI#symbol-hiding-linker-version-script-pluginmap)) so C++ inline/template statics never emit `STB_GNU_UNIQUE` symbols that prevent live hot-reloading.
+Include `plugin.map` (see [C99 ABI v2.1 Reference](Plugin-C99-ABI#symbol-hiding-linker-version-script-pluginmap)) so C++ inline/template statics never emit `STB_GNU_UNIQUE` symbols that prevent live hot-reloading.
 
 ### Meson (`meson.build` + `meson_options.txt`)
 
@@ -274,5 +277,5 @@ set_target_properties(convergence_cpp23 PROPERTIES
 Verify headlessly after building:
 
 ```bash
-QT_QPA_PLATFORM=offscreen ./builddir/gridlock --verify-plugin ./build/libconvergence_cpp23.so
+QT_QPA_PLATFORM=offscreen ./bazel-bin/gridlock --verify-plugin ./build/libconvergence_cpp23.so
 ```

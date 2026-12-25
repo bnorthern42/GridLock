@@ -309,7 +309,7 @@ QMetaObject::invokeMethod(receiver, [guard = QPointer(receiver), payload = std::
 
 ### 4. DPI-Scaled Geometry, Screen Clamping & WCAG Theme Polarity
 
-GridLock supports 19 dark and light themes (including High-Contrast Dark/Light) and arbitrary HiDPI scaling (`100%`–`200%`) plus user-configured UI/code font sizes:
+GridLock supports **21** selectable catalog dark and light themes (**28** total built-in descriptors, including High-Contrast Dark/Light) and arbitrary HiDPI scaling (`100%`-`200%`) plus user-configured UI/code font sizes:
 
 * **No Hardcoded Pixel Heights/Widths on Text Controls:** Never lock buttons, combo boxes, table rows, or toolbars to fixed pixel heights like `setFixedHeight(22)`. Compute minimum control and row heights dynamically from **`QFontMetrics(ThemeManager::uiFont()).height() + 6`** (or `ThemeManager::codeFont()` for monospace views) inside `reloadStyle()`.
 * **Clamp Dialog Geometry to Available Screen Space:** Bound initial/minimum dialog dimensions against `screen()->availableGeometry()` (leaving margin for OS panels/taskbars) and wrap tall multi-section forms in `QScrollArea(widgetResizable = true)` between a pinned header and `QDialogButtonBox` footer so **OK / Cancel** never clip off `720p` or `150%`-scaled `1080p` displays.
@@ -329,7 +329,7 @@ GridLock supports 19 dark and light themes (including High-Contrast Dark/Light) 
   4. C++ standard library headers (`<algorithm>`, `<cstdint>`, `<span>`, `<utility>`)
 * **File-Length Ceiling:** Every `.h`, `.hpp`, `.c`, and `.cpp` file under `include/`, `src/`, `plugins/`, and `tests/` must remain strictly **under 950 lines** (per `agent.md` and `AGENTS.md`). Split cohesive helpers into dedicated translation units and register them in all three build systems (`bazel/*.bzl`, `CMakeLists.txt`, and `meson.build`) before approaching that limit.
 * **Headless Offscreen Testing (`QT_QPA_PLATFORM=offscreen`):**
-  * Primary CI and agent verification uses **Bazel** (**112** test targets): `bazel build //... && QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors` (use `bazel query 'kind(".*_test", //...)'` to list targets). CMake (`QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure`) and Meson (`QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`) each register **121** test targets, including the 9 CMake/Meson-only suites.
+  * Primary CI, release packaging (`.github/workflows/release.yml`), and agent verification uses **Bazel** (**113** `cc_test` targets): `bazel build //... && QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors` (use `bazel query 'kind("cc_test", //...)'` to list targets). CMake (`QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure`, **123** CTest targets) and Meson (`QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs`, **122** test targets) include the additional CMake/Meson-only suites.
   * Isolate test config/settings via `QTemporaryDir` + `GRIDLOCK_TEST_CONFIG_DIR` (never mutate `~/.config/gridlock`), use `QSignalSpy` + `QTRY_VERIFY` instead of fixed `QTest::qWait` sleeps for async `QFutureWatcher` / `QProcess` completions, and test substantive multi-component workflows rather than trivial static labels.
 
 ---

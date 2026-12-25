@@ -2,7 +2,10 @@
 
 This guide covers **task-based customization**. For visible UI controls, see [Preferences](Preferences). For persisted TOML keys and defaults, see [TOML Configuration Reference](TOML-Configuration-Reference). For scripted Lua startup, see [Global `init.lua` Configuration](Init-Lua).
 
-GridLock is designed to adapt to your workstation: switch between 19 dark and light themes with live swatch previews, tailor the main toolbar to keep your most-used actions one click away, rebind any keyboard shortcut, and store per-workspace MPI arguments in `.gridlock/settings.toml` so project settings never bleed across repositories.
+GridLock is designed to adapt to your workstation: switch between **21** selectable catalog dark and light themes (**28** total built-in theme descriptors including 7 hidden/alias palettes) with live swatch previews, tailor the main toolbar to keep your most-used actions one click away, rebind any keyboard shortcut, edit `config.toml` directly in-IDE with debounced autoreload, and store per-workspace MPI arguments in `.gridlock/settings.toml` so project settings never bleed across repositories.
+
+> [!NOTE]
+> **Released in `v0.18.1` vs. `master` (Next Release):** `v0.18.1` stored workstation UI keys in `workstation.conf` alongside `config.toml` and `debugger.conf`, with QSS caches in `~/.config/gridlock/acss/`. On **`master`**, `config.toml` uses **`schema_version = 1`** (clean break retiring `workstation.conf` with no automatic `v0 -> v1` migration), runtime state lives in `$XDG_STATE_HOME/gridlock/` (`state.toml`, `gdb_history`), regenerable caches live in `$XDG_CACHE_HOME/gridlock/` (`plugin_cache.json`, pruned `acss/`, pruned `terminal_themes/`, `clangd_xdg/`), and `[treesitter]` per-language highlight/grammar settings plus in-IDE config autoreload (`ConfigAutoReloader`) are built in. Existing `trusted_workspaces`, `[plugins.trusted_workspace_binaries]`, `plugins.toml`, `snippets.toml`, `themes/`, `init.lua`, `lua/`, and workspace `.gridlock/settings.toml` / `.gridlock/workspace.toml` files remain intact.
 
 ---
 
@@ -11,13 +14,13 @@ GridLock is designed to adapt to your workstation: switch between 19 dark and li
 **What you will do:** Pick a dark or light palette and tune UI and monospace code typography.
 
 1. Open **Edit -> Preferences** (`Ctrl+,`) and stay on **`Appearance`**.
-2. Choose any of the 19 built-in themes (`13` dark, `6` light) from **`Color Theme`**. Selecting a theme stages the choice and previews the 5 luminance-checked swatch chips (`Canvas`, `Header`, `Border`, `Accent`, `Text`) and dark/light checkbox locally; the full workstation chrome updates when you click **`Apply`** or **`OK`**.
+2. Choose any of the **21** selectable built-in catalog themes (`14` dark, `7` light, including `High Contrast Dark` and `High Contrast Light`) from **`Color Theme`** (plus `7` additional hidden/alias built-ins accessible by ID in `config.toml` for `28` total). Selecting a theme stages the choice and previews the 5 luminance-checked swatch chips (`Canvas`, `Header`, `Border`, `Accent`, `Text`) and dark/light checkbox locally; the full workstation chrome updates when you click **`Apply`** or **`OK`**.
 3. Adjust **`UI Font Family` / `UI Font Size`** (`7..32 pt`, default `Inter` `11 pt`) and **`Code Font Family` / `Code Font Size`** (`7..48 pt`, default `11 pt`).
 4. Optionally pick a **`Memory Map Color Scheme`** (`Distinct`, `Viridis`, `Plasma`, `Ocean`, or colorblind-safe `HighContrast`), **`File Tree Style`** (`Compact`, `Comfortable`, `Large`), and **`Search Everywhere Popup Size`** (`Small`, `Medium`, `Large`, `X-Large`).
 5. Click **`Apply`** or **`OK`**.
 
 > [!TIP]
-> You can also switch themes without opening Preferences by pressing `Double Shift` -> typing `theme:` -> selecting any theme name. Compiled QSS stylesheets are cached in `~/.config/gridlock/acss/` so theme switching stays instant across launches.
+> You can also switch themes without opening Preferences by pressing `Double Shift` -> typing `theme:` -> selecting any theme name. Compiled QSS stylesheets are pruned and cached under `$XDG_CACHE_HOME/gridlock/acss/` (or `<config-dir>/cache/acss/` under `--config-dir`; `~/.config/gridlock/acss/` in `v0.18.1`) so theme switching stays instant across launches.
 
 ### Custom Color Scheme Importer (Experimental)
 
@@ -70,27 +73,35 @@ GridLock is designed to adapt to your workstation: switch between 19 dark and li
 
 ## Reference
 
-### Preferences Categories (`Edit -> Preferences` / `Ctrl+,`)
+### Preferences Categories (`Edit -> Preferences` / `Ctrl+,` - 15 Pages + `Open Config File...`)
 
-1. **`Appearance` & `Appearance -> Toolbar`**: 19 built-in dark and light themes, memory map color scheme, file tree density, colorful file icons, UI/code fonts, Search Everywhere popup size, and dual-pane toolbar layout editor.
-2. **`Editing`**: `Tab Width` (`1..16`, default `4`), `Indent With` (`Spaces` or `Tabs`), `Whitespace` (`Hidden` or `Visible`), `Enable Word Wrap`, `Show Edge Column Line`, `Edge Column` (`1..300`, default `80`), `Show Code Minimap`, `Enable Rainbow Brackets`, `Enable Syntax Highlighting for Config & Docs` (`TOML`, `YAML`, `Markdown`, `CSV`/`TSV`), `Show Inline Variable Values in Editor when Paused`, and `Pin Sticky Scope Headers at Top of Editor` (`editor.sticky_scroll`, enabled by default; also toggleable alongside `Inline Rank Value Lenses` in the **`View`** menu).
-3. **`Behavior`**: `Restore Breakpoints` (`Always`, `Ask`, `Never`), `Confirm Quit`, `Focus on Stop`, and `Status Bar Resource Format` (`GB / Total GB + CPU %`, `Percentage (%) Only`, or `Both`).
-4. **`Keybindings`**: Filterable shortcut table with click-to-record input, conflict detection, `Clear Shortcut`, and `Reset Defaults`.
-5. **`Debugger`**:
+1. **`Appearance` & `Appearance -> Toolbar`**: 21 selectable catalog dark and light themes (28 total built-ins), custom theme importer, interactive 5-swatch pickers, memory map color scheme, file tree density, colorful file icons, UI/code fonts, Search Everywhere popup size, menu-bar window controls, and dual-pane toolbar layout editor.
+2. **`Docks & Panels`**: Detachable pane layout profiles, default dock placements, and live profile preview.
+3. **`Editing`**: `Tab Width` (`1..16`, default `4`), `Indent With` (`Spaces` or `Tabs`), `Whitespace` (`Hidden` or `Visible`, wired live), `Enable Word Wrap`, `Show Edge Column Line`, `Edge Column` (`1..300`, default `80`), `Show Code Minimap`, `Enable Rainbow Brackets` (wired live), `Enable Syntax Highlighting for Config & Docs` (`TOML`, `YAML`, `Markdown`, `CSV`/`TSV`, wired live), `Show Inline Variable Values in Editor when Paused`, `Pin Sticky Scope Headers at Top of Editor` (`editor.sticky_scroll`), relative line numbers, Vim/Emacs modal toggles, and **`[treesitter]` Syntax Engine** toggles (`enabled`, `highlight`, `injections`, `folds`, `indents`, `prefer_lsp_semantic`, `max_file_size_kb`, `on_missing_grammar`, and per-language overrides).
+4. **`Snippets`**: Installed global/workspace/imported snippets and multi-forge snippet pack importer (`snippets.toml`).
+5. **`Refactor`**: Clangd/LSP completion preview drawer mode and multi-language refactoring preferences.
+6. **`Git`**: Git executable path, status-bar VCS badge toggle, and local per-repo ignore patterns (`.git/info/exclude`). Also pairs with the 8-tab Git dock (`Changes`, `Stashes`, `Graph`, `Reflog`, `Bisect`, `Branches`, `Worktrees`, `Notes`).
+7. **`Behavior`**: `Restore Breakpoints` (`Always`, `Ask`, `Never`), `Confirm Quit`, `Focus on Stop`, `Auto-Focus Stopped MPI Rank`, terminal log level, and `Status Bar Resource Format` (`GB / Total GB + CPU %`, `Percentage (%) Only`, or `Both`).
+8. **`Keybindings`**: Filterable shortcut table with click-to-record input, conflict detection, `<leader>` key, What-Key delay, `Clear Shortcut`, and `Reset Defaults`.
+9. **`Debugger`**:
    * `Debugger Engine`: `GNU GDB (gdb)`, `LLVM LLDB-DAP (lldb-dap)`, `NVIDIA CUDA-GDB (cuda-gdb)`, or `AMD ROCm GDB (rocgdb)`.
-   * `Default Disassembly View`: `Control Flow Graph (Map)`, `Linear Assembly List`, or `Split CFG + Decompiler`.
+   * `Default Disassembly View`: `Control Flow Graph (Map)`, `Linear Assembly List`, or `Split CFG + Pseudo-C (Heuristic)`.
    * Tool paths (`Clangd Path`, `DAP Adapter Path`, `GDB Path`) with `Browse...` pickers.
    * `Source Path Mappings` (`SourcePathMapper`): Ordered `<Build Prefix> -> <Local Prefix>` table applied when opening DWARF source files in the editor and synced across every MPI rank via GDB/MI `-gdb-set substitute-path "<from>" "<to>"`.
    * `MPI Launcher Family` (`Auto`, `OpenMPI`, `MPICH / Intel MPI`, `Custom`), `MPI Executable` (default `mpiexec`), `MPI Args` (default `--oversubscribe`), and `Default Rank Count` (`1..256`, default `2`).
    * `Load user .gdbinit / Python pretty-printers` (opt-in; disabled by default so `--nx` is enforced).
-   * `Trap FPE (NaN/Overflow)` (installs `catch signal SIGFPE` across GDB ranks on launch; use only when diagnosing floating-point exceptions) and `Show Pseudo-C Decompiler when Source Editor is visible`.
-6. **`HPC / Cluster`**: `MPI Hosts File` (`--hostfile`), `MPI Env Vars` (multi-line `KEY=VALUE`), and `Strict Node Affinity` (`--map-by node`).
-7. **`HPC Integration`**: `Remote SSH Connection` (`SSH Host`, `SSH User`, `SSH Key Path`), `SLURM Batch Configuration` (`Load & Auto-Detect .sbatch Script...`, `Sync Fields -> Script Preview`, 16 `#SBATCH` fields, editable `Script Template`), and `Spack Install Path` (default `/opt/spack`).
-8. **`Terminal`**: `Shell Path` (defaults to `$SHELL` or `/bin/bash`), `Font Family` (default `FiraCode Nerd Font`), and `Font Size` (`6..72 pt`, default `12 pt`).
-9. **`Docsets`**: Configures the offline `.docset` directory path, **Auto-Detect Zeal Docsets**, and **Auto-Detect Needs**. For full offline docset and live `man` page usage, see [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search).
-10. **`Plugins`**: Manages installed native `.so` plugins, `plugins.toml` / `plugins-lock.toml` sync, multi-forge installation, workspace `SHA-256` trust approval, and live **Hot-Reload Now**. See [Using Plugins in GridLock](Plugins).
+   * `Trap FPE (NaN/Overflow)` (installs `catch signal SIGFPE` across GDB ranks on launch; use only when diagnosing floating-point exceptions) and `Show Pseudo-C (Heuristic) pane when Source Editor is visible`.
+   * Localhost MCP Server (`127.0.0.1` SSE port and read-only / read-write toggle).
+10. **`HPC / Cluster`**: `MPI Hosts File` (`--hostfile`), `MPI Env Vars` (multi-line `KEY=VALUE`), and `Strict Node Affinity` (`--map-by node`).
+11. **`HPC Integration`**: `Remote SSH Connection` (`SSH Host`, `SSH User`, `SSH Key Path`), `SLURM Batch Configuration` (`Load & Auto-Detect .sbatch Script...`, `Sync Fields -> Script Preview`, 16 `#SBATCH` fields, editable `Script Template`), and `Spack Install Path` (default `/opt/spack`).
+12. **`Terminal`**: `Shell Path` (defaults to `$SHELL` or `/bin/bash`), `Font Family` (default `FiraCode Nerd Font`), and `Font Size` (`6..72 pt`, default `12 pt`).
+13. **`Docsets`** *(shown when Qt SQL docset indexing is compiled in)*: Configures the offline `.docset` directory path, **Auto-Detect Zeal Docsets**, and **Auto-Detect Needs**. For full offline docset and live `man` page usage, see [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search).
+14. **`Plugins`**: Manages installed native ABI v2.1 `.so` plugins, `plugins.toml` / `plugins-lock.toml` sync, multi-forge installation, workspace `SHA-256` trust approval, and live **Hot-Reload Now**. See [Using Plugins in GridLock](Plugins).
+* **Bottom Button Box (`Open Config File...`):** Opens `<config-dir>/config.toml` directly inside the built-in editor with debounced `ConfigAutoReloader` refresh on save.
 
-### Built-In Dark and Light Themes (`19` Curated Palettes)
+### Built-In Dark and Light Themes (`21` Curated Catalog Palettes, `28` Total Built-Ins)
+
+The `Color Theme` picker exposes **21** selectable catalog themes (**14** dark, **7** light) below. An additional **7** hidden/alias built-in palettes (`gridlock_obsidian`, `gridlock_cobalt`, `monokai_pro`, `solarized_dark`, `terminal_amber`, `github_light`, and `paper_nord`) are also defined in `ThemePalettes.cpp` and can be referenced directly by ID in `config.toml` or `.gridlock/workspace.toml`:
 
 | Theme ID | Display Name | Polarity | Canvas | Header | Border | Accent | Text |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -107,12 +118,14 @@ GridLock is designed to adapt to your workstation: switch between 19 dark and li
 | `bluloco_dark` | **Bluloco Dark** | Dark | `#21242b` | `#1d2026` | `#424854` | `#3691ff` | `#d0d7e2` |
 | `adwaita_dark` | **Adwaita Dark** | Dark | `#1e1e1e` | `#202020` | `#424242` | `#3584e4` | `#dedede` |
 | `tango_dark` | **Tango Dark** | Dark | `#2e3436` | `#252a2b` | `#555753` | `#729fcf` | `#eeeeec` |
-| `daylight_light` | **Daylight Paper (Light)** | Light | `#ffffff` | `#eaeef2` | `#d0d7de` | `#0969da` | `#1f2328` |
-| `solarized_light` | **Solarized Warm (Light)** | Light | `#fdf6e3` | `#eee8d5` | `#d3cbb7` | `#268bd2` | `#586e75` |
-| `catppuccin_latte` | **Catppuccin Latte (Light)** | Light | `#eff1f5` | `#e6e9ef` | `#ccd0da` | `#1e66f5` | `#4c4f69` |
-| `one_light` | **One Light (Light)** | Light | `#fafafa` | `#f0f0f1` | `#d3d4d8` | `#4078f2` | `#383a42` |
-| `bluloco_light` | **Bluloco Light (Light)** | Light | `#f9f9f9` | `#f0f1f3` | `#cfd3dc` | `#1976d2` | `#383a42` |
-| `adwaita_light` | **Adwaita Light (Light)** | Light | `#ffffff` | `#f6f5f4` | `#cdc7c2` | `#1c71d8` | `#2e3436` |
+| `high_contrast_dark` | **High Contrast Dark** | Dark | `#000000` | `#121212` | `#6fc3df` | `#3794ff` | `#ffffff` |
+| `daylight_light` | **Daylight Paper (Light)** | Light | `#fcfbf7` | `#ebe8df` | `#d2cec2` | `#2563eb` | `#1f2328` |
+| `solarized_light` | **Solarized Warm (Light)** | Light | `#fdf6e3` | `#eee8d5` | `#d3cbb7` | `#2aa198` | `#3f5359` |
+| `catppuccin_latte` | **Catppuccin Latte (Light)** | Light | `#eff1f5` | `#e6e9ef` | `#ccd0da` | `#8839ef` | `#4c4f69` |
+| `one_light` | **One Light (Light)** | Light | `#fafafa` | `#e5e5e6` | `#c8c8cc` | `#526fff` | `#383a42` |
+| `bluloco_light` | **Bluloco Light (Light)** | Light | `#f9f9f9` | `#e8ebf0` | `#cfd4de` | `#0098dd` | `#383a42` |
+| `adwaita_light` | **Adwaita Light (Light)** | Light | `#ffffff` | `#ebebeb` | `#c0bfbc` | `#1c71d8` | `#2e3436` |
+| `high_contrast_light` | **High Contrast Light (Light)** | Light | `#ffffff` | `#e6e6e6` | `#0f4a85` | `#005fb8` | `#000000` |
 
 ### Theme Gallery Previews
 
@@ -168,9 +181,11 @@ GridLock resolves its active configuration directory (`config.toml`, `plugins/`,
 
 ### Configuration Files & Build Auto-Detection
 
-Global preferences are stored in `~/.config/gridlock/config.toml` and `~/.config/gridlock/debugger.conf`, while per-workspace settings live in `<workspace>/.gridlock.toml`, `<workspace>/.gridlock/settings.toml`, and `<workspace>/.gridlock/workspace.toml`:
+Global preferences are stored in `~/.config/gridlock/config.toml` (`schema_version = 1` on `master`, plus legacy debugger/HPC fields in `~/.config/gridlock/debugger.conf`), runtime state lives in `$XDG_STATE_HOME/gridlock/state.toml` and `gdb_history`, regenerable caches live in `$XDG_CACHE_HOME/gridlock/`, and per-workspace settings live in `<workspace>/.gridlock.toml`, `<workspace>/.gridlock/settings.toml`, and `<workspace>/.gridlock/workspace.toml`:
 
 ```toml
+schema_version = 1
+
 [global]
 clangd_path = "clangd"
 dap_adapter_path = "lldb-dap"
@@ -200,6 +215,13 @@ rainbow_brackets = true
 data_doc_highlighting = true
 show_minimap = true
 
+[treesitter]
+enabled = true
+highlight = true
+max_file_size_kb = 2048
+on_missing_grammar = "fallback"
+prefer_lsp_semantic = true
+
 [terminal]
 shell_path = "/bin/bash"
 font_family = "FiraCode Nerd Font"
@@ -208,7 +230,7 @@ font_size = 12
 
 * **Per-Workspace `.gridlock/settings.toml`** (`File -> Project Settings` / `File -> New Project...`): Stores `targetBinary`, per-target `programArguments`, `workingDirectory`, `customGdbPath`, `mpiRanks`, and `mpiArgs` so CLI arguments never leak onto unrelated executables.
 * **Per-Workspace `.gridlock/workspace.toml`** (`File -> Save Session`): Persists watched variables, active breakpoints, selected ranks, and optional per-workspace theme/engine overrides.
-* **Build Runner Auto-Detection (`Tools -> Build Target` / `Ctrl+B`):** Checks the active target directory and workspace root in order: (1) Meson (`meson.build`), (2) CMake (`CMakeLists.txt`), (3) GNU Make (`Makefile` / `GNUmakefile`), (4) single-file MPI/C/C++ compilation (`mpicxx -g -O0` / `mpicc -g -O0`, falling back to `g++` / `gcc`).
+* **Build Runner Auto-Detection (`Tools -> Build Target` / `Ctrl+B`):** Checks the active target directory and workspace root across Meson (`meson.build`), CMake (`CMakeLists.txt`), GNU Autotools (`configure.ac` / `configure` / VPATH out-of-tree builds), GNU Make (`Makefile` / `GNUmakefile`, with recursive `Entering directory` diagnostic tracking and optional `bear`/`compiledb` `compile_commands.json` generation), and single-file MPI/C/C++/Fortran/Assembly compilation.
 
 > [!NOTE]
 > `.gridlock/` is listed in `.gitignore` so machine-local session state (`workspace.toml`, `settings.toml`, and local `.gridlock/plugins/*.so` binaries) is not accidentally committed. You can still selectively version-control `<workspace>/.gridlock/plugins.toml` to share plugin manifests with your team.

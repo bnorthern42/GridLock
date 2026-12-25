@@ -11,10 +11,10 @@ This directory contains developer automation, plugin scaffolding, packaging, UI 
 | [`install.sh`](install.sh) | `bash` | Auto-detecting cross-distro (`dnf`, `apt-get`, `pacman`, `zypper`) and Spack installer (`--mode full\|lite`, `--prefix`, `--spack`, `--no-deps`, `--dry-run`). |
 | [`update.sh`](update.sh) | `bash` | Safe incremental updater (`git pull --ff-only`, submodule sync, rebuild, optional `--test`, and install into `--prefix`). |
 | [`spack_env.sh`](spack_env.sh) | `bash` | Sourceable and executable cluster Spack helper (`--discover`, `--check`, `--install-missing`, editable `SPACK_SPECS=( ... )` array). |
-| [`init_plugin.lua`](init_plugin.lua) | Lua 5.1 / 5.3 / 5.4 / LuaJIT | Interactive and CLI-flag generator for out-of-tree C++23 or C99 native GridLock plugin repositories. |
+| [`init_plugin.lua`](init_plugin.lua) | Lua 5.1 / 5.3 / 5.4 / LuaJIT | Interactive and CLI-flag generator for out-of-tree C++23 (`plugin_cpp_helpers.hpp`), C99 (ABI v2.1), or Tier-2 Lua (`gl.*`) GridLock plugin repositories. |
 | [`build_local.sh`](build_local.sh) | `bash` | Configures, compiles, and installs GridLock locally on a developer workstation. |
 | [`uninstall_local.sh`](uninstall_local.sh) | `bash` | Removes files installed by `build_local.sh`. |
-| [`build_appimage.sh`](build_appimage.sh) | `bash` | Packages `GridLock-<ver>-x86_64.AppImage` and `GridLock-<ver>-Tutorials-x86_64.AppImage` using `CQtDeployer` (`-ext "wayland,xcb,vulkan"`). |
+| [`build_appimage.sh`](build_appimage.sh) | `bash` | Stages a self-contained `AppDir` + `AppRun` wrapper (with Wayland/XCB Qt6 plugins and `LD_LIBRARY_PATH`) from Bazel (`--bazel --bin-dir bazel-bin`) or Meson builds and packages `GridLock-<ver>-<arch>.AppImage` and `GridLock-<ver>-Tutorials-<arch>.AppImage` via `appimagetool`. |
 | [`build_toolpak.sh`](build_toolpak.sh) | `bash` | Builds auxiliary HPC toolchain/tutorial bundles. |
 | [`capture_ui.sh`](capture_ui.sh) | `bash` | Headless UI screenshot generator (`--docs`) driving `gridlock --snapshot`. |
 | [`run_coverage.sh`](run_coverage.sh) | `bash` | Reconfigures with coverage instrumentation, runs Meson tests, and emits HTML line/branch reports. |
@@ -24,9 +24,9 @@ This directory contains developer automation, plugin scaffolding, packaging, UI 
 
 ---
 
-## Scaffolding Out-of-Tree Native Plugins (`init_plugin.lua`)
+## Scaffolding Out-of-Tree Plugins (`init_plugin.lua`)
 
-`scripts/init_plugin.lua` generates a self-contained GridLock ABI v1.0 plugin repository with `src/plugin.cpp` (`c++23`) or `src/plugin.c` (`c99`), a `plugin.map` GNU/LLVM linker version script (exporting only `gridlock_plugin_init_v1` so in-place **Hot-Reload Now** unmaps cleanly without `STB_GNU_UNIQUE` symbol pinning), build files (`meson.build` + `meson_options.txt`, `CMakeLists.txt`, or `Makefile`), `README.md`, `LICENSE`, and `.gitignore`.
+`scripts/init_plugin.lua` generates a self-contained GridLock **C99 ABI v2.1** (`0x00020001u`, `gridlock_plugin_init`) native plugin repository (`--lang c++23` using `include/gridlock/plugin_cpp_helpers.hpp`, or `--lang c99`) or a Tier-2 Lua (`gl.*`, `--lang lua`) plugin repository. Native templates include a `plugin.map` GNU/LLVM linker version script (exporting only `gridlock_plugin_init` so in-place **Hot-Reload Now** unmaps cleanly without `STB_GNU_UNIQUE` symbol pinning), build files (`meson.build` + `meson_options.txt`, `CMakeLists.txt`, or `Makefile`), `README.md`, `LICENSE`, and `.gitignore`.
 
 ```bash
 # Interactive mode (prompts for 9 fields with sensible defaults in [brackets]):
@@ -57,7 +57,7 @@ ninja -C /tmp/domain-mesh-inspector/build
 * `--description <text>` / `--desc <text>`: One-line summary (`description_utf8`).
 * `--author <name>`: Author or organization (defaults to `git config user.name` or `$USER`).
 * `--license <spdx>`: `MIT` (default), `Apache-2.0`, `BSD-3-Clause`, `GPL-3.0-or-later`, or `Unlicense`.
-* `--lang <std>`: `c++23` (default) or `c99`.
+* `--lang <std>`: `c++23` (default), `c99`, or `lua`.
 * `--build <sys>`: `meson` (default), `cmake`, or `make`.
 * `--dir <path>`: Output directory (defaults to `./<slug>`).
 * `-h`, `--help`: Print CLI help and exit.
@@ -87,7 +87,7 @@ Timestamped iteration logs, `VmHWM` peak RSS readings, and any sanitizer stack t
 
 > [!IMPORTANT]
 > * **Workstation & Cluster Installers (`install.sh`, `update.sh`, `spack_env.sh`)**: Run `./scripts/spack_env.sh --discover` on shared HPC clusters to pin exact multi-version specs (`@version%compiler` or `/hash`) in `SPACK_SPECS=( ... )` before running `./scripts/install.sh --spack`.
-> * **AppImage Packaging (`build_appimage.sh`)**: Always uses `CQtDeployer` with `-ext "wayland,xcb,vulkan"` (never `linuxdeploy`).
+> * **AppImage Packaging (`build_appimage.sh`)**: Stages a self-contained `AppDir` + `AppRun` wrapper (Qt6 Wayland/XCB plugins, libraries, `.desktop`, icon, metainfo) and packages with `appimagetool`. Release CI invokes `bash scripts/build_appimage.sh --bazel --bin-dir bazel-bin`.
 > * **Manual E2E Runner (`e2e_cli_suite.mjs`)**: Strictly a manual local developer verification tool. Never register `scripts/e2e_cli_suite.mjs` in `meson.build` (`meson test`) and never add it to `.github/workflows/release.yml` or any automated CI workflow.
 > * **Manual Stress-Soak Harness (`stress_soak.sh`, `tests/stress/`)**: Strictly user-initiated local developer tooling. `gridlock_stress_soak` and `mpi_chaos_target` are marked `build_by_default : false` and `install : false` in `meson.build` and must never be registered in `meson test`, bundled by `scripts/build_appimage.sh` or `scripts/build_toolpak.sh`, or added to `.github/workflows/release.yml` or `.github/workflows/ci.yml`.
 

@@ -302,7 +302,7 @@ QT_QPA_PLATFORM=offscreen bazel test //... --test_output=errors
 <details>
 <summary><strong>Bazel targets and CI configuration</strong></summary>
 
-Root `MODULE.bazel`, `BUILD.bazel` (loading domain macros from `bazel/*.bzl`), `qt_moc.bzl`, and `.bazelrc` define GridLock's canonical Bzlmod build graph (`gridlock`, `libgridlock_pmpi.so`, `libgridlock_pthread.so`, `libgridlock_lua.so`, static `qtadvancedcss`, and **112** headless test targets). `.bazelrc` configures standard Fedora/Arch and Debian/Ubuntu Qt 6, LuaJIT, and OpenMPI search paths plus `QT_QPA_PLATFORM=offscreen` (and `test:ci` forwards `OMPI_ALLOW_RUN_AS_ROOT*`; headless container CI also installs `qt6-svg-plugins`, `fonts-dejavu-core`, and `--cap-add=SYS_PTRACE`).
+Root `MODULE.bazel`, `BUILD.bazel` (loading domain macros from `bazel/*.bzl`), `qt_moc.bzl`, and `.bazelrc` define GridLock's canonical Bzlmod build graph (`gridlock`, `libgridlock_pmpi.so`, `libgridlock_pthread.so`, `libgridlock_lua.so`, static `qtadvancedcss`, and **113** headless `cc_test` targets) and drive official release builds in `.github/workflows/release.yml`. `.bazelrc` configures standard Fedora/Arch and Debian/Ubuntu Qt 6, LuaJIT, and OpenMPI search paths plus `QT_QPA_PLATFORM=offscreen` (and `test:ci` forwards `OMPI_ALLOW_RUN_AS_ROOT*`; headless container CI also installs `qt6-svg-plugins`, `fonts-dejavu-core`, and `--cap-add=SYS_PTRACE`).
 
 ```bash
 # Fail-fast bounded-memory CI profile:

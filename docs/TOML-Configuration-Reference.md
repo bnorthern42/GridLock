@@ -8,21 +8,34 @@ This guide documents **persisted TOML keys, types, and default values** implemen
 
 ## 1. Configuration Hierarchy, File Locations & Precedence
 
-### Global Configuration Directory Resolution
+### Global Configuration, State & Cache Directory Resolution
+
+> [!IMPORTANT]
+> **Released in `v0.18.1` vs. `master` (Next Release):**
+> * **`v0.18.1` (released):** Global preferences were split across `config.toml`, `debugger.conf`, and `workstation.conf`, with QSS caches under `~/.config/gridlock/acss/`.
+> * **`master` / Next Release (clean break):** `config.toml` adopts **`schema_version = 1`**, retiring `workstation.conf` (no automatic `v0 -> v1` migration is performed). Runtime state moves to `$XDG_STATE_HOME/gridlock/` (`state.toml`, `gdb_history`) and regenerable caches move to `$XDG_CACHE_HOME/gridlock/` (`plugin_cache.json`, pruned `acss/`, pruned `terminal_themes/`, `clangd_xdg/`). Security-critical and user-authored files (`trusted_workspaces`, `[plugins.trusted_workspace_binaries]`, `plugins.toml`, `snippets.toml`, `themes/`, `init.lua`, `lua/`, and workspace `.gridlock/settings.toml` / `.gridlock/workspace.toml`) are preserved unchanged.
 
 GridLock resolves its user configuration directory in strict priority order (`ConfigManager::configDirectory()`):
 
-1. `--config-dir <path>` CLI flag (highest priority; isolates all files for sandboxes/CI)
+1. `--config-dir <path>` CLI flag (highest priority; isolates config, `<path>/state`, and `<path>/cache` for sandboxes/CI)
 2. `GRIDLOCK_CONFIG_DIR` environment variable
 3. `GRIDLOCK_TEST_CONFIG_DIR` environment variable (used by headless test suites)
 4. `$XDG_CONFIG_HOME/gridlock` (falling back to `~/.config/gridlock`)
+
+Runtime state (`ConfigManager::stateDirectory()`) resolves to `$XDG_STATE_HOME/gridlock` (fallback `~/.local/state/gridlock`), and regenerable caches (`ConfigManager::cacheDirectory()`) resolve to `$XDG_CACHE_HOME/gridlock` (fallback `~/.cache/gridlock`). When any config-dir override (`--config-dir`, `GRIDLOCK_CONFIG_DIR`, or `GRIDLOCK_TEST_CONFIG_DIR`) is active, state and cache isolate automatically under `<config-dir>/state/` and `<config-dir>/cache/`.
+
+### In-IDE Config Editing & Autoreload (`ConfigAutoReloader`)
+
+On `master`, you can open configuration files directly in GridLock's built-in editor via **File -> Open Global Config (config.toml)**, **File -> Open Workspace Config**, the Command Palette, or the **Open Config File...** button in **Edit -> Preferences**. Saving changes triggers `ConfigAutoReloader` (debounced file-watcher with SHA-256 self-write loop suppression) to reload updated settings safely without restarting.
 
 ### Complete File Map
 
 | Scope | File Path | Auto-Created / Updated | Purpose | Git Recommendation |
 | :--- | :--- | :--- | :--- | :--- |
-| **Global** | `<config-dir>/config.toml` | Created on first launch; updated by Preferences, Toolbar, Keybindings, Terminal, Plugins, Recent Sessions | Global toolchain paths (`gdb`, `clangd`, `lldb-dap`), editor/UI/terminal preferences, custom keybindings, plugin disable/trust tables, MRU sessions | Machine-local (dotfile repo only) |
-| **Global (INI)** | `<config-dir>/debugger.conf` & `workstation.conf` | Updated alongside `config.toml` | Companion `QSettings` INI stores for Preferences UI, Slurm/SSH/HPC parameters, window geometry, and dock layout | Do not commit |
+| **Global Config** | `<config-dir>/config.toml` | Created on first launch (`schema_version = 1` on `master`); updated by Preferences, Toolbar, Keybindings, Terminal, Tree-sitter, Plugins | Global toolchain paths (`gdb`, `clangd`, `lldb-dap`), editor/UI/terminal/`[treesitter]` preferences, custom keybindings, plugin disable & `trusted_workspaces` / `trusted_workspace_binaries` tables | Machine-local (dotfile repo only) |
+| **Global State (XDG)** | `<state-dir>/state.toml` & `<state-dir>/gdb_history` | Auto-maintained on `master` (`$XDG_STATE_HOME/gridlock/` or `<config-dir>/state/`) | Ephemeral runtime state (`recent_sessions`, `window_state_base64`, layout state) and GDB console command history | Do not commit |
+| **Global Cache (XDG)** | `<cache-dir>/plugin_cache.json`, `acss/`, `terminal_themes/`, `clangd_xdg/` | Auto-generated on `master` (`$XDG_CACHE_HOME/gridlock/` or `<config-dir>/cache/`) | Regenerable plugin metadata cache, pruned compiled QSS stylesheets, pruned terminal themes, and `clangd` XDG scratch dir | Safe to delete; never commit |
+| **Global (INI)** | `<config-dir>/debugger.conf` | Updated alongside `config.toml` | Companion `QSettings` INI store for legacy Preferences debugger/Slurm/SSH/HPC fields (`v0.18.1` also used `workstation.conf`, retired on `master`) | Do not commit |
 | **Global** | `<config-dir>/plugins.toml` | Created on **Open `plugins.toml`** or plugin install | User-global declarative plugin manifest (`[[plugins]]`) | Machine-local |
 | **Global** | `<config-dir>/plugins-lock.toml` | Auto-generated on plugin sync/install | Pinned commit SHAs and binary SHA-256 digests (`[[plugins]]`) | Do not hand-edit |
 | **Workspace** | `<workspace>/.gridlock/settings.toml` | Created on Project Settings, Launch Config, or Project Wizard save | Target binary, per-target CLI args, environment variables, MPI ranks/flags, build profile, and `[[launch_config]]` presets | Safe to commit for shared team launch profiles (omit machine-specific absolute paths) |
@@ -37,13 +50,13 @@ GridLock resolves its user configuration directory in strict priority order (`Co
 
 ```text
 Workspace override (.gridlock.toml / .gridlock/settings.toml / .gridlock/workspace.toml)
-    > Global QSettings INI (debugger.conf / workstation.conf) [for UI-mirrored keys]
-        > Global TOML (~/.config/gridlock/config.toml)
+    > Global QSettings INI (debugger.conf) [for legacy debugger/HPC UI-mirrored keys]
+        > Global TOML (~/.config/gridlock/config.toml, schema_version = 1)
             > Built-in C++ defaults
 ```
 
 > [!NOTE]
-> For settings exposed in `Edit -> Preferences` (`debugger.conf` / `workstation.conf`), saving through the Preferences dialog writes both `config.toml` and the companion INI file so GUI changes take effect immediately. If you edit `config.toml` by hand while GridLock is closed and an older INI key already exists in `debugger.conf`, remove the matching INI key (or edit via Preferences) so the updated TOML value is read.
+> For legacy debugger/HPC keys still mirrored in `debugger.conf`, saving through `Edit -> Preferences` writes both `config.toml` and `debugger.conf` so changes take effect immediately. On `master`, general workstation preferences live directly in `config.toml` (`schema_version = 1`) and runtime state lives in `state.toml` (`workstation.conf` was retired after `v0.18.1`).
 
 ### Suggested `.gitignore` Policy for `.gridlock/`
 
@@ -63,7 +76,7 @@ Workspace override (.gridlock.toml / .gridlock/settings.toml / .gridlock/workspa
 
 ## 2. Global Configuration (`~/.config/gridlock/config.toml`)
 
-Created automatically on first launch (`ConfigManagerToml.cpp`). Reads up to `4 MiB` of valid UTF-8 TOML.
+Created automatically on first launch with top-level `schema_version = 1` (`ConfigManagerToml.cpp`). Reads up to `4 MiB` of valid UTF-8 TOML.
 
 ### `[global]`
 
@@ -98,8 +111,27 @@ Created automatically on first launch (`ConfigManagerToml.cpp`). Reads up to `4 
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `rainbow_brackets` | `boolean` | `true` | Enables nested Rainbow Brackets depth coloring in the source editor. |
-| `data_doc_highlighting` | `boolean` | `true` | Enables syntax highlighting for TOML, YAML, Markdown, and CSV/TSV files. |
+| `rainbow_brackets` | `boolean` | `true` | Enables nested Rainbow Brackets depth coloring in the source editor (wired live to `EditorViewport`). |
+| `data_doc_highlighting` | `boolean` | `true` | Enables syntax highlighting for TOML, YAML, Markdown, and CSV/TSV files (gated live on `EditorViewport` / `TreeSitterService`). |
+
+### `[treesitter]` & `[treesitter.languages.<id>]` *(master / Next Release)*
+
+Controls GridLock's syntax engine policy and optional `<tree_sitter/api.h>` runtime (`ConfigManagerTreeSitter.cpp`, `TreeSitterService.cpp`). When compiled with `GRIDLOCK_HAS_TREESITTER=0` (default Bazel build), GridLock honestly reports `BuiltInLexer` (or `Plain`) and uses its built-in lexical highlighter unless `on_missing_grammar = "plain"`. When compiled with `GRIDLOCK_HAS_TREESITTER=1`, grammar `.so` libraries are resolved from `grammar_path` / `grammar_dirs` and refused automatically if they reside inside an untrusted workspace.
+
+| Table & Key | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `[treesitter] enabled` | `boolean` | `true` | Master toggle for Tree-sitter parsing/AST features. |
+| `[treesitter] highlight` | `boolean` | `true` | Master toggle for syntax highlighting. |
+| `[treesitter] injections` | `boolean` | `true` | Enables embedded language injections where supported. |
+| `[treesitter] folds` | `boolean` | `true` | Enables AST/preprocessor fold extraction. |
+| `[treesitter] indents` | `boolean` | `true` | Enables AST-guided indentation where supported. |
+| `[treesitter] max_file_size_kb` | `integer` | `2048` | File-size cap in KiB (`1..1048576`) above which Tree-sitter parsing/folds downgrade according to `on_missing_grammar`. |
+| `[treesitter] on_missing_grammar` | `string` | `"fallback"` | Policy when a grammar is absent or file exceeds `max_file_size_kb`: `"fallback"` (`BuiltInLexer`) or `"plain"` (unhighlighted text). |
+| `[treesitter] prefer_lsp_semantic` | `boolean` | `true` | When `true`, LSP semantic tokens override base syntax spans on overlapping ranges. |
+| `[treesitter] grammar_dirs` | `array<string>` | `[]` | Extra directories searched for `libtree-sitter-<lang>.so` and `queries/<lang>/highlights.scm`. |
+| `[treesitter.languages.<id>] enabled`, `highlight`, `injections`, `folds`, `indents` | `boolean` | *(inherits global)* | Per-language overrides for built-in IDs (`c`, `cpp`, `fortran`, `lua`, `assembly`, `markdown`, `odin`, `zig`, `rust`) or custom language IDs. |
+| `[treesitter.languages.<id>] extensions` | `array<string>` | *(per-language default)* | File extension list mapped to `<id>` (for example `[".odin"]`, `[".zig", ".zon"]`, `[".rs"]`). |
+| `[treesitter.languages.<id>] grammar_path`, `query_dir` | `string` | `""` | Explicit grammar shared-library path and `highlights.scm` query directory (refused when inside an untrusted workspace). |
 
 ### Global `[appearance]`
 
@@ -152,7 +184,9 @@ Legacy/custom base color tokens seeded on first launch (`ConfigManagerToml.cpp`)
 | :--- | :--- | :--- | :--- |
 | `show_hidden_files` | `boolean` | `false` | Controls whether dotfiles/hidden directories appear in `ProjectExplorerWidget`. |
 
-### `[session]`
+### Runtime State (`$XDG_STATE_HOME/gridlock/state.toml`) & `[session]`
+
+On `master`, mutable runtime state (`recent_sessions`, `window_state_base64`, and layout state) is persisted in `<state-dir>/state.toml` (`ConfigManagerState.cpp`) instead of cluttering `config.toml`:
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -167,12 +201,15 @@ Map of `<action_id> = "<portable_shortcut>"` entries parsed via `QKeySequence::f
 | Table & Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `[plugins] disabled_ids` | `array<string>` | `[]` | Plugin IDs disabled globally across all workspaces. |
+| `[plugins] trusted_workspaces` | `array<string>` | `[]` | Canonical workspace root directories approved for workspace-local Lua scripts, `make` introspection, and Tree-sitter grammar loading. |
 | `[plugins.workspaces."<canonical_ws_path>"] workspace_disabled_ids` | `array<string>` | `[]` | Plugin IDs disabled only inside the specified canonical workspace directory. |
 | `[plugins.trusted_workspace_binaries] "<canonical_plugin_path>"` | `string` | *(none)* | Lowercase hex SHA-256 digest approving execution of a workspace-local plugin binary or Lua script (`.gridlock/init.lua` or `.gridlock/plugins/*`). Untrusted by default if absent or digest mismatches. |
 
 ### Complete Annotated `config.toml` Example
 
 ```toml
+schema_version = 1
+
 [global]
 clangd_path = "clangd"
 dap_adapter_path = "lldb-dap"
@@ -193,6 +230,22 @@ gutter_max_width_px = 72
 [editing]
 rainbow_brackets = true
 data_doc_highlighting = true
+
+[treesitter]
+enabled = true
+highlight = true
+injections = true
+folds = true
+indents = true
+max_file_size_kb = 2048
+on_missing_grammar = "fallback"
+prefer_lsp_semantic = true
+grammar_dirs = []
+
+[treesitter.languages.odin]
+enabled = true
+highlight = true
+extensions = [".odin"]
 
 [appearance]
 memory_map_color_scheme = "Distinct"
@@ -405,14 +458,14 @@ Maps each `"<target_executable>"` (or `"default"`) to a UTF-8 JSON string contai
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `theme_id` | `string` | `"gridlock_slate"` | Workspace theme identifier (19 built-in dark/light palettes plus `"high_contrast_dark"` and `"high_contrast_light"`). Legacy `[theme] name` is also read as fallback. |
+| `theme_id` | `string` | `"gridlock_slate"` | Workspace theme identifier (`21` selectable catalog palettes: `14` dark, `7` light including `"high_contrast_dark"` and `"high_contrast_light"`, plus `7` hidden/alias built-ins for `28` total). Legacy `[theme] name` is also read as fallback. |
 
 ### `[debugger]` & `[debugger.source_map]`
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `engine` | `string` | `"gdb"` | Local debugger backend engine: `"gdb"`, `"lldb-dap"`, `"cuda-gdb"`, or `"rocgdb"`. |
-| `show_decompiler_with_source` | `boolean` | `false` | Keeps the Pseudo-C Decompiler visible alongside `SourceCodeView` when DWARF source is present. |
+| `show_decompiler_with_source` | `boolean` | `false` | Keeps the Pseudo-C (Heuristic) pane visible alongside `SourceCodeView` when DWARF source is present. |
 | `default_disassembly_mode` | `string` | `"cfg"` | Default `DisassemblyView` mode: `"cfg"`, `"linear"`, or `"split"`. |
 | `[debugger.source_map]` | `table<string, string>` | `{}` | Ordered `"<build_prefix>" = "<local_prefix>"` DWARF path-substitution rules applied when opening files in the editor and broadcast to every GDB rank via `-gdb-set substitute-path`. |
 
@@ -662,7 +715,7 @@ Each `[[plugins]]` table declares one Git or raw Lua plugin:
 # GridLock Declarative Plugin Manifest (plugins.toml)
 
 [[plugins]]
-repo = "github:bnorthern42/gridlock-stl-inspector"
+repo = "github:bnorthern42/gridlock-mesh-probe"
 ref = "main"
 build = "auto"
 enabled = true
@@ -684,7 +737,7 @@ Auto-maintained by `PluginManifest::upsertLockEntry()`; do not hand-edit. Each `
 | `scope` | `string` | `"global"` or `"workspace"`. |
 | `ref` | `string` | Requested branch/tag/SHA (omitted when empty). |
 | `commit_sha` | `string` | Resolved 40-character lowercase Git commit SHA. |
-| `binary_name` | `string` | Installed plugin filename (for example `"libstl_inspector.so"` or `"<slug>/init.lua"`). |
+| `binary_name` | `string` | Installed plugin filename (for example `"libsparse_matrix_viz.so"` or `"<slug>/init.lua"`). |
 | `binary_sha256` | `string` | Lowercase hex SHA-256 digest of the installed binary/script verified before skipping rebuilds. |
 
 ---
