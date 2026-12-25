@@ -18,6 +18,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QSizePolicy>
 #include <QSplitter>
 #include <QTableWidget>
 #include <QTimer>
@@ -121,157 +122,88 @@ GitNotesTab::GitNotesTab(QWidget* parent)
 
 void GitNotesTab::setupUi() {
   auto* root = new QVBoxLayout(this);
-  root->setContentsMargins(6, 6, 6, 6);
-  root->setSpacing(6);
+  root->setContentsMargins(4, 2, 4, 2);
+  root->setSpacing(3);
 
-  // Row 1: namespace selector, target commit, and refresh.
-  auto* row1 = new QHBoxLayout();
-  row1->setContentsMargins(0, 0, 0, 0);
-  row1->setSpacing(6);
+  // Horizontal splitter: left = ref/sync bar + notes table, right = commit/edit bar + note editor.
+  auto* splitter = new QSplitter(Qt::Horizontal, this);
+  splitter->setObjectName(QStringLiteral("gitNotesSplitter"));
+  splitter->setChildrenCollapsible(false);
 
-  row1->addWidget(new QLabel(tr("Namespace:"), this));
-  m_namespaceCombo = new QComboBox(this);
+  // --- Left pane: Namespace, Refresh, Remote Sync + Notes table ---
+  auto* leftPane = new QWidget(splitter);
+  auto* leftLay = new QVBoxLayout(leftPane);
+  leftLay->setContentsMargins(0, 0, 0, 0);
+  leftLay->setSpacing(3);
+
+  m_listBar = new QWidget(leftPane);
+  m_listBar->setObjectName(QStringLiteral("gitNotesListBar"));
+  m_listBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  auto* listRow = new QHBoxLayout(m_listBar);
+  listRow->setContentsMargins(0, 0, 0, 0);
+  listRow->setSpacing(4);
+
+  listRow->addWidget(new QLabel(tr("Ref:"), m_listBar));
+  m_namespaceCombo = new QComboBox(m_listBar);
   m_namespaceCombo->setObjectName(QStringLiteral("gitNotesNamespaceCombo"));
   m_namespaceCombo->setEditable(true);
   m_namespaceCombo->addItem(QStringLiteral("commits"));
+  m_namespaceCombo->setMinimumWidth(80);
   m_namespaceCombo->setAccessibleName(tr("Git notes namespace"));
   m_namespaceCombo->setToolTip(tr("Notes ref namespace (for example: commits, reviews, ci)"));
   connect(m_namespaceCombo, &QComboBox::currentTextChanged, this, [this](const QString&) {
     if (!m_repoRoot.isEmpty()) m_service->listNotes(m_repoRoot, currentNamespace());
   });
-  row1->addWidget(m_namespaceCombo);
+  listRow->addWidget(m_namespaceCombo);
 
-  row1->addWidget(new QLabel(tr("Commit:"), this));
-  m_commitEdit = new QLineEdit(QStringLiteral("HEAD"), this);
-  m_commitEdit->setObjectName(QStringLiteral("gitNotesCommitEdit"));
-  m_commitEdit->setAccessibleName(tr("Target commit hash"));
-  m_commitEdit->setPlaceholderText(tr("HEAD or commit hash"));
-  connect(m_commitEdit, &QLineEdit::returnPressed, this, [this]() {
-    if (!m_repoRoot.isEmpty()) {
-      m_service->showNote(m_repoRoot, m_commitEdit->text().trimmed(), currentNamespace());
-    }
-  });
-  row1->addWidget(m_commitEdit, 1);
-
-  m_refreshBtn = new QPushButton(tr("Refresh"), this);
+  m_refreshBtn = new QPushButton(tr("Refresh"), m_listBar);
   m_refreshBtn->setObjectName(QStringLiteral("gitNotesRefreshBtn"));
   m_refreshBtn->setAccessibleName(tr("Refresh Git notes"));
   connect(m_refreshBtn, &QPushButton::clicked, this, &GitNotesTab::refreshAll);
-  row1->addWidget(m_refreshBtn);
-  root->addLayout(row1);
+  listRow->addWidget(m_refreshBtn);
 
-  // Row 2a: note editing actions; Row 2b: remote sync.
-  auto* row2 = new QHBoxLayout();
-  row2->setContentsMargins(0, 0, 0, 0);
-  row2->setSpacing(5);
-
-  m_addSaveBtn = new QPushButton(tr("Save Note"), this);
-  m_addSaveBtn->setObjectName(QStringLiteral("gitNotesSaveBtn"));
-  m_addSaveBtn->setAccessibleName(tr("Save Git note for target commit"));
-  m_addSaveBtn->setToolTip(tr("Add or overwrite the note on the target commit (-f)"));
-  connect(m_addSaveBtn, &QPushButton::clicked, this, [this]() {
-    if (m_repoRoot.isEmpty()) return;
-    m_service->addNote(m_repoRoot, m_commitEdit->text().trimmed(), m_noteEditor->toPlainText(),
-                       true, currentNamespace());
-  });
-  row2->addWidget(m_addSaveBtn);
-
-  m_appendBtn = new QPushButton(tr("Append"), this);
-  m_appendBtn->setObjectName(QStringLiteral("gitNotesAppendBtn"));
-  m_appendBtn->setAccessibleName(tr("Append text to target commit Git note"));
-  m_appendBtn->setToolTip(tr("Append editor text as a new paragraph to the target commit note"));
-  connect(m_appendBtn, &QPushButton::clicked, this, [this]() {
-    if (m_repoRoot.isEmpty()) return;
-    m_service->appendNote(m_repoRoot, m_commitEdit->text().trimmed(), m_noteEditor->toPlainText(),
-                          currentNamespace());
-  });
-  row2->addWidget(m_appendBtn);
-
-  m_copyBtn = new QPushButton(tr("Copy To..."), this);
-  m_copyBtn->setObjectName(QStringLiteral("gitNotesCopyBtn"));
-  m_copyBtn->setAccessibleName(tr("Copy Git note to another commit"));
-  connect(m_copyBtn, &QPushButton::clicked, this, [this]() {
-    if (m_repoRoot.isEmpty()) return;
-    bool ok = false;
-    const QString dest = QInputDialog::getText(
-        this, tr("Copy Git Note"), tr("Destination commit hash or ref:"), QLineEdit::Normal,
-        QStringLiteral("HEAD"), &ok);
-    if (!ok || dest.trimmed().isEmpty()) return;
-    m_service->copyNote(m_repoRoot, m_commitEdit->text().trimmed(), dest.trimmed(), true,
-                        currentNamespace());
-  });
-  row2->addWidget(m_copyBtn);
-
-  m_removeBtn = new QPushButton(tr("Remove"), this);
-  m_removeBtn->setObjectName(QStringLiteral("gitNotesRemoveBtn"));
-  m_removeBtn->setAccessibleName(tr("Remove Git note from target commit"));
-  connect(m_removeBtn, &QPushButton::clicked, this, [this]() {
-    if (m_repoRoot.isEmpty()) return;
-    const QString target = m_commitEdit->text().trimmed();
-    const auto ans = QMessageBox::warning(
-        this, tr("Remove Git Note"),
-        tr("Remove the note attached to '%1' in namespace '%2'?").arg(target, currentNamespace()),
-        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-    if (ans != QMessageBox::Yes) return;
-    m_service->removeNote(m_repoRoot, target, currentNamespace());
-  });
-  row2->addWidget(m_removeBtn);
-
-  m_pruneBtn = new QPushButton(tr("Prune"), this);
-  m_pruneBtn->setObjectName(QStringLiteral("gitNotesPruneBtn"));
-  m_pruneBtn->setAccessibleName(tr("Prune unreachable Git notes"));
-  connect(m_pruneBtn, &QPushButton::clicked, this, [this]() {
-    if (m_repoRoot.isEmpty()) return;
-    const auto ans = QMessageBox::warning(
-        this, tr("Prune Git Notes"),
-        tr("Remove notes for unreachable/deleted objects in namespace '%1'?").arg(currentNamespace()),
-        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
-    if (ans != QMessageBox::Yes) return;
-    m_service->pruneNotes(m_repoRoot, currentNamespace());
-  });
-  row2->addWidget(m_pruneBtn);
-  row2->addStretch(1);
-  root->addLayout(row2);
-
-  auto* remoteRow = new QHBoxLayout();
-  remoteRow->setContentsMargins(0, 0, 0, 0);
-  remoteRow->setSpacing(5);
-  remoteRow->addWidget(new QLabel(tr("Remote:"), this));
-
-  m_remoteEdit = new QLineEdit(QStringLiteral("origin"), this);
+  listRow->addWidget(new QLabel(tr("Remote:"), m_listBar));
+  m_remoteEdit = new QLineEdit(QStringLiteral("origin"), m_listBar);
   m_remoteEdit->setObjectName(QStringLiteral("gitNotesRemoteEdit"));
   m_remoteEdit->setAccessibleName(tr("Git remote name for notes sync"));
+  m_remoteEdit->setMinimumWidth(56);
   const QFontMetrics uiFm(core::ThemeManager::uiFont());
   m_remoteEdit->setMaximumWidth(
-      (std::max)(120, uiFm.horizontalAdvance(QStringLiteral("upstream-origin")) + 24));
-  remoteRow->addWidget(m_remoteEdit);
+      (std::max)(88, uiFm.horizontalAdvance(QStringLiteral("origin-up")) + 20));
+  listRow->addWidget(m_remoteEdit);
 
-  m_fetchBtn = new QPushButton(tr("Fetch Notes"), this);
+  m_fetchBtn = new QPushButton(tr("Fetch"), m_listBar);
   m_fetchBtn->setObjectName(QStringLiteral("gitNotesFetchBtn"));
+  m_fetchBtn->setToolTip(tr("Fetch Git notes from remote"));
   m_fetchBtn->setAccessibleName(tr("Fetch Git notes from remote"));
   connect(m_fetchBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     m_service->fetchNotes(m_repoRoot, m_remoteEdit->text().trimmed(), currentNamespace());
   });
-  remoteRow->addWidget(m_fetchBtn);
+  listRow->addWidget(m_fetchBtn);
 
-  m_pushBtn = new QPushButton(tr("Push Notes"), this);
+  m_pushBtn = new QPushButton(tr("Push"), m_listBar);
   m_pushBtn->setObjectName(QStringLiteral("gitNotesPushBtn"));
+  m_pushBtn->setToolTip(tr("Push Git notes to remote"));
   m_pushBtn->setAccessibleName(tr("Push Git notes to remote"));
   connect(m_pushBtn, &QPushButton::clicked, this, [this]() {
     if (m_repoRoot.isEmpty()) return;
     m_service->pushNotes(m_repoRoot, m_remoteEdit->text().trimmed(), currentNamespace());
   });
-  remoteRow->addWidget(m_pushBtn);
-  remoteRow->addStretch(1);
-  root->addLayout(remoteRow);
+  listRow->addWidget(m_pushBtn);
 
-  // Main splitter: notes list on left, note editor on right.
-  auto* splitter = new QSplitter(Qt::Horizontal, this);
+  m_statusLabel = new QLabel(tr("Ready"), m_listBar);
+  m_statusLabel->setObjectName(QStringLiteral("gitNotesStatusLabel"));
+  m_statusLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+  m_statusLabel->setMinimumWidth(0);
+  listRow->addWidget(m_statusLabel, 1);
+  leftLay->addWidget(m_listBar);
+
   m_notesTable = new EmptyStateItemView<QTableWidget>(
       []() { return QObject::tr("No Git notes in this namespace. Enter a note and click Save Note."); },
-      0, 2, splitter);
+      0, 2, leftPane);
   m_notesTable->setObjectName(QStringLiteral("gitNotesTable"));
+  m_notesTable->setAccessibleName(tr("Git notes table"));
   m_notesTable->setHorizontalHeaderLabels({tr("Commit"), tr("Note Object")});
   m_notesTable->verticalHeader()->setVisible(false);
   m_notesTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -291,22 +223,112 @@ void GitNotesTab::setupUi() {
       if (!fullHash.isEmpty()) focusCommitNote(fullHash);
     }
   });
+  leftLay->addWidget(m_notesTable, 1);
 
-  m_noteEditor = new QPlainTextEdit(splitter);
+  // --- Right pane: Target commit + editing actions + Note editor ---
+  auto* rightPane = new QWidget(splitter);
+  auto* rightLay = new QVBoxLayout(rightPane);
+  rightLay->setContentsMargins(0, 0, 0, 0);
+  rightLay->setSpacing(3);
+
+  m_editorBar = new QWidget(rightPane);
+  m_editorBar->setObjectName(QStringLiteral("gitNotesEditorBar"));
+  m_editorBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  auto* editRow = new QHBoxLayout(m_editorBar);
+  editRow->setContentsMargins(0, 0, 0, 0);
+  editRow->setSpacing(4);
+
+  editRow->addWidget(new QLabel(tr("Commit:"), m_editorBar));
+  m_commitEdit = new QLineEdit(QStringLiteral("HEAD"), m_editorBar);
+  m_commitEdit->setObjectName(QStringLiteral("gitNotesCommitEdit"));
+  m_commitEdit->setAccessibleName(tr("Target commit hash"));
+  m_commitEdit->setPlaceholderText(tr("HEAD or commit hash"));
+  m_commitEdit->setMinimumWidth(80);
+  connect(m_commitEdit, &QLineEdit::returnPressed, this, [this]() {
+    if (!m_repoRoot.isEmpty()) {
+      m_service->showNote(m_repoRoot, m_commitEdit->text().trimmed(), currentNamespace());
+    }
+  });
+  editRow->addWidget(m_commitEdit, 1);
+
+  m_addSaveBtn = new QPushButton(tr("Save Note"), m_editorBar);
+  m_addSaveBtn->setObjectName(QStringLiteral("gitNotesSaveBtn"));
+  m_addSaveBtn->setAccessibleName(tr("Save Git note for target commit"));
+  m_addSaveBtn->setToolTip(tr("Add or overwrite the note on the target commit (-f)"));
+  connect(m_addSaveBtn, &QPushButton::clicked, this, [this]() {
+    if (m_repoRoot.isEmpty()) return;
+    m_service->addNote(m_repoRoot, m_commitEdit->text().trimmed(), m_noteEditor->toPlainText(),
+                       true, currentNamespace());
+  });
+  editRow->addWidget(m_addSaveBtn);
+
+  m_appendBtn = new QPushButton(tr("Append"), m_editorBar);
+  m_appendBtn->setObjectName(QStringLiteral("gitNotesAppendBtn"));
+  m_appendBtn->setAccessibleName(tr("Append text to target commit Git note"));
+  m_appendBtn->setToolTip(tr("Append editor text as a new paragraph to the target commit note"));
+  connect(m_appendBtn, &QPushButton::clicked, this, [this]() {
+    if (m_repoRoot.isEmpty()) return;
+    m_service->appendNote(m_repoRoot, m_commitEdit->text().trimmed(), m_noteEditor->toPlainText(),
+                          currentNamespace());
+  });
+  editRow->addWidget(m_appendBtn);
+
+  m_copyBtn = new QPushButton(tr("Copy To..."), m_editorBar);
+  m_copyBtn->setObjectName(QStringLiteral("gitNotesCopyBtn"));
+  m_copyBtn->setAccessibleName(tr("Copy Git note to another commit"));
+  connect(m_copyBtn, &QPushButton::clicked, this, [this]() {
+    if (m_repoRoot.isEmpty()) return;
+    bool ok = false;
+    const QString dest = QInputDialog::getText(
+        this, tr("Copy Git Note"), tr("Destination commit hash or ref:"), QLineEdit::Normal,
+        QStringLiteral("HEAD"), &ok);
+    if (!ok || dest.trimmed().isEmpty()) return;
+    m_service->copyNote(m_repoRoot, m_commitEdit->text().trimmed(), dest.trimmed(), true,
+                        currentNamespace());
+  });
+  editRow->addWidget(m_copyBtn);
+
+  m_removeBtn = new QPushButton(tr("Remove"), m_editorBar);
+  m_removeBtn->setObjectName(QStringLiteral("gitNotesRemoveBtn"));
+  m_removeBtn->setAccessibleName(tr("Remove Git note from target commit"));
+  connect(m_removeBtn, &QPushButton::clicked, this, [this]() {
+    if (m_repoRoot.isEmpty()) return;
+    const QString target = m_commitEdit->text().trimmed();
+    const auto ans = QMessageBox::warning(
+        this, tr("Remove Git Note"),
+        tr("Remove the note attached to '%1' in namespace '%2'?").arg(target, currentNamespace()),
+        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (ans != QMessageBox::Yes) return;
+    m_service->removeNote(m_repoRoot, target, currentNamespace());
+  });
+  editRow->addWidget(m_removeBtn);
+
+  m_pruneBtn = new QPushButton(tr("Prune"), m_editorBar);
+  m_pruneBtn->setObjectName(QStringLiteral("gitNotesPruneBtn"));
+  m_pruneBtn->setAccessibleName(tr("Prune unreachable Git notes"));
+  connect(m_pruneBtn, &QPushButton::clicked, this, [this]() {
+    if (m_repoRoot.isEmpty()) return;
+    const auto ans = QMessageBox::warning(
+        this, tr("Prune Git Notes"),
+        tr("Remove notes for unreachable/deleted objects in namespace '%1'?").arg(currentNamespace()),
+        QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+    if (ans != QMessageBox::Yes) return;
+    m_service->pruneNotes(m_repoRoot, currentNamespace());
+  });
+  editRow->addWidget(m_pruneBtn);
+  rightLay->addWidget(m_editorBar);
+
+  m_noteEditor = new QPlainTextEdit(rightPane);
   m_noteEditor->setObjectName(QStringLiteral("gitNotesEditor"));
   m_noteEditor->setPlaceholderText(tr("Enter or edit Git note content for the selected commit..."));
   m_noteEditor->setAccessibleName(tr("Git note message editor"));
+  rightLay->addWidget(m_noteEditor, 1);
 
-  splitter->addWidget(m_notesTable);
-  splitter->addWidget(m_noteEditor);
-  splitter->setStretchFactor(0, 2);
-  splitter->setStretchFactor(1, 3);
+  splitter->addWidget(leftPane);
+  splitter->addWidget(rightPane);
+  splitter->setStretchFactor(0, 46);
+  splitter->setStretchFactor(1, 54);
   root->addWidget(splitter, 1);
-
-  m_statusLabel = new QLabel(tr("Ready"), this);
-  m_statusLabel->setObjectName(QStringLiteral("gitNotesStatusLabel"));
-  m_statusLabel->setWordWrap(true);
-  root->addWidget(m_statusLabel);
 }
 
 void GitNotesTab::setRepositoryRoot(const QString& repoRoot, bool loadNow) {
@@ -393,7 +415,7 @@ void GitNotesTab::reloadStyle() {
   if (m_noteEditor) m_noteEditor->setFont(codeF);
   if (m_remoteEdit) {
     m_remoteEdit->setMaximumWidth(
-        (std::max)(120, QFontMetrics(uiF).horizontalAdvance(QStringLiteral("upstream-origin")) + 24));
+        (std::max)(88, QFontMetrics(uiF).horizontalAdvance(QStringLiteral("origin-up")) + 20));
   }
   if (m_statusLabel) {
     m_statusLabel->setFont(uiF);

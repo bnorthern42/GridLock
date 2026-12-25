@@ -43,6 +43,8 @@ class GitNotesTab final : public QWidget {
   [[nodiscard]] QTableWidget* notesTable() const noexcept { return m_notesTable; }
   [[nodiscard]] QPlainTextEdit* noteEditor() const noexcept { return m_noteEditor; }
   [[nodiscard]] QComboBox* namespaceCombo() const noexcept { return m_namespaceCombo; }
+  [[nodiscard]] QWidget* listBar() const noexcept { return m_listBar; }
+  [[nodiscard]] QWidget* editorBar() const noexcept { return m_editorBar; }
   [[nodiscard]] core::git::GitNotesService* notesService() const noexcept { return m_service; }
 
  private:
@@ -57,6 +59,8 @@ class GitNotesTab final : public QWidget {
   bool m_refsInFlight = false;
   bool m_listInFlight = false;
 
+  QWidget* m_listBar = nullptr;
+  QWidget* m_editorBar = nullptr;
   QComboBox* m_namespaceCombo = nullptr;
   QLineEdit* m_commitEdit = nullptr;
   QLineEdit* m_remoteEdit = nullptr;

@@ -13,6 +13,7 @@
 #include "ui/docks/git/GitDiffHighlighter.hpp"
 #include "ui/docks/git/GitDockWidget.hpp"
 #include "ui/docks/git/GitHistoryBisectTab.hpp"
+#include "ui/docks/git/GitNotesTab.hpp"
 #include "ui/docks/git/GitPatchEmailDialog.hpp"
 #include "ui/docks/git/GitPlumbingInspectorDialog.hpp"
 #include "ui/docks/git/GitStagingTab.hpp"
@@ -901,7 +902,7 @@ class TestGitDiffAndConflicts : public QObject {
       QVERIFY(branches->branchesTable()->height() >= 2 * branches->branchesTable()->fontMetrics().height());
       if (is1080p) QVERIFY(branches->branchesTable()->height() * 100 >= branches->height() * 60);
 
-      // 7. Worktrees tab (horizontal split: full-height Worktrees vs Maintenance/Submodules switcher)
+      // 7. Worktrees & 8. Notes tabs
       gitDock->openWorktreesTab();
       QApplication::processEvents();
       auto* worktrees = gitDock->worktreesTab();
@@ -914,13 +915,21 @@ class TestGitDiffAndConflicts : public QObject {
       QVERIFY(worktrees->worktreesTable()->height() >= 2 * worktrees->worktreesTable()->fontMetrics().height());
       if (is1080p) QVERIFY(worktrees->worktreesTable()->height() * 100 >= worktrees->height() * 60);
 
+      gitDock->openNotesTab();
+      QApplication::processEvents();
+      auto* notes = gitDock->notesTab();
+      assertNoVerticalOverlap(notes, notes->listBar(), notes->notesTable(), "Notes listBar vs table");
+      assertNoVerticalOverlap(notes, notes->editorBar(), notes->noteEditor(), "Notes editorBar vs editor");
+      assertReadableControls(notes, true);
+      QVERIFY(notes->noteEditor()->height() >= 3 * notes->noteEditor()->fontMetrics().height());
+      if (is1080p) QVERIFY(notes->noteEditor()->height() * 100 >= notes->height() * 60);
+
       qInfo().noquote() << QStringLiteral(
-          "DOCKED_%1_METRICS: tabH=%2 stashes(barH=%3 tableH=%4) "
-          "branches(topH=%5 brBarH=%6 tableH=%7) worktrees(barH=%8 tableH=%9)")
-          .arg(is1080p ? QStringLiteral("1080P") : QStringLiteral("720P"))
-          .arg(stashes->height()).arg(stashes->toolbar()->height()).arg(stashes->stashesTable()->height())
-          .arg(branches->topBar()->height()).arg(branches->branchesBar()->height()).arg(branches->branchesTable()->height())
-          .arg(worktrees->worktreesBar()->height()).arg(worktrees->worktreesTable()->height());
+          "DOCKED_%1_METRICS: tabH=%2 stashes(tableH=%3) branches(tableH=%4) worktrees(tableH=%5) notes(listH=%6 editorH=%7)")
+          .arg(is1080p ? QStringLiteral("1080P") : QStringLiteral("720P")).arg(notes->height())
+          .arg(stashes->stashesTable()->height()).arg(branches->branchesTable()->height())
+          .arg(worktrees->worktreesTable()->height()).arg(notes->notesTable()->height())
+          .arg(notes->noteEditor()->height());
     }
 
     // Verify Bisect active chip appears in Graph only when bisect is active and jumps to Bisect tab.
