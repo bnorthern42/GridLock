@@ -1774,6 +1774,11 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   gridlock_register_offscreen_test(test_theme_importer_and_prefs_rollback test_theme_importer_and_prefs_rollback)
   set_tests_properties(test_theme_importer_and_prefs_rollback PROPERTIES RUN_SERIAL TRUE)
 
+  add_executable(test_plugin_settings_page tests/ui/test_plugin_settings_page.cpp ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_plugin_settings_page PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_plugin_settings_page test_plugin_settings_page)
+  set_tests_properties(test_plugin_settings_page PROPERTIES RUN_SERIAL TRUE)
+
   add_executable(test_appearance_and_terminal_theme tests/ui/test_appearance_and_terminal_theme.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(test_appearance_and_terminal_theme PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_appearance_and_terminal_theme test_appearance_and_terminal_theme)

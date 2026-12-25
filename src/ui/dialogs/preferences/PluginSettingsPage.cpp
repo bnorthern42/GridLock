@@ -412,7 +412,7 @@ void PluginSettingsPage::onCloneOrCancelClicked() {
   const auto forge = m_gitHostCombo ? static_cast<GitForgeHost>(m_gitHostCombo->currentData().toInt()) : GitForgeHost::GitHub;
   const auto scope = (m_installScopeCombo && m_installScopeCombo->currentData().toInt() == static_cast<int>(PluginScope::Workspace))
                          ? PluginScope::Workspace : PluginScope::UserGlobal;
-  if (m_installer->startInstallFromGit(repoSpec, ref, scope, forge)) {
+  if (m_installer->startInstallFromGit(repoSpec, ref, scope, forge) && m_installer->isRunning()) {
     if (m_cloneBuildBtn) m_cloneBuildBtn->setText(tr("Cancel"));
     if (m_syncManifestBtn) m_syncManifestBtn->setEnabled(false);
     if (m_updateAllBtn) m_updateAllBtn->setEnabled(false);
@@ -458,7 +458,7 @@ void PluginSettingsPage::startPluginUpdates(const QVector<PluginUpdateTarget>& t
   if (m_compilerLogView) m_compilerLogView->clear();
   if (m_installRestartBtn) m_installRestartBtn->setVisible(false);
   if (m_installedStatusLabel) { m_installedStatusLabel->setText(tr("Updating %1 plugin(s)...").arg(targets.size())); m_installedStatusLabel->setVisible(true); }
-  if (!m_installer->startUpdatePlugins(targets)) return;
+  if (!m_installer->startUpdatePlugins(targets) || !m_installer->isRunning()) return;
   if (m_cloneBuildBtn) m_cloneBuildBtn->setText(tr("Cancel"));
   if (m_syncManifestBtn) m_syncManifestBtn->setEnabled(false);
   if (m_updateAllBtn) m_updateAllBtn->setEnabled(false);
@@ -591,7 +591,8 @@ void PluginSettingsPage::updateRowPreview(int row, const QString& rowKey) {
 
   const bool isWs = (info.scope == PluginScope::Workspace);
   const bool isUntrustedWs = isWs && !info.trusted;
-  const bool abiRejected = !info.errorMessage.isEmpty() && !isUntrustedWs;
+  const bool isUntrustedGlobal = !isWs && !info.trusted;
+  const bool abiRejected = !info.errorMessage.isEmpty() && !isUntrustedWs && !isUntrustedGlobal;
   const bool baseGlobal = !info.id.isEmpty() && mgr->isPluginGloballyEnabled(info.id);
   const bool baseWorkspace = !info.id.isEmpty() && mgr->isPluginWorkspaceEnabled(info.id);
   const bool baseTrusted = !isWs || info.trusted;
@@ -601,7 +602,11 @@ void PluginSettingsPage::updateRowPreview(int row, const QString& rowKey) {
   const bool isDirty = (staged.globalEnabled != baseGlobal) || (staged.workspaceEnabled != baseWorkspace) ||
                        (isWs && staged.workspaceTrusted != baseTrusted);
   QString statusText;
-  if (abiRejected) {
+  if (isUntrustedGlobal) {
+    statusText = info.errorMessage.isEmpty()
+                     ? tr("Blocked UserGlobal Plugin (SHA-256 Verification Failed)")
+                     : info.errorMessage;
+  } else if (abiRejected) {
     statusText = (info.abiMajor > 0u) ? QStringLiteral("ABI Rejected: v%1.%2").arg(info.abiMajor).arg(info.abiMinor)
                                       : QStringLiteral("ABI Rejected: invalid");
   } else if (isDirty) {
@@ -724,7 +729,7 @@ void PluginSettingsPage::refreshTable() {
         if (m_stagedStates.contains(rowKey)) { m_stagedStates[rowKey].workspaceTrusted = !m_stagedStates[rowKey].workspaceTrusted; updateRowPreview(row, rowKey); }
       });
     } else {
-      m_pluginTable->setItem(row, 6, makeCell(isWs ? tr("Rejected") : tr("User Global")));
+      m_pluginTable->setItem(row, 6, makeCell((isWs || !info.trusted) ? tr("Rejected") : tr("User Global")));
     }
 
     const QString btnSuffix = !info.id.isEmpty() ? info.id : QFileInfo(info.libraryPath).completeBaseName();

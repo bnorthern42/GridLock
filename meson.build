@@ -1763,6 +1763,17 @@ test_theme_importer_and_prefs_rollback = executable('test_theme_importer_and_pre
 )
 test('test_theme_importer_and_prefs_rollback', test_theme_importer_and_prefs_rollback, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
 
+test_plugin_settings_page = executable('test_plugin_settings_page',
+  ['tests/ui/test_plugin_settings_page.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_plugin_settings_page.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_plugin_settings_page', test_plugin_settings_page, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
+
 test_appearance_and_terminal_theme = executable('test_appearance_and_terminal_theme',
   ['tests/ui/test_appearance_and_terminal_theme.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_appearance_and_terminal_theme.cpp', dependencies : qt6_dep),

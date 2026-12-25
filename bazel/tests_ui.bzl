@@ -387,6 +387,23 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_plugin_settings_page_moc",
+        src = "tests/ui/test_plugin_settings_page.cpp",
+    )
+
+    cc_test(
+        name = "test_plugin_settings_page",
+        srcs = [
+            "tests/ui/test_plugin_settings_page.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_plugin_settings_page_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_appearance_and_terminal_theme_moc",
         src = "tests/ui/test_appearance_and_terminal_theme.cpp",
     )
