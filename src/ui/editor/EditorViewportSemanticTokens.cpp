@@ -29,6 +29,13 @@ void EditorViewport::set_semantic_highlighting_enabled(bool enabled) {
   if (viewport()) viewport()->update();
 }
 
+void EditorViewport::set_prefer_lsp_semantic(bool prefer) {
+  if (m_preferLspSemantic == prefer) return;
+  m_preferLspSemantic = prefer;
+  m_layoutCache.set_prefer_lsp_semantic(prefer);
+  if (viewport()) viewport()->update();
+}
+
 QTextCharFormat EditorViewport::build_semantic_token_format(
     const core::LspSemanticToken& token) const {
   const bool isDark = m_palette.background.lightness() < 128;

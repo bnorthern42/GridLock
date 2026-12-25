@@ -70,6 +70,36 @@ constexpr std::array<std::string_view, 48> kAsmMnemonics = {
     "ldp",  "ldr",  "lea",  "leave","lsl",  "lsr",  "mov",  "movl", "movq", "mul",  "nop",  "or",
     "orr",  "pop",  "push", "ret",  "sar",  "shl",  "shr",  "stp",  "str",  "sub",  "svc",  "syscall",
 };
+constexpr std::array<std::string_view, 29> kOdinKeywords = {
+    "auto_cast", "bit_set", "break", "case", "cast", "context", "continue", "defer", "distinct",
+    "do", "else", "enum", "fallthrough", "for", "foreign", "if", "import", "in", "map", "package",
+    "proc", "return", "struct", "switch", "transmute", "union", "using", "when", "where",
+};
+constexpr std::array<std::string_view, 25> kOdinTypes = {
+    "any", "b16", "b32", "b64", "b8", "bool", "byte", "cstring", "f16", "f32", "f64", "i16",
+    "i32", "i64", "i8", "int", "rawptr", "rune", "string", "u16", "u32", "u64", "u8", "uint", "uintptr",
+};
+constexpr std::array<std::string_view, 37> kZigKeywords = {
+    "align", "and", "asm", "async", "await", "break", "catch", "comptime", "const", "continue",
+    "defer", "else", "enum", "errdefer", "error", "export", "extern", "false", "fn", "for", "if",
+    "inline", "null", "or", "orelse", "packed", "pub", "return", "struct", "switch", "test",
+    "true", "try", "undefined", "union", "var", "while",
+};
+constexpr std::array<std::string_view, 23> kZigTypes = {
+    "anyerror", "anyframe", "anyopaque", "anytype", "bool", "comptime_float", "comptime_int",
+    "f16", "f32", "f64", "i16", "i32", "i64", "i8", "isize", "noreturn", "type", "u16", "u32",
+    "u64", "u8", "usize", "void",
+};
+constexpr std::array<std::string_view, 37> kRustKeywords = {
+    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
+    "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move",
+    "mut", "pub", "ref", "return", "self", "static", "struct", "super", "trait", "true", "type",
+    "unsafe", "use", "where", "while",
+};
+constexpr std::array<std::string_view, 22> kRustTypes = {
+    "Option", "Result", "Self", "String", "Vec", "bool", "char", "f32", "f64", "i128", "i16",
+    "i32", "i64", "i8", "isize", "str", "u128", "u16", "u32", "u64", "u8", "usize",
+};
 
 [[nodiscard]] bool is_asm_register(std::string_view w) noexcept {
   if (!w.empty() && w[0] == '%') w.remove_prefix(1);
@@ -474,7 +504,9 @@ void lex_line(std::string_view line,
   }
 
   const bool c_like_comments =
-      (lang == EditorLanguage::C || lang == EditorLanguage::Cpp || lang == EditorLanguage::Assembly);
+      (lang == EditorLanguage::C || lang == EditorLanguage::Cpp || lang == EditorLanguage::Assembly ||
+       lang == EditorLanguage::Odin || lang == EditorLanguage::Zig || lang == EditorLanguage::Rust);
+  const bool block_comments = (c_like_comments && lang != EditorLanguage::Zig);
   while (i < n) {
     const char c = line[i];
     if (c == ' ' || c == '\t' || c == '\r') {
@@ -485,8 +517,27 @@ void lex_line(std::string_view line,
       push(i, n - i, TokenKind::Comment);
       return;
     }
-    if (c_like_comments && i + 1 < n && c == '/' && line[i + 1] == '*') {
+    if (block_comments && i + 1 < n && c == '/' && line[i + 1] == '*') {
       if (consume_block(i, i + 2, "*/")) return;
+      continue;
+    }
+    if (lang == EditorLanguage::Zig && c == '@' && i + 1 < n && is_ident_start(line[i + 1])) {
+      const size_t s = i++;
+      while (i < n && is_ident_char(line[i])) ++i;
+      push(s, i - s, TokenKind::Preprocessor);
+      continue;
+    }
+    if (lang == EditorLanguage::Odin && c == '#' && i + 1 < n && is_ident_start(line[i + 1])) {
+      const size_t s = i++;
+      while (i < n && is_ident_char(line[i])) ++i;
+      push(s, i - s, TokenKind::Preprocessor);
+      continue;
+    }
+    if (lang == EditorLanguage::Rust && c == '#' && i + 1 < n && (line[i + 1] == '[' || line[i + 1] == '!')) {
+      const size_t s = i++;
+      while (i < n && line[i] != ']') ++i;
+      if (i < n) ++i;
+      push(s, i - s, TokenKind::Preprocessor);
       continue;
     }
     if (lang == EditorLanguage::Fortran && c == '!') {
@@ -566,6 +617,18 @@ void lex_line(std::string_view line,
         const std::string low = to_ascii_lower(w);
         if (in_sorted(kAsmMnemonics, low)) push(s, w.size(), TokenKind::Keyword);
         else if (is_asm_register(w)) push(s, w.size(), TokenKind::Register);
+      } else if (lang == EditorLanguage::Odin) {
+        if (in_sorted(kOdinKeywords, w)) push(s, w.size(), TokenKind::Keyword);
+        else if (in_sorted(kOdinTypes, w)) push(s, w.size(), TokenKind::Type);
+        else if (call) push(s, w.size(), TokenKind::Function);
+      } else if (lang == EditorLanguage::Zig) {
+        if (in_sorted(kZigKeywords, w)) push(s, w.size(), TokenKind::Keyword);
+        else if (in_sorted(kZigTypes, w)) push(s, w.size(), TokenKind::Type);
+        else if (call) push(s, w.size(), TokenKind::Function);
+      } else if (lang == EditorLanguage::Rust) {
+        if (in_sorted(kRustKeywords, w)) push(s, w.size(), TokenKind::Keyword);
+        else if (in_sorted(kRustTypes, w)) push(s, w.size(), TokenKind::Type);
+        else if (call) push(s, w.size(), TokenKind::Function);
       }
       continue;
     }

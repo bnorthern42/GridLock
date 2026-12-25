@@ -468,6 +468,7 @@ add_library(gridlock_core STATIC
   src/core/managers/ConfigManagerPreferences.cpp
   src/core/managers/ConfigManagerToml.cpp
   src/core/managers/ConfigManagerState.cpp
+  src/core/managers/ConfigManagerTreeSitter.cpp
   src/core/managers/ConfigManagerTomlTools.cpp
   src/core/managers/ConfigManagerLayoutProfiles.cpp
   src/core/managers/ConfigManagerWorkspace.cpp
@@ -744,6 +745,7 @@ add_library(gridlock_editor_services STATIC
   src/services/editor/TreeSitterService.hpp
 )
 target_link_libraries(gridlock_editor_services PUBLIC
+  gridlock_core
   gridlock_editor_ui
   ${GRIDLOCK_TREESITTER_DEP}
 )

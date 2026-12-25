@@ -165,7 +165,7 @@ def define_ui_libs():
         hdrs = native.glob(["src/services/editor/*.hpp"]),
         copts = HOST_COPTS,
         includes = ["src", "include"],
-        deps = [":gridlock_editor_ui"],
+        deps = [":gridlock_core", ":gridlock_editor_ui"],
     )
 
     UI_MOC_HEADERS = [

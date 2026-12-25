@@ -108,4 +108,9 @@ private slots:
      * @brief Verifies clean-break loading of unversioned/legacy config.toml + workstation.conf, state.toml persistence, and XDG/--config-dir isolation.
      */
     void testCleanBreakLegacyConfigAndXdgIsolation();
+
+    /**
+     * @brief Verifies `[treesitter]` and `[treesitter.languages.<id>]` round-trip, effective precedence, extension normalization, and preservation.
+     */
+    void testTreeSitterConfigRoundTripPrecedenceAndPreservation();
 };

@@ -130,6 +130,7 @@ def define_core_libs():
             "src/core/managers/ConfigManagerPreferences.cpp",
             "src/core/managers/ConfigManagerToml.cpp",
             "src/core/managers/ConfigManagerState.cpp",
+            "src/core/managers/ConfigManagerTreeSitter.cpp",
             "src/core/managers/ConfigManagerTomlTools.cpp",
             "src/core/managers/ConfigManagerLayoutProfiles.cpp",
             "src/core/managers/ConfigManagerWorkspace.cpp",

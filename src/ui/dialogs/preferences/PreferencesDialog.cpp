@@ -482,6 +482,7 @@ void PreferencesDialog::apply() {
         }
         cfg.setRelativeLineNumbersEnabled(m_editingPage->relativeLineNumbers());
         cfg.setGutterWidthBoundsPx(m_editingPage->gutterMinWidthPx(), m_editingPage->gutterMaxWidthPx());
+        cfg.saveTreeSitterConfig(m_editingPage->treeSitterConfig());
     }
     if (m_behaviorPage) {
         s.setValue("behavior/restore_breakpoints", m_behaviorPage->restoreBreakpoints());

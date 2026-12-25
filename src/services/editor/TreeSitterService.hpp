@@ -10,6 +10,7 @@
 #include "core/editor/BufferEngine.hpp"
 #include "core/editor/PieceTable.hpp"
 #include "core/editor/StickyScopeResolver.hpp"
+#include "core/managers/TreeSitterConfig.hpp"
 #include "ui/editor/EditorViewport.hpp"
 
 #include <QColor>
@@ -48,6 +49,9 @@ enum class EditorLanguage : uint8_t {
   Lua = 4,
   Assembly = 5,
   Markdown = 6,
+  Odin = 7,
+  Zig = 8,
+  Rust = 9,
 };
 
 /** @brief Semantic/lexical highlight token categories. */
@@ -87,6 +91,7 @@ struct HighlightBatch {
   uint64_t revision = 0;
   uint64_t request_seq = 0;
   EditorLanguage language = EditorLanguage::PlainText;
+  core::TreeSitterHighlightMode highlight_mode = core::TreeSitterHighlightMode::LexicalFallback;
   size_t first_line = 0;
   size_t last_line = 0;
   std::vector<std::vector<HighlightSpan>> line_spans;
@@ -221,11 +226,22 @@ class TreeSitterService : public QObject {
   explicit TreeSitterService(QObject* parent = nullptr);
   ~TreeSitterService() override;
 
-  /** @brief Infers `EditorLanguage` from file path extension (`.cpp`, `.f90`, `.lua`, `.s`, `.md`, etc.). */
-  [[nodiscard]] static EditorLanguage detect_from_filename(std::string_view path) noexcept;
+  /** @brief Infers `EditorLanguage` from file path extension (using optional user `[treesitter.languages]` overrides first). */
+  [[nodiscard]] static EditorLanguage detect_from_filename(std::string_view path,
+                                                           const core::TreeSitterConfig* cfg = nullptr) noexcept;
 
-  /** @brief Returns a human-readable display name for `lang` (e.g., `"C++"`, `"Markdown"`). */
+  /** @brief Returns the canonical lowercase config language ID for `lang` (e.g., `"cpp"`, `"odin"`, `"zig"`, `"rust"`). */
+  [[nodiscard]] static std::string_view language_id(EditorLanguage lang) noexcept;
+
+  /** @brief Maps a canonical language ID (e.g., `"odin"`, `"zig"`, `"rust"`, `"cpp"`) to `EditorLanguage`. */
+  [[nodiscard]] static EditorLanguage language_from_id(std::string_view id) noexcept;
+
+  /** @brief Returns a human-readable display name for `lang` (e.g., `"C++"`, `"Odin"`, `"Zig"`, `"Rust"`). */
   [[nodiscard]] static std::string_view language_display_name(EditorLanguage lang) noexcept;
+
+  /** @brief Returns true when this build has Tree-sitter compiled in and a grammar is available for @p lang. */
+  [[nodiscard]] static bool is_grammar_available(EditorLanguage lang,
+                                                 const core::TreeSitterConfig& cfg) noexcept;
 
   /** @brief Extracts document symbols (functions, methods, classes, structs, namespaces) with 0-based lines & UTF-8 byte spans. */
   [[nodiscard]] static std::vector<AstSymbol> extractSymbols(
@@ -266,10 +282,7 @@ class TreeSitterService : public QObject {
   }
 
   /** @brief Convenience overload extracting fold spans from the currently attached `BufferEngine`. */
-  [[nodiscard]] std::vector<core::editor::FoldSpan> extractFoldSpans() const {
-    return m_buffer ? extractFoldSpans(m_buffer->piece_table(), m_language)
-                    : std::vector<core::editor::FoldSpan>{};
-  }
+  [[nodiscard]] std::vector<core::editor::FoldSpan> extractFoldSpans() const;
 
   /** @brief Convenience overload extracting symbols from the currently attached `BufferEngine`. */
   [[nodiscard]] std::vector<AstSymbol> extractSymbols() const {
@@ -294,6 +307,15 @@ class TreeSitterService : public QObject {
   /** @brief Updates syntax colors and triggers a re-highlight. */
   void set_syntax_palette(const SyntaxPalette& palette);
   [[nodiscard]] const SyntaxPalette& syntax_palette() const noexcept { return m_palette; }
+
+  /** @brief Applies a `[treesitter]` configuration snapshot, updates viewport semantic precedence, and re-highlights. */
+  void set_treesitter_config(const core::TreeSitterConfig& cfg);
+  [[nodiscard]] const core::TreeSitterConfig& treesitter_config() const noexcept { return m_tsConfig; }
+
+  /** @brief Returns the effective `TreeSitterHighlightMode` applied by the most recent batch. */
+  [[nodiscard]] core::TreeSitterHighlightMode last_highlight_mode() const noexcept {
+    return static_cast<core::TreeSitterHighlightMode>(m_lastHighlightMode.load(std::memory_order_acquire));
+  }
 
   /** @brief Schedules an asynchronous re-highlight of the attached buffer even if language is unchanged. */
   void rehighlight();
@@ -330,6 +352,7 @@ class TreeSitterService : public QObject {
     uint64_t revision = 0;
     uint64_t request_seq = 0;
     EditorLanguage language = EditorLanguage::PlainText;
+    core::TreeSitterConfig ts_config;
     core::editor::PieceTable::Snapshot snapshot;
     bool windowed = false;
     size_t first_line = 0;
@@ -346,8 +369,10 @@ class TreeSitterService : public QObject {
   QMetaObject::Connection m_scrollConn;
   EditorLanguage m_language = EditorLanguage::PlainText;
   SyntaxPalette m_palette;
+  core::TreeSitterConfig m_tsConfig;
   size_t m_largeFileThreshold = kDefaultLargeFileThresholdBytes;
   std::atomic<bool> m_largeFileMode{false};
+  std::atomic<uint8_t> m_lastHighlightMode{static_cast<uint8_t>(core::TreeSitterHighlightMode::LexicalFallback)};
 
   std::mutex m_mutex;
   std::condition_variable_any m_cv;

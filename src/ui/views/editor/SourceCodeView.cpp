@@ -86,10 +86,18 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     });
     m_editorViewport->set_semantic_highlighting_enabled(
         core::ConfigManager::instance().semanticHighlightingEnabled());
+    m_editorViewport->set_prefer_lsp_semantic(
+        core::ConfigManager::instance().treeSitterConfig().preferLspSemantic);
     core::ConfigManager::instance().registerSemanticHighlightingListener(this, [this](bool on) {
         if (m_editorViewport) m_editorViewport->set_semantic_highlighting_enabled(on);
         if (on) syncLspDocument();
     });
+    core::ConfigManager::instance().registerTreeSitterConfigListener(
+        this, [this](const core::TreeSitterConfig& tsCfg) {
+            if (m_editorViewport) m_editorViewport->set_prefer_lsp_semantic(tsCfg.preferLspSemantic);
+            updateSyntaxServiceLanguage();
+            refreshFoldRegions();
+        });
     m_editorViewport->set_reduced_motion(core::ConfigManager::instance().reducedMotion());
     m_gitBlameEnabled = core::ConfigManager::instance().showGitBlameGutter();
     core::ConfigManager::instance().registerGitBlameGutterListener(this, [this](bool on) {

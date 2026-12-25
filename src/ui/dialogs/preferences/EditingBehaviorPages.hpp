@@ -13,6 +13,7 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QString>
+#include <QTableWidget>
 #include <QToolButton>
 #include <QWidget>
 
@@ -83,6 +84,8 @@ public:
     int gutterMinWidthPx() const;
     /// @brief Returns the maximum gutter width in pixels.
     int gutterMaxWidthPx() const;
+    /// @brief Returns the staged `[treesitter]` configuration including per-language overrides.
+    core::TreeSitterConfig treeSitterConfig() const;
 
     /// @brief Populates controls from `ConfigManager`.
     void loadFromSettings();
@@ -117,6 +120,16 @@ private:
     QCheckBox* m_formatOnSaveCheck = nullptr;
     QSpinBox* m_gutterMinWidthBox = nullptr;
     QSpinBox* m_gutterMaxWidthBox = nullptr;
+    QCheckBox* m_tsEnabledCheck = nullptr;
+    QCheckBox* m_tsHighlightCheck = nullptr;
+    QCheckBox* m_tsInjectionsCheck = nullptr;
+    QCheckBox* m_tsFoldsCheck = nullptr;
+    QCheckBox* m_tsIndentsCheck = nullptr;
+    QCheckBox* m_tsPreferLspSemanticCheck = nullptr;
+    QSpinBox* m_tsMaxFileSizeKbBox = nullptr;
+    QComboBox* m_tsOnMissingGrammarCombo = nullptr;
+    QTableWidget* m_tsLanguagesTable = nullptr;
+    core::TreeSitterConfig m_baseTreeSitterConfig;
 };
 
 /**

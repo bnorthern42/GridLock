@@ -317,6 +317,7 @@ core_src_files = [
   'src/core/managers/ConfigManagerPreferences.cpp',
   'src/core/managers/ConfigManagerToml.cpp',
   'src/core/managers/ConfigManagerState.cpp',
+  'src/core/managers/ConfigManagerTreeSitter.cpp',
   'src/core/managers/ConfigManagerTomlTools.cpp',
   'src/core/managers/ConfigManagerLayoutProfiles.cpp',
   'src/core/managers/ConfigManagerWorkspace.cpp',
@@ -660,13 +661,13 @@ gridlock_editor_services_lib = static_library('gridlock_editor_services',
   ['src/services/editor/TreeSitterService.cpp', 'src/services/editor/TreeSitterLexer.cpp', 'src/services/editor/InlineRankLensService.cpp', 'src/services/editor/MappedFileLoader.cpp', 'src/services/editor/CodeFormatterService.cpp', 'src/services/editor/HeaderSourceSwitcher.cpp'],
   editor_services_moc_files,
   include_directories : inc,
-  dependencies : [gridlock_editor_ui_dep] + treesitter_deps,
+  dependencies : [gridlock_core_dep, gridlock_editor_ui_dep] + treesitter_deps,
 )
 
 gridlock_editor_services_dep = declare_dependency(
   link_with : gridlock_editor_services_lib,
   include_directories : inc,
-  dependencies : [gridlock_editor_ui_dep] + treesitter_deps,
+  dependencies : [gridlock_core_dep, gridlock_editor_ui_dep] + treesitter_deps,
 )
 
 # 4. UI library: MainWindow shell, views, docks, dialogs, widgets, Spack console widget

@@ -198,6 +198,10 @@ class EditorViewport : public QAbstractScrollArea {
   void set_semantic_highlighting_enabled(bool enabled);
   [[nodiscard]] bool semantic_highlighting_enabled() const noexcept { return m_semanticHighlightingEnabled; }
 
+  /** @brief Controls whether LSP semantic tokens layer over Tree-sitter/syntax tokens (`true`) or yield to them (`false`). */
+  void set_prefer_lsp_semantic(bool prefer);
+  [[nodiscard]] bool prefer_lsp_semantic() const noexcept { return m_preferLspSemantic; }
+
   /** @brief Applies decoded LSP semantic tokens (full document or scoped `[range_start_line, range_end_line]`). */
   void apply_semantic_tokens(const QVector<core::LspSemanticToken>& tokens,
                              bool is_range = false,
@@ -396,6 +400,7 @@ class EditorViewport : public QAbstractScrollArea {
   bool m_inlayHintsEnabled = true;
   bool m_inlayZenSuppressed = false;
   bool m_semanticHighlightingEnabled = true;
+  bool m_preferLspSemantic = true;
   void recompute_wrap_layout();
   void ensure_wrap_prefix_fresh() const;
   [[nodiscard]] size_t visual_row_to_buffer_line_sub(size_t visual_row,

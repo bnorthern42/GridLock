@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "LayoutProfile.hpp"
+#include "TreeSitterConfig.hpp"
 #include "../hpc/system/CaliperEnv.hpp"
 
 namespace gridlock::core {
@@ -524,6 +525,13 @@ class ConfigManager {
   /** @brief Registers a `QPointer`-guarded listener invoked whenever `semanticHighlightingEnabled()` changes. */
   void registerSemanticHighlightingListener(QObject* context, std::function<void(bool)> callback);
 
+  /** @brief Reads the `[treesitter]` configuration section and sparse per-language overrides from `config.toml`. */
+  TreeSitterConfig treeSitterConfig() const;
+  /** @brief Persists `[treesitter]` (and sparse `[treesitter.languages.<id>]` overrides) to `config.toml` and notifies live listeners. */
+  void saveTreeSitterConfig(const TreeSitterConfig& cfg);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `[treesitter]` settings change. */
+  void registerTreeSitterConfigListener(QObject* context, std::function<void(const TreeSitterConfig&)> callback);
+
   /** @brief Returns the configured minimum source-editor marker gutter width in pixels (default: 28, clamped 20..64). */
   int gutterMinWidthPx() const;
   /** @brief Returns the configured maximum auto-expanding source-editor marker gutter width in pixels (default: 72, clamped min..160). */
@@ -731,6 +739,7 @@ class ConfigManager {
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_slurmMenuVisibilityListeners; ///< Live File-menu Submit Slurm Job visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_inlayHintsListeners; ///< Live LSP inlay-hints visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_semanticHighlightingListeners; ///< Live LSP semantic-highlighting & inactive-dimming observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(const TreeSitterConfig&)>>> m_treeSitterConfigListeners; ///< Live `[treesitter]` configuration observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_gitBlameGutterListeners; ///< Live multi-pane Git Blame gutter visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_relativeLineNumbersListeners; ///< Live hybrid relative line number observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(CompletionPreviewMode)>>> m_completionPreviewModeListeners; ///< Live completion documentation preview mode observers.

@@ -5,11 +5,15 @@
  */
 
 #include "core/editor/BufferEngine.hpp"
+#include "core/lsp/ClangdLspClient.hpp"
+#include "core/managers/ConfigManager.hpp"
 #include "services/editor/TreeSitterService.hpp"
 #include "ui/editor/EditorViewport.hpp"
 
 #include <QFontDatabase>
+#include <QScopeGuard>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QtTest/QtTest>
 
 #include <algorithm>
@@ -194,6 +198,140 @@ class TreeSitterServiceTests : public QObject {
     QVERIFY(std::any_of(fmts0.begin(), fmts0.end(), [](const QTextLayout::FormatRange& r) {
       return r.format.fontWeight() == QFont::Bold;
     }));
+  }
+
+  void testOdinZigRustDetectionLiveConfigTogglesAndSemanticPrecedence() {
+    using gridlock::core::ConfigManager;
+    using gridlock::core::TreeSitterConfig;
+    using gridlock::core::TreeSitterHighlightMode;
+    using gridlock::core::TreeSitterLanguageConfig;
+
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const bool hadPrevCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    auto restore = qScopeGuard([hadPrevCfg, prevCfg]() {
+      if (hadPrevCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg); else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      ConfigManager::instance().loadConfig();
+    });
+    ConfigManager::instance().loadConfig();
+
+    // 1. Language detection for Odin, Zig (.zig, .zon), Rust (.rs), plus custom extension override.
+    QCOMPARE(TreeSitterService::detect_from_filename("src/kernel.odin"), EditorLanguage::Odin);
+    QCOMPARE(TreeSitterService::detect_from_filename("src/solver.zig"), EditorLanguage::Zig);
+    QCOMPARE(TreeSitterService::detect_from_filename("build.zig.zon"), EditorLanguage::Zig);
+    QCOMPARE(TreeSitterService::detect_from_filename("src/main.rs"), EditorLanguage::Rust);
+    QCOMPARE(TreeSitterService::language_id(EditorLanguage::Odin), std::string_view("odin"));
+    QCOMPARE(TreeSitterService::language_id(EditorLanguage::Zig), std::string_view("zig"));
+    QCOMPARE(TreeSitterService::language_id(EditorLanguage::Rust), std::string_view("rust"));
+
+    TreeSitterConfig extCfg;
+    TreeSitterLanguageConfig customOdin = *TreeSitterConfig::builtInLanguage(QStringLiteral("odin"));
+    customOdin.extensions.append(QStringLiteral(".myodin"));
+    extCfg.languageOverrides.insert(QStringLiteral("odin"), customOdin);
+    QCOMPARE(TreeSitterService::detect_from_filename("demo/test.myodin", &extCfg), EditorLanguage::Odin);
+
+    // 2. Async lexical highlighting for Odin, Zig, and Rust + live ConfigManager toggle refresh.
+    const char* odin_src =
+        "package main\n"
+        "// odin comment\n"
+        "#force_inline\n"
+        "compute :: proc(x: i32) -> i32 { return x + 1 }\n";
+    BufferEngine engine(odin_src);
+    EditorViewport viewport(&engine);
+    TreeSitterService service;
+    QSignalSpy spy(&service, &TreeSitterService::highlightBatchApplied);
+    service.set_language(EditorLanguage::Odin);
+    service.attach(&engine, &viewport);
+    QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 2000);
+    QVERIFY(!service.spans_for_line(0).empty());
+    QVERIFY(!service.spans_for_line(2).empty());
+    QVERIFY(!service.spans_for_line(3).empty());
+
+    // Live per-language highlight toggle off immediately clears Odin highlights.
+    const int beforeCount = spy.count();
+    TreeSitterConfig tsCfg = ConfigManager::instance().treeSitterConfig();
+    TreeSitterLanguageConfig odinOff = *TreeSitterConfig::builtInLanguage(QStringLiteral("odin"));
+    odinOff.highlight = false;
+    tsCfg.languageOverrides.insert(QStringLiteral("odin"), odinOff);
+    ConfigManager::instance().saveTreeSitterConfig(tsCfg);
+    QTRY_VERIFY_WITH_TIMEOUT(spy.count() > beforeCount, 2000);
+    QCOMPARE(service.last_highlight_mode(), TreeSitterHighlightMode::Plain);
+    QVERIFY(service.spans_for_line(0).empty());
+    QVERIFY(viewport.layout_cache().line_formats(0).isEmpty());
+
+    // Re-enable Odin highlight and test on_missing_grammar = 'plain' vs 'fallback'.
+    const int beforePlain = spy.count();
+    TreeSitterConfig plainCfg;
+    plainCfg.onMissingGrammar = QStringLiteral("plain");
+    ConfigManager::instance().saveTreeSitterConfig(plainCfg);
+    QTRY_VERIFY_WITH_TIMEOUT(spy.count() > beforePlain, 2000);
+    QCOMPARE(service.last_highlight_mode(), TreeSitterHighlightMode::Plain);
+    QVERIFY(service.spans_for_line(3).empty());
+
+    const int beforeFallback = spy.count();
+    TreeSitterConfig fallbackCfg;
+    fallbackCfg.onMissingGrammar = QStringLiteral("fallback");
+    ConfigManager::instance().saveTreeSitterConfig(fallbackCfg);
+    QTRY_VERIFY_WITH_TIMEOUT(spy.count() > beforeFallback, 2000);
+    QCOMPARE(service.last_highlight_mode(), TreeSitterHighlightMode::LexicalFallback);
+    QVERIFY(!service.spans_for_line(3).empty());
+
+    // Verify Zig and Rust lexing directly.
+    const int beforeZig = spy.count();
+    BufferEngine zigEngine("const std = @import(\"std\");\npub fn add(a: u32) u32 { return a; }\n");
+    EditorViewport zigVp(&zigEngine);
+    service.detach();
+    service.set_language(EditorLanguage::Zig);
+    service.attach(&zigEngine, &zigVp);
+    QTRY_VERIFY_WITH_TIMEOUT(spy.count() > beforeZig, 2000);
+    QVERIFY(!service.spans_for_line(0).empty());
+    QVERIFY(!service.spans_for_line(1).empty());
+
+    const int beforeRust = spy.count();
+    BufferEngine rustEngine("#[inline]\npub fn solve(n: usize) -> Result<i32, String> { Ok(n as i32) }\n");
+    EditorViewport rustVp(&rustEngine);
+    service.detach();
+    service.set_language(EditorLanguage::Rust);
+    service.attach(&rustEngine, &rustVp);
+    QTRY_VERIFY_WITH_TIMEOUT(spy.count() > beforeRust, 2000);
+    QVERIFY(!service.spans_for_line(0).empty());
+    QVERIFY(!service.spans_for_line(1).empty());
+
+    // 3. prefer_lsp_semantic = true vs false overlay precedence in EditorViewport / TextLayoutCache.
+    BufferEngine cppEngine("int compute(int x) { return x; }\n");
+    EditorViewport cppVp(&cppEngine);
+    service.detach();
+    service.set_language(EditorLanguage::Cpp);
+    const int beforeCpp = spy.count();
+    service.attach(&cppEngine, &cppVp);
+    QTRY_VERIFY_WITH_TIMEOUT(spy.count() > beforeCpp, 2000);
+
+    // Apply an LSP semantic token overlapping "compute" (col 4, len 7) with Macro category (distinct color).
+    gridlock::core::LspSemanticToken semTok;
+    semTok.line = 0;
+    semTok.startCharUtf16 = 4;
+    semTok.lengthUtf16 = 7;
+    semTok.category = gridlock::core::LspSemanticTokenCategory::Macro;
+    cppVp.set_semantic_highlighting_enabled(true);
+    cppVp.apply_semantic_tokens({semTok});
+
+    TreeSitterConfig semWinsCfg;
+    semWinsCfg.preferLspSemantic = true;
+    ConfigManager::instance().saveTreeSitterConfig(semWinsCfg);
+    QVERIFY(cppVp.prefer_lsp_semantic());
+    const QColor colWhenSemWins = cppVp.layout_cache().resolved_char_format_at(0, 5).foreground().color();
+
+    TreeSitterConfig tsWinsCfg;
+    tsWinsCfg.preferLspSemantic = false;
+    ConfigManager::instance().saveTreeSitterConfig(tsWinsCfg);
+    QVERIFY(!cppVp.prefer_lsp_semantic());
+    const QColor colWhenTsWins = cppVp.layout_cache().resolved_char_format_at(0, 5).foreground().color();
+
+    QCOMPARE(colWhenTsWins, service.syntax_palette().function);
+    QVERIFY2(colWhenSemWins != colWhenTsWins,
+             "prefer_lsp_semantic true vs false must flip overlapping token color precedence");
   }
 };
 

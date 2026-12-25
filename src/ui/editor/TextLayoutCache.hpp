@@ -95,6 +95,10 @@ class TextLayoutCache {
   void set_semantic_overlays_enabled(bool enabled);
   [[nodiscard]] bool semantic_overlays_enabled() const noexcept { return m_semanticOverlaysEnabled; }
 
+  /** @brief Controls overlay precedence: when true, LSP semantic tokens layer over syntax/TS tokens; when false, syntax/TS wins. */
+  void set_prefer_lsp_semantic(bool prefer);
+  [[nodiscard]] bool prefer_lsp_semantic() const noexcept { return m_preferLspSemantic; }
+
   /** @brief Sets the default unformatted text foreground and inactive dimming alpha (`0..255`, default `115` ~45%). */
   void set_default_foreground(const QColor& fg, int inactive_alpha = 115);
   [[nodiscard]] int inactive_alpha() const noexcept { return m_inactiveAlpha; }
@@ -163,6 +167,7 @@ class TextLayoutCache {
   std::unordered_set<size_t> m_inactiveLines;
   int m_inactiveAlpha = 115;
   bool m_semanticOverlaysEnabled = true;
+  bool m_preferLspSemantic = true;
 };
 
 }  // namespace gridlock::ui::editor

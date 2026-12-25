@@ -341,7 +341,9 @@ void SourceCodeView::updateSyntaxServiceLanguage() {
         m_treeSitter->set_language(services::editor::EditorLanguage::PlainText);
         return;
     }
-    const auto detected = services::editor::TreeSitterService::detect_from_filename(m_currentFilePath.toStdString());
+    const auto tsCfg = core::ConfigManager::instance().treeSitterConfig();
+    const auto detected = services::editor::TreeSitterService::detect_from_filename(
+        m_currentFilePath.toStdString(), &tsCfg);
     m_treeSitter->set_language(detected != services::editor::EditorLanguage::PlainText ? detected : m_languageMode);
 }
 
@@ -358,7 +360,9 @@ void SourceCodeView::setCurrentFile(const QString& filePath) {
     const qint64 limit = plainData ? (256 * 1024) : kLargeFileThresholdBytes;
     if (fi.exists() && fi.size() >= limit) setLargeFileMode(true);
     if (!m_currentFilePath.isEmpty()) {
-        m_languageMode = services::editor::TreeSitterService::detect_from_filename(m_currentFilePath.toStdString());
+        const auto tsCfg = core::ConfigManager::instance().treeSitterConfig();
+        m_languageMode = services::editor::TreeSitterService::detect_from_filename(
+            m_currentFilePath.toStdString(), &tsCfg);
     }
     updateSyntaxServiceLanguage();
     if (m_largeFileMode) return;

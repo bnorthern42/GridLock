@@ -106,6 +106,7 @@ void EditorViewport::set_buffer(core::editor::BufferEngine* buffer) {
   m_semanticTokensByLine.clear();
   m_layoutCache.set_default_foreground(m_palette.foreground, 115);
   m_layoutCache.set_semantic_overlays_enabled(m_semanticHighlightingEnabled);
+  m_layoutCache.set_prefer_lsp_semantic(m_preferLspSemantic);
 
   if (m_buffer != nullptr) {
     m_layoutCache.set_tab_width(m_buffer->tab_width());

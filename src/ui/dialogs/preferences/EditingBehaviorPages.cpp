@@ -14,8 +14,12 @@
 #include <QColorDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSettings>
+#include <QTableWidgetItem>
 
 namespace gridlock::ui {
 
@@ -307,6 +311,73 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
         }
     });
 
+    auto* tsHeader = new QLabel(tr("<b>Tree-sitter Syntax Engine</b>"), this);
+    tsHeader->setObjectName(QStringLiteral("treeSitterSectionHeader"));
+    form->addRow(tsHeader);
+
+    m_tsEnabledCheck = new QCheckBox(tr("Enable Tree-sitter parsing"), this);
+    m_tsEnabledCheck->setObjectName(QStringLiteral("tsEnabledCheck"));
+    m_tsEnabledCheck->setAccessibleName(tr("Enable Tree-sitter syntax engine"));
+    form->addRow(QString(), m_tsEnabledCheck);
+
+    m_tsHighlightCheck = new QCheckBox(tr("Enable Tree-sitter syntax highlighting"), this);
+    m_tsHighlightCheck->setObjectName(QStringLiteral("tsHighlightCheck"));
+    m_tsHighlightCheck->setAccessibleName(tr("Enable Tree-sitter syntax highlighting"));
+    form->addRow(QString(), m_tsHighlightCheck);
+
+    m_tsInjectionsCheck = new QCheckBox(tr("Enable embedded language injections"), this);
+    m_tsInjectionsCheck->setObjectName(QStringLiteral("tsInjectionsCheck"));
+    m_tsInjectionsCheck->setAccessibleName(tr("Enable Tree-sitter embedded language injections"));
+    form->addRow(QString(), m_tsInjectionsCheck);
+
+    m_tsFoldsCheck = new QCheckBox(tr("Enable AST-based code folding"), this);
+    m_tsFoldsCheck->setObjectName(QStringLiteral("tsFoldsCheck"));
+    m_tsFoldsCheck->setAccessibleName(tr("Enable Tree-sitter AST code folding"));
+    form->addRow(QString(), m_tsFoldsCheck);
+
+    m_tsIndentsCheck = new QCheckBox(tr("Enable Tree-sitter auto-indent"), this);
+    m_tsIndentsCheck->setObjectName(QStringLiteral("tsIndentsCheck"));
+    m_tsIndentsCheck->setAccessibleName(tr("Enable Tree-sitter auto-indent"));
+    form->addRow(QString(), m_tsIndentsCheck);
+
+    m_tsPreferLspSemanticCheck = new QCheckBox(
+        tr("Prefer LSP semantic tokens over Tree-sitter ranges"), this);
+    m_tsPreferLspSemanticCheck->setObjectName(QStringLiteral("tsPreferLspSemanticCheck"));
+    m_tsPreferLspSemanticCheck->setAccessibleName(
+        tr("Prefer LSP semantic tokens over Tree-sitter ranges"));
+    form->addRow(QString(), m_tsPreferLspSemanticCheck);
+
+    m_tsMaxFileSizeKbBox = new QSpinBox(this);
+    m_tsMaxFileSizeKbBox->setObjectName(QStringLiteral("tsMaxFileSizeKbSpin"));
+    m_tsMaxFileSizeKbBox->setAccessibleName(tr("Tree-sitter maximum file size in kilobytes"));
+    m_tsMaxFileSizeKbBox->setRange(1, 65536);
+    m_tsMaxFileSizeKbBox->setValue(1024);
+    m_tsMaxFileSizeKbBox->setSuffix(tr(" KB"));
+    form->addRow(tr("Tree-sitter Max File Size:"), m_tsMaxFileSizeKbBox);
+
+    m_tsOnMissingGrammarCombo = new QComboBox(this);
+    m_tsOnMissingGrammarCombo->setObjectName(QStringLiteral("tsOnMissingGrammarCombo"));
+    m_tsOnMissingGrammarCombo->setAccessibleName(
+        tr("Behavior when Tree-sitter grammar is missing or file exceeds size limit"));
+    m_tsOnMissingGrammarCombo->addItem(tr("Fallback to built-in highlighter"), QStringLiteral("fallback"));
+    m_tsOnMissingGrammarCombo->addItem(tr("Plain unhighlighted text"), QStringLiteral("plain"));
+    form->addRow(tr("On Missing Grammar / Oversize:"), m_tsOnMissingGrammarCombo);
+
+    m_tsLanguagesTable = new QTableWidget(0, 4, this);
+    m_tsLanguagesTable->setObjectName(QStringLiteral("tsLanguagesTable"));
+    m_tsLanguagesTable->setAccessibleName(tr("Per-language Tree-sitter highlighting overrides"));
+    m_tsLanguagesTable->setHorizontalHeaderLabels(
+        {tr("Language"), tr("Enabled"), tr("Highlight"), tr("Extensions")});
+    m_tsLanguagesTable->verticalHeader()->setVisible(false);
+    m_tsLanguagesTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_tsLanguagesTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_tsLanguagesTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    m_tsLanguagesTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    m_tsLanguagesTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    m_tsLanguagesTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+    m_tsLanguagesTable->setMinimumHeight((std::max)(fontMetrics().height() * 9, fontMetrics().lineSpacing() * 8));
+    form->addRow(tr("Languages:"), m_tsLanguagesTable);
+
     loadFromSettings();
 }
 
@@ -415,6 +486,45 @@ int EditingSettingsPage::gutterMaxWidthPx() const {
     return m_gutterMaxWidthBox ? (std::max)(minW, m_gutterMaxWidthBox->value()) : (std::max)(minW, 72);
 }
 
+core::TreeSitterConfig EditingSettingsPage::treeSitterConfig() const {
+    core::TreeSitterConfig cfg = m_baseTreeSitterConfig;
+    if (m_tsEnabledCheck) cfg.enabled = m_tsEnabledCheck->isChecked();
+    if (m_tsHighlightCheck) cfg.highlight = m_tsHighlightCheck->isChecked();
+    if (m_tsInjectionsCheck) cfg.injections = m_tsInjectionsCheck->isChecked();
+    if (m_tsFoldsCheck) cfg.folds = m_tsFoldsCheck->isChecked();
+    if (m_tsIndentsCheck) cfg.indents = m_tsIndentsCheck->isChecked();
+    if (m_tsPreferLspSemanticCheck) cfg.preferLspSemantic = m_tsPreferLspSemanticCheck->isChecked();
+    if (m_tsMaxFileSizeKbBox) cfg.maxFileSizeKb = m_tsMaxFileSizeKbBox->value();
+    if (m_tsOnMissingGrammarCombo) {
+        cfg.onMissingGrammar = core::TreeSitterConfig::normalizeOnMissingGrammar(
+            m_tsOnMissingGrammarCombo->currentData().toString());
+    }
+    if (m_tsLanguagesTable) {
+        QMap<QString, core::TreeSitterLanguageConfig> overrides;
+        for (int row = 0; row < m_tsLanguagesTable->rowCount(); ++row) {
+            const auto* idItem = m_tsLanguagesTable->item(row, 0);
+            const auto* enItem = m_tsLanguagesTable->item(row, 1);
+            const auto* hlItem = m_tsLanguagesTable->item(row, 2);
+            const auto* extItem = m_tsLanguagesTable->item(row, 3);
+            if (!idItem || !enItem || !hlItem || !extItem) continue;
+            const QString id = core::TreeSitterConfig::normalizeLanguageId(idItem->text());
+            if (id.isEmpty()) continue;
+            core::TreeSitterLanguageConfig lc = m_baseTreeSitterConfig.effectiveLanguageConfig(id);
+            lc.id = id;
+            lc.enabled = (enItem->checkState() == Qt::Checked);
+            lc.highlight = (hlItem->checkState() == Qt::Checked);
+            const QStringList rawExts = extItem->text().split(
+                QRegularExpression(QStringLiteral(R"([,\s]+)")), Qt::SkipEmptyParts);
+            lc.extensions = core::TreeSitterConfig::normalizeExtensions(rawExts);
+            if (!core::TreeSitterConfig::matchesBuiltInDefault(lc)) {
+                overrides.insert(id, std::move(lc));
+            }
+        }
+        cfg.languageOverrides = std::move(overrides);
+    }
+    return cfg;
+}
+
 /**
  * @brief Restores editing preferences from user settings storage.
  */
@@ -478,6 +588,48 @@ void EditingSettingsPage::loadFromSettings() {
         m_gutterMaxWidthBox->setValue(maxW);
         m_gutterMinWidthBox->blockSignals(false);
         m_gutterMaxWidthBox->blockSignals(false);
+    }
+    m_baseTreeSitterConfig = cfg.treeSitterConfig();
+    if (m_tsEnabledCheck) m_tsEnabledCheck->setChecked(m_baseTreeSitterConfig.enabled);
+    if (m_tsHighlightCheck) m_tsHighlightCheck->setChecked(m_baseTreeSitterConfig.highlight);
+    if (m_tsInjectionsCheck) m_tsInjectionsCheck->setChecked(m_baseTreeSitterConfig.injections);
+    if (m_tsFoldsCheck) m_tsFoldsCheck->setChecked(m_baseTreeSitterConfig.folds);
+    if (m_tsIndentsCheck) m_tsIndentsCheck->setChecked(m_baseTreeSitterConfig.indents);
+    if (m_tsPreferLspSemanticCheck) {
+        m_tsPreferLspSemanticCheck->setChecked(m_baseTreeSitterConfig.preferLspSemantic);
+    }
+    if (m_tsMaxFileSizeKbBox) m_tsMaxFileSizeKbBox->setValue(m_baseTreeSitterConfig.maxFileSizeKb);
+    if (m_tsOnMissingGrammarCombo) {
+        const int idx = m_tsOnMissingGrammarCombo->findData(m_baseTreeSitterConfig.onMissingGrammar);
+        m_tsOnMissingGrammarCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+    }
+    if (m_tsLanguagesTable) {
+        QStringList langIds;
+        for (const auto& def : core::TreeSitterConfig::builtInLanguages()) {
+            langIds.append(def.id);
+        }
+        for (auto it = m_baseTreeSitterConfig.languageOverrides.constBegin();
+             it != m_baseTreeSitterConfig.languageOverrides.constEnd(); ++it) {
+            if (!langIds.contains(it.key())) langIds.append(it.key());
+        }
+        m_tsLanguagesTable->setRowCount(langIds.size());
+        for (int row = 0; row < langIds.size(); ++row) {
+            const auto lc = m_baseTreeSitterConfig.effectiveLanguageConfig(langIds.at(row));
+            auto* idItem = new QTableWidgetItem(lc.id);
+            idItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+            auto* enItem = new QTableWidgetItem();
+            enItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+            enItem->setCheckState(lc.enabled ? Qt::Checked : Qt::Unchecked);
+            auto* hlItem = new QTableWidgetItem();
+            hlItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+            hlItem->setCheckState(lc.highlight ? Qt::Checked : Qt::Unchecked);
+            auto* extItem = new QTableWidgetItem(lc.extensions.join(QStringLiteral(", ")));
+            extItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable);
+            m_tsLanguagesTable->setItem(row, 0, idItem);
+            m_tsLanguagesTable->setItem(row, 1, enItem);
+            m_tsLanguagesTable->setItem(row, 2, hlItem);
+            m_tsLanguagesTable->setItem(row, 3, extItem);
+        }
     }
 }
 

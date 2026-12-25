@@ -252,6 +252,12 @@ void TextLayoutCache::set_semantic_overlays_enabled(bool enabled) {
   refresh_all_shaped_formats();
 }
 
+void TextLayoutCache::set_prefer_lsp_semantic(bool prefer) {
+  if (m_preferLspSemantic == prefer) return;
+  m_preferLspSemantic = prefer;
+  refresh_all_shaped_formats();
+}
+
 void TextLayoutCache::set_default_foreground(const QColor& fg, int inactive_alpha) {
   const int clampedAlpha = std::clamp(inactive_alpha, 16, 255);
   if (m_defaultForeground == fg && m_inactiveAlpha == clampedAlpha) return;
@@ -404,10 +410,15 @@ QList<QTextLayout::FormatRange> TextLayoutCache::compose_formats(size_t line,
     baseDim.setForeground(dimColor(m_defaultForeground));
     out.push_back(QTextLayout::FormatRange{0, static_cast<int>(utf16_len), baseDim});
   }
+  if (withSem && !m_preferLspSemantic) {
+    for (const auto& r : entry.semantic_formats) {
+      out.push_back(QTextLayout::FormatRange{r.start, r.length, maybeDimFormat(r.format)});
+    }
+  }
   for (const auto& r : entry.formats) {
     out.push_back(QTextLayout::FormatRange{r.start, r.length, maybeDimFormat(r.format)});
   }
-  if (withSem) {
+  if (withSem && m_preferLspSemantic) {
     for (const auto& r : entry.semantic_formats) {
       out.push_back(QTextLayout::FormatRange{r.start, r.length, maybeDimFormat(r.format)});
     }

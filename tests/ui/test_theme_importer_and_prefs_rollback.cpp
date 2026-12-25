@@ -12,6 +12,7 @@
 #include "ui/dialogs/preferences/AppearanceSettingsPage.hpp"
 #include "ui/dialogs/preferences/DebuggerSettingsPage.hpp"
 #include "ui/dialogs/preferences/DocksPanelsSettingsPage.hpp"
+#include "ui/dialogs/preferences/EditingBehaviorPages.hpp"
 #include "ui/dialogs/preferences/HpcSettingsPages.hpp"
 #include "ui/dialogs/preferences/PreferencesDialog.hpp"
 #include "ui/dialogs/preferences/SnippetSettingsPage.hpp"
@@ -614,6 +615,76 @@ class TestThemeImporterAndPrefsRollback : public QObject {
     const auto afterSnippets = gridlock::core::editor::SnippetRegistry::allResolvedSnippets();
     QVERIFY(!afterSnippets.isEmpty());
     QCOMPARE(afterSnippets.first().enabled, origFirstEnabled);
+  }
+
+  void testTreeSitterPreferencesStagingRollbackAndApply() {
+    ScopedIsolatedConfig env;
+    QVERIFY(env.cfgDir.isValid() && env.wsDir.isValid());
+    auto& cfg = ConfigManager::instance();
+    cfg.loadConfig();
+
+    const auto initialTs = cfg.treeSitterConfig();
+    QVERIFY(initialTs.enabled);
+    QVERIFY(initialTs.preferLspSemantic);
+    QCOMPARE(initialTs.onMissingGrammar, QStringLiteral("fallback"));
+
+    // 1. Stage changes in EditingSettingsPage and click Cancel -> ConfigManager must remain untouched.
+    {
+      PreferencesDialog dlg(nullptr, /*lazyPages=*/false, /*initialPage=*/1);
+      auto* edPage = dlg.editingPage();
+      QVERIFY(edPage != nullptr);
+      auto* tsEn = edPage->findChild<QCheckBox*>(QStringLiteral("tsEnabledCheck"));
+      auto* tsPrefer = edPage->findChild<QCheckBox*>(QStringLiteral("tsPreferLspSemanticCheck"));
+      auto* tsMissing = edPage->findChild<QComboBox*>(QStringLiteral("tsOnMissingGrammarCombo"));
+      auto* tsTable = edPage->findChild<QTableWidget*>(QStringLiteral("tsLanguagesTable"));
+      QVERIFY(tsEn && tsPrefer && tsMissing && tsTable);
+      QVERIFY(!tsEn->accessibleName().isEmpty());
+      QVERIFY(!tsTable->accessibleName().isEmpty());
+      QVERIFY(tsTable->rowCount() >= 9);
+
+      tsEn->setChecked(false);
+      tsPrefer->setChecked(false);
+      tsMissing->setCurrentIndex(tsMissing->findData(QStringLiteral("plain")));
+      dlg.reject();
+      QApplication::processEvents();
+    }
+    const auto afterCancel = cfg.treeSitterConfig();
+    QVERIFY(afterCancel.enabled);
+    QVERIFY(afterCancel.preferLspSemantic);
+    QCOMPARE(afterCancel.onMissingGrammar, QStringLiteral("fallback"));
+
+    // 2. Stage changes including per-language odin highlight=false, click OK -> persisted to config.toml.
+    {
+      PreferencesDialog dlg(nullptr, /*lazyPages=*/false, /*initialPage=*/1);
+      auto* edPage = dlg.editingPage();
+      QVERIFY(edPage != nullptr);
+      auto* tsPrefer = edPage->findChild<QCheckBox*>(QStringLiteral("tsPreferLspSemanticCheck"));
+      auto* tsMissing = edPage->findChild<QComboBox*>(QStringLiteral("tsOnMissingGrammarCombo"));
+      auto* tsTable = edPage->findChild<QTableWidget*>(QStringLiteral("tsLanguagesTable"));
+      QVERIFY(tsPrefer && tsMissing && tsTable);
+
+      tsPrefer->setChecked(false);
+      tsMissing->setCurrentIndex(tsMissing->findData(QStringLiteral("plain")));
+      bool toggledOdin = false;
+      for (int r = 0; r < tsTable->rowCount(); ++r) {
+        if (tsTable->item(r, 0) && tsTable->item(r, 0)->text() == QLatin1String("odin")) {
+          tsTable->item(r, 2)->setCheckState(Qt::Unchecked);
+          toggledOdin = true;
+          break;
+        }
+      }
+      QVERIFY(toggledOdin);
+      dlg.acceptAndApply();
+      QApplication::processEvents();
+    }
+
+    cfg.loadConfig();
+    const auto afterApply = cfg.treeSitterConfig();
+    QVERIFY(!afterApply.preferLspSemantic);
+    QCOMPARE(afterApply.onMissingGrammar, QStringLiteral("plain"));
+    QVERIFY(afterApply.languageOverrides.contains(QStringLiteral("odin")));
+    QVERIFY(!afterApply.effectiveHighlightEnabled(QStringLiteral("odin")));
+    QVERIFY(afterApply.effectiveParsingEnabled(QStringLiteral("odin")));
   }
 };
 

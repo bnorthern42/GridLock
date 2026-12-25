@@ -619,3 +619,202 @@ void TestConfig::testCleanBreakLegacyConfigAndXdgIsolation() {
         QCOMPARE(gridlock::core::ConfigManager::cacheDirectory(), QDir::cleanPath(xdgRoot.filePath(QStringLiteral("ca/gridlock"))));
     }
 }
+
+void TestConfig::testTreeSitterConfigRoundTripPrecedenceAndPreservation() {
+    using gridlock::core::ConfigManager;
+    using gridlock::core::TreeSitterConfig;
+    using gridlock::core::TreeSitterHighlightMode;
+    using gridlock::core::TreeSitterLanguageConfig;
+
+    QTemporaryDir isoCfgDir;
+    QVERIFY(isoCfgDir.isValid());
+    const bool hadPrevCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", isoCfgDir.path().toUtf8());
+    auto restore = qScopeGuard([hadPrevCfg, prevCfg]() {
+        if (hadPrevCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg); else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        ConfigManager::instance().loadConfig();
+    });
+
+    auto& cfg = ConfigManager::instance();
+    cfg.loadConfig();
+
+    // 1. Defaults & built-in language list.
+    const TreeSitterConfig def = cfg.treeSitterConfig();
+    QVERIFY(def.enabled);
+    QVERIFY(def.highlight);
+    QVERIFY(def.injections);
+    QVERIFY(def.folds);
+    QVERIFY(!def.indents);
+    QCOMPARE(def.maxFileSizeKb, 1024);
+    QCOMPARE(def.onMissingGrammar, QStringLiteral("fallback"));
+    QVERIFY(def.preferLspSemantic);
+    QVERIFY(def.grammarDirs.isEmpty());
+    QVERIFY(def.languageOverrides.isEmpty());
+    QVERIFY(TreeSitterConfig::builtInLanguage(QStringLiteral("odin")).has_value());
+    QVERIFY(TreeSitterConfig::builtInLanguage(QStringLiteral("zig")).has_value());
+    QVERIFY(TreeSitterConfig::builtInLanguage(QStringLiteral("rust")).has_value());
+    QVERIFY(TreeSitterConfig::builtInLanguage(QStringLiteral("cpp")).has_value());
+    QVERIFY(TreeSitterConfig::builtInLanguage(QStringLiteral("fortran")).has_value());
+
+    // 2. Round-trip with sparse overrides for odin, zig, rust, cpp, fortran, and custom wgsl,
+    //    plus an unmodified built-in (lua) that must be pruned from TOML.
+    TreeSitterConfig custom;
+    custom.enabled = true;
+    custom.highlight = true;
+    custom.injections = true;
+    custom.folds = true;
+    custom.indents = true;
+    custom.maxFileSizeKb = 512;
+    custom.onMissingGrammar = QStringLiteral("plain");
+    custom.preferLspSemantic = false;
+    custom.grammarDirs = {QStringLiteral("/opt/ts/grammars"), QStringLiteral("/opt/ts/grammars")};
+
+    TreeSitterLanguageConfig odin;
+    odin.id = QStringLiteral("odin");
+    odin.enabled = true;
+    odin.highlight = false;
+    odin.extensions = {QStringLiteral("ODIN"), QStringLiteral(".odin")};
+    odin.grammarPath = QStringLiteral("/opt/ts/libtree-sitter-odin.so");
+    odin.queryDir = QStringLiteral("/opt/ts/queries/odin");
+    custom.languageOverrides.insert(QStringLiteral("odin"), odin);
+
+    TreeSitterLanguageConfig zig;
+    zig.id = QStringLiteral("zig");
+    zig.enabled = false;
+    zig.highlight = true;
+    zig.folds = false;
+    zig.extensions = {QStringLiteral("ZIG"), QStringLiteral(".zon"), QStringLiteral("zig")};
+    custom.languageOverrides.insert(QStringLiteral("zig"), zig);
+
+    TreeSitterLanguageConfig rust;
+    rust.id = QStringLiteral("rust");
+    rust.enabled = true;
+    rust.highlight = true;
+    rust.indents = false;
+    rust.extensions = {QStringLiteral("rs")};
+    custom.languageOverrides.insert(QStringLiteral("rust"), rust);
+
+    TreeSitterLanguageConfig cpp = *TreeSitterConfig::builtInLanguage(QStringLiteral("cpp"));
+    cpp.injections = false;
+    custom.languageOverrides.insert(QStringLiteral("cpp"), cpp);
+
+    TreeSitterLanguageConfig fortran = *TreeSitterConfig::builtInLanguage(QStringLiteral("fortran"));
+    fortran.highlight = false;
+    custom.languageOverrides.insert(QStringLiteral("fortran"), fortran);
+
+    // Unmodified built-in must be omitted from config.toml.
+    custom.languageOverrides.insert(QStringLiteral("lua"), *TreeSitterConfig::builtInLanguage(QStringLiteral("lua")));
+
+    // Unknown custom language ID must round-trip cleanly.
+    TreeSitterLanguageConfig wgsl;
+    wgsl.id = QStringLiteral("wgsl");
+    wgsl.enabled = true;
+    wgsl.highlight = true;
+    wgsl.extensions = {QStringLiteral("WGSL")};
+    wgsl.grammarPath = QStringLiteral("/opt/ts/libtree-sitter-wgsl.so");
+    custom.languageOverrides.insert(QStringLiteral("wgsl"), wgsl);
+
+    int listenerHits = 0;
+    TreeSitterConfig notifiedCfg;
+    cfg.registerTreeSitterConfigListener(this, [&](const TreeSitterConfig& c) {
+        ++listenerHits;
+        notifiedCfg = c;
+    });
+
+    cfg.saveTreeSitterConfig(custom);
+    QCOMPARE(listenerHits, 1);
+    QCOMPARE(notifiedCfg.preferLspSemantic, false);
+
+    // Unrelated save must preserve [treesitter] verbatim (even when GRIDLOCK_HAS_TREESITTER == 0).
+    cfg.setThemeName(QStringLiteral("nord_dark"));
+    cfg.loadConfig();
+
+    const TreeSitterConfig loaded = cfg.treeSitterConfig();
+    QCOMPARE(loaded.enabled, true);
+    QCOMPARE(loaded.indents, true);
+    QCOMPARE(loaded.maxFileSizeKb, 512);
+    QCOMPARE(loaded.onMissingGrammar, QStringLiteral("plain"));
+    QCOMPARE(loaded.preferLspSemantic, false);
+    QCOMPARE(loaded.grammarDirs, QStringList{QStringLiteral("/opt/ts/grammars")});
+    QVERIFY(!loaded.languageOverrides.contains(QStringLiteral("lua")));
+    QVERIFY(loaded.languageOverrides.contains(QStringLiteral("odin")));
+    QVERIFY(loaded.languageOverrides.contains(QStringLiteral("zig")));
+    QVERIFY(loaded.languageOverrides.contains(QStringLiteral("rust")));
+    QVERIFY(loaded.languageOverrides.contains(QStringLiteral("cpp")));
+    QVERIFY(loaded.languageOverrides.contains(QStringLiteral("fortran")));
+    QVERIFY(loaded.languageOverrides.contains(QStringLiteral("wgsl")));
+
+    const auto loadedOdin = loaded.effectiveLanguageConfig(QStringLiteral("odin"));
+    QCOMPARE(loadedOdin.extensions, QStringList{QStringLiteral(".odin")});
+    QCOMPARE(loadedOdin.grammarPath, QStringLiteral("/opt/ts/libtree-sitter-odin.so"));
+    QCOMPARE(loadedOdin.queryDir, QStringLiteral("/opt/ts/queries/odin"));
+    QVERIFY(!loadedOdin.injections.has_value());
+    QVERIFY(!loadedOdin.folds.has_value());
+    QVERIFY(!loadedOdin.indents.has_value());
+
+    const auto loadedZig = loaded.effectiveLanguageConfig(QStringLiteral("zig"));
+    QCOMPARE(loadedZig.extensions, (QStringList{QStringLiteral(".zig"), QStringLiteral(".zon")}));
+    QCOMPARE(loadedZig.folds, std::optional<bool>(false));
+
+    const auto loadedWgsl = loaded.effectiveLanguageConfig(QStringLiteral("wgsl"));
+    QCOMPARE(loadedWgsl.extensions, QStringList{QStringLiteral(".wgsl")});
+    QCOMPARE(loaded.languageIdForPath(QStringLiteral("/tmp/shader.WGSL")), QStringLiteral("wgsl"));
+
+    // Verify TOML omitted unmodified lua and unset optional fields on odin.
+    const auto parsed = toml::parse_file(cfg.configFilePath().toStdString());
+    const auto* langsTbl = parsed["treesitter"]["languages"].as_table();
+    QVERIFY(langsTbl != nullptr);
+    QVERIFY(!langsTbl->contains("lua"));
+    const auto* odinTbl = (*langsTbl)["odin"].as_table();
+    QVERIFY(odinTbl != nullptr);
+    QVERIFY(!odinTbl->contains("injections"));
+    QVERIFY(!odinTbl->contains("folds"));
+    QVERIFY(!odinTbl->contains("indents"));
+
+    // 3. Effective precedence checks.
+    // odin: enabled=true, highlight=false -> parsing & folds stay true, highlight false -> Plain.
+    QVERIFY(loaded.effectiveParsingEnabled(QStringLiteral("odin")));
+    QVERIFY(loaded.effectiveFoldsEnabled(QStringLiteral("odin")));
+    QVERIFY(!loaded.effectiveHighlightEnabled(QStringLiteral("odin")));
+    QCOMPARE(loaded.resolveHighlightMode(QStringLiteral("odin"), 128, true), TreeSitterHighlightMode::Plain);
+
+    // zig: enabled=false -> parsing, folds, and highlight all false.
+    QVERIFY(!loaded.effectiveParsingEnabled(QStringLiteral("zig")));
+    QVERIFY(!loaded.effectiveFoldsEnabled(QStringLiteral("zig")));
+    QVERIFY(!loaded.effectiveHighlightEnabled(QStringLiteral("zig")));
+
+    // Global enabled=false overrides per-language enabled=true (rust).
+    TreeSitterConfig disabledGlobal = loaded;
+    disabledGlobal.enabled = false;
+    QVERIFY(!disabledGlobal.effectiveParsingEnabled(QStringLiteral("rust")));
+    QVERIFY(!disabledGlobal.effectiveHighlightEnabled(QStringLiteral("rust")));
+
+    // Global highlight=false keeps parsing/folds enabled while disabling highlighting.
+    TreeSitterConfig noHlGlobal;
+    noHlGlobal.enabled = true;
+    noHlGlobal.highlight = false;
+    noHlGlobal.folds = true;
+    QVERIFY(noHlGlobal.effectiveParsingEnabled(QStringLiteral("rust")));
+    QVERIFY(noHlGlobal.effectiveFoldsEnabled(QStringLiteral("rust")));
+    QVERIFY(!noHlGlobal.effectiveHighlightEnabled(QStringLiteral("rust")));
+    QCOMPARE(noHlGlobal.resolveHighlightMode(QStringLiteral("rust"), 64, true), TreeSitterHighlightMode::Plain);
+
+    // on_missing_grammar ('fallback' vs 'plain') and max_file_size_kb threshold.
+    TreeSitterConfig threshCfg;
+    threshCfg.maxFileSizeKb = 2;
+    threshCfg.onMissingGrammar = QStringLiteral("fallback");
+    QVERIFY(!threshCfg.exceedsMaxFileSize(2048));
+    QVERIFY(threshCfg.exceedsMaxFileSize(2049));
+    QCOMPARE(threshCfg.resolveHighlightMode(QStringLiteral("cpp"), 100, false),
+             TreeSitterHighlightMode::LexicalFallback);
+    QCOMPARE(threshCfg.resolveHighlightMode(QStringLiteral("cpp"), 2049, true),
+             TreeSitterHighlightMode::LexicalFallback);
+    threshCfg.onMissingGrammar = QStringLiteral("plain");
+    QCOMPARE(threshCfg.resolveHighlightMode(QStringLiteral("cpp"), 100, false),
+             TreeSitterHighlightMode::Plain);
+    QCOMPARE(threshCfg.resolveHighlightMode(QStringLiteral("cpp"), 2049, true),
+             TreeSitterHighlightMode::Plain);
+    QCOMPARE(threshCfg.resolveHighlightMode(QStringLiteral("cpp"), 100, true),
+             TreeSitterHighlightMode::TreeSitter);
+}
