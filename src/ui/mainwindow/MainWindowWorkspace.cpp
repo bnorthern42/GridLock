@@ -105,6 +105,8 @@ void MainWindow::setupDocks() {
           &MainWindow::runCaliQueryInTerminal);
   connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::makeAutotoolsProjectRequested, this,
           &MainWindow::openMakeAutotoolsDialog);
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::polyglotBuildProjectRequested, this,
+          &MainWindow::openPolyglotBuildDialog);
   connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::openFileRequested, this,
           [this](const QString& filePath) { if (m_state->chrome.editorTabManager) loadSourceFile(filePath); });
   connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::splitFileRequested, this,

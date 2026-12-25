@@ -554,6 +554,24 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
       emit makeAutotoolsProjectRequested(absBuildFile);
     });
   }
+  const QString selFileName = selInfo.fileName();
+  const QString selExtLower = selInfo.suffix().toLower();
+  const bool isPolyglotBuildFile =
+      idx.isValid() && selInfo.exists() &&
+      (selFileName == QLatin1String("Cargo.toml") || selFileName == QLatin1String("rust-toolchain.toml") ||
+       selFileName == QLatin1String("rust-toolchain") || selFileName == QLatin1String("ols.json") ||
+       selFileName == QLatin1String("build.zig") || selFileName == QLatin1String("build.zig.zon") ||
+       selExtLower == QLatin1String("rs") || selExtLower == QLatin1String("odin") ||
+       selExtLower == QLatin1String("zig"));
+  if (isPolyglotBuildFile) {
+    const QString absPolyFile = selInfo.absoluteFilePath();
+    menu->addSeparator();
+    QAction* polyAct = menu->addAction(tr("Rust, Odin && Zig Project..."));
+    polyAct->setObjectName(QStringLiteral("explorerPolyglotBuildAction"));
+    connect(polyAct, &QAction::triggered, this, [this, absPolyFile]() {
+      emit polyglotBuildProjectRequested(absPolyFile);
+    });
+  }
 
   menu->addSeparator();
   QAction* showHiddenAct = menu->addAction(tr("Show Hidden Files"));

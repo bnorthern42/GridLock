@@ -30,6 +30,7 @@
 #include "../dialogs/debugger/AttachProcessDialog.hpp"
 #include "../dialogs/preferences/HpcSettingsPages.hpp"
 #include "../dialogs/project/MakeAutotoolsDialog.hpp"
+#include "../dialogs/project/PolyglotBuildDialog.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../utils/FileDialogHelper.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
@@ -155,7 +156,7 @@ void discoverWorkspaceTargets(const QString& rootDir, QStringList* outElfs, QStr
         return;
     }
     QList<std::pair<QString, int>> queue = {{rootDir, 0}};
-    for (const QString& sub : {QStringLiteral("build_meson"), QStringLiteral("build_cmake"), QStringLiteral("builddir"), QStringLiteral("build"), QStringLiteral("bin"), QStringLiteral("src")})
+    for (const QString& sub : {QStringLiteral("build_meson"), QStringLiteral("build_cmake"), QStringLiteral("builddir"), QStringLiteral("build"), QStringLiteral("bin"), QStringLiteral("src"), QStringLiteral("target/debug"), QStringLiteral("target/release"), QStringLiteral("zig-out/bin")})
         if (const QString cand = QDir(rootDir).filePath(sub); QDir(cand).exists()) queue.append({cand, 1});
     QSet<QString> visitedDirs, seenElfs, seenSrcs;
     while (!queue.isEmpty()) {
@@ -493,6 +494,64 @@ void MainWindow::openMakeAutotoolsDialog(const QString& targetPath) {
                                                 tr("Updated compile_commands.json in %1 and reloaded clangd.")
                                                     .arg(compileDbDirOnSuccess),
                                                 5000);
+                                        }
+                                    }
+                                    if (dlgGuard) dlgGuard->refreshProjectState();
+                                });
+                m_state->chrome.buildDiagnosticsDock->startBuildCommand(spec, statusLabel);
+                updateDebugToolbarState();
+                updateStatusTelemetry(m_state->debug.currentSeekOrPc, statusLabel);
+            });
+    dlg->show();
+    dlg->raise();
+    dlg->activateWindow();
+}
+
+void MainWindow::openPolyglotBuildDialog(const QString& targetPath) {
+    const QString wsRoot = !m_state->debug.activeWorkspaceDir.trimmed().isEmpty()
+                               ? m_state->debug.activeWorkspaceDir
+                               : (!gridlock::core::ConfigManager::instance().workspacePath().trimmed().isEmpty()
+                                      ? gridlock::core::ConfigManager::instance().workspacePath()
+                                      : QDir::currentPath());
+    const QString effTarget = !targetPath.trimmed().isEmpty() ? targetPath.trimmed() : activeTargetSourcePath();
+    auto* dlg = new PolyglotBuildDialog(wsRoot, effTarget, this);
+    dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+    connect(dlg, &PolyglotBuildDialog::runBuildCommandRequested, this,
+            [this, wsRoot, dlgGuard = QPointer<PolyglotBuildDialog>(dlg)](
+                const gridlock::core::BuildCommandSpec& spec, const QString& statusLabel,
+                const QString& expectedBinaryPath) {
+                if (!m_state->chrome.buildDiagnosticsDock) return;
+                activateBottomTab(m_state->chrome.buildDiagnosticsDock);
+                auto conn = std::make_shared<QMetaObject::Connection>();
+                *conn = connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildFinished,
+                                this, [this, wsRoot, dlgGuard, expectedBinaryPath, conn](
+                                          bool ok, int, const gridlock::core::BuildCommandSpec&) {
+                                    if (*conn) QObject::disconnect(*conn);
+                                    if (ok && m_state->chrome.buildDiagnosticsDock) {
+                                        QString builtBin;
+                                        const QStringList cargoBins =
+                                            m_state->chrome.buildDiagnosticsDock->lastBuiltExecutables();
+                                        if (!cargoBins.isEmpty()) builtBin = cargoBins.last();
+                                        else if (!expectedBinaryPath.isEmpty()) builtBin = expectedBinaryPath;
+                                        if (!builtBin.isEmpty() && isRunnableElfExecutable(builtBin) &&
+                                            m_state->chrome.targetSelector) {
+                                            const QString absBin = QFileInfo(builtBin).absoluteFilePath();
+                                            int idx = m_state->chrome.targetSelector->findData(absBin);
+                                            if (idx < 0) {
+                                                const QString relDir =
+                                                    QDir(wsRoot).relativeFilePath(QFileInfo(absBin).absolutePath());
+                                                const QString label =
+                                                    (relDir.isEmpty() || relDir == QLatin1String("."))
+                                                        ? QStringLiteral("%1 (ELF)").arg(QFileInfo(absBin).fileName())
+                                                        : QStringLiteral("%1 (%2)").arg(QFileInfo(absBin).fileName(), relDir);
+                                                const int insertAt = (std::max)(0, m_state->chrome.targetSelector->count() - 1);
+                                                m_state->chrome.targetSelector->insertItem(insertAt, label, absBin);
+                                            }
+                                            (void)selectTargetByName(absBin);
+                                            if (statusBar()) {
+                                                statusBar()->showMessage(
+                                                    tr("Built and selected executable target: %1").arg(absBin), 5000);
+                                            }
                                         }
                                     }
                                     if (dlgGuard) dlgGuard->refreshProjectState();

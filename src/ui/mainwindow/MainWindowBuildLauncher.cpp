@@ -202,7 +202,10 @@ void MainWindowBuildLauncher::ensureTargetBinaryCompiledAsync(std::function<void
                                : gridlock::core::BuildToolKind::SingleFileMPI;
   const bool isProjectBuildSys = (detectedSys == gridlock::core::BuildToolKind::Meson ||
                                   detectedSys == gridlock::core::BuildToolKind::CMake ||
-                                  detectedSys == gridlock::core::BuildToolKind::Make);
+                                  detectedSys == gridlock::core::BuildToolKind::Make ||
+                                  detectedSys == gridlock::core::BuildToolKind::Cargo ||
+                                  detectedSys == gridlock::core::BuildToolKind::Odin ||
+                                  detectedSys == gridlock::core::BuildToolKind::Zig);
   const QString wsClean = wsRoot.trimmed().isEmpty() ? QString() : QDir(wsRoot).absolutePath();
   const bool binInsideWs = !wsClean.isEmpty() && binInfo.absoluteFilePath().startsWith(wsClean + QLatin1Char('/'));
   const bool useProjectBuild = isProjectBuildSys && binInsideWs && binSibling.isEmpty();
@@ -213,10 +216,11 @@ void MainWindowBuildLauncher::ensureTargetBinaryCompiledAsync(std::function<void
         QStringLiteral(".git"), QStringLiteral(".gridlock"), QStringLiteral("external"),
         QStringLiteral("subprojects"), QStringLiteral("node_modules"), QStringLiteral("graphify-out")};
     static const QSet<QString> kSrcExts = {
-        QStringLiteral("c"),   QStringLiteral("cc"),  QStringLiteral("cpp"), QStringLiteral("cxx"),
-        QStringLiteral("h"),   QStringLiteral("hh"),  QStringLiteral("hpp"), QStringLiteral("hxx"),
-        QStringLiteral("f"),   QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("f03"),
-        QStringLiteral("s"),   QStringLiteral("asm"), QStringLiteral("cu")};
+        QStringLiteral("c"),    QStringLiteral("cc"),   QStringLiteral("cpp"), QStringLiteral("cxx"),
+        QStringLiteral("h"),    QStringLiteral("hh"),   QStringLiteral("hpp"), QStringLiteral("hxx"),
+        QStringLiteral("f"),    QStringLiteral("f90"),  QStringLiteral("f95"), QStringLiteral("f03"),
+        QStringLiteral("s"),    QStringLiteral("asm"),  QStringLiteral("cu"),  QStringLiteral("rs"),
+        QStringLiteral("odin"), QStringLiteral("zig")};
     QStringList queue{rootDir};
     int inspected = 0;
     while (!queue.isEmpty() && inspected < 2000) {
@@ -234,7 +238,9 @@ void MainWindowBuildLauncher::ensureTargetBinaryCompiledAsync(std::function<void
         const QString ext = fi.suffix().toLower();
         const QString fn = fi.fileName();
         if ((kSrcExts.contains(ext) || fn == QLatin1String("meson.build") ||
-             fn == QLatin1String("CMakeLists.txt") || fn == QLatin1String("Makefile")) &&
+             fn == QLatin1String("CMakeLists.txt") || fn == QLatin1String("Makefile") ||
+             fn == QLatin1String("Cargo.toml") || fn == QLatin1String("ols.json") ||
+             fn == QLatin1String("build.zig") || fn == QLatin1String("build.zig.zon")) &&
             fi.lastModified() > binMtime) {
           return true;
         }
@@ -499,9 +505,21 @@ bool MainWindowBuildLauncher::buildTargetWorkflow() {
           ? ps.buildProfile
           : m_state.chrome.buildDiagnosticsDock->selectedProfile());
   const QString resolved = MainWindow::resolveWorkspacePath(m_mw.activeTargetSourcePath());
+  const auto detected = gridlock::core::BuildProfileManager::detectBuildSystem(resolved, m_state.debug.activeWorkspaceDir);
   const auto spec = gridlock::core::BuildProfileManager::buildCommand(resolved, m_state.debug.activeWorkspaceDir, prof,
                                                                       ps.buildDirectory);
-  if (spec.shellCommand.isEmpty() && spec.program.isEmpty()) return false;
+  if (spec.shellCommand.isEmpty() && spec.program.isEmpty()) {
+    if (detected == gridlock::core::BuildToolKind::Cargo || detected == gridlock::core::BuildToolKind::Odin ||
+        detected == gridlock::core::BuildToolKind::Zig) {
+      m_mw.activateBottomTab(m_state.chrome.buildDiagnosticsDock);
+      m_state.chrome.buildDiagnosticsDock->showStatusDiagnostic(
+          QStringLiteral("Workspace Untrusted"),
+          QStringLiteral("Refused to invoke %1 in untrusted workspace '%2'. Trust this workspace via Tools -> Rust, Odin & Zig Project... before running builds.")
+              .arg(gridlock::core::BuildProfileManager::buildSystemName(detected), m_state.debug.activeWorkspaceDir),
+          resolved);
+    }
+    return false;
+  }
   const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem);
   m_mw.activateBottomTab(m_state.chrome.buildDiagnosticsDock);
   m_state.chrome.buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("BUILDING [%1]").arg(sysName));

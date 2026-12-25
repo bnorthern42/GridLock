@@ -6,6 +6,8 @@
 #include "BuildProfileManager.hpp"
 #include "MakeAutotoolsDetector.hpp"
 #include "MakeAutotoolsRunner.hpp"
+#include "PolyglotBuildDetector.hpp"
+#include "PolyglotBuildRunner.hpp"
 #include "../utils/WorkspaceSecurityGuard.hpp"
 
 #include <QDir>
@@ -20,6 +22,10 @@ namespace {
 
 QString quoteShellArg(const QString& arg) {
   return utils::WorkspaceSecurityGuard::shellQuotePosix(arg);
+}
+
+QString extLowerOf(const QString& path) {
+  return QFileInfo(path).suffix().toLower();
 }
 
 QString findSiblingSource(const QString& targetPath) {
@@ -342,6 +348,25 @@ BuildToolKind BuildProfileManager::detectBuildSystem(const QString& targetPath, 
     if (!leafDir.isEmpty() && !chain.contains(leafDir)) chain.append(leafDir);
   }
 
+  const auto polySettings = !wsClean.isEmpty() ? PolyglotBuildDetector::loadWorkspaceSettings(wsClean)
+                                               : PolyglotWorkspaceSettings{};
+  const auto polyDet = PolyglotBuildDetector::detectProject(resolved, wsClean, polySettings.buildSystemOverride);
+  if (polyDet.kind == PolyglotBuildKind::Cargo || polyDet.kind == PolyglotBuildKind::RustStandalone) {
+    const QDir pd(polyDet.projectRoot);
+    const bool sameDirNative = pd.exists(QStringLiteral("BUILD.bazel")) || pd.exists(QStringLiteral("meson.build")) ||
+                               pd.exists(QStringLiteral("CMakeLists.txt"));
+    if (!sameDirNative ||
+        polySettings.buildSystemOverride.trimmed().compare(QStringLiteral("cargo"), Qt::CaseInsensitive) == 0) {
+      if (polyDet.kind == PolyglotBuildKind::Cargo || extLowerOf(resolved) == QLatin1String("rs")) {
+        return BuildToolKind::Cargo;
+      }
+    }
+  } else if (polyDet.kind == PolyglotBuildKind::Odin) {
+    return BuildToolKind::Odin;
+  } else if (polyDet.kind == PolyglotBuildKind::ZigBuild || polyDet.kind == PolyglotBuildKind::ZigStandalone) {
+    return BuildToolKind::Zig;
+  }
+
   for (const QString& dirStr : chain) {
     const QDir d(dirStr);
     if (d.exists(QStringLiteral("meson.build"))) return BuildToolKind::Meson;
@@ -360,6 +385,9 @@ QString BuildProfileManager::buildSystemName(BuildToolKind kind) {
     case BuildToolKind::Meson: return QStringLiteral("Meson");
     case BuildToolKind::CMake: return QStringLiteral("CMake");
     case BuildToolKind::Make: return QStringLiteral("Make");
+    case BuildToolKind::Cargo: return QStringLiteral("Cargo");
+    case BuildToolKind::Odin: return QStringLiteral("Odin");
+    case BuildToolKind::Zig: return QStringLiteral("Zig");
     case BuildToolKind::SingleFileMPI:
     default: return QStringLiteral("SingleFileMPI");
   }
@@ -421,6 +449,13 @@ QString BuildProfileManager::resolveProjectRoot(const QString& targetPath, const
     if (!leafDir.isEmpty() && !chain.contains(leafDir)) chain.append(leafDir);
   }
 
+  const auto polySettings = !wsClean.isEmpty() ? PolyglotBuildDetector::loadWorkspaceSettings(wsClean)
+                                               : PolyglotWorkspaceSettings{};
+  const auto polyDet = PolyglotBuildDetector::detectProject(resolved, wsClean, polySettings.buildSystemOverride);
+  if (polyDet.kind != PolyglotBuildKind::None && !polyDet.projectRoot.isEmpty()) {
+    return polyDet.projectRoot;
+  }
+
   for (const QString& dirStr : chain) {
     const QDir d(dirStr);
     if (d.exists(QStringLiteral("meson.build"))) {
@@ -469,6 +504,12 @@ QString BuildProfileManager::resolveBuildDirectory(BuildToolKind kind,
                                     : maSettings.buildDirectory;
     const auto det = MakeAutotoolsDetector::detectProject(projectRoot, projectRoot, effBuildDir);
     if (!det.buildDirectory.isEmpty()) return det.buildDirectory;
+  }
+  if (kind == BuildToolKind::Cargo) {
+    return QDir::cleanPath(root.filePath(QStringLiteral("target")));
+  }
+  if (kind == BuildToolKind::Zig) {
+    return QDir::cleanPath(root.filePath(QStringLiteral("zig-out")));
   }
   return QDir::cleanPath(projectRoot);
 }
@@ -587,6 +628,31 @@ BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
     const auto det = MakeAutotoolsDetector::detectProject(targetPath, root, effBuildDir);
     return MakeAutotoolsRunner::buildMakeCommand(det, maSettings);
   }
+  if (kind == BuildToolKind::Cargo || kind == BuildToolKind::Odin || kind == BuildToolKind::Zig) {
+    const QString trustRoot = !workspaceDir.trimmed().isEmpty() ? workspaceDir : root;
+    auto polySettings = PolyglotBuildDetector::loadWorkspaceSettings(trustRoot);
+    const auto det = PolyglotBuildDetector::detectProject(targetPath, trustRoot, polySettings.buildSystemOverride);
+    if (profile == BuildProfile::Release) {
+      if (kind == BuildToolKind::Cargo && polySettings.cargoProfile == QLatin1String("dev")) {
+        polySettings.cargoProfile = QStringLiteral("release");
+      } else if (kind == BuildToolKind::Odin && polySettings.odinDebugPreset) {
+        polySettings.odinDebugPreset = false;
+        polySettings.odinOptMode = QStringLiteral("speed");
+      } else if (kind == BuildToolKind::Zig && polySettings.zigOptimize == QLatin1String("Debug")) {
+        polySettings.zigOptimize = QStringLiteral("ReleaseFast");
+      }
+    }
+    if (kind == BuildToolKind::Cargo) {
+      if (det.kind == PolyglotBuildKind::RustStandalone) {
+        return PolyglotBuildRunner::buildRustcStandaloneCommand(trustRoot, det.singleSourceFile, polySettings);
+      }
+      return PolyglotBuildRunner::buildCargoCommand(trustRoot, det, polySettings, PolyglotBuildAction::Build);
+    }
+    if (kind == BuildToolKind::Odin) {
+      return PolyglotBuildRunner::buildOdinCommand(trustRoot, det, polySettings, PolyglotBuildAction::Build);
+    }
+    return PolyglotBuildRunner::buildZigCommand(trustRoot, det, polySettings, PolyglotBuildAction::Build);
+  }
 
   QString singleSrc = targetPath.trimmed();
   if (const QString sib = findSiblingSource(singleSrc); !sib.isEmpty()) singleSrc = sib;
@@ -673,6 +739,20 @@ BuildCommandSpec BuildProfileManager::cleanCommand(const QString& targetPath,
                                     : maSettings.buildDirectory;
     const auto det = MakeAutotoolsDetector::detectProject(targetPath, root, effBuildDir);
     return MakeAutotoolsRunner::buildMakeCommand(det, maSettings, QStringLiteral("clean"));
+  }
+  if (kind == BuildToolKind::Cargo || kind == BuildToolKind::Odin || kind == BuildToolKind::Zig) {
+    const QString trustRoot = !workspaceDir.trimmed().isEmpty() ? workspaceDir : root;
+    const auto polySettings = PolyglotBuildDetector::loadWorkspaceSettings(trustRoot);
+    const auto det = PolyglotBuildDetector::detectProject(targetPath, trustRoot, polySettings.buildSystemOverride);
+    if (kind == BuildToolKind::Cargo && det.kind == PolyglotBuildKind::Cargo) {
+      return PolyglotBuildRunner::buildCargoCommand(trustRoot, det, polySettings, PolyglotBuildAction::Clean);
+    }
+    if (kind == BuildToolKind::Odin) {
+      return PolyglotBuildRunner::buildOdinCommand(trustRoot, det, polySettings, PolyglotBuildAction::Clean);
+    }
+    if (kind == BuildToolKind::Zig) {
+      return PolyglotBuildRunner::buildZigCommand(trustRoot, det, polySettings, PolyglotBuildAction::Clean);
+    }
   }
 
   QString singleSrc = targetPath.trimmed();

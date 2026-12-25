@@ -43,6 +43,12 @@ enum class BuildToolKind {
   CMake,
   /// @brief GNU Make project (`Makefile` / `GNUmakefile`).
   Make,
+  /// @brief Rust Cargo workspace/crate (`Cargo.toml`) or standalone `rustc`.
+  Cargo,
+  /// @brief Odin package directory (`ols.json` / `.odin`) or single-file `-file` build.
+  Odin,
+  /// @brief Zig project (`build.zig` / `build.zig.zon`) or standalone `zig build-exe`.
+  Zig,
   /// @brief Standalone single-file C, C++, Fortran, or Assembly compilation.
   SingleFileMPI,
 };
@@ -221,6 +227,9 @@ class CompilerDiagnosticParser {
   /// @returns Accumulated `CompilerDiagnostic` list.
   QVector<CompilerDiagnostic> diagnostics() const { return m_diagnostics; }
 
+  /// @brief Returns executable artifact paths captured from Cargo `--message-format=json*` output.
+  QStringList builtExecutables() const { return m_builtExecutables; }
+
   /// @brief Convenience helper parsing a complete build transcript `text` in one pass.
   /// @param text Full compiler output text.
   /// @param baseDirectory Optional base directory for resolving relative paths.
@@ -236,6 +245,17 @@ class CompilerDiagnosticParser {
   QString m_pendingRemainder;
   QVector<CompilerDiagnostic> m_diagnostics;
   QSet<QString> m_seenDiagnostics;
+  QStringList m_builtExecutables;
+
+  // Multi-line JSON accumulation (e.g. Odin `-json-errors` pretty-printed stderr).
+  bool m_inJsonBlock = false;
+  int m_jsonBraceDepth = 0;
+  QString m_jsonBuffer;
+
+  // Multi-line rustc text fallback (`error[E...]: msg` followed by `--> file:line:col`).
+  bool m_hasPendingRustDiag = false;
+  DiagnosticSeverity m_pendingRustSeverity = DiagnosticSeverity::Error;
+  QString m_pendingRustMessage;
 
   // Multi-line GFortran / CMake pending context.
   bool m_hasPendingFortranLoc = false;

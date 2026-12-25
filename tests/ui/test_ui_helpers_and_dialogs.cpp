@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QColor>
+#include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -37,6 +38,7 @@
 #include "core/managers/ThemeManager.hpp"
 #include "ui/dialogs/project/AboutDialog.hpp"
 #include "ui/dialogs/project/MakeAutotoolsDialog.hpp"
+#include "ui/dialogs/project/PolyglotBuildDialog.hpp"
 #include "ui/dialogs/project/ProjectWizard.hpp"
 #include "ui/dialogs/tutorial/TutorialDialog.hpp"
 #include "ui/utils/FileDialogHelper.hpp"
@@ -528,6 +530,88 @@ class TestUiHelpersAndDialogs : public QObject {
     QVERIFY(introBtn->isEnabled());
     QVERIFY(buildBtn->isEnabled());
     QVERIFY(dbBtn->isEnabled());
+  }
+
+  void testPolyglotBuildDialogTrustGateAndStaticManifests() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    ScopedEnvGuard cfgGuard("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::setConfigDirectoryOverride(cfgDir.path());
+    auto resetCfg = qScopeGuard([]() {
+      gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+      gridlock::core::ConfigManager::instance().loadConfig();
+    });
+    gridlock::core::ConfigManager::instance().loadConfig();
+
+    auto writeFile = [](const QString& path, const QByteArray& body) {
+      QDir().mkpath(QFileInfo(path).absolutePath());
+      QFile f(path);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write(body);
+    };
+    writeFile(QDir(wsDir.path()).filePath(QStringLiteral("rust/Cargo.toml")),
+              "[package]\nname = \"solver_rs\"\nversion = \"0.1.0\"\n[features]\nmpi = []\n");
+    writeFile(QDir(wsDir.path()).filePath(QStringLiteral("odin/ols.json")),
+              "{\"collections\":[{\"name\":\"shared\",\"path\":\"libs/shared\"}]}\n");
+    writeFile(QDir(wsDir.path()).filePath(QStringLiteral("zig/build.zig")),
+              "const std = @import(\"std\");\n");
+    writeFile(QDir(wsDir.path()).filePath(QStringLiteral("zig/build.zig.zon")),
+              ".{ .name = .zig_demo, .minimum_zig_version = \"0.14.0\" }\n");
+
+    // 1. Untrusted Rust subproject: static manifest readable, subprocess buttons disabled, trust banner visible.
+    gridlock::ui::PolyglotBuildDialog dlg(wsDir.path(), QDir(wsDir.path()).filePath(QStringLiteral("rust")));
+    auto* modeBadge = dlg.findChild<QLabel*>(QStringLiteral("polyglotModeBadge"));
+    auto* trustBanner = dlg.findChild<QFrame*>(QStringLiteral("polyglotTrustBanner"));
+    auto* trustBtn = dlg.findChild<QPushButton*>(QStringLiteral("polyglotTrustBtn"));
+    auto* rustRefreshBtn = dlg.findChild<QPushButton*>(QStringLiteral("rustRefreshMetadataBtn"));
+    auto* rustBuildBtn = dlg.findChild<QPushButton*>(QStringLiteral("rustBuildBtn"));
+    auto* rustSummary = dlg.findChild<QLabel*>(QStringLiteral("rustManifestSummaryLabel"));
+    auto* subCombo = dlg.findChild<QComboBox*>(QStringLiteral("polyglotSubprojectCombo"));
+    QVERIFY(modeBadge && trustBanner && trustBtn && rustRefreshBtn && rustBuildBtn && rustSummary && subCombo);
+    QVERIFY(!modeBadge->accessibleName().isEmpty());
+    QVERIFY(!trustBtn->accessibleName().isEmpty());
+    QVERIFY(!rustBuildBtn->accessibleName().isEmpty());
+
+    QVERIFY(modeBadge->text().contains(QStringLiteral("Cargo (Rust)")));
+    QVERIFY(rustSummary->text().contains(QStringLiteral("solver_rs")));
+    QVERIFY(!dlg.isWorkspaceTrusted());
+    QVERIFY(!trustBanner->isHidden());
+    QVERIFY(!rustRefreshBtn->isEnabled());
+    QVERIFY(!rustBuildBtn->isEnabled());
+
+    // 2. Switch to Odin subproject while untrusted -> static ols.json collections table populated.
+    const int odinIdx = subCombo->findText(QStringLiteral("odin"));
+    QVERIFY(odinIdx >= 0);
+    subCombo->setCurrentIndex(odinIdx);
+    auto* odinCols = dlg.findChild<QTableWidget*>(QStringLiteral("odinCollectionsTable"));
+    auto* odinBuildBtn = dlg.findChild<QPushButton*>(QStringLiteral("odinBuildBtn"));
+    QVERIFY(odinCols && odinBuildBtn);
+    QVERIFY(modeBadge->text().contains(QStringLiteral("Odin")));
+    QCOMPARE(odinCols->rowCount(), 1);
+    QVERIFY(!odinBuildBtn->isEnabled());
+
+    // 3. Switch to Zig subproject while untrusted -> static build.zig.zon summary readable, Refresh Steps disabled.
+    const int zigIdx = subCombo->findText(QStringLiteral("zig"));
+    QVERIFY(zigIdx >= 0);
+    subCombo->setCurrentIndex(zigIdx);
+    auto* zigStepsBtn = dlg.findChild<QPushButton*>(QStringLiteral("zigRefreshStepsBtn"));
+    auto* zigBuildBtn = dlg.findChild<QPushButton*>(QStringLiteral("zigBuildBtn"));
+    auto* zigSummary = dlg.findChild<QLabel*>(QStringLiteral("zigZonSummaryLabel"));
+    QVERIFY(zigStepsBtn && zigBuildBtn && zigSummary);
+    QVERIFY(modeBadge->text().contains(QStringLiteral("Zig (build.zig)")));
+    QVERIFY(zigSummary->text().contains(QStringLiteral("zig_demo")));
+    QVERIFY(!zigStepsBtn->isEnabled());
+    QVERIFY(!zigBuildBtn->isEnabled());
+
+    // 4. Trusting workspace hides trust banner and enables subprocess controls.
+    trustBtn->click();
+    QVERIFY(dlg.isWorkspaceTrusted());
+    QVERIFY(trustBanner->isHidden());
+    QVERIFY(zigStepsBtn->isEnabled());
+    QVERIFY(zigBuildBtn->isEnabled());
+    QVERIFY(rustBuildBtn->isEnabled());
+    QVERIFY(odinBuildBtn->isEnabled());
   }
 };
 

@@ -4,6 +4,7 @@
  */
 
 #include "BuildProfileManager.hpp"
+#include "PolyglotBuildDetector.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -40,6 +41,12 @@ void CompilerDiagnosticParser::clear() {
   m_pendingRemainder.clear();
   m_diagnostics.clear();
   m_seenDiagnostics.clear();
+  m_builtExecutables.clear();
+  m_inJsonBlock = false;
+  m_jsonBraceDepth = 0;
+  m_jsonBuffer.clear();
+  m_hasPendingRustDiag = false;
+  m_pendingRustMessage.clear();
   m_hasPendingFortranLoc = false;
   m_hasPendingCmakeLoc = false;
 }
@@ -63,6 +70,15 @@ void CompilerDiagnosticParser::flush() {
     if (line.endsWith(QLatin1Char('\r'))) line.chop(1);
     feedLine(line);
   }
+  if (m_inJsonBlock && !m_jsonBuffer.trimmed().isEmpty()) {
+    const auto odinDiags = PolyglotBuildDetector::parseOdinDiagnostics(m_jsonBuffer, m_baseDirectory);
+    for (const auto& d : odinDiags) appendDiagnostic(d);
+    m_inJsonBlock = false;
+    m_jsonBraceDepth = 0;
+    m_jsonBuffer.clear();
+  }
+  m_hasPendingRustDiag = false;
+  m_pendingRustMessage.clear();
   m_hasPendingFortranLoc = false;
   m_hasPendingCmakeLoc = false;
 }
@@ -133,6 +149,123 @@ void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
   }
 
   if (isBenignBuildLine(line)) return;
+
+  // 0a. Multi-line JSON block accumulation (e.g. Odin `-json-errors` pretty-printed stderr).
+  auto updateBraceDelta = [](const QString& s) -> int {
+    int delta = 0;
+    bool inStr = false;
+    bool escaped = false;
+    for (const QChar ch : s) {
+      if (inStr) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch == QLatin1Char('\\')) {
+          escaped = true;
+        } else if (ch == QLatin1Char('"')) {
+          inStr = false;
+        }
+        continue;
+      }
+      if (ch == QLatin1Char('"')) inStr = true;
+      else if (ch == QLatin1Char('{')) ++delta;
+      else if (ch == QLatin1Char('}')) --delta;
+    }
+    return delta;
+  };
+  if (m_inJsonBlock) {
+    m_jsonBuffer.append(line);
+    m_jsonBuffer.append(QLatin1Char('\n'));
+    m_jsonBraceDepth += updateBraceDelta(line);
+    if (m_jsonBraceDepth <= 0 || m_jsonBuffer.size() > 1024 * 1024) {
+      const QString payload = std::move(m_jsonBuffer);
+      m_inJsonBlock = false;
+      m_jsonBraceDepth = 0;
+      m_jsonBuffer.clear();
+      const auto odinDiags = PolyglotBuildDetector::parseOdinDiagnostics(payload, m_baseDirectory);
+      for (const auto& d : odinDiags) appendDiagnostic(d);
+    }
+    return;
+  }
+
+  // 0b. Single-line Cargo JSON (`--message-format=json*`) or Odin JSON error object.
+  if (line.startsWith(QLatin1Char('{'))) {
+    if (line.endsWith(QLatin1Char('}'))) {
+      CargoBuildArtifact art;
+      QVector<CompilerDiagnostic> cargoDiags;
+      if (PolyglotBuildDetector::parseCargoBuildJsonLine(line, &art, &cargoDiags, m_baseDirectory)) {
+        if (!art.executablePath.isEmpty() && !m_builtExecutables.contains(art.executablePath)) {
+          m_builtExecutables.append(art.executablePath);
+        }
+        for (const auto& d : cargoDiags) appendDiagnostic(d);
+        return;
+      }
+      const auto odinDiags = PolyglotBuildDetector::parseOdinDiagnostics(line, m_baseDirectory);
+      if (!odinDiags.isEmpty()) {
+        for (const auto& d : odinDiags) appendDiagnostic(d);
+        return;
+      }
+    } else {
+      const int delta = updateBraceDelta(line);
+      if (delta > 0) {
+        m_inJsonBlock = true;
+        m_jsonBraceDepth = delta;
+        m_jsonBuffer = line + QLatin1Char('\n');
+        return;
+      }
+    }
+  }
+
+  // 0c. Plain-text Rustc diagnostics: `error[E0425]: ...` followed by `--> src/main.rs:12:5`.
+  if (m_hasPendingRustDiag) {
+    static const QRegularExpression kRustArrowRe(QStringLiteral("^-->\\s+(.+?):(\\d+):(\\d+)\\s*$"));
+    if (const auto rm = kRustArrowRe.match(line); rm.hasMatch()) {
+      m_hasPendingRustDiag = false;
+      CompilerDiagnostic d;
+      d.filePath = resolveDiagnosticPath(rm.captured(1));
+      d.line = rm.captured(2).toInt();
+      d.column = rm.captured(3).toInt();
+      d.severity = m_pendingRustSeverity;
+      d.message = m_pendingRustMessage;
+      m_pendingRustMessage.clear();
+      appendDiagnostic(d);
+      return;
+    }
+    if (!line.startsWith(QLatin1Char('|')) && !line.startsWith(QLatin1Char('='))) {
+      m_hasPendingRustDiag = false;
+      m_pendingRustMessage.clear();
+    }
+  }
+  static const QRegularExpression kRustHeaderRe(
+      QStringLiteral("^(error|warning)(?:\\[[^\\]]+\\])?:\\s+(.+)$"));
+  if (const auto rh = kRustHeaderRe.match(line); rh.hasMatch()) {
+    const QString msg = rh.captured(2).trimmed();
+    if (!msg.startsWith(QStringLiteral("aborting due to")) &&
+        !msg.startsWith(QStringLiteral("could not compile"))) {
+      m_hasPendingRustDiag = true;
+      m_pendingRustSeverity =
+          (rh.captured(1) == QLatin1String("warning")) ? DiagnosticSeverity::Warning : DiagnosticSeverity::Error;
+      m_pendingRustMessage = msg;
+      return;
+    }
+  }
+
+  // 0d. Odin plain-text diagnostics fallback: `file.odin(line:col) [Syntax ]Error: message`.
+  static const QRegularExpression kOdinPlainRe(
+      QStringLiteral("^(.+?)\\((\\d+):(\\d+)\\)\\s*(?:Syntax\\s+)?(Error|Warning|Note|Hint):\\s*(.+)$"),
+      QRegularExpression::CaseInsensitiveOption);
+  if (const auto om = kOdinPlainRe.match(line); om.hasMatch()) {
+    CompilerDiagnostic d;
+    d.filePath = resolveDiagnosticPath(om.captured(1));
+    d.line = om.captured(2).toInt();
+    d.column = om.captured(3).toInt();
+    const QString sev = om.captured(4).toLower();
+    if (sev == QLatin1String("warning")) d.severity = DiagnosticSeverity::Warning;
+    else if (sev == QLatin1String("note") || sev == QLatin1String("hint")) d.severity = DiagnosticSeverity::Note;
+    else d.severity = DiagnosticSeverity::Error;
+    d.message = om.captured(5).trimmed();
+    appendDiagnostic(d);
+    return;
+  }
 
   // 1. Complete pending CMake Error/Warning block if active.
   if (m_hasPendingCmakeLoc) {

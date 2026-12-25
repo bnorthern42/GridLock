@@ -511,6 +511,9 @@ add_library(gridlock_core STATIC
   src/core/project/BuildProfileManager.cpp
   src/core/project/MakeAutotoolsDetector.cpp
   src/core/project/MakeAutotoolsRunner.cpp
+  src/core/project/PolyglotBuildDetector.cpp
+  src/core/project/PolyglotBuildParsers.cpp
+  src/core/project/PolyglotBuildRunner.cpp
   src/core/project/CompilerDiagnosticParser.cpp
   src/core/project/CustomProjectTemplateLoader.cpp
   src/core/project/ProjectScaffolder.cpp
@@ -860,6 +863,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/debugger/XrefInspectorDialog.cpp
   src/ui/dialogs/project/ProjectSettingsDialog.cpp
   src/ui/dialogs/project/MakeAutotoolsDialog.cpp
+  src/ui/dialogs/project/PolyglotBuildDialog.cpp
   src/ui/dialogs/project/LaunchConfigDialog.cpp
   src/ui/dialogs/project/EnvVarsEditorWidget.cpp
   src/ui/dialogs/project/AboutDialog.cpp
@@ -1027,6 +1031,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/project/UiShowcaseDialog.hpp
   src/ui/dialogs/project/ProjectSettingsDialog.hpp
   src/ui/dialogs/project/MakeAutotoolsDialog.hpp
+  src/ui/dialogs/project/PolyglotBuildDialog.hpp
   src/ui/dialogs/project/LaunchConfigDialog.hpp
   src/ui/dialogs/project/EnvVarsEditorWidget.hpp
   src/ui/dialogs/project/ProjectWizard.hpp
@@ -1556,6 +1561,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_make_autotools_tests tests/core/test_make_autotools.cpp)
   target_link_libraries(gridlock_make_autotools_tests PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(make_autotools_tests gridlock_make_autotools_tests)
+
+  add_executable(gridlock_polyglot_builds_tests tests/core/test_polyglot_builds.cpp)
+  target_link_libraries(gridlock_polyglot_builds_tests PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(polyglot_builds_tests gridlock_polyglot_builds_tests)
 
   add_executable(gridlock_plugin_abi_tests tests/core/test_plugin_abi.cpp)
   target_compile_definitions(gridlock_plugin_abi_tests PRIVATE GRIDLOCK_PLUGIN_ABI_STANDALONE_MAIN)

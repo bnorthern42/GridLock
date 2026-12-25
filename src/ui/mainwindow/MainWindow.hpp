@@ -618,6 +618,7 @@ public slots:
     /** @brief Opens or focuses the Caliper Report (`cali-query`) viewer dock, optionally loading @p filePath. */
     void openCaliperReport(const QString& filePath = QString());
     void openMakeAutotoolsDialog(const QString& targetPath = QString());
+    void openPolyglotBuildDialog(const QString& targetPath = QString());
     /** @brief Runs `cali-query -t <filePath>` inside the embedded Terminal dock when available. */
     void runCaliQueryInTerminal(const QString& filePath);
     /** @brief Reveals core debugging and active-session panels without runtime auto-detection hooks. */

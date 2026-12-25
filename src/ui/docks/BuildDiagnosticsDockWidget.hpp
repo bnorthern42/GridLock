@@ -44,6 +44,8 @@ class BuildDiagnosticsDockWidget : public QWidget {
   int warningCount() const { return m_warningCount; }
   /// @brief Returns all parsed compiler diagnostics from the last build.
   QVector<core::CompilerDiagnostic> diagnostics() const;
+  /// @brief Returns executable artifact paths captured from Cargo `--message-format=json*` output.
+  QStringList lastBuiltExecutables() const { return m_parser.builtExecutables(); }
   /// @brief Injects plugin-supplied compiler diagnostics into the table.
   void setPluginDiagnostics(const QVector<core::CompilerDiagnostic>& diagnostics);
   /// @brief Returns the captured raw build stdout/stderr log.
