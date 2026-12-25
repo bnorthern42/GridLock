@@ -1,1 +1,41 @@
-# Package marker for GridLock Bazel Starlark macro files.
+# Package marker and configurable feature-flag settings for GridLock Bazel rules.
+#
+# All optional feature flags default to 0. Enable individual flags via:
+#   bazel build --define=qtermwidget6=1 //:gridlock
+#   bazel build --define=capstone=1 //:gridlock
+#   bazel build --define=libdw=1 //:gridlock
+#   bazel build --define=treesitter=1 //:gridlock
+#   bazel build --define=lua=1 //:gridlock
+#   bazel build --define=hwloc=1 //:gridlock
+
+package(default_visibility = ["//visibility:public"])
+
+config_setting(
+    name = "with_qtermwidget6",
+    define_values = {"qtermwidget6": "1"},
+)
+
+config_setting(
+    name = "with_capstone",
+    define_values = {"capstone": "1"},
+)
+
+config_setting(
+    name = "with_libdw",
+    define_values = {"libdw": "1"},
+)
+
+config_setting(
+    name = "with_treesitter",
+    define_values = {"treesitter": "1"},
+)
+
+config_setting(
+    name = "with_lua",
+    define_values = {"lua": "1"},
+)
+
+config_setting(
+    name = "with_hwloc",
+    define_values = {"hwloc": "1"},
+)
