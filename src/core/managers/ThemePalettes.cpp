@@ -19,6 +19,49 @@
 
 namespace gridlock::core::managers {
 
+namespace {
+
+QString ensureContrastAgainstPair(const QColor& fg, const QColor& bgA, const QColor& bgB,
+                                  double minRatio, bool towardLight) {
+    using TP = ThemeManager::ThemePalette;
+    auto ok = [&](const QColor& c) noexcept {
+        return TP::wcagContrastRatio(c, bgA) >= minRatio &&
+               TP::wcagContrastRatio(c, bgB) >= minRatio;
+    };
+    const QColor quantizedFg(fg.name());
+    if (quantizedFg.isValid() && ok(quantizedFg)) return quantizedFg.name();
+    const QColor target = towardLight ? QColor(0xff, 0xff, 0xff) : QColor(0x00, 0x00, 0x00);
+    const QColor base = quantizedFg.isValid() ? quantizedFg : target;
+    for (int step = 1; step <= 32; ++step) {
+        const double t = static_cast<double>(step) / 32.0;
+        const QColor cand(QColor::fromRgbF(
+            base.redF() * (1.0 - t) + target.redF() * t,
+            base.greenF() * (1.0 - t) + target.greenF() * t,
+            base.blueF() * (1.0 - t) + target.blueF() * t).name());
+        if (ok(cand)) return cand.name();
+    }
+    return target.name();
+}
+
+QString ensureContrastForeground(const QString& preferredHex, const QString& fallbackTextHex,
+                                 const QString& bgHex, double minRatio = 4.55) {
+    using TP = ThemeManager::ThemePalette;
+    const QColor bg(bgHex);
+    const QColor pref(QColor(preferredHex).name());
+    if (pref.isValid() && TP::wcagContrastRatio(pref, bg) >= minRatio) {
+        return pref.name();
+    }
+    const QColor fallback(QColor(fallbackTextHex).name());
+    if (fallback.isValid() && TP::wcagContrastRatio(fallback, bg) >= minRatio) {
+        return fallback.name();
+    }
+    const bool towardLight = TP::wcagRelativeLuminance(bg) <= 0.179;
+    const QColor seed = pref.isValid() ? pref : fallback;
+    return ensureContrastAgainstPair(seed, bg, bg, minRatio, towardLight);
+}
+
+}  // namespace
+
 namespace detail {
 
 QString highContrastLightQssOverlay() {
@@ -476,6 +519,8 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                                      surfCol.greenF() * (1.0 - softAlpha) + accCol.greenF() * softAlpha,
                                      surfCol.blueF() * (1.0 - softAlpha) + accCol.blueF() * softAlpha)
                                      .name();
+    const QString comboSelectedFg = ensureContrastForeground(tabFg, menuPal.textHex, comboSoftHex, 4.55);
+    const QString hoverFg = ensureContrastForeground(tabFg, menuPal.textHex, menuPal.hoverHex, 4.55);
     overlay += QStringLiteral(
                    "\nQWidget, QMainWindow, QDialog, QWizard, QDockWidget, QDockWidget::title, "
                    "QMenuBar, QMenuBar::item, QMenu, QMenu::item, "
@@ -485,7 +530,7 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    "QLabel, QCheckBox, QRadioButton, QLineEdit, QComboBox, QComboBox QAbstractItemView, QSpinBox { font-family: %1; font-size: %2pt; }\n"
                    "QMenuBar { background-color: %9; color: %6; border: none; border-bottom: 1px solid %5; spacing: 2px; padding: 2px 4px; text-decoration: none; }\n"
                    "QMenuBar::item { background-color: transparent; color: %6; border: none; border-bottom: none; border-radius: 4px; padding: 4px 8px; margin: 0px; text-decoration: none; }\n"
-                   "QMenuBar::item:selected, QMenuBar::item:pressed { background-color: %10; color: %6; border: none; border-bottom: none; border-radius: 4px; text-decoration: none; }\n"
+                   "QMenuBar::item:selected, QMenuBar::item:pressed { background-color: %10; color: %18; border: none; border-bottom: none; border-radius: 4px; text-decoration: none; }\n"
                    "QMenu { background-color: %11; color: %6; border: 1px solid %5; border-radius: 6px; padding: 4px; margin-top: 1px; }\n"
                    "QMenu::item { background-color: transparent; color: %6; border: none; border-bottom: none; border-radius: 4px; min-height: %8px; padding: 4px 24px 4px 10px; margin: 1px 0px; text-decoration: none; }\n"
                    "QMenu::item:selected { background-color: %12; color: %13; border: none; border-bottom: none; border-radius: 4px; text-decoration: none; }\n"
@@ -501,10 +546,10 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    "QSpinBox::down-button:hover, QSpinBox::down-button:pressed, "
                    "QDoubleSpinBox::down-button:hover, QDoubleSpinBox::down-button:pressed, "
                    "QDateTimeEdit::down-button:hover, QDateTimeEdit::down-button:pressed { image: url(icon:/accent/downarrow.svg); }\n"
-                   "QComboBox QAbstractItemView { background-color: %11; color: %6; border: 1px solid %5; border-radius: 6px; padding: 4px; padding-left: 4px; outline: none; selection-background-color: %15; selection-color: %6; }\n"
+                   "QComboBox QAbstractItemView { background-color: %11; color: %6; border: 1px solid %5; border-radius: 6px; padding: 4px; padding-left: 4px; outline: none; selection-background-color: %15; selection-color: %17; }\n"
                    "QComboBox::item, QComboBox QAbstractItemView::item { text-align: left; min-height: %16px; padding: 5px 12px; margin: 1px 2px; border: none; border-left: 2px solid transparent; border-radius: 4px; color: %6; background-color: transparent; }\n"
-                   "QComboBox::item:hover, QComboBox QAbstractItemView::item:hover { background-color: %10; color: %6; border: none; border-left: 2px solid transparent; border-radius: 4px; }\n"
-                   "QComboBox::item:selected, QComboBox::item:selected:focus, QComboBox QAbstractItemView::item:selected, QComboBox QAbstractItemView::item:selected:active, QComboBox QAbstractItemView::item:selected:!active, QComboBox QAbstractItemView::item:selected:focus { background-color: %15; selection-background-color: %15; color: %6; selection-color: %6; border: none; border-left: 2px solid %12; border-radius: 4px; font-weight: 600; }\n"
+                   "QComboBox::item:hover, QComboBox QAbstractItemView::item:hover { background-color: %10; color: %18; border: none; border-left: 2px solid transparent; border-radius: 4px; }\n"
+                   "QComboBox::item:selected, QComboBox::item:selected:focus, QComboBox QAbstractItemView::item:selected, QComboBox QAbstractItemView::item:selected:active, QComboBox QAbstractItemView::item:selected:!active, QComboBox QAbstractItemView::item:selected:focus { background-color: %15; selection-background-color: %15; color: %17; selection-color: %17; border: none; border-left: 2px solid %12; border-radius: 4px; font-weight: 600; }\n"
                    "QComboBox::item:disabled, QComboBox QAbstractItemView::item:disabled { color: %14; background-color: transparent; border: none; }\n"
                    "QTabBar::tab, QTabBar::tab:top, QTabBar::tab:bottom { padding: 3px 9px; min-height: %7px; }\n"
                    "QTabBar QToolButton { background-color: %4; color: %6; border: 1px solid %5; width: 16px; padding: 0px; }\n"
@@ -519,7 +564,8 @@ QString buildDynamicWorkstationQss(const QString& baseQss, bool isDark, int uiFo
                    .arg(menuPal.headerHex)
                    .arg(menuPal.hoverHex, menuBg, menuPal.accentHex, menuPal.accentTextHex, menuPal.disabledTextHex)
                    .arg(comboSoftHex)
-                   .arg(comboItemMinH);
+                   .arg(comboItemMinH)
+                   .arg(comboSelectedFg, hoverFg);
 
     QString sanitizedBase = baseQss;
     for (int subPx : {8, 9, 10, 11, 12, 13, 14}) {
@@ -812,34 +858,16 @@ ThemeManager::ThemePalette ThemeManager::paletteForTheme(const QString& themeId)
             p.errorHex = imported->errorHex;
         }
     }
-    auto ensureContrast = [](const QColor& fg, const QColor& bgA, const QColor& bgB,
-                             double minRatio, bool towardLight) -> QString {
-        auto ok = [&](const QColor& c) noexcept {
-            return ThemePalette::wcagContrastRatio(c, bgA) >= minRatio &&
-                   ThemePalette::wcagContrastRatio(c, bgB) >= minRatio;
-        };
-        if (ok(fg)) return fg.name();
-        const QColor target = towardLight ? QColor(0xff, 0xff, 0xff) : QColor(0x00, 0x00, 0x00);
-        for (int step = 1; step <= 32; ++step) {
-            const double t = static_cast<double>(step) / 32.0;
-            const QColor cand = QColor::fromRgbF(
-                fg.redF() * (1.0 - t) + target.redF() * t,
-                fg.greenF() * (1.0 - t) + target.greenF() * t,
-                fg.blueF() * (1.0 - t) + target.blueF() * t);
-            if (ok(cand)) return cand.name();
-        }
-        return target.name();
-    };
     const QColor canvasCol(p.canvasHex);
     const QColor headerCol(p.headerHex);
     const QColor surfaceCol(p.surfaceHex);
     const QColor selBgCol(p.selectionBgHex);
-    p.textHex = ensureContrast(QColor(p.textHex), canvasCol, headerCol, 4.6, p.isDark);
-    p.textHex = ensureContrast(QColor(p.textHex), surfaceCol, headerCol, 4.6, p.isDark);
-    p.mutedTextHex = ensureContrast(QColor(p.mutedTextHex), canvasCol, headerCol, 4.6, p.isDark);
-    p.mutedTextHex = ensureContrast(QColor(p.mutedTextHex), surfaceCol, headerCol, 4.6, p.isDark);
+    p.textHex = ensureContrastAgainstPair(QColor(p.textHex), canvasCol, headerCol, 4.6, p.isDark);
+    p.textHex = ensureContrastAgainstPair(QColor(p.textHex), surfaceCol, headerCol, 4.6, p.isDark);
+    p.mutedTextHex = ensureContrastAgainstPair(QColor(p.mutedTextHex), canvasCol, headerCol, 4.6, p.isDark);
+    p.mutedTextHex = ensureContrastAgainstPair(QColor(p.mutedTextHex), surfaceCol, headerCol, 4.6, p.isDark);
     const bool selTowardLight = ThemePalette::wcagRelativeLuminance(selBgCol) <= 0.179;
-    p.selectionTextHex = ensureContrast(QColor(p.selectionTextHex), selBgCol, selBgCol, 4.55, selTowardLight);
+    p.selectionTextHex = ensureContrastAgainstPair(QColor(p.selectionTextHex), selBgCol, selBgCol, 4.55, selTowardLight);
     p.altRowHex = p.isDark ? QColor(p.canvasHex).lighter(115).name() : QColor(p.canvasHex).darker(104).name();
     p.accentTextHex = p.contrastTextFor(p.accentHex);
     return p;

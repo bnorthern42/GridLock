@@ -7,6 +7,7 @@
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeImporter.hpp"
 #include "core/managers/ThemeManager.hpp"
+#include "core/managers/ThemePalettes.hpp"
 #include "ui/dialogs/preferences/AppearanceSettingsPage.hpp"
 #include "ui/docks/FindInFilesDockWidget.hpp"
 #include "ui/views/disassembly/DisassemblyView.hpp"
@@ -17,6 +18,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSet>
 #include <QStandardPaths>
@@ -39,6 +41,7 @@ class LightThemesAndImporterTests : public QObject {
 
  private slots:
   void testAllLightThemesHaveDistinctPalettesAndContrast();
+  void testAllBuiltinThemesComboSelectedAndHoverContrast();
   void testFindInFilesDockWidgetRethemesCleanlyInLightModes();
   void testDisassemblyHighlighterUsesActiveThemePaletteAndContrast();
   void testGlobalColorSchemeImporterBase16VimEmacs();
@@ -105,6 +108,169 @@ void LightThemesAndImporterTests::testAllLightThemesHaveDistinctPalettesAndContr
     QVERIFY2(qss.contains(pal.accentHex, Qt::CaseInsensitive), qPrintable(id + QStringLiteral(" QSS missing accentHex")));
   }
   QVERIFY2(seenAccents.size() >= 7, "Light themes must have distinct accent colors");
+}
+
+void LightThemesAndImporterTests::testAllBuiltinThemesComboSelectedAndHoverContrast() {
+  using TP = ThemeManager::ThemePalette;
+
+  QStandardPaths::setTestModeEnabled(true);
+  QTemporaryDir cfgTmp;
+  QVERIFY(cfgTmp.isValid());
+  const QByteArray prevEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  const QString prevWs = ConfigManager::instance().workspacePath();
+  auto guard = qScopeGuard([prevEnv, prevWs]() {
+    ConfigManager::instance().setWorkspace(prevWs);
+    if (prevEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevEnv);
+    ThemeManager::instance().clearInMemoryStyleCache();
+  });
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+  ConfigManager::instance().setWorkspace(cfgTmp.path());
+
+  auto& tm = ThemeManager::instance();
+  tm.clearInMemoryStyleCache();
+
+  QStringList allBuiltinIds = tm.availableThemeIds();
+  for (const char* hiddenId : {
+           "gridlock_obsidian", "gridlock_cobalt", "monokai_pro",
+           "solarized_dark", "terminal_amber", "github_light", "paper_nord"}) {
+    const QString id = QString::fromLatin1(hiddenId);
+    if (!allBuiltinIds.contains(id)) allBuiltinIds.append(id);
+  }
+  QVERIFY2(allBuiltinIds.size() >= 28,
+           qPrintable(QStringLiteral("Expected >= 28 built-in themes, got %1").arg(allBuiltinIds.size())));
+
+  // Confirm the historical solarized_dark regression pair (#96a4a4 on #0f4d67) fails WCAG AA.
+  const double oldSolarizedRatio = TP::wcagContrastRatio(QColor(QStringLiteral("#96a4a4")),
+                                                         QColor(QStringLiteral("#0f4d67")));
+  QVERIFY2(oldSolarizedRatio < 4.5,
+           qPrintable(QStringLiteral("Expected old solarized_dark pair to fail < 4.5, got %1")
+                          .arg(oldSolarizedRatio, 0, 'f', 2)));
+
+  auto extractRuleBlock = [](const QString& qss, const QString& selectorPrefix) -> QString {
+    const qsizetype start = qss.indexOf(selectorPrefix);
+    if (start < 0) return {};
+    const qsizetype openBrace = qss.indexOf(QLatin1Char('{'), start);
+    if (openBrace < 0) return {};
+    const qsizetype closeBrace = qss.indexOf(QLatin1Char('}'), openBrace);
+    if (closeBrace < 0) return {};
+    return qss.mid(openBrace + 1, closeBrace - openBrace - 1);
+  };
+  auto extractPropHex = [](const QString& block, const QString& propName) -> QString {
+    const QRegularExpression re(
+        QStringLiteral("(?:^|[;\\s])%1\\s*:\\s*(#[0-9a-fA-F]{6})\\b").arg(QRegularExpression::escape(propName)));
+    const QRegularExpressionMatch m = re.match(block);
+    return m.hasMatch() ? m.captured(1).toLower() : QString();
+  };
+
+  static const QRegularExpression kUnexpandedArgRe(QStringLiteral("%(?:[1-9]|1[0-9]|20)\\b"));
+
+  QString solarizedComboBg;
+  QString solarizedComboFg;
+  double solarizedComboRatio = 0.0;
+
+  for (const QString& id : allBuiltinIds) {
+    const TP pal = ThemeManager::paletteForTheme(id);
+    const QString qss = gridlock::core::managers::detail::buildDynamicWorkstationQss(
+        QString(), pal.isDark, 10, QString(), QString(), id);
+    QVERIFY2(!qss.isEmpty(), qPrintable(id + QStringLiteral(" generated empty QSS")));
+
+    const QRegularExpressionMatch unexpanded = kUnexpandedArgRe.match(qss);
+    QVERIFY2(!unexpanded.hasMatch(),
+             qPrintable(QStringLiteral("%1 QSS contains unexpanded placeholder %2")
+                            .arg(id, unexpanded.captured(0))));
+
+    // 1. QComboBox::item:selected and QComboBox QAbstractItemView::item:selected
+    const QString selPrefix = QStringLiteral(
+        "QComboBox::item:selected, QComboBox::item:selected:focus, "
+        "QComboBox QAbstractItemView::item:selected");
+    const QString selBlock = extractRuleBlock(qss, selPrefix);
+    QVERIFY2(!selBlock.isEmpty(), qPrintable(id + QStringLiteral(" missing QComboBox::item:selected rule")));
+    const QString selBg = extractPropHex(selBlock, QStringLiteral("background-color"));
+    const QString selBg2 = extractPropHex(selBlock, QStringLiteral("selection-background-color"));
+    const QString selFg = extractPropHex(selBlock, QStringLiteral("color"));
+    const QString selFg2 = extractPropHex(selBlock, QStringLiteral("selection-color"));
+    QVERIFY2(!selBg.isEmpty() && !selFg.isEmpty(),
+             qPrintable(id + QStringLiteral(" failed to parse combo selected colors from: ") + selBlock));
+    QCOMPARE(selBg, selBg2);
+    QCOMPARE(selFg, selFg2);
+    const double selRatio = TP::wcagContrastRatio(QColor(selFg), QColor(selBg));
+    QVERIFY2(selRatio >= 4.5,
+             qPrintable(QStringLiteral("%1 QComboBox::item:selected %2 on %3 contrast %4 < 4.5")
+                            .arg(id, selFg, selBg)
+                            .arg(selRatio, 0, 'f', 2)));
+    if (!pal.isDark) {
+      QVERIFY2(TP::wcagRelativeLuminance(QColor(selFg)) < 0.25,
+               qPrintable(QStringLiteral("%1 light theme used light combo selected fg %2 on %3")
+                              .arg(id, selFg, selBg)));
+    }
+    if (id == QStringLiteral("solarized_dark")) {
+      solarizedComboBg = selBg;
+      solarizedComboFg = selFg;
+      solarizedComboRatio = selRatio;
+    }
+
+    // 2. QComboBox QAbstractItemView selection-background-color / selection-color
+    const QString popupBlock = extractRuleBlock(qss, QStringLiteral("QComboBox QAbstractItemView {"));
+    QVERIFY2(!popupBlock.isEmpty(), qPrintable(id + QStringLiteral(" missing QComboBox QAbstractItemView rule")));
+    const QString popupSelBg = extractPropHex(popupBlock, QStringLiteral("selection-background-color"));
+    const QString popupSelFg = extractPropHex(popupBlock, QStringLiteral("selection-color"));
+    QVERIFY2(!popupSelBg.isEmpty() && !popupSelFg.isEmpty(),
+             qPrintable(id + QStringLiteral(" failed to parse QComboBox QAbstractItemView selection colors")));
+    const double popupSelRatio = TP::wcagContrastRatio(QColor(popupSelFg), QColor(popupSelBg));
+    QVERIFY2(popupSelRatio >= 4.5,
+             qPrintable(QStringLiteral("%1 QComboBox QAbstractItemView selection %2 on %3 contrast %4 < 4.5")
+                            .arg(id, popupSelFg, popupSelBg)
+                            .arg(popupSelRatio, 0, 'f', 2)));
+
+    // 3. QComboBox::item:hover / QComboBox QAbstractItemView::item:hover
+    const QString hoverBlock = extractRuleBlock(
+        qss, QStringLiteral("QComboBox::item:hover, QComboBox QAbstractItemView::item:hover {"));
+    QVERIFY2(!hoverBlock.isEmpty(), qPrintable(id + QStringLiteral(" missing QComboBox::item:hover rule")));
+    const QString hoverBg = extractPropHex(hoverBlock, QStringLiteral("background-color"));
+    const QString hoverFg = extractPropHex(hoverBlock, QStringLiteral("color"));
+    const double hoverRatio = TP::wcagContrastRatio(QColor(hoverFg), QColor(hoverBg));
+    QVERIFY2(hoverRatio >= 4.5,
+             qPrintable(QStringLiteral("%1 QComboBox::item:hover %2 on %3 contrast %4 < 4.5")
+                            .arg(id, hoverFg, hoverBg)
+                            .arg(hoverRatio, 0, 'f', 2)));
+
+    // 4. QMenuBar::item:selected, QMenuBar::item:pressed
+    const QString mbBlock = extractRuleBlock(
+        qss, QStringLiteral("QMenuBar::item:selected, QMenuBar::item:pressed {"));
+    QVERIFY2(!mbBlock.isEmpty(), qPrintable(id + QStringLiteral(" missing QMenuBar::item:selected rule")));
+    const QString mbBg = extractPropHex(mbBlock, QStringLiteral("background-color"));
+    const QString mbFg = extractPropHex(mbBlock, QStringLiteral("color"));
+    const double mbRatio = TP::wcagContrastRatio(QColor(mbFg), QColor(mbBg));
+    QVERIFY2(mbRatio >= 4.5,
+             qPrintable(QStringLiteral("%1 QMenuBar::item:selected %2 on %3 contrast %4 < 4.5")
+                            .arg(id, mbFg, mbBg)
+                            .arg(mbRatio, 0, 'f', 2)));
+
+    // 5. Core palette pairs for QPalette roles (Highlight/HighlightedText, Text/Base, Text/Button)
+    QVERIFY2(TP::wcagContrastRatio(QColor(pal.accentTextHex), QColor(pal.accentHex)) >= 4.5,
+             qPrintable(id + QStringLiteral(" QPalette HighlightedText/Highlight < 4.5")));
+    QVERIFY2(TP::wcagContrastRatio(QColor(pal.textHex), QColor(pal.canvasHex)) >= 4.5,
+             qPrintable(id + QStringLiteral(" QPalette Text/Base < 4.5")));
+    QVERIFY2(TP::wcagContrastRatio(QColor(pal.textHex), QColor(pal.headerHex)) >= 4.5,
+             qPrintable(id + QStringLiteral(" QPalette ButtonText/Button < 4.5")));
+  }
+
+  // Verify solarized_dark preserved its core palette aesthetics while fixing combo selected contrast.
+  const TP solPal = ThemeManager::paletteForTheme(QStringLiteral("solarized_dark"));
+  QCOMPARE(solPal.canvasHex.toLower(), QStringLiteral("#002b36"));
+  QCOMPARE(solPal.headerHex.toLower(), QStringLiteral("#073642"));
+  QCOMPARE(solPal.textHex.toLower(), QStringLiteral("#96a4a4"));
+  QCOMPARE(solarizedComboBg, QStringLiteral("#0f4d67"));
+  QVERIFY2(solarizedComboRatio >= 4.5,
+           qPrintable(QStringLiteral("solarized_dark new combo selected %1 on %2 ratio %3 < 4.5")
+                          .arg(solarizedComboFg, solarizedComboBg)
+                          .arg(solarizedComboRatio, 0, 'f', 2)));
+  qInfo().noquote() << QStringLiteral(
+      "solarized_dark combo item:selected contrast: old #96a4a4 on #0f4d67 (%1:1) -> new %2 on %3 (%4:1)")
+      .arg(oldSolarizedRatio, 0, 'f', 2)
+      .arg(solarizedComboFg, solarizedComboBg)
+      .arg(solarizedComboRatio, 0, 'f', 2);
 }
 
 void LightThemesAndImporterTests::testFindInFilesDockWidgetRethemesCleanlyInLightModes() {
