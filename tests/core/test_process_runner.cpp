@@ -1,0 +1,337 @@
+/**
+ * @file test_process_runner.cpp
+ * @brief Unit tests for `IProcessRunner`, `TrustedProcessRunner` (trust gates, Git hardening,
+ *        locale guards, output byte caps, timeouts, POSIX process-group grandchild teardown,
+ *        destructor safety), and `MockProcessRunner`.
+ */
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+#include <atomic>
+#include <cerrno>
+#include <memory>
+
+#if defined(__unix__) || defined(__APPLE__)
+#include <signal.h>
+#endif
+
+#include "core/managers/ConfigManager.hpp"
+#include "core/process/IProcessRunner.hpp"
+#include "core/process/MockProcessRunner.hpp"
+#include "core/process/ProcessTypes.hpp"
+#include "core/process/TrustedProcessRunner.hpp"
+
+using namespace gridlock::core::process;
+
+namespace {
+
+bool isPidAlive(qint64 pid) {
+#if defined(__unix__) || defined(__APPLE__)
+  if (pid <= 0) return false;
+  if (::kill(static_cast<pid_t>(pid), 0) == 0) return true;
+  return errno == EPERM;
+#else
+  (void)pid;
+  return false;
+#endif
+}
+
+}  // namespace
+
+class TestProcessRunner : public QObject {
+  Q_OBJECT
+
+ private:
+  QTemporaryDir m_cfgDir;
+
+ private slots:
+  void initTestCase() {
+    QVERIFY(m_cfgDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", m_cfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::instance().setConfigDirectoryOverride(m_cfgDir.path());
+  }
+
+  void cleanupTestCase() {
+    qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  }
+
+  // 1. Trust policy: WorkspaceTrustedRequired refuses untrusted workspaces without spawning
+  void testWorkspaceTrustPolicyBlocksUntrusted() {
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    const QString markerFile = wsDir.filePath(QStringLiteral("should_not_exist.txt"));
+
+    TrustedProcessRunner runner([](const QString&) { return false; });
+
+    ProcessRequest req;
+    req.program = QStringLiteral("/bin/sh");
+    req.args = {QStringLiteral("-c"), QStringLiteral("touch \"$1\""), QStringLiteral("sh"), markerFile};
+    req.workspaceRoot = wsDir.path();
+    req.trustPolicy = ProcessTrustPolicy::WorkspaceTrustedRequired;
+
+    const ProcessResult syncRes = runner.runBoundedSync(req);
+    QVERIFY(syncRes.trustBlocked);
+    QVERIFY(!syncRes.started);
+    QVERIFY(!QFile::exists(markerFile));
+
+    bool asyncCalled = false;
+    ProcessResult asyncRes;
+    (void)runner.runAsync(req, [&](ProcessResult r) {
+      asyncCalled = true;
+      asyncRes = std::move(r);
+    });
+    QTRY_VERIFY_WITH_TIMEOUT(asyncCalled, 3000);
+    QVERIFY(asyncRes.trustBlocked);
+    QVERIFY(!asyncRes.started);
+    QVERIFY(!QFile::exists(markerFile));
+  }
+
+  // 2. HardenedUntrustedGitReadOnly injects safe -c overrides and non-interactive env
+  void testHardenedUntrustedGitInjectsSafeFlags() {
+    QTemporaryDir scriptDir;
+    QVERIFY(scriptDir.isValid());
+    const QString fakeGit = scriptDir.filePath(QStringLiteral("fake_git.sh"));
+    {
+      QFile f(fakeGit);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      f.write("#!/bin/sh\n");
+      f.write("echo \"PROMPT=$GIT_TERMINAL_PROMPT\"\n");
+      f.write("echo \"PAGER=$GIT_PAGER\"\n");
+      f.write("printf '%s\\n' \"$@\"\n");
+    }
+    QVERIFY(QFile::setPermissions(fakeGit,
+                                  QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+
+    TrustedProcessRunner runner([](const QString&) { return false; });
+    ProcessRequest req;
+    req.program = fakeGit;
+    req.args = {QStringLiteral("status"), QStringLiteral("--porcelain")};
+    req.trustPolicy = ProcessTrustPolicy::HardenedUntrustedGitReadOnly;
+    req.localePolicy = ProcessLocalePolicy::MachineParseUtf8;
+
+    const ProcessResult res = runner.runBoundedSync(req);
+    QVERIFY2(res.succeeded(), qPrintable(res.errorString));
+    const QString out = QString::fromUtf8(res.stdoutBytes);
+    QVERIFY(out.contains(QStringLiteral("PROMPT=0")));
+    QVERIFY(out.contains(QStringLiteral("PAGER=cat")));
+    QVERIFY(out.contains(QStringLiteral("core.fsmonitor=false")));
+    QVERIFY(out.contains(QStringLiteral("core.hooksPath=/dev/null")));
+    QVERIFY(out.contains(QStringLiteral("core.sshCommand=false")));
+    QVERIFY(out.contains(QStringLiteral("diff.external=")));
+    QVERIFY(out.contains(QStringLiteral("gpg.program=false")));
+    QVERIFY(out.contains(QStringLiteral("status")));
+  }
+
+  // 3. MachineParseUtf8 sets LC_MESSAGES=C and LC_NUMERIC=C while preserving UTF-8 paths
+  void testMachineParseUtf8LocaleGuard() {
+    QTemporaryDir utfDir;
+    QVERIFY(utfDir.isValid());
+    const QString utfFile = utfDir.filePath(QStringLiteral("caf\u00e9_\u03b1.txt"));
+    {
+      QFile f(utfFile);
+      QVERIFY(f.open(QIODevice::WriteOnly));
+      f.write("ok");
+    }
+
+    TrustedProcessRunner runner;
+    ProcessRequest req;
+    req.program = QStringLiteral("/bin/sh");
+    req.args = {QStringLiteral("-c"),
+                QStringLiteral("printf 'MSG=%s\\nNUM=%s\\nALL=%s\\nEXISTS=%d\\n' "
+                               "\"$LC_MESSAGES\" \"$LC_NUMERIC\" \"$LC_ALL\" \"$(test -f \"$1\" && echo 1 || echo 0)\""),
+                QStringLiteral("sh"), utfFile};
+    req.trustPolicy = ProcessTrustPolicy::SystemToolReadOnly;
+    req.localePolicy = ProcessLocalePolicy::MachineParseUtf8;
+
+    const ProcessResult res = runner.runBoundedSync(req);
+    QVERIFY2(res.succeeded(), qPrintable(res.errorString));
+    const QString out = QString::fromUtf8(res.stdoutBytes);
+    QVERIFY2(out.contains(QStringLiteral("MSG=C")), qPrintable(out));
+    QVERIFY2(out.contains(QStringLiteral("NUM=C")), qPrintable(out));
+    QVERIFY2(out.contains(QStringLiteral("ALL=\n")), qPrintable(out));
+    QVERIFY2(out.contains(QStringLiteral("EXISTS=1")), qPrintable(out));
+  }
+
+  // 4. Output cap bounds stdout and flags truncated = true without OOM or pipe deadlock
+  void testBoundedOutputCapSetsTruncated() {
+    TrustedProcessRunner runner;
+    ProcessRequest req;
+    req.program = QStringLiteral("/bin/sh");
+    // Emit ~128 KiB (> OS pipe buffer) while capping retained stdout at 4 KiB.
+    req.args = {QStringLiteral("-c"), QStringLiteral("head -c 131072 /dev/zero | tr '\\0' 'A'")};
+    req.trustPolicy = ProcessTrustPolicy::SystemToolReadOnly;
+    req.maxStdoutBytes = 4096;
+    req.timeoutMs = 5000;
+
+    const ProcessResult syncRes = runner.runBoundedSync(req);
+    QVERIFY2(syncRes.succeeded(), qPrintable(syncRes.errorString));
+    QVERIFY(syncRes.truncated);
+    QCOMPARE(syncRes.stdoutBytes.size(), 4096);
+
+    bool done = false;
+    ProcessResult asyncRes;
+    (void)runner.runAsync(req, [&](ProcessResult r) {
+      asyncRes = std::move(r);
+      done = true;
+    });
+    QTRY_VERIFY_WITH_TIMEOUT(done, 5000);
+    QVERIFY2(asyncRes.succeeded(), qPrintable(asyncRes.errorString));
+    QVERIFY(asyncRes.truncated);
+    QCOMPARE(asyncRes.stdoutBytes.size(), 4096);
+  }
+
+  // 5. Timeout terminates sleepy child cleanly and sets timedOut = true
+  void testTimeoutTerminatesProcess() {
+    TrustedProcessRunner runner;
+    ProcessRequest req;
+    req.program = QStringLiteral("/bin/sleep");
+    req.args = {QStringLiteral("30")};
+    req.trustPolicy = ProcessTrustPolicy::SystemToolReadOnly;
+    req.timeoutMs = 200;
+
+    const ProcessResult syncRes = runner.runBoundedSync(req);
+    QVERIFY(syncRes.started);
+    QVERIFY(syncRes.timedOut);
+    QVERIFY(!syncRes.succeeded());
+
+    bool done = false;
+    ProcessResult asyncRes;
+    (void)runner.runAsync(req, [&](ProcessResult r) {
+      asyncRes = std::move(r);
+      done = true;
+    });
+    QTRY_VERIFY_WITH_TIMEOUT(done, 4000);
+    QVERIFY(asyncRes.started);
+    QVERIFY(asyncRes.timedOut);
+    QVERIFY(!asyncRes.succeeded());
+  }
+
+  // 6. POSIX process-group teardown kills both parent and background sleep grandchild
+  void testCancelKillsGrandchildInProcessGroup() {
+#if !defined(__unix__) && !defined(__APPLE__)
+    QSKIP("POSIX process-group test only applies on Unix/Linux.");
+#else
+    QTemporaryDir pidDir;
+    QVERIFY(pidDir.isValid());
+    const QString pidFile = pidDir.filePath(QStringLiteral("grandchild.pid"));
+
+    TrustedProcessRunner runner;
+    ProcessRequest req;
+    req.program = QStringLiteral("/bin/sh");
+    req.args = {QStringLiteral("-c"),
+                QStringLiteral("sleep 60 & echo $! > \"$1\"; wait"),
+                QStringLiteral("sh"), pidFile};
+    req.trustPolicy = ProcessTrustPolicy::SystemToolReadOnly;
+    req.timeoutMs = 15000;
+
+    bool done = false;
+    ProcessResult res;
+    auto handle = runner.runAsync(req, [&](ProcessResult r) {
+      res = std::move(r);
+      done = true;
+    });
+
+    qint64 grandchildPid = 0;
+    QTRY_VERIFY_WITH_TIMEOUT([&]() {
+      QFile f(pidFile);
+      if (!f.open(QIODevice::ReadOnly)) return false;
+      bool ok = false;
+      const qint64 p = QString::fromUtf8(f.readAll()).trimmed().toLongLong(&ok);
+      if (ok && p > 0) {
+        grandchildPid = p;
+        return true;
+      }
+      return false;
+    }(), 4000);
+
+    QVERIFY2(isPidAlive(grandchildPid), "Expected background sleep grandchild to be alive before cancel");
+    handle->cancel();
+    QTRY_VERIFY_WITH_TIMEOUT(done, 4000);
+    QVERIFY(res.canceled);
+    QTRY_VERIFY_WITH_TIMEOUT(!isPidAlive(grandchildPid), 4000);
+#endif
+  }
+
+  // 7. Destroying TrustedProcessRunner while a child runs tears down cleanly with zero dangling callback
+  void testDestructorCancelsActiveProcessWithoutDanglingCallback() {
+    std::atomic<bool> callbackFired{false};
+    {
+      TrustedProcessRunner runner;
+      ProcessRequest req;
+      req.program = QStringLiteral("/bin/sleep");
+      req.args = {QStringLiteral("30")};
+      req.trustPolicy = ProcessTrustPolicy::SystemToolReadOnly;
+      req.timeoutMs = 15000;
+
+      (void)runner.runAsync(req, [&callbackFired](ProcessResult) {
+        callbackFired.store(true);
+      });
+      QTest::qWait(80);
+    }
+    QTest::qWait(100);
+    QVERIFY2(!callbackFired.load(),
+             "Callbacks must never fire after TrustedProcessRunner destruction");
+  }
+
+  // 8. MockProcessRunner records requests and supports deferred async completion & cancellation
+  void testMockProcessRunnerDelayedAsyncAndCancel() {
+    MockProcessRunner mock;
+    mock.setDeferAsyncCompletion(true);
+    mock.setDefaultWorkspaceTrusted(false);
+    mock.setWorkspaceTrusted(QStringLiteral("/trusted/ws"), true);
+
+    ProcessRequest untrustedReq;
+    untrustedReq.program = QStringLiteral("clang-format");
+    untrustedReq.workspaceRoot = QStringLiteral("/untrusted/ws");
+    untrustedReq.trustPolicy = ProcessTrustPolicy::WorkspaceTrustedRequired;
+    bool blockedFired = false;
+    (void)mock.runAsync(untrustedReq, [&](ProcessResult r) {
+      blockedFired = r.trustBlocked;
+    });
+    QVERIFY(blockedFired);
+
+    ProcessRequest req1;
+    req1.program = QStringLiteral("squeue");
+    req1.args = {QStringLiteral("-j"), QStringLiteral("42")};
+    bool done1 = false;
+    ProcessResult res1;
+    auto h1 = mock.runAsync(req1, [&](ProcessResult r) {
+      res1 = std::move(r);
+      done1 = true;
+    });
+
+    ProcessRequest req2;
+    req2.program = QStringLiteral("objdump");
+    bool done2 = false;
+    ProcessResult res2;
+    auto h2 = mock.runAsync(req2, [&](ProcessResult r) {
+      res2 = std::move(r);
+      done2 = true;
+    });
+
+    QCOMPARE(mock.pendingAsyncCount(), 2);
+    h1->cancel();
+    QVERIFY(done1);
+    QVERIFY(res1.canceled);
+    QCOMPARE(mock.pendingAsyncCount(), 1);
+
+    ProcessResult ok;
+    ok.started = true;
+    ok.exitCode = 0;
+    ok.exitStatus = QProcess::NormalExit;
+    ok.stdoutBytes = QByteArrayLiteral("disasm_ok");
+    QVERIFY(mock.completeNextAsync(ok));
+    QVERIFY(done2);
+    QVERIFY(res2.succeeded());
+    QCOMPARE(res2.stdoutBytes, QByteArrayLiteral("disasm_ok"));
+    QCOMPARE(mock.recordedRequests().size(), 3);
+  }
+};
+
+QTEST_MAIN(TestProcessRunner)
+#include "test_process_runner.moc"

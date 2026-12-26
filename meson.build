@@ -282,6 +282,7 @@ core_src_files = [
   'src/core/editor/SnippetPackTreeFetcher.cpp',
   'src/core/input/KeyChordTrie.cpp',
   'src/core/git/GitCommandSafety.cpp',
+  'src/core/process/TrustedProcessRunner.cpp',
   'src/core/git/GitGutterWorker.cpp',
   'src/core/git/GitNotesService.cpp',
   'src/core/git/GitPowerOpsService.cpp',
@@ -2519,6 +2520,18 @@ test_elf_assembly_variables = executable('test_elf_assembly_variables',
   build_by_default : false,
 )
 test('test_elf_assembly_variables', test_elf_assembly_variables,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_process_runner = executable('test_process_runner',
+  ['tests/core/test_process_runner.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_process_runner.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_process_runner', test_process_runner,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

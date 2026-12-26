@@ -611,6 +611,20 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "test_process_runner_moc",
+        src = "tests/core/test_process_runner.cpp",
+    )
+
+    cc_test(
+        name = "test_process_runner",
+        srcs = ["tests/core/test_process_runner.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":gridlock_hpc", ":test_process_runner_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_register_simd_and_mpir_moc",
         src = "tests/core/test_register_simd_and_mpir.cpp",
     )

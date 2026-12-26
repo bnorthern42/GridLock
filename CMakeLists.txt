@@ -436,6 +436,7 @@ add_library(gridlock_core STATIC
   src/core/editor/SnippetPackTreeFetcher.cpp
   src/core/input/KeyChordTrie.cpp
   src/core/git/GitCommandSafety.cpp
+  src/core/process/TrustedProcessRunner.cpp
   src/core/git/GitGutterWorker.cpp
   src/core/git/GitNotesService.cpp
   src/core/git/GitPowerOpsService.cpp
@@ -2173,6 +2174,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_elf_assembly_variables tests/core/test_elf_assembly_variables.cpp)
   target_link_libraries(test_elf_assembly_variables PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(test_elf_assembly_variables test_elf_assembly_variables)
+
+  add_executable(test_process_runner tests/core/test_process_runner.cpp)
+  target_link_libraries(test_process_runner PRIVATE gridlock_core gridlock_hpc Qt6::Test)
+  gridlock_register_offscreen_test(test_process_runner test_process_runner)
 
   add_executable(test_fp_diagnostics tests/core/test_fp_diagnostics.cpp)
   target_link_libraries(test_fp_diagnostics PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
