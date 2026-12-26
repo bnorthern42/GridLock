@@ -127,6 +127,22 @@ std::expected<std::vector<TextEdit>, RefactorError> RefactorValidator::validateD
 std::expected<void, RefactorError> RefactorValidator::validatePlan(
     const RefactorPlan& plan,
     const SnapshotLookup& lookup) {
+  for (const FileOperation& op : plan.fileOperations) {
+    if (op.path.trimmed().isEmpty()) {
+      return std::unexpected(makeError(
+          RefactorErrorCode::InvalidEdits,
+          QStringLiteral("RefactorPlan file operation requires a non-empty target path.")));
+    }
+    if (op.kind == FileOperationKind::Rename && op.newPath.trimmed().isEmpty()) {
+      return std::unexpected(makeError(
+          RefactorErrorCode::InvalidEdits,
+          QStringLiteral("RefactorPlan Rename operation requires a non-empty destination path.")));
+    }
+  }
+
+  if (plan.documents.empty()) {
+    return {};
+  }
   if (!lookup) {
     return std::unexpected(makeError(
         RefactorErrorCode::InternalError, QStringLiteral("Snapshot lookup callback is empty.")));

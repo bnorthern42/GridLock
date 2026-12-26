@@ -107,7 +107,7 @@ std::expected<PatchSet, RefactorError> planZigExtractFunction(
   std::vector<QString> warnings;
   const std::string_view selSlice = trimmed.slice(sourceUtf8);
   bool selectionHasDefer = false;
-  const TokenStream selToks = tokenizeWithTrivia(selSlice, SyntaxLexProfile::zig());
+  const TokenStream selToks = tokenizeWithTrivia(selSlice, zigLexProfile());
   for (const auto& t : selToks.tokens) {
     if (t.kind == TriviaTokenKind::Identifier &&
         (t.text(selSlice) == "defer" || t.text(selSlice) == "errdefer")) {
@@ -223,7 +223,7 @@ std::expected<PatchSet, RefactorError> planZigExtractFunction(
   // Dereference promoted `*T` params inside extracted body (`acc` -> `acc.*`).
   std::string bodyText(selSlice);
   if (!promotedPtrParams.empty()) {
-    const TokenStream bts = tokenizeWithTrivia(bodyText, SyntaxLexProfile::zig());
+    const TokenStream bts = tokenizeWithTrivia(bodyText, zigLexProfile());
     std::vector<SpanEdit> derefEdits;
     for (std::size_t i = 0; i < bts.tokens.size(); ++i) {
       if (bts.tokens[i].kind != TriviaTokenKind::Identifier) continue;
@@ -543,7 +543,7 @@ std::expected<PatchSet, RefactorError> planZigInlineFunction(
 
   std::string rewrittenBody(innerBody);
   {
-    const TokenStream bts = tokenizeWithTrivia(rewrittenBody, SyntaxLexProfile::zig());
+    const TokenStream bts = tokenizeWithTrivia(rewrittenBody, zigLexProfile());
     std::vector<SpanEdit> bEdits;
     for (std::size_t i = 0; i < bts.tokens.size(); ++i) {
       if (bts.tokens[i].kind != TriviaTokenKind::Identifier) continue;

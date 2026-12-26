@@ -363,7 +363,7 @@ std::expected<PatchSet, RefactorError> planOdinToggleNamedArgs(std::string_view 
 
   bool anyNamed = false;
   for (const auto& a : args) {
-    const TokenStream ts = tokenizeWithTrivia(a, SyntaxLexProfile::odin());
+    const TokenStream ts = tokenizeWithTrivia(a, odinLexProfile());
     if (ts.tokens.size() >= 3 && ts.tokens[0].kind == TriviaTokenKind::Identifier &&
         ts.tokens[1].kind == TriviaTokenKind::Operator && ts.tokens[1].text(a) == "=") {
       anyNamed = true;
@@ -374,7 +374,7 @@ std::expected<PatchSet, RefactorError> planOdinToggleNamedArgs(std::string_view 
   std::string rebuilt = "(";
   for (std::size_t i = 0; i < args.size(); ++i) {
     if (i > 0) rebuilt += ", ";
-    const TokenStream ts = tokenizeWithTrivia(args[i], SyntaxLexProfile::odin());
+    const TokenStream ts = tokenizeWithTrivia(args[i], odinLexProfile());
     const bool isNamed =
         (ts.tokens.size() >= 3 && ts.tokens[0].kind == TriviaTokenKind::Identifier &&
          ts.tokens[1].kind == TriviaTokenKind::Operator && ts.tokens[1].text(args[i]) == "=");

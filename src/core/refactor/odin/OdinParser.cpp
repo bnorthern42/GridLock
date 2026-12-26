@@ -27,7 +27,7 @@ namespace {
 
 OdinParserImpl::OdinParserImpl(std::string_view src) : m_src(src) {
   m_out.arena = AstArena(std::string(src));
-  m_out.tokens = tokenizeWithTrivia(src, SyntaxLexProfile::odin());
+  m_out.tokens = tokenizeWithTrivia(src, odinLexProfile());
   m_out.moduleNode = m_out.arena.addNode(
       AstNodeKind::Module, m_out.tokens.spanFromBytes(0u, src.size()), kInvalidNodeId);
 }

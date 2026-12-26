@@ -63,71 +63,42 @@ std::expected<PatchSet, RefactorError> planOdinRename(std::string_view sourceUtf
   const auto enclosingProc = parsed.enclosingProcIndex(targetTok.span.start);
 
   // Case A: Local binding, proc parameter, named return, or `for` range variable via `ScopeGraph`.
-  std::optional<SymbolId> targetSymId;
-  for (const SymbolBinding& sym : parsed.scopeGraph.symbols()) {
-    if (sym.nameSpan == targetTok.span) {
-      targetSymId = sym.id;
-      break;
-    }
-  }
-  if (!targetSymId.has_value()) {
-    for (const SymbolReference& ref : parsed.scopeGraph.references()) {
-      if (ref.span == targetTok.span && !ref.isMemberField && ref.resolvedSymbol != kInvalidSymbolId) {
-        targetSymId = ref.resolvedSymbol;
-        break;
-      }
-    }
-  }
-
-  const bool isLocalTarget =
-      targetSymId.has_value() &&
-      (parsed.scopeGraph.symbol(*targetSymId).kind == SymbolKind::Variable ||
-       parsed.scopeGraph.symbol(*targetSymId).kind == SymbolKind::Constant ||
-       parsed.scopeGraph.symbol(*targetSymId).kind == SymbolKind::Parameter ||
-       parsed.scopeGraph.symbol(*targetSymId).kind == SymbolKind::PatternBinding);
-
-  if (isLocalTarget && enclosingProc.has_value()) {
+  if (enclosingProc.has_value()) {
     const OdinProcInfo& proc = parsed.procs[*enclosingProc];
-    for (const SymbolBinding& sym : parsed.scopeGraph.symbols()) {
-      if (proc.fullSpan.contains(sym.declSpan) && sym.name == newName) {
-        return std::unexpected(RefactorError{
-            RefactorErrorCode::SemanticConflict,
-            QStringLiteral("Rename collides with existing binding '%1' in '%2'.")
-                .arg(QString::fromUtf8(newName.data(), static_cast<qsizetype>(newName.size())),
-                     QString::fromStdString(proc.name))});
-      }
-    }
+    const auto localRes = parsed.scopeGraph.planLocalRename(LocalRenameOptions{
+        .targetSpan = targetTok.span,
+        .newName = newName,
+        .collisionScopeSpan = proc.fullSpan,
+        .enclosingContainerName = proc.name,
+        .isReservedKeywordFn = {},
+        .formatReferenceReplacementFn = {},
+    });
+    if (!localRes.has_value()) return std::unexpected(localRes.error());
+    if (localRes->has_value()) {
+      const SymbolBinding& targetSym = parsed.scopeGraph.symbol((*localRes)->targetSymbol);
+      fe.edits = std::move((*localRes)->edits);
+      std::unordered_set<std::uint64_t> editedStarts;
+      for (const auto& ed : fe.edits) editedStarts.insert(ed.span.start);
 
-    const SymbolBinding& targetSym = parsed.scopeGraph.symbol(*targetSymId);
-    std::unordered_set<std::uint64_t> editedStarts;
-    if (!targetSym.nameSpan.isEmpty()) {
-      fe.edits.push_back(SpanEdit{targetSym.nameSpan, std::string(newName)});
-      editedStarts.insert(targetSym.nameSpan.start);
-    }
-    for (const SymbolReference& ref : parsed.scopeGraph.references()) {
-      if (ref.isMemberField || ref.resolvedSymbol != *targetSymId) continue;
-      if (!editedStarts.insert(ref.span.start).second) continue;
-      fe.edits.push_back(SpanEdit{ref.span, std::string(newName)});
-    }
-
-    // If renaming a proc parameter, ALSO update named-argument labels `proc(old = val)`!
-    bool isProcParam = false;
-    for (const auto& p : proc.params) {
-      if (p.nameSpan == targetSym.nameSpan) {
-        isProcParam = true;
-        break;
+      // If renaming a proc parameter, ALSO update named-argument labels `proc(old = val)`!
+      bool isProcParam = false;
+      for (const auto& p : proc.params) {
+        if (p.nameSpan == targetSym.nameSpan) {
+          isProcParam = true;
+          break;
+        }
       }
-    }
-    if (isProcParam) {
-      std::vector<SpanEdit> namedEdits;
-      collectNamedArgLabelEdits(parsed, sourceUtf8, proc.name, oldName, newName, namedEdits);
-      for (auto& ne : namedEdits) {
-        if (editedStarts.insert(ne.span.start).second) fe.edits.push_back(std::move(ne));
+      if (isProcParam) {
+        std::vector<SpanEdit> namedEdits;
+        collectNamedArgLabelEdits(parsed, sourceUtf8, proc.name, oldName, newName, namedEdits);
+        for (auto& ne : namedEdits) {
+          if (editedStarts.insert(ne.span.start).second) fe.edits.push_back(std::move(ne));
+        }
       }
-    }
 
-    patch.fileEdits.push_back(std::move(fe));
-    return patch;
+      patch.fileEdits.push_back(std::move(fe));
+      return patch;
+    }
   }
 
   // Case B: Package-level declaration (`proc`, `struct`, `enum`, constant, import alias) or field.
@@ -240,7 +211,7 @@ std::expected<PatchSet, RefactorError> planOdinExtractVariable(
   }
 
   const std::string_view exprText = trimmed.slice(sourceUtf8);
-  const TokenStream exprTokens = tokenizeWithTrivia(exprText, SyntaxLexProfile::odin());
+  const TokenStream exprTokens = tokenizeWithTrivia(exprText, odinLexProfile());
   std::vector<std::string> exprTokTexts;
   int p = 0, b = 0, br = 0;
   for (const auto& t : exprTokens.tokens) {

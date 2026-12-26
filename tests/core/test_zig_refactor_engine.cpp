@@ -206,7 +206,7 @@ void TestZigRefactorEngine::testZigLexerAndParserEdgeCases() {
   QVERIFY(!malformed.arena.depthLimitHit());
 
   // Zig has NO `/* */` block comments: `/` and `*` remain code tokens!
-  const TokenStream noBlock = tokenizeWithTrivia("const x = a /* b */;", SyntaxLexProfile::zig());
+  const TokenStream noBlock = tokenizeWithTrivia("const x = a /* b */;", zigLexProfile());
   bool sawSlash = false;
   for (const auto& t : noBlock.tokens) {
     if (t.kind == TriviaTokenKind::Operator && t.text("const x = a /* b */;") == "/") sawSlash = true;

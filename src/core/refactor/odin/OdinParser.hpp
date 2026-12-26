@@ -135,6 +135,18 @@ struct OdinParsedFile {
 [[nodiscard]] const std::vector<std::string_view>& odinKeywords();
 [[nodiscard]] bool isOdinKeyword(std::string_view word) noexcept;
 [[nodiscard]] bool isValidOdinIdentifier(std::string_view name) noexcept;
+/** @brief Returns the capability-based `SyntaxLexProfile` preset for Odin source files. */
+[[nodiscard]] constexpr ast::SyntaxLexProfile odinLexProfile() noexcept {
+  return ast::SyntaxLexProfile{
+      .blockComments = ast::BlockCommentStyle::Nested,
+      .rawStrings = ast::RawStringStyle::BacktickLiteral,
+      .singleQuotes = ast::SingleQuoteRole::CharLiteral,
+      .atIdentifiers = ast::AtIdentifierStyle::None,
+      .rawHashIdentifiers = false,
+      .bytePrefixQuotes = true,
+  };
+}
+
 [[nodiscard]] OdinParsedFile parseOdinFile(std::string_view sourceUtf8);
 
 }  // namespace gridlock::core::refactor::odin

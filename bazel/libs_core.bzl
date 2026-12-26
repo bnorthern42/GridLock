@@ -125,6 +125,7 @@ def define_core_libs():
             "src/core/refactor/HeaderSourceSyntax.cpp",
             "src/core/refactor/WorkspaceEditTransaction.cpp",
             "src/core/refactor/ast/SyntaxSpan.cpp",
+            "src/core/refactor/ast/AstTextUtils.cpp",
             "src/core/refactor/ast/AstArena.cpp",
             "src/core/refactor/ast/ScopeGraph.cpp",
             "src/core/refactor/ast/InlineSafetyAnalyzer.cpp",

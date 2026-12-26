@@ -29,7 +29,7 @@ namespace {
 
 [[nodiscard]] std::optional<std::pair<std::string, std::string>> splitNamedArg(
     std::string_view arg) {
-  const TokenStream ts = tokenizeWithTrivia(arg, SyntaxLexProfile::odin());
+  const TokenStream ts = tokenizeWithTrivia(arg, odinLexProfile());
   if (ts.tokens.size() >= 3 && ts.tokens[0].kind == TriviaTokenKind::Identifier &&
       ts.tokens[1].kind == TriviaTokenKind::Operator && ts.tokens[1].text(arg) == "=") {
     const std::string label(ts.tokens[0].text(arg));
@@ -218,7 +218,7 @@ std::expected<PatchSet, RefactorError> planOdinExtractProc(
       sourceUtf8.substr(static_cast<std::size_t>(bodyLineStart),
                         static_cast<std::size_t>(trimmed.end - bodyLineStart)));
   if (!promotedPtrParams.empty()) {
-    const TokenStream bts = tokenizeWithTrivia(bodyText, SyntaxLexProfile::odin());
+    const TokenStream bts = tokenizeWithTrivia(bodyText, odinLexProfile());
     std::vector<SpanEdit> derefEdits;
     for (std::size_t i = 0; i < bts.tokens.size(); ++i) {
       if (bts.tokens[i].kind != TriviaTokenKind::Identifier) continue;
@@ -564,7 +564,7 @@ std::expected<PatchSet, RefactorError> planOdinInlineProc(
 
   std::string rewritten(innerBody);
   {
-    const TokenStream bts = tokenizeWithTrivia(rewritten, SyntaxLexProfile::odin());
+    const TokenStream bts = tokenizeWithTrivia(rewritten, odinLexProfile());
     std::vector<SpanEdit> bEdits;
     for (std::size_t i = 0; i < bts.tokens.size(); ++i) {
       if (bts.tokens[i].kind != TriviaTokenKind::Identifier) continue;

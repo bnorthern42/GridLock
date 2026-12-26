@@ -7,8 +7,11 @@
 #pragma once
 
 #include "AstArena.hpp"
+#include "PatchSet.hpp"
 
 #include <cstdint>
+#include <expected>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <string>
@@ -107,6 +110,23 @@ struct SelectionFlowAnalysis {
   std::vector<std::string> conflicts;
 };
 
+/** @brief Options controlling `ScopeGraph::planLocalRename`. */
+struct LocalRenameOptions {
+  SyntaxSpan targetSpan;
+  std::string_view newName;
+  SyntaxSpan collisionScopeSpan;
+  std::string_view enclosingContainerName;
+  std::function<bool(std::string_view)> isReservedKeywordFn;
+  std::function<std::string(const SymbolReference&, std::string_view, std::string_view)>
+      formatReferenceReplacementFn;
+};
+
+/** @brief Successful local rename result carrying the target symbol and deduplicated span edits. */
+struct LocalRenameResult {
+  SymbolId targetSymbol = kInvalidSymbolId;
+  std::vector<SpanEdit> edits;
+};
+
 /**
  * @class ScopeGraph
  * @brief Lexical scope hierarchy and symbol resolution table built iteratively over `AstArena`.
@@ -152,6 +172,14 @@ class ScopeGraph {
       const AstArena& arena,
       SyntaxSpan selectionSpan,
       const std::vector<std::string_view>& keywords = {}) const;
+
+  /**
+   * @brief Plans a scope-aware local symbol rename (declaration + resolved references) with
+   *        optional keyword/collision checks and per-reference replacement formatting.
+   *        Returns `std::nullopt` when @p options.targetSpan does not resolve to a local binding.
+   */
+  [[nodiscard]] std::expected<std::optional<LocalRenameResult>, RefactorError> planLocalRename(
+      const LocalRenameOptions& options) const;
 
  private:
   ScopeId createScope(ScopeId parent, NodeId ownerNode, SyntaxSpan span);

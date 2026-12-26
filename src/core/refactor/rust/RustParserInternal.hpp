@@ -7,52 +7,25 @@
 
 #include "RustParser.hpp"
 
+#include "../ast/AstTextUtils.hpp"
+#include "../ast/TokenCursor.hpp"
+
 #include <cstddef>
 #include <string_view>
 #include <utility>
 
 namespace gridlock::core::refactor::rust::detail {
 
-[[nodiscard]] inline std::string_view trimSv(std::string_view s) noexcept {
-  while (!s.empty() &&
-         (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) {
-    s.remove_prefix(1);
-  }
-  while (!s.empty() &&
-         (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) {
-    s.remove_suffix(1);
-  }
-  return s;
-}
+using ast::trimSv;
 
-class RustParserImpl {
+class RustParserImpl : protected ast::TokenCursorMixin<RustParserImpl> {
+  friend class ast::TokenCursorMixin<RustParserImpl>;
+
  public:
   explicit RustParserImpl(std::string_view src);
   RustParsedFile run();
 
  private:
-  [[nodiscard]] std::size_t codeTokenCount() const noexcept {
-    if (m_out.tokens.tokens.empty()) return 0;
-    const std::size_t n = m_out.tokens.tokens.size();
-    return (m_out.tokens.tokens.back().kind == ast::TriviaTokenKind::Eof) ? (n - 1) : n;
-  }
-
-  [[nodiscard]] const ast::TriviaPreservingToken& tok(std::size_t i) const noexcept {
-    return m_out.tokens.tokens[i];
-  }
-
-  [[nodiscard]] std::string_view text(std::size_t i) const noexcept {
-    return tok(i).text(m_src);
-  }
-
-  [[nodiscard]] bool isWord(std::size_t i, std::size_t end, std::string_view w) const noexcept {
-    return i < end && tok(i).kind == ast::TriviaTokenKind::Identifier && text(i) == w;
-  }
-
-  [[nodiscard]] bool isOp(std::size_t i, std::size_t end, std::string_view op) const noexcept {
-    return i < end && tok(i).kind == ast::TriviaTokenKind::Operator && text(i) == op;
-  }
-
   [[nodiscard]] std::size_t skipAngleGroup(std::size_t start, std::size_t end) const noexcept;
   std::pair<ast::SyntaxSpan, std::size_t> skipOuterAttributes(std::size_t start, std::size_t end);
   std::pair<ast::SyntaxSpan, std::size_t> skipVisibility(std::size_t start, std::size_t end);

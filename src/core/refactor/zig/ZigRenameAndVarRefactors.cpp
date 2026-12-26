@@ -93,54 +93,22 @@ std::expected<PatchSet, RefactorError> planZigRename(std::string_view sourceUtf8
   }
 
   // Case B: Function-local binding (`const`/`var`/param/payload capture) via `ScopeGraph`.
-  std::optional<SymbolId> targetSymId;
-  for (const SymbolBinding& sym : parsed.scopeGraph.symbols()) {
-    if (sym.nameSpan == targetTok.span) {
-      targetSymId = sym.id;
-      break;
-    }
-  }
-  if (!targetSymId.has_value()) {
-    for (const SymbolReference& ref : parsed.scopeGraph.references()) {
-      if (ref.span == targetTok.span && !ref.isMemberField && ref.resolvedSymbol != kInvalidSymbolId) {
-        targetSymId = ref.resolvedSymbol;
-        break;
-      }
-    }
-  }
-
-  const bool isLocalTarget =
-      targetSymId.has_value() &&
-      (parsed.scopeGraph.symbol(*targetSymId).kind == SymbolKind::Variable ||
-       parsed.scopeGraph.symbol(*targetSymId).kind == SymbolKind::Constant ||
-       parsed.scopeGraph.symbol(*targetSymId).kind == SymbolKind::Parameter ||
-       parsed.scopeGraph.symbol(*targetSymId).kind == SymbolKind::PatternBinding);
-
-  if (isLocalTarget && enclosingFn.has_value()) {
+  if (enclosingFn.has_value()) {
     const ZigFnInfo& fn = parsed.functions[*enclosingFn];
-    for (const SymbolBinding& sym : parsed.scopeGraph.symbols()) {
-      if (fn.fullSpan.contains(sym.declSpan) && sym.name == newName) {
-        return std::unexpected(RefactorError{
-            RefactorErrorCode::SemanticConflict,
-            QStringLiteral("Rename collides with existing binding '%1' in '%2'.")
-                .arg(QString::fromUtf8(newName.data(), static_cast<qsizetype>(newName.size())),
-                     QString::fromStdString(fn.name))});
-      }
+    const auto localRes = parsed.scopeGraph.planLocalRename(LocalRenameOptions{
+        .targetSpan = targetTok.span,
+        .newName = newName,
+        .collisionScopeSpan = fn.fullSpan,
+        .enclosingContainerName = fn.name,
+        .isReservedKeywordFn = {},
+        .formatReferenceReplacementFn = {},
+    });
+    if (!localRes.has_value()) return std::unexpected(localRes.error());
+    if (localRes->has_value()) {
+      fe.edits = std::move((*localRes)->edits);
+      patch.fileEdits.push_back(std::move(fe));
+      return patch;
     }
-
-    const SymbolBinding& targetSym = parsed.scopeGraph.symbol(*targetSymId);
-    std::unordered_set<std::uint64_t> editedStarts;
-    if (!targetSym.nameSpan.isEmpty()) {
-      fe.edits.push_back(SpanEdit{targetSym.nameSpan, std::string(newName)});
-      editedStarts.insert(targetSym.nameSpan.start);
-    }
-    for (const SymbolReference& ref : parsed.scopeGraph.references()) {
-      if (ref.isMemberField || ref.resolvedSymbol != *targetSymId) continue;
-      if (!editedStarts.insert(ref.span.start).second) continue;
-      fe.edits.push_back(SpanEdit{ref.span, std::string(newName)});
-    }
-    patch.fileEdits.push_back(std::move(fe));
-    return patch;
   }
 
   // Case C: Module/container declaration (`fn`, `struct`, `enum`, `const`, `@import` alias) or field.
@@ -253,7 +221,7 @@ std::expected<PatchSet, RefactorError> planZigExtractVariable(
   }
 
   const std::string_view exprText = trimmed.slice(sourceUtf8);
-  const TokenStream exprTokens = tokenizeWithTrivia(exprText, SyntaxLexProfile::zig());
+  const TokenStream exprTokens = tokenizeWithTrivia(exprText, zigLexProfile());
   std::vector<std::string> exprTokTexts;
   int p = 0, b = 0, br = 0;
   for (const auto& t : exprTokens.tokens) {

@@ -16,7 +16,7 @@ namespace detail {
 
 ZigParserImpl::ZigParserImpl(std::string_view src) : m_src(src) {
   m_out.arena = AstArena(std::string(src));
-  m_out.tokens = tokenizeWithTrivia(src, SyntaxLexProfile::zig());
+  m_out.tokens = tokenizeWithTrivia(src, zigLexProfile());
   m_out.moduleNode = m_out.arena.addNode(
       AstNodeKind::Module, m_out.tokens.spanFromBytes(0u, src.size()), kInvalidNodeId);
 }

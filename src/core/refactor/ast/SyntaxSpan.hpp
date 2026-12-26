@@ -1,7 +1,7 @@
 /**
  * @file SyntaxSpan.hpp
  * @brief Exact UTF-8 byte spans, trivia-preserving token streams, indentation/line-ending
- *        detectors, balanced delimiter matching, and zero-regex literal/comment skippers.
+ *        detectors, balanced delimiter matching, and language-neutral literal/comment skippers.
  */
 
 #pragma once
@@ -132,20 +132,49 @@ struct TokenStream {
   [[nodiscard]] SyntaxSpan fullSpanOf(const TriviaPreservingToken& token) const noexcept;
 };
 
-/** @brief Lexer feature toggles for Rust, Zig, Odin, or generic C-like syntax. */
-struct SyntaxLexProfile {
-  bool blockComments = true;
-  bool nestedBlockComments = false;
-  bool rustRawStrings = false;
-  bool zigMultilineStrings = false;
-  bool odinRawStrings = false;
-  bool rustLifetimes = false;
-  bool zigBuiltins = false;
+/** @brief Slash-star block comment scanning behavior. */
+enum class BlockCommentStyle : std::uint8_t {
+  None,
+  NonNested,
+  Nested,
+};
 
-  [[nodiscard]] static SyntaxLexProfile rust() noexcept;
-  [[nodiscard]] static SyntaxLexProfile zig() noexcept;
-  [[nodiscard]] static SyntaxLexProfile odin() noexcept;
-  [[nodiscard]] static SyntaxLexProfile generic() noexcept;
+/** @brief Raw or multiline string literal scanning style. */
+enum class RawStringStyle : std::uint8_t {
+  None,
+  HashDelimited,        ///< Prefixed `r"..."`, `r#"..."#`, `br#"..."#`, `cr#"..."#`.
+  BacktickLiteral,      ///< Backtick-delimited `` `...` `` raw string.
+  LinePrefixBackslash,  ///< Leading `\\...` line-terminated multiline string slice.
+};
+
+/** @brief Single-quote disambiguation between character literals and tick-prefixed lifetimes. */
+enum class SingleQuoteRole : std::uint8_t {
+  CharLiteral,
+  CharOrLifetimeTick,
+};
+
+/** @brief `@`-prefixed token scanning behavior (`@"..."` quoted identifiers and/or `@name` builtins). */
+enum class AtIdentifierStyle : std::uint8_t {
+  None,
+  QuotedIdent,
+  BuiltinCall,
+  QuotedOrBuiltin,
+};
+
+/** @brief Composable language-neutral lexer capability descriptors for `tokenizeWithTrivia`. */
+struct SyntaxLexProfile {
+  BlockCommentStyle blockComments = BlockCommentStyle::NonNested;
+  RawStringStyle rawStrings = RawStringStyle::None;
+  SingleQuoteRole singleQuotes = SingleQuoteRole::CharLiteral;
+  AtIdentifierStyle atIdentifiers = AtIdentifierStyle::None;
+  bool rawHashIdentifiers = false;  ///< Recognizes `r#ident` raw identifier escapes.
+  bool bytePrefixQuotes = true;     ///< Recognizes `b"..."` / `c"..."` / `b'...'` prefixed literals.
+
+  [[nodiscard]] static constexpr SyntaxLexProfile generic() noexcept {
+    return SyntaxLexProfile{};
+  }
+
+  constexpr bool operator==(const SyntaxLexProfile&) const noexcept = default;
 };
 
 /** @brief Detected source indentation style (tabs vs N spaces). */
@@ -161,8 +190,9 @@ struct IndentationStyle {
 };
 
 /** @brief Tokenizes @p source attaching leading/trailing trivia without regexes. */
-[[nodiscard]] TokenStream tokenizeWithTrivia(std::string_view source,
-                                             const SyntaxLexProfile& profile = SyntaxLexProfile::generic());
+[[nodiscard]] TokenStream tokenizeWithTrivia(
+    std::string_view source,
+    const SyntaxLexProfile& profile = SyntaxLexProfile::generic());
 
 /** @brief Detects dominant indentation (tabs vs space width) from @p source. */
 [[nodiscard]] IndentationStyle detectIndentation(std::string_view source) noexcept;

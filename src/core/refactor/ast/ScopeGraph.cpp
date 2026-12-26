@@ -391,4 +391,83 @@ SelectionFlowAnalysis ScopeGraph::analyzeSelectionFlow(
   return out;
 }
 
+std::expected<std::optional<LocalRenameResult>, RefactorError> ScopeGraph::planLocalRename(
+    const LocalRenameOptions& options) const {
+  auto sameByteRange = [](const SyntaxSpan& a, const SyntaxSpan& b) noexcept {
+    return a.start == b.start && a.end == b.end;
+  };
+  std::optional<SymbolId> targetSymId;
+  for (const SymbolBinding& sym : m_symbols) {
+    if (sameByteRange(sym.nameSpan, options.targetSpan)) {
+      targetSymId = sym.id;
+      break;
+    }
+  }
+  if (!targetSymId.has_value()) {
+    for (const SymbolReference& ref : m_references) {
+      if (sameByteRange(ref.span, options.targetSpan) && !ref.isMemberField &&
+          ref.resolvedSymbol != kInvalidSymbolId) {
+        targetSymId = ref.resolvedSymbol;
+        break;
+      }
+    }
+  }
+  if (!targetSymId.has_value() || *targetSymId >= m_symbols.size()) {
+    return std::optional<LocalRenameResult>{std::nullopt};
+  }
+
+  const SymbolBinding& targetSym = m_symbols[*targetSymId];
+  const bool isLocal =
+      targetSym.kind == SymbolKind::Variable || targetSym.kind == SymbolKind::Constant ||
+      targetSym.kind == SymbolKind::Parameter || targetSym.kind == SymbolKind::PatternBinding;
+  if (!isLocal) {
+    return std::optional<LocalRenameResult>{std::nullopt};
+  }
+
+  if (options.isReservedKeywordFn && options.isReservedKeywordFn(options.newName)) {
+    return std::unexpected(RefactorError{
+        RefactorErrorCode::InvalidArguments,
+        QStringLiteral("'%1' is a reserved keyword.")
+            .arg(QString::fromUtf8(options.newName.data(),
+                                   static_cast<qsizetype>(options.newName.size())))});
+  }
+
+  if (options.collisionScopeSpan.isValid() && !options.collisionScopeSpan.isEmpty()) {
+    for (const SymbolBinding& sym : m_symbols) {
+      if (sym.id != targetSym.id && options.collisionScopeSpan.contains(sym.declSpan) &&
+          sym.name == options.newName) {
+        const QString newQ = QString::fromUtf8(
+            options.newName.data(), static_cast<qsizetype>(options.newName.size()));
+        const QString containerQ = QString::fromUtf8(
+            options.enclosingContainerName.data(),
+            static_cast<qsizetype>(options.enclosingContainerName.size()));
+        return std::unexpected(RefactorError{
+            RefactorErrorCode::SemanticConflict,
+            containerQ.isEmpty()
+                ? QStringLiteral("Rename collides with existing binding '%1'.").arg(newQ)
+                : QStringLiteral("Rename collides with existing binding '%1' in '%2'.")
+                      .arg(newQ, containerQ)});
+      }
+    }
+  }
+
+  LocalRenameResult result;
+  result.targetSymbol = *targetSymId;
+  std::unordered_set<std::uint64_t> editedStarts;
+  if (!targetSym.nameSpan.isEmpty()) {
+    result.edits.push_back(SpanEdit{targetSym.nameSpan, std::string(options.newName)});
+    editedStarts.insert(targetSym.nameSpan.start);
+  }
+  for (const SymbolReference& ref : m_references) {
+    if (ref.isMemberField || ref.resolvedSymbol != *targetSymId) continue;
+    if (!editedStarts.insert(ref.span.start).second) continue;
+    std::string replacement =
+        options.formatReferenceReplacementFn
+            ? options.formatReferenceReplacementFn(ref, targetSym.name, options.newName)
+            : std::string(options.newName);
+    result.edits.push_back(SpanEdit{ref.span, std::move(replacement)});
+  }
+  return std::optional<LocalRenameResult>{std::move(result)};
+}
+
 }  // namespace gridlock::core::refactor::ast

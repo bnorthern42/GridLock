@@ -35,7 +35,7 @@ namespace {
     return std::string(inner);
   }
 
-  const TokenStream ts = tokenizeWithTrivia(s, SyntaxLexProfile::zig());
+  const TokenStream ts = tokenizeWithTrivia(s, zigLexProfile());
   int p = 0, b = 0, br = 0;
   std::optional<std::size_t> logicIdx;
   std::optional<std::size_t> cmpIdx;
@@ -92,7 +92,7 @@ namespace {
 
 [[nodiscard]] std::optional<std::pair<std::string, std::string>> parseEqualityCheck(
     std::string_view cond) {
-  const TokenStream ts = tokenizeWithTrivia(cond, SyntaxLexProfile::zig());
+  const TokenStream ts = tokenizeWithTrivia(cond, zigLexProfile());
   int p = 0;
   for (std::size_t i = 0; i < ts.tokens.size(); ++i) {
     const auto& t = ts.tokens[i];

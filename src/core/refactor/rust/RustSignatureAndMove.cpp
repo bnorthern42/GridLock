@@ -438,7 +438,7 @@ std::expected<PatchSet, RefactorError> planRustConvertFnMethod(std::string_view 
     // Replace `p0.name` with `self` inside `fn.bodySpan`.
     std::string newBody(fn.bodySpan.slice(sourceUtf8));
     {
-      const TokenStream bts = tokenizeWithTrivia(newBody, SyntaxLexProfile::rust());
+      const TokenStream bts = tokenizeWithTrivia(newBody, rustLexProfile());
       std::vector<SpanEdit> bEdits;
       for (std::size_t i = 0; i < bts.tokens.size(); ++i) {
         if (bts.tokens[i].kind == TriviaTokenKind::Identifier &&
@@ -530,7 +530,7 @@ std::expected<PatchSet, RefactorError> planRustConvertFnMethod(std::string_view 
 
   std::string newBody(fn.bodySpan.slice(sourceUtf8));
   {
-    const TokenStream bts = tokenizeWithTrivia(newBody, SyntaxLexProfile::rust());
+    const TokenStream bts = tokenizeWithTrivia(newBody, rustLexProfile());
     std::vector<SpanEdit> bEdits;
     for (std::size_t i = 0; i < bts.tokens.size(); ++i) {
       if (bts.tokens[i].kind == TriviaTokenKind::Identifier && bts.tokens[i].text(newBody) == "self") {

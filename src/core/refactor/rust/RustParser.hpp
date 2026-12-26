@@ -162,6 +162,18 @@ struct RustParsedFile {
 /** @brief Returns the list of Rust keywords for fresh-name / conflict checks. */
 [[nodiscard]] const std::vector<std::string_view>& rustKeywords();
 
+/** @brief Returns the capability-based `SyntaxLexProfile` preset for Rust source files. */
+[[nodiscard]] constexpr ast::SyntaxLexProfile rustLexProfile() noexcept {
+  return ast::SyntaxLexProfile{
+      .blockComments = ast::BlockCommentStyle::Nested,
+      .rawStrings = ast::RawStringStyle::HashDelimited,
+      .singleQuotes = ast::SingleQuoteRole::CharOrLifetimeTick,
+      .atIdentifiers = ast::AtIdentifierStyle::None,
+      .rawHashIdentifiers = true,
+      .bytePrefixQuotes = true,
+  };
+}
+
 /** @brief Parses @p sourceUtf8 into a full `RustParsedFile` without regexes or crashes on malformed EOF. */
 [[nodiscard]] RustParsedFile parseRustFile(std::string_view sourceUtf8);
 

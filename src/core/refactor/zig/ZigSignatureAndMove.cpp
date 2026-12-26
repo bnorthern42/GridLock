@@ -31,7 +31,7 @@ namespace {
     std::string_view slice,
     const std::unordered_map<std::string, std::string>& renames) {
   if (renames.empty()) return std::string(slice);
-  const TokenStream ts = tokenizeWithTrivia(slice, SyntaxLexProfile::zig());
+  const TokenStream ts = tokenizeWithTrivia(slice, zigLexProfile());
   std::vector<SpanEdit> edits;
   for (std::size_t i = 0; i < ts.tokens.size(); ++i) {
     if (ts.tokens[i].kind != TriviaTokenKind::Identifier) continue;

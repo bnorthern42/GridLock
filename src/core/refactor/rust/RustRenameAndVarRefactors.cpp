@@ -146,59 +146,30 @@ std::expected<PatchSet, RefactorError> planRustRename(std::string_view sourceUtf
   }
 
   // Case B: Resolve local symbol via ScopeGraph (respecting shadowing and shorthand struct fields).
-  std::optional<SymbolId> targetSymId;
-  for (const SymbolBinding& sym : parsed.scopeGraph.symbols()) {
-    if (sym.nameSpan == targetTok.span) {
-      targetSymId = sym.id;
-      break;
-    }
-  }
-  if (!targetSymId.has_value()) {
-    for (const SymbolReference& ref : parsed.scopeGraph.references()) {
-      if (ref.span == targetTok.span && !ref.isMemberField && ref.resolvedSymbol != kInvalidSymbolId) {
-        targetSymId = ref.resolvedSymbol;
-        break;
-      }
-    }
-  }
-
-  const bool isLocalTarget =
-      targetSymId.has_value() &&
-      (parsed.scopeGraph.symbol(*targetSymId).kind == SymbolKind::Variable ||
-       parsed.scopeGraph.symbol(*targetSymId).kind == SymbolKind::Constant ||
-       parsed.scopeGraph.symbol(*targetSymId).kind == SymbolKind::Parameter ||
-       parsed.scopeGraph.symbol(*targetSymId).kind == SymbolKind::PatternBinding);
-
-  if (isLocalTarget && enclosingFn.has_value()) {
+  if (enclosingFn.has_value()) {
     const RustFnInfo& fn = parsed.functions[*enclosingFn];
-    for (const SymbolBinding& sym : parsed.scopeGraph.symbols()) {
-      if (fn.fullSpan.contains(sym.declSpan) && sym.name == newName) {
-        return std::unexpected(RefactorError{
-            RefactorErrorCode::SemanticConflict,
-            QStringLiteral("Rename collides with existing binding '%1' in '%2'.")
-                .arg(QString::fromUtf8(newName.data(), static_cast<qsizetype>(newName.size())),
-                     QString::fromStdString(fn.name))});
-      }
+    const auto localRes = parsed.scopeGraph.planLocalRename(LocalRenameOptions{
+        .targetSpan = targetTok.span,
+        .newName = newName,
+        .collisionScopeSpan = fn.fullSpan,
+        .enclosingContainerName = fn.name,
+        .isReservedKeywordFn = {},
+        .formatReferenceReplacementFn =
+            [&](const SymbolReference& ref, std::string_view oldNm, std::string_view newNm) {
+              const auto refTokIdx = findTokenAtSpan(parsed.tokens, ref.span);
+              if (refTokIdx.has_value() &&
+                  isShorthandStructFieldToken(parsed.tokens, sourceUtf8, *refTokIdx)) {
+                return std::string(oldNm) + ": " + std::string(newNm);
+              }
+              return std::string(newNm);
+            },
+    });
+    if (!localRes.has_value()) return std::unexpected(localRes.error());
+    if (localRes->has_value()) {
+      fe.edits = std::move((*localRes)->edits);
+      patch.fileEdits.push_back(std::move(fe));
+      return patch;
     }
-
-    const SymbolBinding& targetSym = parsed.scopeGraph.symbol(*targetSymId);
-    std::unordered_set<std::uint64_t> editedStarts;
-    if (!targetSym.nameSpan.isEmpty()) {
-      fe.edits.push_back(SpanEdit{targetSym.nameSpan, std::string(newName)});
-      editedStarts.insert(targetSym.nameSpan.start);
-    }
-    for (const SymbolReference& ref : parsed.scopeGraph.references()) {
-      if (ref.isMemberField || ref.resolvedSymbol != *targetSymId) continue;
-      if (!editedStarts.insert(ref.span.start).second) continue;
-      const auto refTokIdx = findTokenAtSpan(parsed.tokens, ref.span);
-      if (refTokIdx.has_value() && isShorthandStructFieldToken(parsed.tokens, sourceUtf8, *refTokIdx)) {
-        fe.edits.push_back(SpanEdit{ref.span, oldName + ": " + std::string(newName)});
-      } else {
-        fe.edits.push_back(SpanEdit{ref.span, std::string(newName)});
-      }
-    }
-    patch.fileEdits.push_back(std::move(fe));
-    return patch;
   }
 
   // Case C: Module-level item (`fn`, `struct`, `enum`, `const`, etc.) or field rename within file.
@@ -308,7 +279,7 @@ std::expected<PatchSet, RefactorError> planRustExtractVariable(
   }
 
   const std::string_view exprText = trimmed.slice(sourceUtf8);
-  const TokenStream exprTokens = tokenizeWithTrivia(exprText, SyntaxLexProfile::rust());
+  const TokenStream exprTokens = tokenizeWithTrivia(exprText, rustLexProfile());
   std::vector<std::string> exprTokTexts;
   int p = 0, b = 0, br = 0;
   for (const auto& t : exprTokens.tokens) {

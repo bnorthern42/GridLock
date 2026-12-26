@@ -1,7 +1,7 @@
 /**
  * @file SyntaxSpan.cpp
  * @brief Implementation of zero-regex trivia-preserving lexer, delimiter matcher,
- *        indentation/line-ending detectors, and string/comment skippers.
+ *        indentation/line-ending detectors, and language-neutral string/comment skippers.
  */
 
 #include "SyntaxSpan.hpp"
@@ -36,7 +36,8 @@ constexpr bool isHexDigit(unsigned char c) noexcept {
   return starts;
 }
 
-[[nodiscard]] std::size_t trySkipRustRawString(std::string_view src, std::size_t pos) noexcept {
+[[nodiscard]] std::size_t trySkipHashDelimitedRawString(std::string_view src,
+                                                        std::size_t pos) noexcept {
   std::size_t p = pos;
   if (p < src.size() && (src[p] == 'b' || src[p] == 'c') && p + 1 < src.size() && src[p + 1] == 'r') {
     p += 2;
@@ -87,6 +88,14 @@ constexpr bool isHexDigit(unsigned char c) noexcept {
   return false;
 }
 
+[[nodiscard]] constexpr bool acceptsQuotedAtIdent(AtIdentifierStyle style) noexcept {
+  return style == AtIdentifierStyle::QuotedIdent || style == AtIdentifierStyle::QuotedOrBuiltin;
+}
+
+[[nodiscard]] constexpr bool acceptsBuiltinAtIdent(AtIdentifierStyle style) noexcept {
+  return style == AtIdentifierStyle::BuiltinCall || style == AtIdentifierStyle::QuotedOrBuiltin;
+}
+
 }  // namespace
 
 std::pair<std::uint32_t, std::uint32_t> TokenStream::lineColAt(
@@ -116,44 +125,6 @@ SyntaxSpan TokenStream::fullSpanOf(const TriviaPreservingToken& token) const noe
   }
   return spanFromBytes(s, e);
 }
-
-SyntaxLexProfile SyntaxLexProfile::rust() noexcept {
-  return SyntaxLexProfile{
-      .blockComments = true,
-      .nestedBlockComments = true,
-      .rustRawStrings = true,
-      .zigMultilineStrings = false,
-      .odinRawStrings = false,
-      .rustLifetimes = true,
-      .zigBuiltins = false,
-  };
-}
-
-SyntaxLexProfile SyntaxLexProfile::zig() noexcept {
-  return SyntaxLexProfile{
-      .blockComments = false,
-      .nestedBlockComments = false,
-      .rustRawStrings = false,
-      .zigMultilineStrings = true,
-      .odinRawStrings = false,
-      .rustLifetimes = false,
-      .zigBuiltins = true,
-  };
-}
-
-SyntaxLexProfile SyntaxLexProfile::odin() noexcept {
-  return SyntaxLexProfile{
-      .blockComments = true,
-      .nestedBlockComments = true,
-      .rustRawStrings = false,
-      .zigMultilineStrings = false,
-      .odinRawStrings = true,
-      .rustLifetimes = false,
-      .zigBuiltins = false,
-  };
-}
-
-SyntaxLexProfile SyntaxLexProfile::generic() noexcept { return SyntaxLexProfile{}; }
 
 std::size_t skipLineComment(std::string_view src, std::size_t pos) noexcept {
   std::size_t p = pos;
@@ -188,30 +159,26 @@ std::size_t skipStringLiteral(std::string_view src,
   if (outWasRawString) *outWasRawString = false;
   if (pos >= src.size()) return pos;
 
-  if (profile.rustRawStrings) {
-    const std::size_t rawEnd = trySkipRustRawString(src, pos);
+  if (profile.rawStrings == RawStringStyle::HashDelimited) {
+    const std::size_t rawEnd = trySkipHashDelimitedRawString(src, pos);
     if (rawEnd != pos) {
       if (outWasRawString) *outWasRawString = true;
       return rawEnd;
     }
-  }
-
-  if (profile.zigMultilineStrings && pos + 1 < src.size() && src[pos] == '\\' &&
-      src[pos + 1] == '\\') {
+  } else if (profile.rawStrings == RawStringStyle::LinePrefixBackslash &&
+             pos + 1 < src.size() && src[pos] == '\\' && src[pos + 1] == '\\') {
     if (outWasRawString) *outWasRawString = true;
     return skipLineComment(src, pos + 2);
-  }
-
-  if (profile.odinRawStrings && src[pos] == '`') {
+  } else if (profile.rawStrings == RawStringStyle::BacktickLiteral && src[pos] == '`') {
     if (outWasRawString) *outWasRawString = true;
     std::size_t p = pos + 1;
     while (p < src.size() && src[p] != '`') ++p;
     return (p < src.size()) ? (p + 1) : src.size();
   }
 
-  // Optional single-char string prefix (`b"..."`, `c"..."`).
+  // Optional single-char literal prefix (`b"..."`, `c"..."`, `b'...'`).
   std::size_t p = pos;
-  if ((src[p] == 'b' || src[p] == 'c') && p + 1 < src.size() &&
+  if (profile.bytePrefixQuotes && (src[p] == 'b' || src[p] == 'c') && p + 1 < src.size() &&
       (src[p + 1] == '"' || src[p + 1] == '\'')) {
     ++p;
   }
@@ -267,10 +234,11 @@ TokenStream tokenizeWithTrivia(std::string_view source, const SyntaxLexProfile& 
                         stream.spanFromBytes(start, pos)});
         continue;
       }
-      if (profile.blockComments && c == '/' && pos + 1 < n && source[pos + 1] == '*') {
+      if (profile.blockComments != BlockCommentStyle::None &&
+          c == '/' && pos + 1 < n && source[pos + 1] == '*') {
         const std::size_t start = pos;
         const bool isDoc = isDocBlockComment(source, pos);
-        pos = skipBlockComment(source, pos, profile.nestedBlockComments);
+        pos = skipBlockComment(source, pos, profile.blockComments == BlockCommentStyle::Nested);
         stream.trivia.push_back(
             TriviaPiece{isDoc ? TriviaKind::DocComment : TriviaKind::BlockComment,
                         stream.spanFromBytes(start, pos)});
@@ -300,25 +268,29 @@ TokenStream tokenizeWithTrivia(std::string_view source, const SyntaxLexProfile& 
 
     // 1. Raw strings, multiline strings, normal strings, and char/lifetime literals.
     bool wasRaw = false;
+    const bool startsString =
+        c == '"' ||
+        (profile.rawStrings == RawStringStyle::BacktickLiteral && c == '`') ||
+        (profile.rawStrings == RawStringStyle::LinePrefixBackslash && c == '\\' &&
+         pos + 1 < n && source[pos + 1] == '\\') ||
+        (profile.rawStrings == RawStringStyle::HashDelimited &&
+         (c == 'r' || c == 'b' || c == 'c') &&
+         trySkipHashDelimitedRawString(source, pos) != pos) ||
+        (profile.bytePrefixQuotes && (c == 'b' || c == 'c') &&
+         pos + 1 < n && source[pos + 1] == '"');
     const std::size_t strEnd =
-        (c == '"' || (profile.odinRawStrings && c == '`') ||
-         (profile.zigMultilineStrings && c == '\\' && pos + 1 < n && source[pos + 1] == '\\') ||
-         (profile.rustRawStrings && (c == 'r' || c == 'b' || c == 'c') &&
-          trySkipRustRawString(source, pos) != pos) ||
-         ((c == 'b' || c == 'c') && pos + 1 < n && source[pos + 1] == '"'))
-            ? skipStringLiteral(source, pos, profile, &wasRaw)
-            : pos;
+        startsString ? skipStringLiteral(source, pos, profile, &wasRaw) : pos;
 
     if (strEnd != pos) {
       pos = strEnd;
       tokKind = wasRaw ? TriviaTokenKind::RawString : TriviaTokenKind::String;
     } else if (c == '\'') {
-      // Distinguish Rust lifetimes (`'a`, `'static`) from char literals (`'x'`, `'\n'`).
+      // Distinguish tick-prefixed lifetimes (`'a`, `'static`) from char literals (`'x'`, `'\n'`).
       const bool isCharLit =
           (pos + 2 < n && source[pos + 1] != '\\' && source[pos + 2] == '\'') ||
           (pos + 2 < n && source[pos + 1] == '\\');
-      if (profile.rustLifetimes && !isCharLit && pos + 1 < n &&
-          isIdentStart(static_cast<unsigned char>(source[pos + 1]))) {
+      if (profile.singleQuotes == SingleQuoteRole::CharOrLifetimeTick && !isCharLit &&
+          pos + 1 < n && isIdentStart(static_cast<unsigned char>(source[pos + 1]))) {
         pos += 2;
         while (pos < n && isIdentContinue(static_cast<unsigned char>(source[pos]))) ++pos;
         tokKind = TriviaTokenKind::Lifetime;
@@ -326,8 +298,9 @@ TokenStream tokenizeWithTrivia(std::string_view source, const SyntaxLexProfile& 
         pos = skipStringLiteral(source, pos, profile);
         tokKind = TriviaTokenKind::Char;
       }
-    } else if (profile.zigBuiltins && c == '@' && pos + 1 < n && source[pos + 1] == '"') {
-      // Zig quoted identifier `@"..."`.
+    } else if (acceptsQuotedAtIdent(profile.atIdentifiers) && c == '@' && pos + 1 < n &&
+               source[pos + 1] == '"') {
+      // Quoted `@"..."` identifier.
       pos += 2;
       while (pos < n) {
         if (source[pos] == '\\' && pos + 1 < n) {
@@ -342,12 +315,12 @@ TokenStream tokenizeWithTrivia(std::string_view source, const SyntaxLexProfile& 
         ++pos;
       }
       tokKind = TriviaTokenKind::Identifier;
-    } else if (profile.zigBuiltins && c == '@' && pos + 1 < n &&
+    } else if (acceptsBuiltinAtIdent(profile.atIdentifiers) && c == '@' && pos + 1 < n &&
                isIdentStart(static_cast<unsigned char>(source[pos + 1]))) {
       pos += 2;
       while (pos < n && isIdentContinue(static_cast<unsigned char>(source[pos]))) ++pos;
       tokKind = TriviaTokenKind::Builtin;
-    } else if (profile.rustRawStrings && c == 'r' && pos + 2 < n && source[pos + 1] == '#' &&
+    } else if (profile.rawHashIdentifiers && c == 'r' && pos + 2 < n && source[pos + 1] == '#' &&
                isIdentStart(static_cast<unsigned char>(source[pos + 2]))) {
       pos += 3;
       while (pos < n && isIdentContinue(static_cast<unsigned char>(source[pos]))) ++pos;

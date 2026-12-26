@@ -47,7 +47,7 @@ namespace {
     return std::string(inner);
   }
 
-  const TokenStream ts = tokenizeWithTrivia(s, SyntaxLexProfile::rust());
+  const TokenStream ts = tokenizeWithTrivia(s, rustLexProfile());
   int p = 0, b = 0, br = 0;
   std::optional<std::size_t> logicIdx;
   std::optional<std::size_t> cmpIdx;
@@ -640,7 +640,7 @@ std::expected<PatchSet, RefactorError> planRustConvertMatchToLetElse(std::string
         RefactorErrorCode::InvalidSelection,
         QStringLiteral("`let` initializer is not a `match` expression.")});
   }
-  const TokenStream ts = tokenizeWithTrivia(initTxt, SyntaxLexProfile::rust());
+  const TokenStream ts = tokenizeWithTrivia(initTxt, rustLexProfile());
   const auto& toks = ts.tokens;
   std::size_t lb = 1;
   while (lb < toks.size() && toks[lb].kind != TriviaTokenKind::LBrace) ++lb;

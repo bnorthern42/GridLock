@@ -25,7 +25,7 @@ namespace {
     std::string_view slice,
     const std::unordered_map<std::string, std::string>& renames) {
   if (renames.empty()) return std::string(slice);
-  const TokenStream ts = tokenizeWithTrivia(slice, SyntaxLexProfile::odin());
+  const TokenStream ts = tokenizeWithTrivia(slice, odinLexProfile());
   std::vector<SpanEdit> edits;
   for (std::size_t i = 0; i < ts.tokens.size(); ++i) {
     if (ts.tokens[i].kind != TriviaTokenKind::Identifier) continue;
@@ -48,7 +48,7 @@ namespace {
 
 [[nodiscard]] std::optional<std::pair<std::string, std::string>> parseNamedCallArg(
     std::string_view arg) {
-  const TokenStream ts = tokenizeWithTrivia(arg, SyntaxLexProfile::odin());
+  const TokenStream ts = tokenizeWithTrivia(arg, odinLexProfile());
   if (ts.tokens.size() >= 3 && ts.tokens[0].kind == TriviaTokenKind::Identifier &&
       ts.tokens[1].kind == TriviaTokenKind::Operator && ts.tokens[1].text(arg) == "=") {
     return std::make_pair(std::string(ts.tokens[0].text(arg)),

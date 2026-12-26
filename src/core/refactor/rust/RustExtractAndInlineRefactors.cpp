@@ -110,7 +110,7 @@ std::expected<PatchSet, RefactorError> planRustExtractFunction(
   }
 
   const std::string_view selSlice = trimmed.slice(sourceUtf8);
-  const TokenStream selToks = tokenizeWithTrivia(selSlice, SyntaxLexProfile::rust());
+  const TokenStream selToks = tokenizeWithTrivia(selSlice, rustLexProfile());
   bool needsAsync = false;
   bool needsUnsafe = false;
   for (std::size_t i = 0; i < selToks.tokens.size(); ++i) {
@@ -302,7 +302,7 @@ std::expected<PatchSet, RefactorError> planRustExtractFunction(
 
   std::string bodyText(selSlice);
   if (!mutatedRefParamNames.empty()) {
-    const TokenStream bts = tokenizeWithTrivia(bodyText, SyntaxLexProfile::rust());
+    const TokenStream bts = tokenizeWithTrivia(bodyText, rustLexProfile());
     std::vector<SpanEdit> derefEdits;
     for (std::size_t i = 0; i < bts.tokens.size(); ++i) {
       if (bts.tokens[i].kind != TriviaTokenKind::Identifier) continue;
@@ -608,7 +608,7 @@ std::expected<PatchSet, RefactorError> planRustInlineFunction(
 
   std::string rewrittenBody(rawBody);
   {
-    const TokenStream bts = tokenizeWithTrivia(rewrittenBody, SyntaxLexProfile::rust());
+    const TokenStream bts = tokenizeWithTrivia(rewrittenBody, rustLexProfile());
     std::vector<SpanEdit> bEdits;
     for (std::size_t i = 0; i < bts.tokens.size(); ++i) {
       if (bts.tokens[i].kind != TriviaTokenKind::Identifier) continue;

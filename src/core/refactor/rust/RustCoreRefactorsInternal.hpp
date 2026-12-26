@@ -1,204 +1,57 @@
 /**
  * @file RustCoreRefactorsInternal.hpp
- * @brief Shared inline text/token/precedence helpers for Rust core refactorings.
+ * @brief Rust-configured thin wrappers delegating to shared `ast::` text/precedence utilities.
  */
 
 #pragma once
 
 #include "RustCoreRefactors.hpp"
 
-#include "../ast/CodeFormatHelpers.hpp"
-
-#include <cctype>
-#include <cstdint>
-#include <optional>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
+#include "../ast/AstTextUtils.hpp"
 
 namespace gridlock::core::refactor::rust::detail {
 
-[[nodiscard]] inline std::string_view trimSv(std::string_view s) noexcept {
-  while (!s.empty() &&
-         (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) {
-    s.remove_prefix(1);
-  }
-  while (!s.empty() &&
-         (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) {
-    s.remove_suffix(1);
-  }
-  return s;
-}
-
-[[nodiscard]] inline ast::SyntaxSpan trimSpan(std::string_view src, ast::SyntaxSpan span) noexcept {
-  if (!span.isValid() || span.end > src.size()) return span;
-  while (span.start < span.end &&
-         (src[span.start] == ' ' || src[span.start] == '\t' || src[span.start] == '\r' ||
-          src[span.start] == '\n')) {
-    ++span.start;
-  }
-  while (span.end > span.start &&
-         (src[span.end - 1] == ' ' || src[span.end - 1] == '\t' || src[span.end - 1] == '\r' ||
-          src[span.end - 1] == '\n')) {
-    --span.end;
-  }
-  return span;
-}
-
-[[nodiscard]] inline std::uint64_t lineStartOffset(std::string_view src, std::uint64_t off) noexcept {
-  std::uint64_t p = (off <= src.size()) ? off : src.size();
-  while (p > 0 && src[p - 1] != '\n') --p;
-  return p;
-}
-
-[[nodiscard]] inline std::uint64_t lineEndWithNewline(std::string_view src,
-                                                      std::uint64_t off) noexcept {
-  std::uint64_t p = (off <= src.size()) ? off : src.size();
-  while (p < src.size() && src[p] != '\n') ++p;
-  if (p < src.size() && src[p] == '\n') ++p;
-  return p;
-}
-
-[[nodiscard]] inline std::string lineIndentAt(std::string_view src, std::uint64_t off) {
-  const std::uint64_t ls = lineStartOffset(src, off);
-  std::uint64_t p = ls;
-  while (p < src.size() && (src[p] == ' ' || src[p] == '\t')) ++p;
-  return std::string(src.substr(ls, p - ls));
-}
+using ast::lineEndWithNewline;
+using ast::lineIndentAt;
+using ast::lineStartOffset;
+using ast::trimSpan;
+using ast::trimSv;
 
 [[nodiscard]] inline std::optional<std::size_t> findTokenAtSpan(const ast::TokenStream& stream,
                                                                 ast::SyntaxSpan sel) noexcept {
-  std::optional<std::size_t> fallback;
-  for (std::size_t i = 0; i < stream.tokens.size(); ++i) {
-    const auto& t = stream.tokens[i];
-    if (t.kind == ast::TriviaTokenKind::Eof) break;
-    const bool matches = sel.isEmpty()
-                             ? (t.span.start <= sel.start && sel.start <= t.span.end)
-                             : (t.span.start <= sel.start && sel.end <= t.span.end);
-    if (!matches) continue;
-    if (t.kind == ast::TriviaTokenKind::Identifier || t.kind == ast::TriviaTokenKind::Lifetime) {
-      return i;
-    }
-    if (!fallback.has_value()) fallback = i;
-  }
-  return fallback;
+  return ast::findTokenAtSpan(stream, sel, /*preferLifetime=*/true);
 }
 
 [[nodiscard]] inline std::vector<std::string> splitTopLevelComma(std::string_view text) {
-  std::vector<std::string> parts;
-  int p = 0, b = 0, br = 0, a = 0;
-  std::size_t start = 0;
-  for (std::size_t i = 0; i < text.size(); ++i) {
-    const char c = text[i];
-    if (c == '(') ++p;
-    else if (c == ')' && p > 0) --p;
-    else if (c == '[') ++b;
-    else if (c == ']' && b > 0) --b;
-    else if (c == '{') ++br;
-    else if (c == '}' && br > 0) --br;
-    else if (c == '<') ++a;
-    else if (c == '>' && a > 0) --a;
-    else if (c == ',' && p == 0 && b == 0 && br == 0 && a == 0) {
-      const std::string_view chunk = trimSv(text.substr(start, i - start));
-      if (!chunk.empty()) parts.emplace_back(chunk);
-      start = i + 1;
-    }
-  }
-  const std::string_view tail = trimSv(text.substr(start));
-  if (!tail.empty()) parts.emplace_back(tail);
-  return parts;
+  return ast::splitTopLevelComma(text, /*trackAngles=*/true);
 }
 
 [[nodiscard]] inline bool identifierAppearsInText(std::string_view haystack,
                                                   std::string_view needle) {
-  if (needle.empty()) return false;
-  const ast::TokenStream ts = ast::tokenizeWithTrivia(haystack, ast::SyntaxLexProfile::rust());
-  for (const auto& t : ts.tokens) {
-    if ((t.kind == ast::TriviaTokenKind::Identifier || t.kind == ast::TriviaTokenKind::Lifetime) &&
-        t.text(haystack) == needle) {
-      return true;
-    }
-  }
-  return false;
+  return ast::identifierAppearsInText(haystack, needle, rustLexProfile(), /*matchLifetime=*/true);
+}
+
+[[nodiscard]] inline std::optional<ast::ExprPrecedence> rustKeywordPrecedence(
+    std::string_view word) noexcept {
+  if (word == "as") return ast::ExprPrecedence::Cast;
+  return std::nullopt;
 }
 
 [[nodiscard]] inline ast::ExprPrecedence classifyExpressionPrecedence(std::string_view expr) {
-  const ast::TokenStream ts = ast::tokenizeWithTrivia(expr, ast::SyntaxLexProfile::rust());
-  ast::ExprPrecedence loosest = ast::ExprPrecedence::Atom;
-  int p = 0, b = 0, br = 0;
-  for (std::size_t i = 0; i < ts.tokens.size(); ++i) {
-    const auto& t = ts.tokens[i];
-    if (t.kind == ast::TriviaTokenKind::Eof) break;
-    if (t.kind == ast::TriviaTokenKind::LParen) { ++p; continue; }
-    if (t.kind == ast::TriviaTokenKind::RParen) { if (p > 0) --p; continue; }
-    if (t.kind == ast::TriviaTokenKind::LBracket) { ++b; continue; }
-    if (t.kind == ast::TriviaTokenKind::RBracket) { if (b > 0) --b; continue; }
-    if (t.kind == ast::TriviaTokenKind::LBrace) { ++br; continue; }
-    if (t.kind == ast::TriviaTokenKind::RBrace) { if (br > 0) --br; continue; }
-    if (p != 0 || b != 0 || br != 0) continue;
-    if (t.kind == ast::TriviaTokenKind::Operator) {
-      const std::string_view op = t.text(expr);
-      const ast::ExprPrecedence pr =
-          (i == 0 && (op == "-" || op == "!" || op == "*" || op == "&"))
-              ? ast::ExprPrecedence::Unary
-              : ast::operatorPrecedence(op);
-      if (static_cast<std::uint8_t>(pr) < static_cast<std::uint8_t>(loosest)) loosest = pr;
-    } else if (t.kind == ast::TriviaTokenKind::Identifier && t.text(expr) == "as") {
-      if (static_cast<std::uint8_t>(ast::ExprPrecedence::Cast) <
-          static_cast<std::uint8_t>(loosest)) {
-        loosest = ast::ExprPrecedence::Cast;
-      }
-    }
-  }
-  return loosest;
+  return ast::classifyExpressionPrecedence(
+      expr, ast::ExprPrecedenceOptions{
+                .lexProfile = rustLexProfile(),
+                .keywordPrecedence = &rustKeywordPrecedence,
+                .unaryTilde = false,
+                .unaryStar = true,
+            });
 }
 
 [[nodiscard]] inline std::pair<ast::ExprPrecedence, std::pair<ast::ParentSlot, bool>>
 detectOuterContextAtToken(const ast::TokenStream& ts,
                           std::string_view src,
                           std::size_t tokIdx) noexcept {
-  ast::ExprPrecedence outerPrec = ast::ExprPrecedence::Lowest;
-  ast::ParentSlot slot = ast::ParentSlot::Standalone;
-  bool isAssoc = true;
-
-  if (tokIdx + 1 < ts.tokens.size()) {
-    const auto& next = ts.tokens[tokIdx + 1];
-    if (next.kind == ast::TriviaTokenKind::Dot) {
-      return {ast::ExprPrecedence::PostfixMember, {ast::ParentSlot::MemberBase, true}};
-    }
-    if (next.kind == ast::TriviaTokenKind::Operator) {
-      const std::string_view op = next.text(src);
-      const ast::ExprPrecedence pr = ast::operatorPrecedence(op);
-      if (static_cast<std::uint8_t>(pr) > static_cast<std::uint8_t>(outerPrec)) {
-        outerPrec = pr;
-        slot = ast::ParentSlot::LeftOperand;
-        isAssoc = (op == "+" || op == "*" || op == "&&" || op == "||" || op == "&" || op == "|" ||
-                   op == "^");
-      }
-    }
-  }
-  if (tokIdx > 0) {
-    const auto& prev = ts.tokens[tokIdx - 1];
-    if (prev.kind == ast::TriviaTokenKind::Operator) {
-      const std::string_view op = prev.text(src);
-      const bool prevIsUnary =
-          (tokIdx == 1 ||
-           ts.tokens[tokIdx - 2].kind == ast::TriviaTokenKind::LParen ||
-           ts.tokens[tokIdx - 2].kind == ast::TriviaTokenKind::Operator ||
-           ts.tokens[tokIdx - 2].kind == ast::TriviaTokenKind::Comma ||
-           ts.tokens[tokIdx - 2].kind == ast::TriviaTokenKind::Semicolon);
-      const ast::ExprPrecedence pr =
-          prevIsUnary ? ast::ExprPrecedence::Unary : ast::operatorPrecedence(op);
-      if (static_cast<std::uint8_t>(pr) > static_cast<std::uint8_t>(outerPrec)) {
-        outerPrec = pr;
-        slot = prevIsUnary ? ast::ParentSlot::UnaryOperand : ast::ParentSlot::RightOperand;
-        isAssoc = (op == "+" || op == "*" || op == "&&" || op == "||" || op == "&" || op == "|" ||
-                   op == "^");
-      }
-    }
-  }
-  return {outerPrec, {slot, isAssoc}};
+  return ast::detectOuterContextAtToken(ts, src, tokIdx, /*caretIsAssoc=*/true);
 }
 
 }  // namespace gridlock::core::refactor::rust::detail

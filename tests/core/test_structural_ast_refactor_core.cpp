@@ -51,6 +51,7 @@ class TestStructuralAstRefactorCore : public QObject {
   void testInlineSafetyAnalyzer();
   void testFreshNameGeneratorReindenterAndArenaDepthCap();
   void testOperatorSpanLifetimeAfterTemporarySourceDestroyed();
+  void testCapabilitySyntaxLexProfileAndScopeGraphPlanLocalRename();
 };
 
 void TestStructuralAstRefactorCore::testSyntaxSpanTriviaLexerDelimitersAndStyleDetection() {
@@ -69,7 +70,7 @@ void TestStructuralAstRefactorCore::testSyntaxSpanTriviaLexerDelimitersAndStyleD
   QVERIFY(!rustIndent.useTabs);
   QCOMPARE(rustIndent.width, std::uint32_t{4});
 
-  const TokenStream stream = tokenizeWithTrivia(rustSrc, SyntaxLexProfile::rust());
+  const TokenStream stream = tokenizeWithTrivia(rustSrc, rust::rustLexProfile());
   QVERIFY(!stream.tokens.empty());
 
   // First code token (`fn`) carries leading doc comment + nested block comment trivia.
@@ -119,7 +120,7 @@ void TestStructuralAstRefactorCore::testSyntaxSpanTriviaLexerDelimitersAndStyleD
   QCOMPARE(detectLineEnding(tabSrc), std::string_view("\n"));
   const IndentationStyle tabIndent = detectIndentation(tabSrc);
   QVERIFY(tabIndent.useTabs);
-  const TokenStream odinStream = tokenizeWithTrivia(tabSrc, SyntaxLexProfile::odin());
+  const TokenStream odinStream = tokenizeWithTrivia(tabSrc, odin::odinLexProfile());
   bool sawOdinRaw = false;
   for (const auto& t : odinStream.tokens) {
     if (t.kind == TriviaTokenKind::RawString) sawOdinRaw = true;
@@ -757,6 +758,102 @@ void TestStructuralAstRefactorCore::testOperatorSpanLifetimeAfterTemporarySource
     }
     QVERIFY(sawExit);
   }
+}
+
+void TestStructuralAstRefactorCore::testCapabilitySyntaxLexProfileAndScopeGraphPlanLocalRename() {
+  // 1. Verify composable capability SyntaxLexProfile without language presets.
+  SyntaxLexProfile customProfile;
+  customProfile.blockComments = BlockCommentStyle::None;
+  customProfile.rawStrings = RawStringStyle::LinePrefixBackslash;
+  customProfile.singleQuotes = SingleQuoteRole::CharOrLifetimeTick;
+  customProfile.atIdentifiers = AtIdentifierStyle::QuotedOrBuiltin;
+  customProfile.rawHashIdentifiers = true;
+
+  const std::string synthSrc =
+      "const s = \\\\line one }\n"
+      "const q = @\"quoted id\" + @intrinsic('tag, r#match) /* not comment */\n";
+  const TokenStream ts = tokenizeWithTrivia(synthSrc, customProfile);
+  bool sawRaw = false;
+  bool sawQuoted = false;
+  bool sawBuiltin = false;
+  bool sawLifetime = false;
+  bool sawRawIdent = false;
+  bool sawSlash = false;
+  for (const auto& t : ts.tokens) {
+    if (t.kind == TriviaTokenKind::RawString) sawRaw = true;
+    if (t.kind == TriviaTokenKind::Identifier && t.text(synthSrc) == "@\"quoted id\"") sawQuoted = true;
+    if (t.kind == TriviaTokenKind::Builtin && t.text(synthSrc) == "@intrinsic") sawBuiltin = true;
+    if (t.kind == TriviaTokenKind::Lifetime && t.text(synthSrc) == "'tag") sawLifetime = true;
+    if (t.kind == TriviaTokenKind::Identifier && t.text(synthSrc) == "r#match") sawRawIdent = true;
+    if (t.kind == TriviaTokenKind::Operator && t.text(synthSrc) == "/") sawSlash = true;
+  }
+  QVERIFY(sawRaw);
+  QVERIFY(sawQuoted);
+  QVERIFY(sawBuiltin);
+  QVERIFY(sawLifetime);
+  QVERIFY(sawRawIdent);
+  QVERIFY(sawSlash);  // BlockCommentStyle::None leaves `/*` as operators rather than trivia.
+
+  // 2. Verify ScopeGraph::planLocalRename collision, keyword guard, and custom site formatter.
+  const std::string rsCode =
+      "fn calc(val: i32, taken: i32) -> i32 {\n"
+      "    let out = val + taken;\n"
+      "    out + val\n"
+      "}\n";
+  const rust::RustParsedFile parsed = rust::parseRustFile(rsCode);
+  QVERIFY(!parsed.functions.empty());
+  const SyntaxSpan valDeclSpan = spanOf(rsCode, "val");
+
+  // Keyword callback rejection.
+  const auto kwRes = parsed.scopeGraph.planLocalRename(LocalRenameOptions{
+      .targetSpan = valDeclSpan,
+      .newName = "fn",
+      .collisionScopeSpan = parsed.functions[0].fullSpan,
+      .enclosingContainerName = parsed.functions[0].name,
+      .isReservedKeywordFn = &rust::isRustKeyword,
+      .formatReferenceReplacementFn = {},
+  });
+  QVERIFY(!kwRes.has_value());
+  QCOMPARE(kwRes.error().code, RefactorErrorCode::InvalidArguments);
+
+  // Scope collision rejection (`taken` already declared in `calc`).
+  const auto colRes = parsed.scopeGraph.planLocalRename(LocalRenameOptions{
+      .targetSpan = valDeclSpan,
+      .newName = "taken",
+      .collisionScopeSpan = parsed.functions[0].fullSpan,
+      .enclosingContainerName = parsed.functions[0].name,
+      .isReservedKeywordFn = &rust::isRustKeyword,
+      .formatReferenceReplacementFn = {},
+  });
+  QVERIFY(!colRes.has_value());
+  QCOMPARE(colRes.error().code, RefactorErrorCode::SemanticConflict);
+
+  // Custom reference formatter updates references while keeping declaration verbatim.
+  const auto okRes = parsed.scopeGraph.planLocalRename(LocalRenameOptions{
+      .targetSpan = valDeclSpan,
+      .newName = "delta",
+      .collisionScopeSpan = parsed.functions[0].fullSpan,
+      .enclosingContainerName = parsed.functions[0].name,
+      .isReservedKeywordFn = &rust::isRustKeyword,
+      .formatReferenceReplacementFn =
+          [](const SymbolReference&, std::string_view oldNm, std::string_view newNm) {
+            return std::string(oldNm) + "_" + std::string(newNm);
+          },
+  });
+  QVERIFY(okRes.has_value() && okRes->has_value());
+  QCOMPARE((*okRes)->edits.size(), std::size_t{3});
+  QCOMPARE((*okRes)->edits[0].replacementUtf8, std::string("delta"));
+  QCOMPARE((*okRes)->edits[1].replacementUtf8, std::string("val_delta"));
+  QCOMPARE((*okRes)->edits[2].replacementUtf8, std::string("val_delta"));
+
+  // 3. PatchSet::validate delegates file-operation validation to RefactorValidator::validatePlan.
+  PatchSet badCreate;
+  FileEdit emptyCreate;
+  emptyCreate.kind = FileEditKind::CreateFile;
+  badCreate.fileEdits.push_back(emptyCreate);
+  const auto valBad = badCreate.validate({});
+  QVERIFY(!valBad.has_value());
+  QCOMPARE(valBad.error().code, RefactorErrorCode::InvalidEdits);
 }
 
 QTEST_MAIN(TestStructuralAstRefactorCore)

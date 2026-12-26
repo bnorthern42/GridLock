@@ -152,6 +152,18 @@ struct ZigParsedFile {
 [[nodiscard]] const std::vector<std::string_view>& zigKeywords();
 [[nodiscard]] bool isZigKeyword(std::string_view word) noexcept;
 [[nodiscard]] bool isValidZigIdentifier(std::string_view name) noexcept;
+/** @brief Returns the capability-based `SyntaxLexProfile` preset for Zig source files. */
+[[nodiscard]] constexpr ast::SyntaxLexProfile zigLexProfile() noexcept {
+  return ast::SyntaxLexProfile{
+      .blockComments = ast::BlockCommentStyle::None,
+      .rawStrings = ast::RawStringStyle::LinePrefixBackslash,
+      .singleQuotes = ast::SingleQuoteRole::CharLiteral,
+      .atIdentifiers = ast::AtIdentifierStyle::QuotedOrBuiltin,
+      .rawHashIdentifiers = false,
+      .bytePrefixQuotes = true,
+  };
+}
+
 [[nodiscard]] ZigParsedFile parseZigFile(std::string_view sourceUtf8);
 
 }  // namespace gridlock::core::refactor::zig
