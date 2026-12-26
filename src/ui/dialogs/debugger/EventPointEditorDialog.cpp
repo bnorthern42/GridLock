@@ -582,6 +582,28 @@ void EventPointEditorDialog::applyCapabilityConstraints() {
     }
   };
 
+  if (m_eventTypeCombo) {
+    if (auto* model = qobject_cast<QStandardItemModel*>(m_eventTypeCombo->model())) {
+      const bool anyCatchSupported = caps.cppExceptionCatchpoints || caps.syscallCatchpoints ||
+                                     caps.forkExecCatchpoints || caps.libraryCatchpoints;
+      for (int i = 0; i < model->rowCount(); ++i) {
+        const auto et = static_cast<EventPointType>(m_eventTypeCombo->itemData(i).toInt());
+        bool ok = true;
+        if (et == EventPointType::Catchpoint) {
+          ok = anyCatchSupported;
+        } else {
+          EventPointSpec probe;
+          probe.type = et;
+          ok = BackendCapabilities::validateEventType(et, probe, m_runtimeCtx).supported;
+        }
+        if (auto* item = model->item(i)) {
+          item->setFlags(ok ? (item->flags() | Qt::ItemIsEnabled)
+                            : (item->flags() & ~Qt::ItemIsEnabled));
+        }
+      }
+    }
+  }
+
   if (m_catchKindCombo) {
     if (auto* model = qobject_cast<QStandardItemModel*>(m_catchKindCombo->model())) {
       for (int i = 0; i < model->rowCount(); ++i) {

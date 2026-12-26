@@ -579,4 +579,5 @@ class DapCoordinator : public IBackendCoordinator {
   int m_slurmJobId = -1;       ///< Active SLURM job ID parsed from target output, or `-1`.
   bool m_isAttachedSession = false; ///< True when the active session attached to external OS process(es).
   bool m_shuttingDown = false; ///< Suppresses async adapter callbacks while stopping or destroying.
+  bool m_inDestructor = false; ///< True only inside `~DapCoordinator()`.
 };

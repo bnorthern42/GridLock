@@ -223,25 +223,19 @@ void EventPointEditorDialog::syncSpecToCoordinator(const EventPointSpec& spec,
         if (a.kind == EventActionKind::RunDebuggerCommands) gdbCmds = a.commands;
       }
       if (!spec.file.isEmpty() && spec.line > 0) {
-        for (int rf : rankTargets) {
-          coordinator->setBreakpoint(spec.file, spec.line, spec.condition, rf);
-        }
+        coordinator->setBreakpointForRanks(spec.file, spec.line, spec.condition, rankTargets);
         if (!logTpl.isEmpty()) {
           coordinator->configureBreakpointOptions(spec.file, spec.line, 0, logTpl);
         }
         if (!gdbCmds.isEmpty()) coordinator->setBreakpointCommands(spec.file, spec.line, gdbCmds);
       } else if (!spec.symbol.isEmpty()) {
-        for (int rf : rankTargets) {
-          coordinator->setSymbolicBreakpoint(spec.symbol, spec.condition, rf, spec.pending);
-        }
+        coordinator->setSymbolicBreakpointForRanks(spec.symbol, spec.condition, rankTargets, spec.pending);
       }
       break;
     }
     case EventPointType::SymbolicBreakpoint:
       if (!spec.symbol.isEmpty()) {
-        for (int rf : rankTargets) {
-          coordinator->setSymbolicBreakpoint(spec.symbol, spec.condition, rf, spec.pending);
-        }
+        coordinator->setSymbolicBreakpointForRanks(spec.symbol, spec.condition, rankTargets, spec.pending);
       }
       break;
     case EventPointType::Watchpoint:
@@ -272,9 +266,7 @@ void EventPointEditorDialog::syncSpecToCoordinator(const EventPointSpec& spec,
     }
     case EventPointType::MpiEvent:
       if (!spec.mpiSymbolFilter.isEmpty()) {
-        for (int rf : rankTargets) {
-          coordinator->setSymbolicBreakpoint(spec.mpiSymbolFilter, spec.condition, rf, true);
-        }
+        coordinator->setSymbolicBreakpointForRanks(spec.mpiSymbolFilter, spec.condition, rankTargets, true);
       }
       break;
     case EventPointType::Timepoint: {
@@ -282,23 +274,15 @@ void EventPointEditorDialog::syncSpecToCoordinator(const EventPointSpec& spec,
       const QVector<int> startRanks = expandRankTargets(spec.effectiveStartScope(), coordinator);
       const QVector<int> endRanks = expandRankTargets(spec.effectiveEndScope(), coordinator);
       if (!spec.file.isEmpty() && spec.line > 0) {
-        for (int rf : startRanks) {
-          coordinator->setBreakpoint(spec.file, spec.line, spec.condition, rf);
-        }
+        coordinator->setBreakpointForRanks(spec.file, spec.line, spec.condition, startRanks);
       } else if (!spec.symbol.isEmpty()) {
-        for (int rf : startRanks) {
-          coordinator->setSymbolicBreakpoint(spec.symbol, spec.condition, rf, spec.pending);
-        }
+        coordinator->setSymbolicBreakpointForRanks(spec.symbol, spec.condition, startRanks, spec.pending);
       }
       const QString effEndFile = spec.endFile.trimmed().isEmpty() ? spec.file : spec.endFile;
       if (!effEndFile.isEmpty() && spec.endLine > 0) {
-        for (int rf : endRanks) {
-          coordinator->setBreakpoint(effEndFile, spec.endLine, spec.condition, rf);
-        }
+        coordinator->setBreakpointForRanks(effEndFile, spec.endLine, spec.condition, endRanks);
       } else if (!spec.endSymbol.isEmpty()) {
-        for (int rf : endRanks) {
-          coordinator->setSymbolicBreakpoint(spec.endSymbol, spec.condition, rf, spec.pending);
-        }
+        coordinator->setSymbolicBreakpointForRanks(spec.endSymbol, spec.condition, endRanks, spec.pending);
       }
       break;
     }
@@ -335,6 +319,15 @@ void EventPointEditorDialog::accept() {
     showValidationError(
         tr("Please enter both a start and an end location for this timepoint."),
         m_timepointEndEdit ? static_cast<QWidget*>(m_timepointEndEdit) : activeTargetFocusWidget());
+    return;
+  }
+  const CapabilityValidation capVal = BackendCapabilities::validateEventPoint(spec, m_runtimeCtx);
+  if (!capVal.supported) {
+    showValidationError(
+        capVal.reason.isEmpty()
+            ? tr("This event point or one of its configured actions is unsupported by the active debugger backend.")
+            : capVal.reason,
+        m_eventTypeCombo);
     return;
   }
   clearValidationMessage();

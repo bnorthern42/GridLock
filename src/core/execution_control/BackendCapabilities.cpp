@@ -31,9 +31,10 @@ BackendCapabilityFlags BackendCapabilities::query(DebuggerBackendKind backend,
   }
 
   // `LLDB` (`lldb-dap`): supports source breakpoints, symbolic/function breakpoints via
-  // `setFunctionBreakpoints`, watchpoints, tracepoints, MPI events, and debugger commands, but
-  // `DapCoordinator` does NOT implement catchpoints (`throw`/`syscall`/`fork`/`exec`/`load`),
-  // CoW checkpoints, or signal dispositions.
+  // `setFunctionBreakpoints`, hardware data watchpoints (`write`/`read`/`readWrite`),
+  // non-stopping logpoints (`logMessage`), and REPL debugger commands, while `DapCoordinator`
+  // does NOT implement catchpoints (`throw`/`syscall`/`fork`/`exec`/`load`), multi-rank MPI
+  // event points, CoW checkpoints, signal dispositions, or scheduler-locking.
   caps.sourceBreakpoints = true;
   caps.symbolicPendingBreakpoints = true;
   caps.hardwareWatchpoints = true;
@@ -43,7 +44,7 @@ BackendCapabilityFlags BackendCapabilities::query(DebuggerBackendKind backend,
   caps.forkExecCatchpoints = false;
   caps.libraryCatchpoints = false;
   caps.nonStoppingTracepoints = true;
-  caps.mpiEventPoints = true;
+  caps.mpiEventPoints = false;
   caps.cowProcessCheckpoints = false;
   caps.debuggerCommandLists = true;
   caps.luaActionExecution = ctx.hasLuaHost;
@@ -95,9 +96,13 @@ CapabilityValidation BackendCapabilities::validateEventType(EventPointType type,
       }
       return {true, {}, {}};
     case EventPointType::Tracepoint:
-      return {caps.nonStoppingTracepoints, {}, {}};
+      return caps.nonStoppingTracepoints
+                 ? CapabilityValidation{true, {}, {}}
+                 : CapabilityValidation{false, QStringLiteral("Non-stopping tracepoints are unsupported on this backend."), {}};
     case EventPointType::MpiEvent:
-      return {caps.mpiEventPoints, {}, {}};
+      return caps.mpiEventPoints
+                 ? CapabilityValidation{true, {}, {}}
+                 : CapabilityValidation{false, QStringLiteral("MPI event points require a GDB/MI3 multi-rank session."), {}};
   }
   return {true, {}, {}};
 }

@@ -486,23 +486,24 @@ QVector<LuaEvaluatedArg> evaluateLuaActionArgs(
     if (evalHook) {
       rawVal = evalHook(rank, expr);
     } else if (safeCoord) {
-      QEventLoop waitLoop;
+      // Capture synchronous expressionEvaluated emissions without spinning a re-entrant nested QEventLoop.
+      (void)timeoutMs;
       bool received = false;
       const QMetaObject::Connection conn = QObject::connect(
-          safeCoord.data(), &IBackendCoordinator::expressionEvaluated, &waitLoop,
+          safeCoord.data(), &IBackendCoordinator::expressionEvaluated, safeCoord.data(),
           [&](int rId, const QString& evalExpr, const QString& res) {
             if (rId != rank) return;
             if (!evalExpr.trimmed().isEmpty() && evalExpr.trimmed() != expr) return;
             rawVal = res;
             received = true;
-            waitLoop.quit();
-          });
-      QTimer::singleShot((std::max)(50, timeoutMs), &waitLoop, &QEventLoop::quit);
+          },
+          Qt::DirectConnection);
       safeCoord->evaluateExpression(rank, expr);
-      if (!received) waitLoop.exec(QEventLoop::ExcludeUserInputEvents);
       QObject::disconnect(conn);
       if (!received) {
-        rawVal = QStringLiteral("Timeout evaluating '%1' on rank %2").arg(expr).arg(rank);
+        rawVal = QStringLiteral("Error: Async evaluation of '%1' on rank %2 skipped to avoid nested event-loop re-entrancy")
+                     .arg(expr)
+                     .arg(rank);
       }
     } else {
       rawVal = QStringLiteral("Error: no expression evaluator available for '%1'").arg(expr);

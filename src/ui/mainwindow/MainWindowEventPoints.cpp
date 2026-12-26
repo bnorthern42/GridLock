@@ -336,6 +336,9 @@ void MainWindow::setupExecutionControlDock() {
       meta.condition = ep.condition.trimmed();
       meta.rankFilter = ep.scope.toLegacyRankFilter();
       meta.enabled = ep.enabled;
+      if (ep.hitPolicy.kind == gridlock::core::execution::HitPolicyKind::AfterNthHit) {
+        meta.ignoreCount = static_cast<int>(ep.hitPolicy.threshold);
+      }
       if (!logMsg.isEmpty()) meta.logMessage = logMsg;
       if (canonPath != absPath) m_state->debug.breakpointRankMeta[canonPath][ep.line] = meta;
       bool toggledViaOpenView = false;
@@ -619,7 +622,8 @@ void MainWindow::syncRegisteredEventPointsToCoordinator() {
                                    : QStringLiteral("%1:%2").arg(fi.canonicalFilePath()).arg(ep.line);
       if (syncedLineKeys.contains(absKey) || syncedLineKeys.contains(canonKey)) continue;
     } else if (ep.type == EventPointType::SymbolicBreakpoint &&
-               syncedSymbols.contains(ep.symbol.trimmed())) {
+               syncedSymbols.contains(ep.symbol.trimmed()) &&
+               m_state->debug.coordinator->hasSymbolicBreakpoint(ep.symbol.trimmed())) {
       continue;
     }
     EventPointEditorDialog::syncSpecToCoordinator(ep, m_state->debug.coordinator);
@@ -700,7 +704,7 @@ bool MainWindow::handleLiveEventPointStop(int rankId, int threadId, const QStrin
   if (!m_state->debug.coordinator || m_state->debug.processingActionPipelineHit) return false;
   const QString rLow = reason.trimmed().toLower();
   const bool isBpStop = rLow.contains(QLatin1String("breakpoint"));
-  const bool isWpStop = rLow.contains(QLatin1String("watchpoint"));
+  const bool isWpStop = rLow.contains(QLatin1String("watchpoint")) || rLow.contains(QLatin1String("data breakpoint"));
   const bool isCpStop = rLow.contains(QLatin1String("catchpoint")) || rLow.contains(QLatin1String("exception"));
   if (!rLow.isEmpty() && !isBpStop && !isWpStop && !isCpStop) return false;
 
@@ -711,6 +715,7 @@ bool MainWindow::handleLiveEventPointStop(int rankId, int threadId, const QStrin
   if (allEps.isEmpty()) return false;
 
   const QString baseFile = QFileInfo(file).fileName();
+  const QString cleanFunc = func.trimmed();
   QVector<EventPointSpec> matched;
   for (const auto& ep : allEps) {
     if (!ep.enabled) continue;
@@ -719,9 +724,13 @@ bool MainWindow::handleLiveEventPointStop(int rankId, int threadId, const QStrin
         ep.line > 0 && ep.line == line && !ep.file.isEmpty() &&
         (ep.file == file || (!baseFile.isEmpty() && QFileInfo(ep.file).fileName() == baseFile))) {
       hit = true;
-    } else if (ep.type == EventPointType::SymbolicBreakpoint && !ep.symbol.trimmed().isEmpty() &&
-               (func == ep.symbol || func.startsWith(ep.symbol + QLatin1Char('(')))) {
-      hit = true;
+    } else if (ep.type == EventPointType::SymbolicBreakpoint && !ep.symbol.trimmed().isEmpty() && !cleanFunc.isEmpty()) {
+      const QString sym = ep.symbol.trimmed();
+      hit = (cleanFunc == sym || cleanFunc.startsWith(sym + QLatin1Char('(')) ||
+             cleanFunc.endsWith(QStringLiteral("::") + sym));
+    } else if (ep.type == EventPointType::MpiEvent && !ep.mpiSymbolFilter.trimmed().isEmpty() && !cleanFunc.isEmpty()) {
+      const QString msym = ep.mpiSymbolFilter.trimmed();
+      hit = (cleanFunc == msym || cleanFunc == (QLatin1Char('P') + msym));
     } else if (ep.type == EventPointType::Watchpoint && isWpStop) {
       hit = true;
     } else if (ep.type == EventPointType::Catchpoint && isCpStop) {

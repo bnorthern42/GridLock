@@ -2559,6 +2559,18 @@ test('test_execution_control_core', test_execution_control_core,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 
+test_dap_eventpoints_and_checkpoints = executable('test_dap_eventpoints_and_checkpoints',
+  ['tests/core/test_dap_eventpoints_and_checkpoints.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_dap_eventpoints_and_checkpoints.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_dap_eventpoints_and_checkpoints', test_dap_eventpoints_and_checkpoints,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
 gridlock_concurrency_and_marshaling_tests = executable('gridlock_concurrency_and_marshaling_tests',
   ['tests/core/test_concurrency_and_marshaling.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_concurrency_and_marshaling.cpp', dependencies : qt6_dep),

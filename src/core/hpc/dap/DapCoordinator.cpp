@@ -69,6 +69,7 @@ void DapCoordinator::bindProcessSignals() {
 
 /** @brief Disconnects `QProcess` signals and halts the adapter process on destruction without teardown signals. */
 DapCoordinator::~DapCoordinator() {
+  m_inDestructor = true;
   m_shuttingDown = true;
   QSignalBlocker blocker(this);
   stopSession(true);
@@ -451,9 +452,11 @@ void DapCoordinator::stopSession(bool silentShutdown) {
   }
   resetSessionState();
   m_state = SessionState::Disconnected;
-  if (!silentShutdown) {
+  if (!m_inDestructor) {
     m_shuttingDown = false;
     bindProcessSignals();
+  }
+  if (!silentShutdown && !m_inDestructor) {
     emit stackTraceUpdated(0, {});
     emit threadsUpdated(0, {});
     emit stateChanged(m_state);

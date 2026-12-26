@@ -12,6 +12,7 @@
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/ExecutionControlDock.hpp"
 #include "../../core/analyzers/FloatingPointDiagnostics.hpp"
+#include "../../core/execution_control/CheckpointManager.hpp"
 #include "../../core/utils/BufferRecoveryJournal.hpp"
 
 #include <memory>
@@ -213,9 +214,13 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         }
     }
     m_state->debug.coordinator = coord;
+    gridlock::core::execution::CheckpointManager::instance().setCoordinator(m_state->debug.coordinator);
     if (m_state->debug.coordinator) {
         connect(m_state->debug.coordinator, &QObject::destroyed, this, [this, coord](QObject*) {
             if (m_state->debug.coordinator == coord) m_state->debug.coordinator = nullptr;
+            if (gridlock::core::execution::CheckpointManager::instance().coordinator() == coord) {
+                gridlock::core::execution::CheckpointManager::instance().setCoordinator(nullptr);
+            }
         });
     }
     if (!m_state->debug.coordinator) m_state->debug.debugSessionActive = false;

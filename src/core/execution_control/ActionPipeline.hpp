@@ -10,6 +10,7 @@
 
 #include <QByteArray>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -122,7 +123,7 @@ class ActionPipeline : public QObject {
   /// @brief Binds the `CheckpointManager` invoked by `CreateCheckpoint` actions.
   void setCheckpointManager(CheckpointManager* mgr) noexcept { m_checkpointManager = mgr; }
   /// @brief Returns the currently bound `CheckpointManager`, or null.
-  [[nodiscard]] CheckpointManager* checkpointManager() const noexcept { return m_checkpointManager; }
+  [[nodiscard]] CheckpointManager* checkpointManager() const noexcept { return m_checkpointManager.data(); }
   /// @brief When true, allows potentially side-effecting expressions in `ExecuteLua` argument bindings.
   bool allowLuaArgSideEffects = false;
   /// @brief Per-expression evaluation timeout in milliseconds for `ExecuteLua` argument bindings.
@@ -156,9 +157,9 @@ class ActionPipeline : public QObject {
   void hitProcessed(const gridlock::core::execution::ActionPipelineResult& result);
 
  private:
-  EventPointRegistry* m_registry = nullptr;
-  IBackendCoordinator* m_coordinator = nullptr;
-  CheckpointManager* m_checkpointManager = nullptr;
+  QPointer<EventPointRegistry> m_registry;
+  QPointer<IBackendCoordinator> m_coordinator;
+  QPointer<CheckpointManager> m_checkpointManager;
   ActionExecutionHooks m_hooks;
   HitHistoryStore m_history;
 };

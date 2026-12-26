@@ -2155,6 +2155,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_execution_control_core PRIVATE gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(test_execution_control_core test_execution_control_core)
 
+  add_executable(test_dap_eventpoints_and_checkpoints tests/core/test_dap_eventpoints_and_checkpoints.cpp)
+  target_link_libraries(test_dap_eventpoints_and_checkpoints PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
+  gridlock_register_offscreen_test(test_dap_eventpoints_and_checkpoints test_dap_eventpoints_and_checkpoints)
+
   add_executable(test_register_simd_and_mpir tests/core/test_register_simd_and_mpir.cpp)
   target_link_libraries(test_register_simd_and_mpir PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(test_register_simd_and_mpir test_register_simd_and_mpir)

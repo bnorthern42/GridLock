@@ -139,53 +139,6 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
                            (!hadPrev || !prev.isStopped() || prev.currentFile != effectiveState.currentFile ||
                             prev.currentLine != effectiveState.currentLine || prev.registers.value(16) != effectiveState.registers.value(16));
     m_state->debug.latestStates[rankId] = effectiveState;
-    if (isNewStop) {
-        auto& reg = gridlock::core::execution::EventPointRegistry::instance();
-        const QString stopFileAbs = effectiveState.currentFile.trimmed().isEmpty()
-                                        ? QString()
-                                        : QFileInfo(effectiveState.currentFile.trimmed()).absoluteFilePath();
-        const QString stopFileBase = stopFileAbs.isEmpty() ? QString() : QFileInfo(stopFileAbs).fileName();
-        const QString stopFunc = effectiveState.currentFunction.trimmed();
-        bool recordedAnyHit = false;
-        for (const auto& ep : reg.allEventPoints()) {
-            using gridlock::core::execution::EventPointType;
-            if (!ep.enabled || ep.type == EventPointType::Timepoint) continue;
-            if (!ep.scope.matchesRank(rankId)) continue;
-            bool matched = false;
-            if ((ep.type == EventPointType::SourceBreakpoint || ep.type == EventPointType::Tracepoint) &&
-                ep.line > 0 && ep.line == effectiveState.currentLine && !stopFileAbs.isEmpty()) {
-                const QString epAbs = QFileInfo(ep.file.trimmed()).absoluteFilePath();
-                matched = (epAbs == stopFileAbs) || (!stopFileBase.isEmpty() && QFileInfo(epAbs).fileName() == stopFileBase);
-            } else if (ep.type == EventPointType::SymbolicBreakpoint && !ep.symbol.trimmed().isEmpty() && !stopFunc.isEmpty()) {
-                const QString sym = ep.symbol.trimmed();
-                matched = (stopFunc == sym || stopFunc.endsWith(QStringLiteral("::") + sym));
-            } else if (ep.type == EventPointType::MpiEvent && !ep.mpiSymbolFilter.trimmed().isEmpty() && !stopFunc.isEmpty()) {
-                const QString msym = ep.mpiSymbolFilter.trimmed();
-                matched = (stopFunc == msym || stopFunc == (QLatin1Char('P') + msym));
-            }
-            if (!matched) continue;
-            const uint64_t hitNum = reg.incrementHitCount(ep.id);
-            gridlock::core::execution::HitHistoryRecord rec;
-            rec.eventPointId = ep.id;
-            rec.displayCode = ep.displayCode;
-            rec.type = ep.type;
-            rec.target = ep.effectiveTargetLabel();
-            rec.rank = rankId;
-            rec.hitNumber = hitNum;
-            rec.timestampMs = QDateTime::currentMSecsSinceEpoch();
-            rec.suspended = true;
-            (void)gridlock::core::execution::HitHistoryStore::instance().append(std::move(rec));
-            for (uint64_t depId : reg.activateDependentsOf(ep.id)) {
-                if (const auto depSpec = reg.eventPoint(depId); depSpec.has_value() && m_state->debug.coordinator) {
-                    EventPointEditorDialog::syncSpecToCoordinator(*depSpec, m_state->debug.coordinator);
-                }
-            }
-            recordedAnyHit = true;
-        }
-        if (recordedAnyHit && m_state->chrome.executionControlDock && m_state->chrome.executionControlDock->isUiBuilt()) {
-            m_state->chrome.executionControlDock->refreshFromRegistry();
-        }
-    }
     if (effectiveState.isExited()) {
         m_state->debug.cachedStackFrames.remove(rankId);
         if (m_state->chrome.callStackDockWidget) m_state->chrome.callStackDockWidget->removeParallelRank(rankId);

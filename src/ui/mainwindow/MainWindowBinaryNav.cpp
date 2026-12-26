@@ -21,9 +21,12 @@
 #include <QVariant>
 #include <QWidgetAction>
 
+#include "../../core/execution_control/EventPointRegistry.hpp"
+#include "../../core/managers/BreakpointManager.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../EditorTabManager.hpp"
+#include "../docks/ExecutionControlDock.hpp"
 #include "../docks/SymbolsDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/memory/MemView.hpp"
@@ -509,6 +512,41 @@ void MainWindow::onBackendBreakpointResolved(const ResolvedBreakpointInfo& info)
             for (SourceCodeView* v : m_state->chrome.editorTabManager->openViews()) relocateInView(v);
         } else {
             relocateInView(sourceCodeView());
+        }
+        // Keep EventPointRegistry and BreakpointManager synchronized when GDB/DAP slides a breakpoint line.
+        const QString reqAbs = info.requestedFile.trimmed().isEmpty()
+                                   ? QString()
+                                   : QFileInfo(info.requestedFile.trimmed()).absoluteFilePath();
+        auto matchesSlidFile = [&](const QString& candidate) {
+            if (candidate.trimmed().isEmpty()) return false;
+            const QString candAbs = QFileInfo(candidate.trimmed()).absoluteFilePath();
+            return candAbs == resolvedAbs || (!reqAbs.isEmpty() && candAbs == reqAbs) ||
+                   (!targetBase.isEmpty() && QFileInfo(candAbs).fileName().compare(targetBase, Qt::CaseInsensitive) == 0);
+        };
+        auto& epReg = gridlock::core::execution::EventPointRegistry::instance();
+        bool updatedAnyEp = false;
+        for (auto ep : epReg.allEventPoints()) {
+            using gridlock::core::execution::EventPointType;
+            if ((ep.type == EventPointType::SourceBreakpoint || ep.type == EventPointType::Tracepoint) &&
+                ep.line == info.requestedLine && matchesSlidFile(ep.file)) {
+                ep.line = info.resolvedLine;
+                ep.target = ep.effectiveTargetLabel();
+                if (epReg.updateEventPoint(ep)) updatedAnyEp = true;
+            }
+        }
+        auto& bpMgr = gridlock::core::BreakpointManager::instance();
+        const auto logpointsCopy = bpMgr.logpoints();
+        bool updatedLogpoints = false;
+        for (const auto& lp : logpointsCopy) {
+            if (lp.line == info.requestedLine && matchesSlidFile(lp.file)) {
+                (void)bpMgr.removeLogpoint(lp.file, lp.line);
+                (void)bpMgr.addLogpoint(lp.file, info.resolvedLine, lp.logMessage, lp.rankFilter, lp.condition, lp.autoContinue);
+                updatedLogpoints = true;
+            }
+        }
+        if (updatedLogpoints) bpMgr.saveToConfig();
+        if (updatedAnyEp && m_state->chrome.executionControlDock && m_state->chrome.executionControlDock->isUiBuilt()) {
+            m_state->chrome.executionControlDock->refreshFromRegistry();
         }
         gridlock::core::ConfigManager::instance().saveBreakpoints(m_state->debug.persistentBreakpoints);
         persistBreakpointMetadataToConfig();

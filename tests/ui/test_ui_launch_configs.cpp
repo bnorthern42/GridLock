@@ -241,15 +241,18 @@ void TestMainWindowUI::testLaunchConfigDialogEnvEditorAndRunWithoutDebugger() {
     QVERIFY2(stubCoord.symBps.contains(QStringLiteral("compute_flux")),
              "Non-Timepoint SymbolicBreakpoint must sync to coordinator on session start/attach");
 
-    // Live stop matching registered SymbolicBreakpoint increments hitCount and appends HitHistoryStore record.
+    // Live stop matching registered SymbolicBreakpoint increments hitCount and appends HitHistoryStore record exactly once.
     gridlock::RankState stopSt;
     stopSt.rankId = 0;
     stopSt.setExecutionState(gridlock::RankExecutionState::Stopped);
     stopSt.currentFunction = QStringLiteral("compute_flux");
     stopSt.registers[16] = QStringLiteral("0x00401200");
+    emit stubCoord.rankStopped(0, 1, QStringLiteral("breakpoint-hit"), QString(), 0,
+                               QStringLiteral("compute_flux"), 0x00401200ULL);
     mw.onRankStateChanged(0, stopSt);
+    QApplication::processEvents();
     QCOMPARE(reg.eventPoint(symId)->hitCount, static_cast<uint64_t>(1));
-    QVERIFY(!hist.recordsForEventPoint(symId).isEmpty());
+    QCOMPARE(hist.recordsForEventPoint(symId).size(), 1);
 
     // EventPointEditorDialog::accept() bidirectionally syncs SymbolicBreakpoint into BreakpointManager.
     {

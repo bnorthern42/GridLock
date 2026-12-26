@@ -74,6 +74,22 @@ void GdbRankCoordinator::clearBreakpoints() {
 }
 
 void GdbRankCoordinator::setSymbolicBreakpoint(const QString& symbol, const QString& condition, int rankFilter, bool pending) {
+  setSymbolicBreakpointForRanks(symbol, condition, {rankFilter}, pending);
+}
+
+void GdbRankCoordinator::setSymbolicBreakpointForRanks(const QString& symbol,
+                                                       const QString& condition,
+                                                       const QVector<int>& rankTargets,
+                                                       bool pending) {
+  if (rankTargets.isEmpty()) return;
+  const bool allRanks = rankTargets.contains(-1);
+  QSet<int> targetSet;
+  if (!allRanks) {
+    for (int rf : rankTargets) {
+      if (rf >= 0) targetSet.insert(rf);
+    }
+    if (targetSet.isEmpty()) return;
+  }
   const QString cleanSym = normalizeSymbolicName(symbol);
   const core::BreakInsertFlags symFlags = pending ? core::BreakInsertFlag::Pending : core::BreakInsertFlag::None;
   const QString cmd = core::BreakpointManager::formatSymbolicBreakInsertMi(cleanSym, condition, 0, symFlags);
@@ -83,17 +99,26 @@ void GdbRankCoordinator::setSymbolicBreakpoint(const QString& symbol, const QStr
       std::remove_if(m_pendingBreakpoints.begin(), m_pendingBreakpoints.end(),
                      [&](const PendingBreakpoint& bp) { return !bp.symbol.isEmpty() && bp.symbol == cleanSym; }),
       m_pendingBreakpoints.end());
-  PendingBreakpoint pb;
-  pb.condition = condition.trimmed();
-  pb.rankFilter = rankFilter;
-  pb.enabled = true;
-  pb.symbol = cleanSym;
-  pb.pending = pending;
-  static constexpr size_t kMaxPendingBreakpoints = 2048;
-  if (m_pendingBreakpoints.size() >= kMaxPendingBreakpoints) {
-    m_pendingBreakpoints.erase(m_pendingBreakpoints.begin());
+  QVector<int> orderedTargets;
+  if (allRanks) {
+    orderedTargets.append(-1);
+  } else {
+    orderedTargets = QVector<int>(targetSet.begin(), targetSet.end());
+    std::sort(orderedTargets.begin(), orderedTargets.end());
   }
-  m_pendingBreakpoints.push_back(std::move(pb));
+  static constexpr size_t kMaxPendingBreakpoints = 2048;
+  for (int rf : orderedTargets) {
+    PendingBreakpoint pb;
+    pb.condition = condition.trimmed();
+    pb.rankFilter = rf;
+    pb.enabled = true;
+    pb.symbol = cleanSym;
+    pb.pending = pending;
+    if (m_pendingBreakpoints.size() >= kMaxPendingBreakpoints) {
+      m_pendingBreakpoints.erase(m_pendingBreakpoints.begin());
+    }
+    m_pendingBreakpoints.push_back(std::move(pb));
+  }
 
   const uint64_t sessionGen = m_sessionGeneration;
   for (size_t i = 0; i < m_processes.size(); ++i) {
@@ -109,7 +134,7 @@ void GdbRankCoordinator::setSymbolicBreakpoint(const QString& symbol, const QStr
       m_processes[i]->state.breakpoints.remove(id);
       queueOrWriteCmd(r, QStringLiteral("-break-delete %1\n").arg(id));
     }
-    if (rankFilter >= 0 && rankFilter != r) continue;
+    if (!allRanks && !targetSet.contains(r)) continue;
     if (isRankValidForGen(r, sessionGen)) queueOrWriteCmd(r, cmd);
   }
 }

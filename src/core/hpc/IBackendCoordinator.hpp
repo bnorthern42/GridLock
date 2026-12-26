@@ -383,6 +383,18 @@ class IBackendCoordinator : public QObject {
                              int line,
                              const QString& condition = QString(),
                              int rankFilter = -1) = 0;
+  /// @brief Installs a breakpoint at `file:line` across multiple `rankTargets` without deleting earlier targets.
+  virtual void setBreakpointForRanks(const QString& file,
+                                     int line,
+                                     const QString& condition,
+                                     const QVector<int>& rankTargets) {
+    if (rankTargets.isEmpty()) return;
+    if (rankTargets.contains(-1)) {
+      setBreakpoint(file, line, condition, -1);
+      return;
+    }
+    for (int rf : rankTargets) setBreakpoint(file, line, condition, rf);
+  }
   /// @brief Removes the breakpoint at `file:line` across active ranks.
   virtual void removeBreakpoint(const QString& file, int line) {
     Q_UNUSED(file);
@@ -424,6 +436,18 @@ class IBackendCoordinator : public QObject {
                                      int rankFilter = -1,
                                      bool pending = true) {
     Q_UNUSED(symbol); Q_UNUSED(condition); Q_UNUSED(rankFilter); Q_UNUSED(pending);
+  }
+  /// @brief Installs a symbolic breakpoint across multiple `rankTargets` without deleting earlier targets.
+  virtual void setSymbolicBreakpointForRanks(const QString& symbol,
+                                             const QString& condition,
+                                             const QVector<int>& rankTargets,
+                                             bool pending = true) {
+    if (rankTargets.isEmpty()) return;
+    if (rankTargets.contains(-1)) {
+      setSymbolicBreakpoint(symbol, condition, -1, pending);
+      return;
+    }
+    for (int rf : rankTargets) setSymbolicBreakpoint(symbol, condition, rf, pending);
   }
   /// @brief Removes a symbolic function breakpoint across ranks.
   virtual void removeSymbolicBreakpoint(const QString& symbol) { Q_UNUSED(symbol); }

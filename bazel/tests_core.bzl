@@ -569,6 +569,20 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "test_dap_eventpoints_and_checkpoints_moc",
+        src = "tests/core/test_dap_eventpoints_and_checkpoints.cpp",
+    )
+
+    cc_test(
+        name = "test_dap_eventpoints_and_checkpoints",
+        srcs = ["tests/core/test_dap_eventpoints_and_checkpoints.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":gridlock_hpc", ":test_dap_eventpoints_and_checkpoints_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_fp_diagnostics_moc",
         src = "tests/core/test_fp_diagnostics.cpp",
     )

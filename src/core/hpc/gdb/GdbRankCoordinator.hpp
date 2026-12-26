@@ -167,6 +167,10 @@ class GdbRankCoordinator : public IBackendCoordinator {
 
   /// @brief Installs a source breakpoint across matching ranks (queueing if running).
   void setBreakpoint(const QString& file, int line, const QString& condition = QString(), int rankFilter = -1) override;
+  void setBreakpointForRanks(const QString& file,
+                             int line,
+                             const QString& condition,
+                             const QVector<int>& rankTargets) override;
   /// @brief Removes a source breakpoint across all ranks.
   void removeBreakpoint(const QString& file, int line) override { broadcastBreakpoint(file, line, false); }
   /// @brief Configures ignore count and logpoint message on `file:line`.
@@ -193,6 +197,10 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void insertRegexBreakpoint(const QString& regexPattern) override;
   /// @brief Installs a pending symbolic breakpoint (`-break-insert -f`) across ranks.
   void setSymbolicBreakpoint(const QString& symbol, const QString& condition = QString(), int rankFilter = -1, bool pending = true) override;
+  void setSymbolicBreakpointForRanks(const QString& symbol,
+                                     const QString& condition,
+                                     const QVector<int>& rankTargets,
+                                     bool pending = true) override;
   /// @brief Removes a symbolic breakpoint across ranks.
   void removeSymbolicBreakpoint(const QString& symbol) override;
   /// @brief Enables or disables a symbolic breakpoint across ranks.

@@ -41,47 +41,90 @@ void syncGutterBpToRegistry(const QString& filePath, int lineOneBased,
     if (filePath.trimmed().isEmpty() || lineOneBased <= 0) return;
     const QString absFile = QFileInfo(filePath).absoluteFilePath();
     auto& reg = core::execution::EventPointRegistry::instance();
-    const bool isLog = !info.logMessage.trimmed().isEmpty();
+    const QString cleanLog = info.logMessage.trimmed();
+    const QString cleanCond = info.condition.trimmed();
+    const bool isLog = !cleanLog.isEmpty();
+    for (const auto& ep : reg.allEventPoints()) {
+        if ((ep.type == core::execution::EventPointType::SourceBreakpoint ||
+             ep.type == core::execution::EventPointType::Tracepoint) &&
+            ep.file == absFile && ep.line == lineOneBased) {
+            // Preserve existing rich EventPointRegistry metadata (actions, hitPolicy, rank scope,
+            // dependsOnId, groupName, condition, logMessage) when the gutter refreshes a line.
+            core::execution::EventPointSpec updated = ep;
+            bool changed = false;
+            if (updated.enabled != info.enabled) {
+                updated.enabled = info.enabled;
+                changed = true;
+            }
+            if (!cleanCond.isEmpty() && updated.condition != cleanCond) {
+                updated.condition = cleanCond;
+                changed = true;
+            }
+            if (info.rankFilter >= 0 && updated.scope.kind == core::execution::TriggerScopeKind::AllRanks) {
+                updated.scope = core::execution::TriggerScope::fromLegacyRankFilter(info.rankFilter);
+                changed = true;
+            }
+            if (info.temporary && updated.hitPolicy.kind != core::execution::HitPolicyKind::Once) {
+                updated.hitPolicy = core::execution::HitPolicy::once();
+                changed = true;
+            } else if (info.ignoreCount > 0 &&
+                       (updated.hitPolicy.kind != core::execution::HitPolicyKind::AfterNthHit ||
+                        updated.hitPolicy.threshold != static_cast<uint32_t>(info.ignoreCount))) {
+                updated.hitPolicy = core::execution::HitPolicy::afterNth(static_cast<uint32_t>(info.ignoreCount));
+                changed = true;
+            }
+            if (isLog) {
+                if (updated.type != core::execution::EventPointType::Tracepoint) {
+                    updated.type = core::execution::EventPointType::Tracepoint;
+                    changed = true;
+                }
+                bool foundLog = false;
+                for (auto& act : updated.actions) {
+                    if (act.kind == core::execution::EventActionKind::LogMessage) {
+                        if (act.payload != cleanLog) { act.payload = cleanLog; changed = true; }
+                        foundLog = true;
+                        break;
+                    }
+                }
+                if (!foundLog) {
+                    updated.actions.prepend(core::execution::EventAction::logMessage(cleanLog));
+                    changed = true;
+                }
+            }
+            if (!info.commands.isEmpty()) {
+                bool foundCmds = false;
+                for (auto& act : updated.actions) {
+                    if (act.kind == core::execution::EventActionKind::RunDebuggerCommands) {
+                        if (act.commands != info.commands) { act.commands = info.commands; changed = true; }
+                        foundCmds = true;
+                        break;
+                    }
+                }
+                if (!foundCmds) {
+                    updated.actions.append(core::execution::EventAction::runDebuggerCommands(info.commands));
+                    changed = true;
+                }
+            }
+            if (!changed) return;
+            updated.target = updated.effectiveTargetLabel();
+            (void)reg.updateEventPoint(updated);
+            return;
+        }
+    }
     core::execution::EventPointSpec spec;
     spec.type = isLog ? core::execution::EventPointType::Tracepoint
                       : core::execution::EventPointType::SourceBreakpoint;
     spec.file = absFile;
     spec.line = lineOneBased;
     spec.enabled = info.enabled;
-    spec.condition = info.condition.trimmed();
+    spec.condition = cleanCond;
     spec.scope = core::execution::TriggerScope::fromLegacyRankFilter(info.rankFilter);
     if (info.temporary) spec.hitPolicy = core::execution::HitPolicy::once();
     else if (info.ignoreCount > 0) spec.hitPolicy = core::execution::HitPolicy::afterNth(static_cast<uint32_t>(info.ignoreCount));
-    if (isLog) spec.actions.append(core::execution::EventAction::logMessage(info.logMessage.trimmed()));
+    if (isLog) spec.actions.append(core::execution::EventAction::logMessage(cleanLog));
     if (!info.commands.isEmpty()) spec.actions.append(core::execution::EventAction::runDebuggerCommands(info.commands));
     if (!isLog) spec.actions.append(core::execution::EventAction::suspend());
     spec.target = spec.effectiveTargetLabel();
-    for (const auto& ep : reg.allEventPoints()) {
-        if ((ep.type == core::execution::EventPointType::SourceBreakpoint ||
-             ep.type == core::execution::EventPointType::Tracepoint) &&
-            ep.file == absFile && ep.line == lineOneBased) {
-            if (ep.type == spec.type && ep.enabled == spec.enabled && ep.condition == spec.condition &&
-                ep.scope.kind == spec.scope.kind && ep.scope.ranks == spec.scope.ranks &&
-                ep.hitPolicy.kind == spec.hitPolicy.kind && ep.hitPolicy.threshold == spec.hitPolicy.threshold &&
-                ep.actions.size() == spec.actions.size()) {
-                bool sameActions = true;
-                for (qsizetype i = 0; i < ep.actions.size(); ++i) {
-                    if (ep.actions.at(i).kind != spec.actions.at(i).kind ||
-                        ep.actions.at(i).payload != spec.actions.at(i).payload ||
-                        ep.actions.at(i).commands != spec.actions.at(i).commands) {
-                        sameActions = false;
-                        break;
-                    }
-                }
-                if (sameActions) return;
-            }
-            spec.id = ep.id;
-            spec.displayCode = ep.displayCode;
-            spec.hitCount = ep.hitCount;
-            (void)reg.updateEventPoint(spec);
-            return;
-        }
-    }
     (void)reg.addEventPoint(std::move(spec));
 }
 
