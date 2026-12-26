@@ -421,8 +421,9 @@ void MainWindow::resetDefaultWindowLayout() {
   auto* symbolsDock = findChild<QDockWidget*>(QStringLiteral("SymbolsDock"));
   auto* cstackDock = findChild<QDockWidget*>(QStringLiteral("CallStackDock"));
   auto* bpDock = findChild<QDockWidget*>(QStringLiteral("BreakpointsDock"));
+  auto* hierarchyDock = m_state->chrome.hierarchyDock;
   const bool hideIdleRight = (m_state->zen.workspacePerspective == WorkspacePerspective::Source && !m_state->debug.debugSessionActive);
-  for (QDockWidget* d : {varsDock, regsDock, watchDock, symbolsDock, cstackDock, bpDock}) {
+  for (QDockWidget* d : {varsDock, regsDock, watchDock, symbolsDock, cstackDock, bpDock, hierarchyDock}) {
     if (d && !isDockFloating(d)) d->setVisible(!hideIdleRight);
   }
   if (auto* bottomContainer = findChild<QWidget*>(QStringLiteral("bottomDockContainer"))) {

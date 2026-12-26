@@ -13,9 +13,20 @@
 #include "../../core/hpc/gdb/GdbMiParser.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/openmp/OmpdInspector.hpp"
+#include "../../core/lsp/ClangdLspClient.hpp"
+#include "../../core/lsp/FortlsLspClient.hpp"
+#include "../../core/lsp/LspClientRegistry.hpp"
+#include "../../core/managers/BreakpointManager.hpp"
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/managers/SessionManager.hpp"
+#include "../../core/managers/ThemeManager.hpp"
 #include "../../core/mcp/McpServerHost.hpp"
+#include "../../core/plugins/PluginHostBridge.hpp"
+#include "../../core/plugins/loader/PluginManager.hpp"
+#include "../../core/plugins/ui_surfaces/DeclarativeUiRegistry.hpp"
 #include "../EditorTabManager.hpp"
+#include "../widgets/DetachablePaneHost.hpp"
+#include "../widgets/PaneLayoutController.hpp"
 #include "../dialogs/debugger/CheckpointDialog.hpp"
 #include "../dialogs/debugger/EventPointEditorDialog.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
@@ -215,10 +226,22 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
             if (!isFinalizing) {
                 handleStoppedFrameViewMode(asmStep, rankId, pcOk ? pcVal : 0ULL, effectiveState.currentFunction);
                 if (m_state->chrome.variablesDockWidget) {
-                    const QList<std::pair<QString, QString>> regs =
+                    QList<std::pair<QString, QString>> regs =
                         m_state->chrome.registerView ? m_state->chrome.registerView->orderedRegisters() : QList<std::pair<QString, QString>>{};
-                    const auto arch = m_state->chrome.registerView ? m_state->chrome.registerView->effectiveArchitecture()
-                                                     : gridlock::core::hpc::CpuArch::Unknown;
+                    if (regs.isEmpty()) {
+                        const QJsonArray cachedRegs = m_state->debug.cachedRegisterSnapshots.value(rankId);
+                        for (const QJsonValue& rv : cachedRegs) {
+                            const QJsonObject ro = rv.toObject();
+                            regs.append({ro.value(QStringLiteral("name")).toString(), ro.value(QStringLiteral("value")).toString()});
+                        }
+                    }
+                    auto arch = m_state->chrome.registerView ? m_state->chrome.registerView->effectiveArchitecture()
+                                                             : gridlock::core::hpc::CpuArch::Unknown;
+                    if (arch == gridlock::core::hpc::CpuArch::Unknown && m_state->debug.elfInspector &&
+                        m_state->debug.elfInspector->isValid()) {
+                        arch = gridlock::core::hpc::RegisterCatalog::architectureFromElfMachine(
+                            m_state->debug.elfInspector->elfMachine());
+                    }
                     m_state->chrome.variablesDockWidget->updateAssemblyInspectionContext(rankId, asmStep, arch, regs);
                 }
             }
@@ -423,6 +446,26 @@ MainWindow::~MainWindow() {
     stopNonDebugRunProcess();
     if (!m_state->debug.isShuttingDown) shutdownActiveSessionSync();
     m_state->debug.isClosing = true;
+    // Redock/close floating DetachablePaneHost standalone windows before disconnecting children
+    // so unparented top-level popouts never outlive MainWindow or invoke callbacks on destruction.
+    if (m_state->chrome.gitPaneLayoutController) {
+        m_state->chrome.gitPaneLayoutController->redockAllFloatingPanes();
+    }
+    for (DetachablePaneHost* host : findChildren<DetachablePaneHost*>()) {
+        if (host && host->isFloating()) (void)host->redock(false);
+    }
+    // Disconnect external singletons targeting `this` before `m_state` is destroyed.
+    QObject::disconnect(&gridlock::core::ThemeManager::instance(), nullptr, this, nullptr);
+    QObject::disconnect(&gridlock::core::execution::EventPointRegistry::instance(), nullptr, this, nullptr);
+    QObject::disconnect(&gridlock::core::BreakpointManager::instance(), nullptr, this, nullptr);
+    QObject::disconnect(&gridlock::core::managers::SessionManager::instance(), nullptr, this, nullptr);
+    QObject::disconnect(&gridlock::core::ClangdLspClient::instance(), nullptr, this, nullptr);
+    QObject::disconnect(&gridlock::core::FortlsLspClient::instance(), nullptr, this, nullptr);
+    QObject::disconnect(&gridlock::core::LspClientRegistry::instance(), nullptr, this, nullptr);
+    if (m_state->debug.pluginManager && m_state->debug.pluginManager->hostBridge() &&
+        m_state->debug.pluginManager->hostBridge()->uiRegistry()) {
+        QObject::disconnect(m_state->debug.pluginManager->hostBridge()->uiRegistry(), nullptr, this, nullptr);
+    }
     // Disconnect child signals targeting `this` and hide while `m_state` is still alive
     // so `~QWidget()` teardown cannot invoke lambdas after `m_state` is destroyed.
     for (QObject* child : findChildren<QObject*>()) {

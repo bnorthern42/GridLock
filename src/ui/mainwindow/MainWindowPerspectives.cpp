@@ -242,6 +242,7 @@ void MainWindow::applyEditorViewModeInternal(EditorViewMode mode, bool preserveA
   if (MemView* mv = m_state->lazyRegistry->ensureMemView()) activateBottomTab(mv);
   syncRankCountChrome();
   syncDisassemblyDecompilerVisibility(false);
+  refreshDisassemblyForFocusedRankIfNeeded();
   syncDockHeaderVisibility();
   syncViewModeControls();
   syncViewMenuCheckStates();

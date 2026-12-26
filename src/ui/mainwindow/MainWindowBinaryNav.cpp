@@ -53,12 +53,26 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
 
     // Check exact symbol/string table lookups BEFORE coercing bare hex-letter tokens (e.g., "add", "dead").
     // Release m_inSeek prior to delegating so symbolAddressSelected -> seekToAddressOrExpression("0x...") succeeds.
-    if (!cleaned.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) && (m_state->chrome.symbolsDockWidget || m_state->chrome.projectExplorerWidget)) {
+    if (!cleaned.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) &&
+        (m_state->chrome.symbolsDockWidget || m_state->chrome.projectExplorerWidget ||
+         (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()))) {
         m_state->debug.inSeek = false;
         if (m_state->chrome.symbolsDockWidget && m_state->chrome.symbolsDockWidget->activateSymbol(cleaned)) return true;
         if (m_state->chrome.symbolsDockWidget && m_state->chrome.symbolsDockWidget->activateString(cleaned)) return true;
         if (m_state->chrome.projectExplorerWidget && m_state->chrome.projectExplorerWidget->activateSymbol(cleaned)) return true;
         if (m_state->chrome.projectExplorerWidget && m_state->chrome.projectExplorerWidget->activateString(cleaned)) return true;
+        if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+            for (const auto& sym : m_state->debug.elfInspector->symbols()) {
+                if (sym.address != 0ULL && sym.name.compare(cleaned, Qt::CaseInsensitive) == 0) {
+                    return seekToAddressOrExpression(QStringLiteral("0x%1").arg(sym.address, 8, 16, QChar('0')));
+                }
+            }
+            for (const auto& str : m_state->debug.elfInspector->strings()) {
+                if (str.address != 0ULL && str.value.compare(cleaned, Qt::CaseInsensitive) == 0) {
+                    return seekToAddressOrExpression(QStringLiteral("0x%1").arg(str.address, 8, 16, QChar('0')));
+                }
+            }
+        }
         m_state->debug.inSeek = true;
     }
 
@@ -244,6 +258,43 @@ void MainWindow::syncDisassemblySplitLayout() {
         }
     }
     syncDisassemblyDecompilerVisibility(false);
+    refreshDisassemblyForFocusedRankIfNeeded();
+}
+
+void MainWindow::refreshDisassemblyForFocusedRankIfNeeded() {
+    if (!m_state->chrome.disassemblyView) return;
+    const int rk = m_state->debug.focusedRank;
+    uint64_t pcVal = 0ULL;
+    QString stateDisasm;
+    if (const auto it = m_state->debug.latestStates.find(rk); it != m_state->debug.latestStates.end()) {
+        stateDisasm = it->second.disassemblyText;
+        const QString pcTok = it->second.registers.value(16).section(QLatin1Char(' '), 0, 0);
+        bool ok = false;
+        const uint64_t parsed =
+            pcTok.mid(pcTok.startsWith(QLatin1String("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&ok, 16);
+        if (ok && parsed != 0ULL) pcVal = parsed;
+    }
+    const bool needsText = m_state->chrome.disassemblyView->toPlainText().trimmed().isEmpty() ||
+                           (pcVal != 0ULL && m_state->chrome.disassemblyView->lineForAddress(pcVal) < 0);
+    if (needsText) {
+        if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+            uint64_t targetAddr = pcVal;
+            if (targetAddr == 0ULL) targetAddr = m_state->debug.elfInspector->entryPoint();
+            if (targetAddr != 0ULL) {
+                const QString disasm = m_state->debug.elfInspector->disassembleRange(targetAddr, 512);
+                if (!disasm.isEmpty() && m_state->chrome.disassemblyView->toPlainText() != disasm) {
+                    m_state->chrome.disassemblyView->updateDisassembly(
+                        disasm, m_state->debug.elfInspector->lastDecodedInstructions());
+                }
+            }
+        } else if (!stateDisasm.isEmpty() && m_state->chrome.disassemblyView->toPlainText() != stateDisasm) {
+            m_state->chrome.disassemblyView->updateDisassembly(stateDisasm);
+        }
+    }
+    if (pcVal != 0ULL) {
+        m_state->chrome.disassemblyView->setCurrentAddress(pcVal);
+        m_state->chrome.disassemblyView->setActiveSteppingRank(rk, pcVal);
+    }
 }
 
 /** @brief Pins or unpins simultaneous side-by-side Source + Disassembly viewing with optional orientation override. */
@@ -462,16 +513,17 @@ void MainWindow::onBackendBreakpointResolved(const ResolvedBreakpointInfo& info)
                            info.requestedLine != info.resolvedLine);
 
     if (info.resolvedAddress != 0ULL) {
+        uint64_t staleAddr = 0ULL;
+        if (lineSlid && !targetFile.isEmpty()) {
+            const QString oldKey = QStringLiteral("%1:%2")
+                                       .arg(QFileInfo(targetFile).absoluteFilePath())
+                                       .arg(info.requestedLine);
+            staleAddr = m_state->debug.resolvedBpAddrByLoc.take(oldKey);
+        }
         if (m_state->chrome.disassemblyView) {
-            if (lineSlid && !targetFile.isEmpty()) {
-                const QString oldKey = QStringLiteral("%1:%2")
-                                           .arg(QFileInfo(targetFile).absoluteFilePath())
-                                           .arg(info.requestedLine);
-                if (const uint64_t staleAddr = m_state->debug.resolvedBpAddrByLoc.take(oldKey);
-                    staleAddr != 0ULL && staleAddr != info.resolvedAddress &&
-                    !m_state->debug.addressBreakpoints.contains(staleAddr)) {
-                    m_state->chrome.disassemblyView->setBreakpointAddress(staleAddr, false);
-                }
+            if (staleAddr != 0ULL && staleAddr != info.resolvedAddress &&
+                !m_state->debug.addressBreakpoints.contains(staleAddr)) {
+                m_state->chrome.disassemblyView->setBreakpointAddress(staleAddr, false);
             }
             m_state->chrome.disassemblyView->setBreakpointAddress(info.resolvedAddress, true);
         }

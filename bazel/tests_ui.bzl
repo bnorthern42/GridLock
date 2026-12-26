@@ -1192,6 +1192,25 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_lazy_view_binding_contracts_moc",
+        src = "tests/ui/test_lazy_view_binding_contracts.cpp",
+    )
+
+    cc_test(
+        name = "test_lazy_view_binding_contracts",
+        srcs = [
+            "tests/ui/test_lazy_view_binding_contracts.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        data = native.glob(["tutorial/**"]),
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_lazy_view_binding_contracts_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_models_and_teardown_moc",
         src = "tests/ui/test_ui_models_and_teardown.cpp",
     )

@@ -281,6 +281,12 @@ struct DebugSessionState {
     };
     QVector<GdbConsoleReplayEntry> pendingGdbConsoleReplay;
     QVector<std::pair<QString, bool>> pendingSpackConsoleReplay;
+    struct MpiNetworkLogReplayEntry {
+        QString tag;
+        QString text;
+        bool isError = false;
+    };
+    QVector<MpiNetworkLogReplayEntry> pendingMpiNetworkLogReplay;
     QString lastNonDebugPthreadTraceFile;
     QHash<int, QJsonArray> cachedRegisterSnapshots;
     QHash<int, std::pair<uint64_t, core::hpc::CpuArch>> cachedFtzDazSamples;

@@ -1976,6 +1976,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_mainwindow_chrome_and_lifecycle PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_mainwindow_chrome_and_lifecycle test_mainwindow_chrome_and_lifecycle)
 
+  add_executable(test_lazy_view_binding_contracts
+    tests/ui/test_lazy_view_binding_contracts.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_lazy_view_binding_contracts PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_lazy_view_binding_contracts test_lazy_view_binding_contracts)
+
   add_executable(test_plugin_buf_engine_bridge
     tests/ui/test_plugin_buf_engine_bridge.cpp
     ${GRIDLOCK_QRC_FILES}

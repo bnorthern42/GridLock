@@ -688,6 +688,8 @@ private:
     void setupPluginRestartBanner();
     void bindVariablesDockMemoryReader();
     void bindLiveMemViewHandlers();
+    void appendHpcConsoleMessage(const QString& msg, bool isErr = false);
+    void refreshDisassemblyForFocusedRankIfNeeded();
     void bindCallStackCoordinatorRoutes();
     void bindConsoleAndWatchpointRoutes();
     void harmonizeBottomConsoleTabs();

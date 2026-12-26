@@ -169,7 +169,15 @@ void BreakpointsDockWidget::rebuildTree() {
     item->setData(0, kRoleSymbol, bc.symbol);
   }
 
-  for (const auto& bc : m_lineBps) {
+  QList<gridlock::core::BreakpointConfig> sortedLineBps = m_lineBps;
+  std::sort(sortedLineBps.begin(), sortedLineBps.end(),
+            [](const gridlock::core::BreakpointConfig& a, const gridlock::core::BreakpointConfig& b) {
+              const QString aNorm = QFileInfo(a.file).absoluteFilePath();
+              const QString bNorm = QFileInfo(b.file).absoluteFilePath();
+              if (aNorm != bNorm) return aNorm < bNorm;
+              return a.line < b.line;
+            });
+  for (const auto& bc : sortedLineBps) {
     if (bc.file.trimmed().isEmpty() || bc.line <= 0) continue;
     auto* item = new QTreeWidgetItem(m_tree);
     item->setFlags(item->flags() | Qt::ItemIsUserCheckable);

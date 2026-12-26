@@ -304,6 +304,7 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
                 const QString traceFile = QDir(runTraceDir).filePath(QStringLiteral("events.trace"));
                 env.insert(QStringLiteral(GRIDLOCK_PTHREAD_TRACE_FILE_ENV), traceFile);
                 env.insert(QStringLiteral(GRIDLOCK_PTHREAD_RANK_ENV), QStringLiteral("0"));
+                m_state->debug.lastNonDebugPthreadTraceFile = traceFile;
                 if (m_state->chrome.osThreadsView) {
                     m_state->chrome.osThreadsView->clearData();
                     m_state->chrome.osThreadsView->setTraceFilePath(traceFile);

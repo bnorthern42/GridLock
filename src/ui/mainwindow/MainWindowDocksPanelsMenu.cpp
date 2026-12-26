@@ -134,6 +134,21 @@ void MainWindow::registerDocksAndPanelsActions() {
                tr("Toggle the Line, Conditional, and Symbolic Breakpoints dock"));
   registerDock(0, QStringLiteral("SymbolsDock"), tr("Symbols"), "symbols",
                tr("Toggle the ELF Symbols & Strings dock"));
+  registerToggle(
+      0, QStringLiteral("actionPanelToggleHierarchyDock"), tr("Call & Type Hierarchy"), "symbols",
+      tr("Toggle the LSP Call Hierarchy & Type Hierarchy dock"),
+      [this]() { return isDockTrulyVisible(m_state->chrome.hierarchyDock); },
+      [this](bool on) {
+        if (on) {
+          (void)m_state->lazyRegistry->ensureHierarchyExplorerWidget();
+          if (QDockWidget* d = m_state->chrome.hierarchyDock) {
+            d->setVisible(true);
+            d->raise();
+          }
+        } else if (m_state->chrome.hierarchyDock) {
+          m_state->chrome.hierarchyDock->setVisible(false);
+        }
+      });
   registerDock(0, QStringLiteral("ServerRackDock"), tr("Server Rack"), "server_rack",
                tr("Toggle the MPI Server Rack rank blade & Cartesian topology dock"));
 

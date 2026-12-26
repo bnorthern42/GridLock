@@ -10,6 +10,7 @@
 #include <QDockWidget>
 #include <QFileInfo>
 #include <QPointer>
+#include <QPushButton>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -203,9 +204,23 @@ QWidget* MainWindowLazyRegistry::buildLazyRegisterView() {
   if (m_state.debug.elfInspector && m_state.debug.elfInspector->isValid()) {
     m_state.chrome.registerView->setTargetElfMachine(m_state.debug.elfInspector->elfMachine());
   }
-  if (const auto it = m_state.debug.latestStates.find(m_state.debug.focusedRank);
-      it != m_state.debug.latestStates.end() && !it->second.registers.isEmpty()) {
+  if (const auto snapIt = m_state.debug.cachedRegisterSnapshots.constFind(m_state.debug.focusedRank);
+      snapIt != m_state.debug.cachedRegisterSnapshots.constEnd() && !snapIt.value().isEmpty()) {
+    m_state.chrome.registerView->updateRegisters(snapIt.value());
+  } else if (const auto it = m_state.debug.latestStates.find(m_state.debug.focusedRank);
+             it != m_state.debug.latestStates.end() && !it->second.registers.isEmpty()) {
     m_state.chrome.registerView->updateRegisters(it->second);
+  }
+  QList<int> ftzRanks = m_state.debug.cachedFtzDazSamples.keys();
+  std::sort(ftzRanks.begin(), ftzRanks.end());
+  for (int rk : ftzRanks) {
+    const auto& sample = m_state.debug.cachedFtzDazSamples.value(rk);
+    m_state.chrome.registerView->recordFtzDazSample(rk, QStringLiteral("Rank %1").arg(rk), sample.first, sample.second);
+  }
+  if (const auto fpeIt = m_state.debug.cachedSigfpeHighlights.constFind(m_state.debug.focusedRank);
+      fpeIt != m_state.debug.cachedSigfpeHighlights.constEnd() && !fpeIt.value().regName.isEmpty()) {
+    m_state.chrome.registerView->highlightFaultingSimdLane(fpeIt.value().regName, fpeIt.value().laneIndex,
+                                                         fpeIt.value().summary);
   }
   return m_state.chrome.registerView;
 }
@@ -505,6 +520,35 @@ DisassemblyView* MainWindowLazyRegistry::ensureDisassemblyView() {
   }
   if (!initialBpAddrs.isEmpty()) {
     m_state.chrome.disassemblyView->setBreakpointAddresses(initialBpAddrs);
+  }
+  if (!m_state.debug.latestStates.empty()) {
+    QHash<int, uint64_t> rankPcs;
+    for (const auto& [rk, st] : m_state.debug.latestStates) {
+      const QString pcTok = st.registers.value(16).section(QLatin1Char(' '), 0, 0);
+      bool ok = false;
+      const uint64_t pcVal =
+          pcTok.mid(pcTok.startsWith(QLatin1String("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&ok, 16);
+      if (ok && pcVal != 0ULL) rankPcs.insert(rk, pcVal);
+    }
+    if (!rankPcs.isEmpty()) {
+      m_state.chrome.disassemblyView->setRankAddresses(rankPcs);
+      if (const uint64_t focusPc = rankPcs.value(m_state.debug.focusedRank, 0ULL); focusPc != 0ULL) {
+        m_state.chrome.disassemblyView->setActiveSteppingRank(m_state.debug.focusedRank, focusPc);
+      }
+    }
+  }
+  m_mw.refreshDisassemblyForFocusedRankIfNeeded();
+  {
+    const bool active = m_state.debug.debugSessionActive ||
+                        (m_state.debug.coordinator && m_state.debug.coordinator->processCount() > 0);
+    if (auto* stepiBtn =
+            m_state.chrome.disassemblyView->findChild<QPushButton*>(QStringLiteral("disasmStepiBtn"))) {
+      stepiBtn->setEnabled(active);
+    }
+    if (auto* nextiBtn =
+            m_state.chrome.disassemblyView->findChild<QPushButton*>(QStringLiteral("disasmNextiBtn"))) {
+      nextiBtn->setEnabled(active);
+    }
   }
 
   if (masterHorizontalSplitter) {

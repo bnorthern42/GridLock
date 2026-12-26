@@ -2071,6 +2071,17 @@ test_mainwindow_chrome_and_lifecycle = executable('test_mainwindow_chrome_and_li
 )
 test('test_mainwindow_chrome_and_lifecycle', test_mainwindow_chrome_and_lifecycle, env : ['QT_QPA_PLATFORM=offscreen'])
 
+test_lazy_view_binding_contracts = executable('test_lazy_view_binding_contracts',
+  ['tests/ui/test_lazy_view_binding_contracts.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_lazy_view_binding_contracts.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_lazy_view_binding_contracts', test_lazy_view_binding_contracts, env : ['QT_QPA_PLATFORM=offscreen'])
+
 test_plugin_buf_engine_bridge = executable('test_plugin_buf_engine_bridge',
   ['tests/ui/test_plugin_buf_engine_bridge.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_plugin_buf_engine_bridge.cpp', dependencies : qt6_dep),

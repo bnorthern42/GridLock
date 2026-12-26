@@ -65,9 +65,13 @@ void MainWindow::saveSessionAs() {
             state.watchedVariables.push_back(QString::fromStdString(w));
         }
     }
-    for (auto it = m_state->debug.persistentBreakpoints.constBegin(); it != m_state->debug.persistentBreakpoints.constEnd(); ++it) {
-        for (int line : *it) {
-            state.activeBreakpoints.push_back(QString("%1:%2").arg(it.key()).arg(line));
+    QStringList sortedBpFiles = m_state->debug.persistentBreakpoints.keys();
+    std::sort(sortedBpFiles.begin(), sortedBpFiles.end());
+    for (const QString& fileKey : sortedBpFiles) {
+        QList<int> sortedLines = m_state->debug.persistentBreakpoints.value(fileKey).values();
+        std::sort(sortedLines.begin(), sortedLines.end());
+        for (int line : sortedLines) {
+            state.activeBreakpoints.push_back(QString("%1:%2").arg(fileKey).arg(line));
         }
     }
     state.selectedRanks.push_back(m_state->debug.focusedRank);
@@ -265,13 +269,17 @@ bool MainWindow::saveNamedSessionSnapshot(const QString& name, bool showStatusMe
     if (m_state->chrome.differentialGrid) {
         for (const auto& w : m_state->chrome.differentialGrid->getWatchExpressions()) state.watchedVariables.push_back(QString::fromStdString(w));
     }
-    for (auto it = m_state->debug.persistentBreakpoints.constBegin(); it != m_state->debug.persistentBreakpoints.constEnd(); ++it) {
-        const QFileInfo fi(it.key());
+    QStringList sortedSnapFiles = m_state->debug.persistentBreakpoints.keys();
+    std::sort(sortedSnapFiles.begin(), sortedSnapFiles.end());
+    for (const QString& fileKey : sortedSnapFiles) {
+        const QFileInfo fi(fileKey);
         const QString absPath = fi.absoluteFilePath();
         const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
         const auto metaMap = m_state->debug.breakpointRankMeta.contains(absPath) ? m_state->debug.breakpointRankMeta.value(absPath)
                                                                     : m_state->debug.breakpointRankMeta.value(canonPath);
-        for (int line : *it) {
+        QList<int> sortedLines = m_state->debug.persistentBreakpoints.value(fileKey).values();
+        std::sort(sortedLines.begin(), sortedLines.end());
+        for (int line : sortedLines) {
             state.activeBreakpoints.push_back(QStringLiteral("%1:%2").arg(absPath).arg(line));
             const auto m = metaMap.value(line);
             gridlock::core::managers::SessionBreakpoint bp;

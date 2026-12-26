@@ -502,8 +502,23 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                 if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
                 if (output.contains("reason=\"signal-received\"") && output.contains("signal-name=\"SIGFPE\"")) {
                     self->setFocusedRank(rankId);
-                    const auto arch = self->m_state->chrome.registerView ? self->m_state->chrome.registerView->effectiveArchitecture() : core::hpc::CpuArch::X86_64;
-                    const auto ordered = self->m_state->chrome.registerView ? self->m_state->chrome.registerView->orderedRegisters() : QList<std::pair<QString, QString>>{};
+                    core::hpc::CpuArch arch = self->m_state->chrome.registerView
+                                                  ? self->m_state->chrome.registerView->effectiveArchitecture()
+                                                  : core::hpc::CpuArch::Unknown;
+                    if (arch == core::hpc::CpuArch::Unknown && self->m_state->debug.elfInspector && self->m_state->debug.elfInspector->isValid()) {
+                        arch = core::hpc::RegisterCatalog::architectureFromElfMachine(self->m_state->debug.elfInspector->elfMachine());
+                    }
+                    if (arch == core::hpc::CpuArch::Unknown) arch = core::hpc::CpuArch::X86_64;
+                    QList<std::pair<QString, QString>> ordered =
+                        self->m_state->chrome.registerView ? self->m_state->chrome.registerView->orderedRegisters()
+                                                           : QList<std::pair<QString, QString>>{};
+                    if (ordered.isEmpty()) {
+                        const QJsonArray cachedRegs = self->m_state->debug.cachedRegisterSnapshots.value(rankId);
+                        for (const QJsonValue& rv : cachedRegs) {
+                            const QJsonObject ro = rv.toObject();
+                            ordered.append({ro.value(QStringLiteral("name")).toString(), ro.value(QStringLiteral("value")).toString()});
+                        }
+                    }
                     std::optional<uint64_t> statusVal = std::nullopt;
                     for (const auto& [rn, rv] : ordered) {
                         const QString low = rn.trimmed().toLower();
@@ -517,15 +532,23 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                     if (!report.filePath.isEmpty() && report.lineNumber > 0) {
                         (void)self->openFileAtLine(report.filePath, report.lineNumber);
                     }
-                    if (report.faultingLane.has_value() && self->m_state->chrome.registerView) {
-                        self->m_state->chrome.registerView->highlightFaultingSimdLane(
-                            report.faultingLane->registerName, report.faultingLane->laneIndex, report.exceptionSummary);
+                    if (report.faultingLane.has_value()) {
+                        self->m_state->debug.cachedSigfpeHighlights.insert(
+                            rankId, {report.faultingLane->registerName, report.faultingLane->laneIndex, report.exceptionSummary});
+                        if (self->m_state->chrome.registerView) {
+                            self->m_state->chrome.registerView->highlightFaultingSimdLane(
+                                report.faultingLane->registerName, report.faultingLane->laneIndex, report.exceptionSummary);
+                        }
                     }
+                    QString msg = QStringLiteral("SIGFPE (%1) on Rank %2").arg(report.exceptionSummary).arg(rankId);
+                    if (!report.filePath.isEmpty() && report.lineNumber > 0) msg += QStringLiteral(" at %1:%2").arg(report.filePath).arg(report.lineNumber);
+                    if (report.faultingLane.has_value()) msg += QStringLiteral(" [lane %1[%2]=%3]").arg(report.faultingLane->registerName).arg(report.faultingLane->laneIndex).arg(report.faultingLane->formattedValue);
                     if (self->networkLog()) {
-                        QString msg = QStringLiteral("SIGFPE (%1) on Rank %2").arg(report.exceptionSummary).arg(rankId);
-                        if (!report.filePath.isEmpty() && report.lineNumber > 0) msg += QStringLiteral(" at %1:%2").arg(report.filePath).arg(report.lineNumber);
-                        if (report.faultingLane.has_value()) msg += QStringLiteral(" [lane %1[%2]=%3]").arg(report.faultingLane->registerName).arg(report.faultingLane->laneIndex).arg(report.faultingLane->formattedValue);
                         self->networkLog()->appendError(msg + QLatin1Char('\n'));
+                    } else {
+                        auto& buf = self->m_state->debug.pendingMpiNetworkLogReplay;
+                        while (buf.size() >= 500) buf.removeFirst();
+                        buf.append({QString(), msg + QLatin1Char('\n'), true});
                     }
                 }
             });
@@ -540,6 +563,12 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         connect(m_state->debug.coordinator, &IBackendCoordinator::programOutputReceived, this, [self](int rank, const QString& text, bool isErr) {
             if (self && !self->m_state->debug.isShuttingDown && !self->m_state->debug.isClosing) self->appendProgramOutput(rank, text, isErr);
         });
+        connect(m_state->debug.coordinator, &IBackendCoordinator::targetOutputReceived, this, [self](const QString& tag, const QString& text) {
+            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing || self->m_state->chrome.mpiDiagnosticsWidget) return;
+            auto& buf = self->m_state->debug.pendingMpiNetworkLogReplay;
+            while (buf.size() >= 500) buf.removeFirst();
+            buf.append({tag, text, false});
+        });
         connect(m_state->debug.coordinator, &IBackendCoordinator::memoryRead, this, [self](int rankId, const QString& address, const QByteArray& data) {
             if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
             if (!self->m_state->debug.suppressMemViewBroadcast && self->m_state->chrome.memView && rankId == self->m_state->chrome.memView->focusedRank()) {
@@ -549,16 +578,20 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         });
         connect(m_state->debug.coordinator, &IBackendCoordinator::registersUpdated, this, [self](int rankId, const QJsonArray& registers) {
             if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+            self->m_state->debug.cachedRegisterSnapshots.insert(rankId, registers);
             for (const QJsonValue& rv : registers) {
                 const QJsonObject ro = rv.toObject();
                 const QString rn = ro.value(QStringLiteral("name")).toString().toLower(), rval = ro.value(QStringLiteral("value")).toString();
                 if (rn == QStringLiteral("rip") || rn == QStringLiteral("pc")) self->m_state->debug.latestStates[rankId].registers[16] = rval;
                 else if (rn == QStringLiteral("rsp") || rn == QStringLiteral("sp")) self->m_state->debug.latestStates[rankId].registers[7] = rval;
-                else if ((rn == QStringLiteral("mxcsr") || rn == QStringLiteral("fpcr")) && self->m_state->chrome.registerView) {
+                else if (rn == QStringLiteral("mxcsr") || rn == QStringLiteral("fpcr")) {
                     uint64_t regNum = 0ULL;
                     if (core::hpc::RegisterCatalog::parseScalarValue(rval, &regNum)) {
                         const auto stArch = (rn == QStringLiteral("fpcr")) ? core::hpc::CpuArch::AArch64 : core::hpc::CpuArch::X86_64;
-                        self->m_state->chrome.registerView->recordFtzDazSample(rankId, QStringLiteral("Rank %1").arg(rankId), regNum, stArch);
+                        self->m_state->debug.cachedFtzDazSamples.insert(rankId, {regNum, stArch});
+                        if (self->m_state->chrome.registerView) {
+                            self->m_state->chrome.registerView->recordFtzDazSample(rankId, QStringLiteral("Rank %1").arg(rankId), regNum, stArch);
+                        }
                     }
                 }
             }
@@ -723,13 +756,13 @@ void MainWindow::applyInitLuaStartupReport() {
     }
 
     for (const QString& line : report.logs) {
-        if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(QStringLiteral("[init.lua] %1").arg(line), false);
+        appendHpcConsoleMessage(QStringLiteral("[init.lua] %1").arg(line), false);
     }
     for (const QString& warn : report.warnings) {
-        if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(QStringLiteral("[init.lua] Warning: %1").arg(warn), false);
+        appendHpcConsoleMessage(QStringLiteral("[init.lua] Warning: %1").arg(warn), false);
     }
     if (!report.ok) {
-        if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(QStringLiteral("[init.lua] Error: %1").arg(report.errorMessage), true);
+        appendHpcConsoleMessage(QStringLiteral("[init.lua] Error: %1").arg(report.errorMessage), true);
         if (statusBar()) {
             statusBar()->showMessage(
                 tr("init.lua error (see console log): %1").arg(report.errorMessage.section(QLatin1Char('\n'), 0, 0)),
@@ -776,10 +809,8 @@ void MainWindow::reloadInitLua() {
         return ok;
     };
     hooks.logMessage = [this](const QString& level, const QString& msg) {
-        if (m_state->chrome.spackManager) {
-            m_state->chrome.spackManager->appendMessage(QStringLiteral("[init.lua][%1] %2").arg(level, msg),
-                                          level == QLatin1String("error"));
-        }
+        appendHpcConsoleMessage(QStringLiteral("[init.lua][%1] %2").arg(level, msg),
+                                level == QLatin1String("error"));
     };
 
     const auto report = gridlock::core::config::InitLuaLoader::instance().load(hooks);
@@ -792,7 +823,7 @@ void MainWindow::reloadInitLua() {
     }
 
     for (const QString& warn : report.warnings) {
-        if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(QStringLiteral("[init.lua] Warning: %1").arg(warn), false);
+        appendHpcConsoleMessage(QStringLiteral("[init.lua] Warning: %1").arg(warn), false);
     }
 
     if (!report.found) {
@@ -802,7 +833,7 @@ void MainWindow::reloadInitLua() {
         return;
     }
     if (!report.ok) {
-        if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(QStringLiteral("[init.lua] Reload error: %1").arg(report.errorMessage), true);
+        appendHpcConsoleMessage(QStringLiteral("[init.lua] Reload error: %1").arg(report.errorMessage), true);
         if (statusBar()) {
             statusBar()->showMessage(
                 tr("Failed to reload init.lua: %1").arg(report.errorMessage.section(QLatin1Char('\n'), 0, 0)),

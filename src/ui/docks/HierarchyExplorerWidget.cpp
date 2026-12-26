@@ -438,6 +438,8 @@ HierarchyExplorerWidget::HierarchyExplorerWidget(QWidget* parent) : QWidget(pare
   reloadStyle();
   connect(&core::ThemeManager::instance(), &core::ThemeManager::themeModeChanged,
           this, [this](bool) { reloadStyle(); });
+  connect(&core::ThemeManager::instance(), &core::ThemeManager::themeChanged,
+          this, [this](const QString&) { reloadStyle(); });
 }
 
 void HierarchyExplorerWidget::showCallHierarchy(const QString& filePath,

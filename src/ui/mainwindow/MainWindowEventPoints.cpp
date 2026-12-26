@@ -163,12 +163,16 @@ void MainWindow::refreshBreakpointsDock() {
   if (!m_state->chrome.breakpointsDockWidget) return;
   m_state->chrome.breakpointsDockWidget->setSymbolicBreakpoints(gridlock::core::BreakpointManager::instance().symbolicBreakpoints());
   QList<gridlock::core::BreakpointConfig> lineConfigs;
-  for (auto it = m_state->debug.persistentBreakpoints.constBegin(); it != m_state->debug.persistentBreakpoints.constEnd(); ++it) {
-    const auto metaMap = m_state->debug.breakpointRankMeta.value(it.key());
-    for (int ln : *it) {
+  QStringList sortedFiles = m_state->debug.persistentBreakpoints.keys();
+  std::sort(sortedFiles.begin(), sortedFiles.end());
+  for (const QString& filePath : sortedFiles) {
+    const auto metaMap = m_state->debug.breakpointRankMeta.value(filePath);
+    QList<int> sortedLines = m_state->debug.persistentBreakpoints.value(filePath).values();
+    std::sort(sortedLines.begin(), sortedLines.end());
+    for (int ln : sortedLines) {
       const auto m = metaMap.value(ln);
       const bool isLp = !m.logMessage.isEmpty();
-      lineConfigs.append({it.key(), ln, m.rankFilter, m.condition, m.ignoreCount, m.logMessage, m.enabled, QString(), true, isLp, m.logMessage, isLp});
+      lineConfigs.append({filePath, ln, m.rankFilter, m.condition, m.ignoreCount, m.logMessage, m.enabled, QString(), true, isLp, m.logMessage, isLp});
     }
   }
   m_state->chrome.breakpointsDockWidget->setLineBreakpoints(lineConfigs);

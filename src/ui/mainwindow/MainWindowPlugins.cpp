@@ -300,18 +300,18 @@ void MainWindow::initializePluginSubsystem() {
   auto* consoleFlushTimer = new QTimer(this);
   consoleFlushTimer->setSingleShot(true); consoleFlushTimer->setInterval(kPluginConsoleBatchFlushMs);
   connect(consoleFlushTimer, &QTimer::timeout, this, [this, consoleBatch]() {
-    if (m_state->debug.isShuttingDown || m_state->debug.isClosing || m_state->chrome.spackManager == nullptr) { consoleBatch->clear(); return; }
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing) { consoleBatch->clear(); return; }
     if (consoleBatch->lines.isEmpty() && consoleBatch->droppedCount == 0) return;
     QStringList out = std::move(consoleBatch->lines);
     if (consoleBatch->droppedCount > 0)
       out.append(QStringLiteral("[Plugin] ... (%1 additional messages coalesced)").arg(consoleBatch->droppedCount));
     const bool isErr = consoleBatch->hasError;
     consoleBatch->clear();
-    m_state->chrome.spackManager->appendMessage(out.join(QLatin1Char('\n')), isErr);
+    appendHpcConsoleMessage(out.join(QLatin1Char('\n')), isErr);
   });
 
   auto enqueueConsoleLine = [this, consoleBatch, consoleFlushTimer](const QString& rawLine, bool isError) {
-    if (m_state->debug.isShuttingDown || m_state->debug.isClosing || m_state->chrome.spackManager == nullptr) return;
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
     if (consoleBatch->lines.size() < kMaxPluginLinesPerWindow) consoleBatch->lines.append(truncatePluginConsoleLine(rawLine));
     else ++consoleBatch->droppedCount;
     if (isError) consoleBatch->hasError = true;

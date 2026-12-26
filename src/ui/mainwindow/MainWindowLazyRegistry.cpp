@@ -15,6 +15,7 @@
 #include "../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
 #include "../../core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "../../core/hpc/dwarf/DwarfStructLayoutAnalyzer.hpp"
+#include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../docks/ExecutionControlDock.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
@@ -40,6 +41,7 @@
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/mpi/MpiMessageQueueWidget.hpp"
+#include "../widgets/mpi/MpiNetworkLogWidget.hpp"
 
 #include <QDockWidget>
 #include <QFileInfo>
@@ -356,20 +358,50 @@ QWidget* MainWindowLazyRegistry::buildLazyMpiDiagnosticsWidget() {
     for (int r = 0; r < ranks; ++r) {
       const qint64 livePid = m_state.debug.coordinator->pidForRank(r);
       const auto it = m_state.debug.latestStates.find(r);
-      const QString stateLabel =
-          (it != m_state.debug.latestStates.end())
-              ? (it->second.isStopped()
-                     ? QStringLiteral("PAUSED")
-                     : (it->second.isExited() ? QStringLiteral("EXITED") : QStringLiteral("RUNNING")))
-              : QStringLiteral("RUNNING");
-      const QString fn = (it != m_state.debug.latestStates.end() && !it->second.currentFunction.isEmpty())
-                             ? it->second.currentFunction
-                             : QStringLiteral("main");
-      const QString pcStr = (it != m_state.debug.latestStates.end() && !it->second.registers.value(16).isEmpty())
-                                ? it->second.registers.value(16)
-                                : QStringLiteral("0x00000000");
-      m_state.chrome.mpiDiagnosticsWidget->updateLiveRankRow(r, livePid, stateLabel, fn, QStringLiteral("LIVE"), pcStr,
+      QString stateLabel = QStringLiteral("RUNNING");
+      if (it != m_state.debug.latestStates.end()) {
+        if (it->second.executionState() == RankExecutionState::Deadlock) stateLabel = QStringLiteral("DEADLOCK");
+        else if (it->second.isFinalizing()) stateLabel = QStringLiteral("FINALIZING");
+        else if (it->second.isStopped()) stateLabel = QStringLiteral("PAUSED");
+        else if (it->second.isExited()) stateLabel = QStringLiteral("EXITED");
+      }
+      QString fn = (it != m_state.debug.latestStates.end() && !it->second.currentFunction.isEmpty())
+                       ? it->second.currentFunction
+                       : QStringLiteral("main");
+      QString locStr = (it != m_state.debug.latestStates.end() && !it->second.registers.value(16).isEmpty())
+                           ? it->second.registers.value(16)
+                           : QStringLiteral("0x00000000");
+      if (const auto framesIt = m_state.debug.cachedStackFrames.constFind(r);
+          framesIt != m_state.debug.cachedStackFrames.constEnd() && !framesIt.value().isEmpty()) {
+        const auto& frames = framesIt.value();
+        const StackFrameEntry* mpiFrame = &frames.first();
+        for (int i = 0; i < (std::min)(static_cast<int>(frames.size()), 8); ++i) {
+          if (frames[i].function.startsWith(QLatin1String("MPI_")) ||
+              frames[i].function.startsWith(QLatin1String("PMPI_")) ||
+              frames[i].function.contains(QLatin1String("barrierWait"))) {
+            mpiFrame = &frames[i];
+            break;
+          }
+        }
+        if (!mpiFrame->function.isEmpty()) fn = mpiFrame->function;
+        locStr = (!mpiFrame->file.isEmpty() && mpiFrame->line > 0)
+                     ? QStringLiteral("%1:%2 (0x%3)")
+                           .arg(QFileInfo(mpiFrame->file).fileName())
+                           .arg(mpiFrame->line)
+                           .arg(mpiFrame->address, 8, 16, QChar('0'))
+                     : QStringLiteral("0x%1").arg(mpiFrame->address, 8, 16, QChar('0'));
+      }
+      m_state.chrome.mpiDiagnosticsWidget->updateLiveRankRow(r, livePid, stateLabel, fn, QStringLiteral("LIVE"), locStr,
                                                              ranks);
+    }
+  }
+  if (!m_state.debug.pendingMpiNetworkLogReplay.isEmpty() && m_state.chrome.mpiDiagnosticsWidget->networkLogWidget()) {
+    const auto replay = std::move(m_state.debug.pendingMpiNetworkLogReplay);
+    m_state.debug.pendingMpiNetworkLogReplay.clear();
+    auto* nl = m_state.chrome.mpiDiagnosticsWidget->networkLogWidget();
+    for (const auto& entry : replay) {
+      if (entry.isError) nl->appendError(entry.text);
+      else nl->appendText(entry.tag, entry.text);
     }
   }
   m_state.chrome.mpiDiagnosticsWidget->reloadStyle();
@@ -401,6 +433,13 @@ QWidget* MainWindowLazyRegistry::buildLazyHpcConsoleWidget() {
   const QString codePtStr = QString::number(gridlock::core::ThemeManager::codeFont().pointSizeF(), 'g', 4);
   m_state.chrome.spackManager->setStyleSheet(
       chrome_styles::hpcConsoleDockStyle(pal, uiStack, codeStack, uiPtStr, codePtStr));
+  if (!m_state.debug.pendingSpackConsoleReplay.isEmpty()) {
+    const auto replay = std::move(m_state.debug.pendingSpackConsoleReplay);
+    m_state.debug.pendingSpackConsoleReplay.clear();
+    for (const auto& [msg, isErr] : replay) {
+      m_state.chrome.spackManager->appendMessage(msg, isErr);
+    }
+  }
   return m_state.chrome.spackManager;
 }
 
@@ -408,8 +447,11 @@ QWidget* MainWindowLazyRegistry::buildLazyTerminalDock() {
   if (m_state.chrome.terminalDock) return m_state.chrome.terminalDock;
   m_state.chrome.terminalDock = new TerminalSessionContainer(m_state.chrome.bottomTabs);
   m_state.chrome.terminalDock->setObjectName(QStringLiteral("TerminalDock"));
-  if (!m_state.debug.activeWorkspaceDir.isEmpty()) {
-    m_state.chrome.terminalDock->setWorkingDirectory(m_state.debug.activeWorkspaceDir);
+  const QString customWd =
+      QString::fromStdString(gridlock::core::ConfigManager::instance().projectSettings().workingDirectory).trimmed();
+  const QString effectiveWd = !customWd.isEmpty() ? customWd : m_state.debug.activeWorkspaceDir;
+  if (!effectiveWd.isEmpty()) {
+    m_state.chrome.terminalDock->setWorkingDirectory(effectiveWd);
   }
   m_state.chrome.terminalDock->reloadStyle();
   return m_state.chrome.terminalDock;
@@ -489,7 +531,19 @@ QWidget* MainWindowLazyRegistry::buildLazyMemView() {
   QObject::connect(m_state.chrome.memView, &MemView::rankSelected, &m_mw, &MainWindow::setFocusedRank,
                    Qt::UniqueConnection);
   m_mw.bindLiveMemViewHandlers();
-  m_state.chrome.memView->setFocusedRank(m_state.debug.focusedRank, m_mw.configuredRankCount());
+  const int effRanks = (m_state.debug.coordinator && m_state.debug.coordinator->processCount() > 0)
+                           ? m_state.debug.coordinator->processCount()
+                           : m_mw.configuredRankCount();
+  m_state.chrome.memView->setFocusedRank(m_state.debug.focusedRank, effRanks);
+  if (m_state.debug.coordinator &&
+      (m_state.debug.debugSessionActive || m_state.debug.coordinator->processCount() > 0)) {
+    const int rk = m_state.debug.focusedRank;
+    m_state.chrome.memView->setSourceModeLabel(
+        QStringLiteral("LIVE RANK %1 (PID %2)").arg(rk).arg(m_state.debug.coordinator->pidForRank(rk)));
+  } else if (m_state.debug.elfInspector && m_state.debug.elfInspector->isValid()) {
+    m_state.chrome.memView->setSourceModeLabel(
+        QStringLiteral("STATIC ELF: %1").arg(QFileInfo(m_state.debug.loadedBinaryPath).fileName()));
+  }
   if (m_state.chrome.gitPaneLayoutController) {
     if (DetachablePaneHost* memHost =
             m_state.chrome.gitPaneLayoutController->paneHost(QStringLiteral("memory.view"))) {

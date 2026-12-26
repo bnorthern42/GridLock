@@ -9,6 +9,8 @@
 #include "../docks/ExecutionControlDock.hpp"
 #include "../docks/BreakpointsDockWidget.hpp"
 #include "../docks/CallStackDockWidget.hpp"
+#include "../docks/HierarchyExplorerWidget.hpp"
+#include "../docks/ReferencesResultsWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../docks/SymbolsDockWidget.hpp"
@@ -239,6 +241,17 @@ void MainWindow::resetForTestReuse(int width, int height) {
     m_state->debug.selectedFrameLevel.clear();
     m_state->debug.breakpointRankMeta.clear();
     m_state->debug.persistentBreakpoints.clear();
+    m_state->debug.addressBreakpoints.clear();
+    m_state->debug.resolvedBpAddrByLoc.clear();
+    m_state->debug.savedInstBytes.clear();
+    m_state->debug.patchedRanks.clear();
+    m_state->debug.pendingGdbConsoleReplay.clear();
+    m_state->debug.pendingSpackConsoleReplay.clear();
+    m_state->debug.pendingMpiNetworkLogReplay.clear();
+    m_state->debug.lastNonDebugPthreadTraceFile.clear();
+    m_state->debug.cachedRegisterSnapshots.clear();
+    m_state->debug.cachedFtzDazSamples.clear();
+    m_state->debug.cachedSigfpeHighlights.clear();
     m_state->debug.seekHistory.clear();
     m_state->debug.seekHistoryIndex = -1;
     m_state->debug.customRankSubsetSpec.clear();
@@ -305,6 +318,12 @@ void MainWindow::resetForTestReuse(int width, int height) {
         m_state->chrome.symbolsDockWidget->setSymbols({});
         m_state->chrome.symbolsDockWidget->setStrings({});
         m_state->chrome.symbolsDockWidget->setStringsMode(false);
+    }
+    if (m_state->chrome.hierarchyExplorerWidget && m_state->chrome.hierarchyExplorerWidget->model()) {
+        m_state->chrome.hierarchyExplorerWidget->model()->clear();
+    }
+    if (m_state->chrome.referencesResultsWidget) {
+        m_state->chrome.referencesResultsWidget->clearResults();
     }
     if (m_state->chrome.projectExplorerWidget) {
         const QSignalBlocker explorerBlocker(m_state->chrome.projectExplorerWidget);

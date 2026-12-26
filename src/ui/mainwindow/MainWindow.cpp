@@ -156,7 +156,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make
     connect(slurmBackend, &gridlock::core::LocalSlurmBackend::statusMessage, this,
             [this](const QString& msg, bool isErr) {
                 if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
-                if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(msg, isErr);
+                appendHpcConsoleMessage(msg, isErr);
                 appendProgramOutput(-1, QStringLiteral("[Slurm] %1").arg(msg), isErr);
                 flushProgramOutputBatch();
             });
@@ -184,7 +184,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make
                     const QString err = QStringLiteral("Failed to attach GDB to Slurm job %1 endpoints (%2); cancelling allocation.")
                                             .arg(jobId)
                                             .arg(computeEndpoints.join(QStringLiteral(", ")));
-                    if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(err, true);
+                    appendHpcConsoleMessage(err, true);
                     appendProgramOutput(-1, QStringLiteral("[Slurm] %1").arg(err), true);
                     flushProgramOutputBatch();
                     slurmBackend->cancelSlurmJob(jobId);

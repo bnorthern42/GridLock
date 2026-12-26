@@ -672,6 +672,17 @@ void MainWindow::shutdownActiveSessionSync() {
     else if (m_state->debug.coordinator) m_state->debug.coordinator->terminateSession();
 }
 
+void MainWindow::appendHpcConsoleMessage(const QString& msg, bool isErr) {
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
+    if (m_state->chrome.spackManager) {
+        m_state->chrome.spackManager->appendMessage(msg, isErr);
+        return;
+    }
+    auto& buf = m_state->debug.pendingSpackConsoleReplay;
+    while (buf.size() >= 500) buf.removeFirst();
+    buf.append({msg, isErr});
+}
+
 void MainWindow::toggleCodeDiagnosticsPanel() {
   if (!m_state->chrome.codeDiagnosticsPanel || !m_state->chrome.bottomTabs) return;
   const bool currentlyActive =

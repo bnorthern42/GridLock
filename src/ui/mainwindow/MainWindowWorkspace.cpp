@@ -215,16 +215,16 @@ void MainWindow::setupDocks() {
             persistBreakpointMetadataToConfig();
             refreshBreakpointsDock();
             const QString locKey = QStringLiteral("%1:%2").arg(absoluteFilePath).arg(line);
-            if (m_state->chrome.disassemblyView) {
-              uint64_t bpAddr = isSet ? 0ULL : m_state->debug.resolvedBpAddrByLoc.take(locKey);
-              if (bpAddr == 0ULL && m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
-                bpAddr = m_state->debug.elfInspector->sourceLocationToAddress(absoluteFilePath, line);
-              }
-              if (bpAddr != 0ULL) {
+            uint64_t bpAddr = isSet ? 0ULL : m_state->debug.resolvedBpAddrByLoc.take(locKey);
+            if (bpAddr == 0ULL && m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+              bpAddr = m_state->debug.elfInspector->sourceLocationToAddress(absoluteFilePath, line);
+            }
+            if (bpAddr != 0ULL) {
+              if (m_state->chrome.disassemblyView) {
                 m_state->chrome.disassemblyView->setBreakpointAddress(bpAddr, isSet);
-                if (isSet) m_state->debug.resolvedBpAddrByLoc.insert(locKey, bpAddr);
-                else m_state->debug.addressBreakpoints.remove(bpAddr);
               }
+              if (isSet) m_state->debug.resolvedBpAddrByLoc.insert(locKey, bpAddr);
+              else m_state->debug.addressBreakpoints.remove(bpAddr);
             }
             if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
               gdbCoord->broadcastBreakpoint(absoluteFilePath, line, isSet, condition);
@@ -612,6 +612,12 @@ void MainWindow::setupDocks() {
     if (activeTab == m_state->chrome.terminalDock && m_state->chrome.terminalDock) m_state->chrome.terminalDock->ensureShellStarted();
     else if (activeTab == m_state->chrome.spackManager && m_state->chrome.spackManager) static_cast<HpcConsoleWidget*>(m_state->chrome.spackManager)->ensurePackagesLoaded();
     else if (activeTab == m_state->chrome.referenceManualWidget && m_state->chrome.referenceManualWidget) m_state->chrome.referenceManualWidget->ensureDocsetsInitialized();
+    else if (activeTab == m_state->chrome.memView && m_state->chrome.memView && m_state->debug.coordinator &&
+             m_state->chrome.memView->isMemoryMapMode() && m_state->debug.coordinator->processCount() > 0) {
+      const int rk = m_state->debug.focusedRank;
+      m_state->chrome.memView->notifyRankStoppedOrSelected(
+          rk, m_state->debug.coordinator->pidForRank(rk), (std::max)(1, m_state->debug.coordinator->processCount()));
+    }
     syncViewMenuCheckStates();
   });
 
@@ -655,8 +661,12 @@ bool MainWindow::saveSession(bool showStatusMessage) {
   if (m_state->chrome.differentialGrid) {
     for (const auto& w : m_state->chrome.differentialGrid->getWatchExpressions()) state.watchedVariables.push_back(QString::fromStdString(w));
   }
-  for (auto it = m_state->debug.persistentBreakpoints.constBegin(); it != m_state->debug.persistentBreakpoints.constEnd(); ++it) {
-    for (int line : *it) state.activeBreakpoints.push_back(QStringLiteral("%1:%2").arg(it.key()).arg(line));
+  QStringList sortedFiles = m_state->debug.persistentBreakpoints.keys();
+  std::sort(sortedFiles.begin(), sortedFiles.end());
+  for (const QString& fileKey : sortedFiles) {
+    QList<int> sortedLines = m_state->debug.persistentBreakpoints.value(fileKey).values();
+    std::sort(sortedLines.begin(), sortedLines.end());
+    for (int line : sortedLines) state.activeBreakpoints.push_back(QStringLiteral("%1:%2").arg(fileKey).arg(line));
   }
   state.selectedRanks.push_back(m_state->debug.focusedRank);
   auto& cfg = gridlock::core::ConfigManager::instance();

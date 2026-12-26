@@ -732,7 +732,7 @@ bool MainWindow::onSubmitSlurmJob(const QString& explicitBinaryPath) {
 
     if (!isUsableBinary(binPath)) {
         const QString err = QStringLiteral("No compiled target executable is selected for Slurm submission.");
-        if (m_state->chrome.spackManager) m_state->chrome.spackManager->appendMessage(err, true);
+        appendHpcConsoleMessage(err, true);
         appendProgramOutput(-1, QStringLiteral("[Slurm] %1").arg(err), true);
         flushProgramOutputBatch();
         updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("SLURM ABORTED"));

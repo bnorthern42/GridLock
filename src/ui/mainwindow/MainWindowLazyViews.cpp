@@ -23,12 +23,15 @@
 #include <algorithm>
 
 #include "../../core/analyzers/HybridMpiOmpAnalyzer.hpp"
+#include "../../core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
+#include "../../core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/openmp/OmpdInspector.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
+#include "../../core/plugins/ui_surfaces/DeclarativeUiRegistry.hpp"
 #include "../../core/utils/SearchEverywhereEngine.hpp"
 #include "../EditorTabManager.hpp"
 #include "../docks/CallStackDockWidget.hpp"
@@ -44,12 +47,18 @@
 #include "../widgets/CaliperReportWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
 #include "../widgets/ReferenceManualWidget.hpp"
+#include "../widgets/caliper/CaliperProfileModel.hpp"
+#include "../widgets/caliper/CaliperProfilerView.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../widgets/mpi/MpiNetworkLogWidget.hpp"
 
 namespace gridlock::ui {
+
+namespace plugin_surfaces {
+CaliperRun convertPluginProfileDatasetToCaliperRun(const gridlock::core::plugins::PluginProfileDataset& ds);
+}  // namespace plugin_surfaces
 
 // ---------------------------------------------------------------------------
 // Public MainWindow Forwarding Accessors -> MainWindowLazyRegistry
@@ -254,6 +263,31 @@ QWidget* MainWindowLazyRegistry::buildLazyServerRackContainer() {
   if (m_state.debug.pluginManager && m_state.debug.pluginManager->hostBridge()) {
     m_state.chrome.serverRackView->setPluginHostBridge(m_state.debug.pluginManager->hostBridge());
   }
+  if (m_state.debug.collectiveAnalyzer && m_state.chrome.rackCollectiveWidget) {
+    m_state.chrome.rackCollectiveWidget->updateGroups(m_state.debug.collectiveAnalyzer->alignmentGroups(),
+                                                      m_state.debug.collectiveAnalyzer->hasCollectiveMismatch());
+  }
+  if (m_state.debug.queueAnalyzer && m_state.chrome.rackCollectiveWidget) {
+    const auto snap = m_state.debug.queueAnalyzer->snapshot();
+    m_state.chrome.rackCollectiveWidget->updateSemanticValidation(snap.collectiveFindings, snap.lateRank);
+  }
+  if (m_state.chrome.rackCollectiveWidget) {
+    m_state.chrome.rackCollectiveWidget->setVisible(
+        m_state.chrome.rackCollectiveWidget->groupRowCount() > 0 ||
+        m_state.chrome.rackCollectiveWidget->semanticFindingCount() > 0 ||
+        m_state.chrome.rackCollectiveWidget->lateRankId() >= 0);
+  }
+  {
+    const auto subKind = m_mw.activeExecutionSubGroupKind();
+    if (subKind != gridlock::core::hpc::RankSubGroupKind::AllRanks &&
+        subKind != gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
+      m_state.chrome.serverRackView->setRankSubsetFilter(m_mw.activeExecutionSubGroupRanks());
+    }
+  }
+  if (m_state.chrome.serverRackCartGrid) {
+    m_state.chrome.serverRackCartGrid->setRankStateStrings(m_state.chrome.serverRackView->rankStateStrings());
+    m_state.chrome.serverRackCartGrid->setSelectedWorldRank(m_state.debug.focusedRank);
+  }
   m_mw.syncCommunicatorViews();
   m_state.chrome.serverRackView->reloadStyle();
   m_state.chrome.serverRackCartGrid->reloadStyle();
@@ -265,6 +299,20 @@ QWidget* MainWindowLazyRegistry::buildLazyCaliperReportWidget() {
   if (m_state.chrome.caliperReportWidget) return m_state.chrome.caliperReportWidget;
   m_state.chrome.caliperReportWidget = new CaliperReportWidget(m_state.chrome.bottomTabs);
   m_state.chrome.caliperReportWidget->setObjectName(QStringLiteral("CaliperReportWidget"));
+  if (m_state.debug.pluginManager && m_state.debug.pluginManager->hostBridge() &&
+      m_state.debug.pluginManager->hostBridge()->uiRegistry() &&
+      m_state.chrome.caliperReportWidget->profilerView()) {
+    if (const auto lastDs = m_state.debug.pluginManager->hostBridge()->uiRegistry()->lastProfileDataset();
+        lastDs.has_value()) {
+      const CaliperRun run = plugin_surfaces::convertPluginProfileDatasetToCaliperRun(*lastDs);
+      if (lastDs->appendComparison) {
+        m_state.chrome.caliperReportWidget->profilerView()->addComparisonRunData(run);
+      } else {
+        m_state.chrome.caliperReportWidget->profilerView()->setPrimaryRun(run);
+      }
+    }
+  }
+  m_state.chrome.caliperReportWidget->reloadStyle();
   return m_state.chrome.caliperReportWidget;
 }
 
@@ -369,10 +417,13 @@ QWidget* MainWindowLazyRegistry::buildLazyOsThreadsView() {
       m_state.chrome.osThreadsView->updateFromDebuggerThreads(rk, m_state.debug.cachedThreads.value(rk));
     }
   });
+  QString activeTraceFile;
   if (auto* gdbCoord = dynamic_cast<GdbRankCoordinator*>(m_state.debug.coordinator)) {
-    if (!gdbCoord->activePthreadTraceFile().isEmpty()) {
-      m_state.chrome.osThreadsView->setTraceFilePath(gdbCoord->activePthreadTraceFile());
-    }
+    activeTraceFile = gdbCoord->activePthreadTraceFile();
+  }
+  if (activeTraceFile.isEmpty()) activeTraceFile = m_state.debug.lastNonDebugPthreadTraceFile;
+  if (!activeTraceFile.isEmpty()) {
+    m_state.chrome.osThreadsView->setTraceFilePath(activeTraceFile);
   }
   QList<int> threadRanks = m_state.debug.cachedThreads.keys();
   std::sort(threadRanks.begin(), threadRanks.end());

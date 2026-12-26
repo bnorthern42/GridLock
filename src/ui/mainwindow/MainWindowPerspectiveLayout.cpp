@@ -33,6 +33,8 @@
 #include "../docks/CallStackDockWidget.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
+#include "../docks/HierarchyExplorerWidget.hpp"
+#include "../docks/ReferencesResultsWidget.hpp"
 #include "../docks/git/GitDockWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/OpenMpInspectorWidget.hpp"
@@ -333,6 +335,8 @@ void MainWindow::propagateThemeToAllWidgets() {
     }
     deferOrReload(m_state->chrome.projectExplorerWidget);
     deferOrReload(m_state->chrome.symbolsDockWidget);
+    deferOrReload(m_state->chrome.hierarchyExplorerWidget);
+    deferOrReload(m_state->chrome.referencesResultsWidget);
     deferOrReload(m_state->chrome.gdbConsoleWidget);
     deferOrReload(m_state->chrome.expressionEvaluatorWidget);
     deferOrReload(m_state->chrome.mpiDiagnosticsWidget);
