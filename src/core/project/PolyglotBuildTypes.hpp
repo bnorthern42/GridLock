@@ -189,10 +189,14 @@ struct PolyglotToolAvailability {
   bool hasOdin = false;
   QString odinPath;
   QString odinVersion;
+  bool odinRejected = false;
+  QString odinRejectionReason;
+  bool customOdinPathDeferred = false;
 
   bool hasZig = false;
   QString zigPath;
   QString zigVersion;
+  bool customZigPathDeferred = false;
 };
 
 /// @brief Workspace-local Rust/Odin/Zig build settings persisted under `[polyglot_build]`

@@ -11,6 +11,7 @@
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/project/BuildProfileManager.hpp"
+#include "../../core/utils/WorkspaceSecurityGuard.hpp"
 #include "../EditorTabManager.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../views/editor/SourceCodeView.hpp"
@@ -279,6 +280,18 @@ void MainWindowBuildLauncher::ensureTargetBinaryCompiledAsync(std::function<void
     return;
   }
 
+  const QString trustRoot = !wsClean.isEmpty()
+                                ? wsClean
+                                : (!srcInfo.absolutePath().isEmpty() ? srcInfo.absolutePath() : binInfo.absolutePath());
+  QString trustErr;
+  if (!gridlock::core::BuildProfileManager::checkWorkspaceTrust(trustRoot, &trustErr)) {
+    m_state.chrome.buildDiagnosticsDock->showStatusDiagnostic(QStringLiteral("Workspace Untrusted"), trustErr,
+                                                              buildProbe);
+    abortBuild(QStringLiteral("[Build Blocked] %1").arg(trustErr), QStringLiteral("WORKSPACE UNTRUSTED"));
+    finish(false);
+    return;
+  }
+
   gridlock::core::BuildCommandSpec spec;
   QString buildLabel = QStringLiteral("COMPILING...");
   QString compiler = QStringLiteral("build");
@@ -288,8 +301,17 @@ void MainWindowBuildLauncher::ensureTargetBinaryCompiledAsync(std::function<void
                                  ? projSettings.buildProfile
                                  : m_state.chrome.buildDiagnosticsDock->selectedProfile();
     const auto prof = gridlock::core::BuildProfileManager::profileFromString(profName);
-    spec = gridlock::core::BuildProfileManager::buildCommand(buildProbe, wsClean, prof, projSettings.buildDirectory);
-    if (spec.program.isEmpty() && spec.shellCommand.isEmpty()) {
+    QString buildErr;
+    spec = gridlock::core::BuildProfileManager::buildCommand(buildProbe, wsClean, prof, projSettings.buildDirectory,
+                                                             &buildErr);
+    if (spec.isEmpty()) {
+      if (!buildErr.isEmpty()) {
+        m_state.chrome.buildDiagnosticsDock->showStatusDiagnostic(QStringLiteral("Build Blocked"), buildErr,
+                                                                  buildProbe);
+        abortBuild(QStringLiteral("[Build Blocked] %1").arg(buildErr), QStringLiteral("BUILD BLOCKED"));
+        finish(false);
+        return;
+      }
       finish(finalizeTarget(false));
       return;
     }
@@ -334,10 +356,10 @@ void MainWindowBuildLauncher::ensureTargetBinaryCompiledAsync(std::function<void
       spec.arguments = {QStringLiteral("-g"), QStringLiteral("-O0")};
       if (useOpenMp) spec.arguments << QStringLiteral("-fopenmp");
     }
-    const QString flagsSummary = spec.arguments.join(QLatin1Char(' '));
     spec.arguments << srcPath << QStringLiteral("-o") << binPath;
     spec.workingDirectory = srcInfo.absolutePath();
-    spec.shellCommand = QStringLiteral("%1 %2 \"%3\" -o \"%4\"").arg(compiler, flagsSummary, srcPath, binPath);
+    spec.shellCommand =
+        gridlock::core::utils::WorkspaceSecurityGuard::formatShellCommandPreview(compiler, spec.arguments);
   }
 
   auto completed = std::make_shared<bool>(false);
@@ -505,18 +527,16 @@ bool MainWindowBuildLauncher::buildTargetWorkflow() {
           ? ps.buildProfile
           : m_state.chrome.buildDiagnosticsDock->selectedProfile());
   const QString resolved = MainWindow::resolveWorkspacePath(m_mw.activeTargetSourcePath());
-  const auto detected = gridlock::core::BuildProfileManager::detectBuildSystem(resolved, m_state.debug.activeWorkspaceDir);
+  QString err;
   const auto spec = gridlock::core::BuildProfileManager::buildCommand(resolved, m_state.debug.activeWorkspaceDir, prof,
-                                                                      ps.buildDirectory);
-  if (spec.shellCommand.isEmpty() && spec.program.isEmpty()) {
-    if (detected == gridlock::core::BuildToolKind::Cargo || detected == gridlock::core::BuildToolKind::Odin ||
-        detected == gridlock::core::BuildToolKind::Zig) {
+                                                                      ps.buildDirectory, &err);
+  if (spec.isEmpty()) {
+    if (!err.isEmpty()) {
       m_mw.activateBottomTab(m_state.chrome.buildDiagnosticsDock);
       m_state.chrome.buildDiagnosticsDock->showStatusDiagnostic(
-          QStringLiteral("Workspace Untrusted"),
-          QStringLiteral("Refused to invoke %1 in untrusted workspace '%2'. Trust this workspace via Tools -> Rust, Odin & Zig Project... before running builds.")
-              .arg(gridlock::core::BuildProfileManager::buildSystemName(detected), m_state.debug.activeWorkspaceDir),
-          resolved);
+          err.contains(QStringLiteral("untrusted"), Qt::CaseInsensitive) ? QStringLiteral("Workspace Untrusted")
+                                                                         : QStringLiteral("Build Blocked"),
+          err, resolved);
     }
     return false;
   }
@@ -532,9 +552,19 @@ bool MainWindowBuildLauncher::cleanTargetWorkflow() {
   if (!m_state.chrome.buildDiagnosticsDock) return false;
   const auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
   const QString resolved = MainWindow::resolveWorkspacePath(m_mw.activeTargetSourcePath());
+  QString err;
   const auto spec = gridlock::core::BuildProfileManager::cleanCommand(resolved, m_state.debug.activeWorkspaceDir,
-                                                                      ps.buildDirectory);
-  if (spec.shellCommand.isEmpty() && spec.program.isEmpty()) return false;
+                                                                      ps.buildDirectory, &err);
+  if (spec.isEmpty()) {
+    if (!err.isEmpty()) {
+      m_mw.activateBottomTab(m_state.chrome.buildDiagnosticsDock);
+      m_state.chrome.buildDiagnosticsDock->showStatusDiagnostic(
+          err.contains(QStringLiteral("untrusted"), Qt::CaseInsensitive) ? QStringLiteral("Workspace Untrusted")
+                                                                         : QStringLiteral("Clean Blocked"),
+          err, resolved);
+    }
+    return false;
+  }
   const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(spec.buildSystem);
   m_mw.activateBottomTab(m_state.chrome.buildDiagnosticsDock);
   m_state.chrome.buildDiagnosticsDock->startBuildCommand(spec, QStringLiteral("CLEANING [%1]").arg(sysName));
@@ -551,18 +581,35 @@ bool MainWindowBuildLauncher::rebuildTargetWorkflow() {
           ? ps.buildProfile
           : m_state.chrome.buildDiagnosticsDock->selectedProfile());
   const QString resolved = MainWindow::resolveWorkspacePath(m_mw.activeTargetSourcePath());
-  const auto cleanSpec =
-      gridlock::core::BuildProfileManager::cleanCommand(resolved, m_state.debug.activeWorkspaceDir, ps.buildDirectory);
+  QString err;
+  const auto cleanSpec = gridlock::core::BuildProfileManager::cleanCommand(resolved, m_state.debug.activeWorkspaceDir,
+                                                                           ps.buildDirectory, &err);
+  if (cleanSpec.isEmpty()) {
+    if (!err.isEmpty()) {
+      m_mw.activateBottomTab(m_state.chrome.buildDiagnosticsDock);
+      m_state.chrome.buildDiagnosticsDock->showStatusDiagnostic(
+          err.contains(QStringLiteral("untrusted"), Qt::CaseInsensitive) ? QStringLiteral("Workspace Untrusted")
+                                                                         : QStringLiteral("Rebuild Blocked"),
+          err, resolved);
+    }
+    return false;
+  }
   const auto buildSpec = gridlock::core::BuildProfileManager::buildCommand(resolved, m_state.debug.activeWorkspaceDir,
-                                                                           prof, ps.buildDirectory);
-  if (cleanSpec.shellCommand.isEmpty() || buildSpec.shellCommand.isEmpty()) return false;
-  gridlock::core::BuildCommandSpec chained = buildSpec;
-  chained.program = QStringLiteral("/bin/sh");
-  chained.shellCommand = QStringLiteral("%1 && %2").arg(cleanSpec.shellCommand, buildSpec.shellCommand);
-  chained.arguments = {QStringLiteral("-c"), chained.shellCommand};
+                                                                           prof, ps.buildDirectory, &err);
+  if (buildSpec.isEmpty()) {
+    if (!err.isEmpty()) {
+      m_mw.activateBottomTab(m_state.chrome.buildDiagnosticsDock);
+      m_state.chrome.buildDiagnosticsDock->showStatusDiagnostic(
+          err.contains(QStringLiteral("untrusted"), Qt::CaseInsensitive) ? QStringLiteral("Workspace Untrusted")
+                                                                         : QStringLiteral("Rebuild Blocked"),
+          err, resolved);
+    }
+    return false;
+  }
   const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(buildSpec.buildSystem);
   m_mw.activateBottomTab(m_state.chrome.buildDiagnosticsDock);
-  m_state.chrome.buildDiagnosticsDock->startBuildCommand(chained, QStringLiteral("REBUILDING [%1]").arg(sysName));
+  m_state.chrome.buildDiagnosticsDock->startBuildQueue({cleanSpec, buildSpec},
+                                                       QStringLiteral("REBUILDING [%1]").arg(sysName));
   m_mw.updateDebugToolbarState();
   m_mw.updateStatusTelemetry(m_state.debug.currentSeekOrPc, QStringLiteral("BUILDING [%1]").arg(sysName));
   return true;

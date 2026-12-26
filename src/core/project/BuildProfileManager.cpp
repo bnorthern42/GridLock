@@ -527,12 +527,18 @@ bool BuildProfileManager::isBuildDirectoryConfigured(BuildToolKind kind,
   return false;
 }
 
+bool BuildProfileManager::checkWorkspaceTrust(const QString& workspaceRoot, QString* errorOut) {
+  return MakeAutotoolsRunner::checkWorkspaceTrust(workspaceRoot, errorOut);
+}
+
 BuildCommandSpec BuildProfileManager::configureCommand(BuildToolKind kind,
                                                        const QString& projectRoot,
                                                        BuildProfile profile,
                                                        const QString& configuredBuildDir,
-                                                       bool reconfigure) {
+                                                       bool reconfigure,
+                                                       QString* errorOut) {
   BuildCommandSpec spec;
+  if (!checkWorkspaceTrust(projectRoot, errorOut)) return spec;
   spec.buildSystem = kind;
   spec.workingDirectory = projectRoot;
   spec.resolvedBuildDir = resolveBuildDirectory(kind, projectRoot, configuredBuildDir);
@@ -546,9 +552,7 @@ BuildCommandSpec BuildProfileManager::configureCommand(BuildToolKind kind,
     if (profile == BuildProfile::Sanitizers) {
       spec.arguments << QStringLiteral("-Db_sanitize=address,undefined");
     }
-    QStringList quotedArgs;
-    for (const QString& a : spec.arguments) quotedArgs << (a.contains(QLatin1Char(' ')) || a.contains(QLatin1Char('/')) ? quoteShellArg(a) : a);
-    spec.shellCommand = QStringLiteral("meson %1").arg(quotedArgs.join(QLatin1Char(' ')));
+    spec.shellCommand = utils::WorkspaceSecurityGuard::formatShellCommandPreview(spec.program, spec.arguments);
     return spec;
   }
   if (kind == BuildToolKind::CMake) {
@@ -561,9 +565,7 @@ BuildCommandSpec BuildProfileManager::configureCommand(BuildToolKind kind,
       spec.arguments << QStringLiteral("-DCMAKE_CXX_FLAGS=%1").arg(sanStr)
                      << QStringLiteral("-DCMAKE_C_FLAGS=%1").arg(sanStr);
     }
-    QStringList quotedArgs;
-    for (const QString& a : spec.arguments) quotedArgs << (a.contains(QLatin1Char(' ')) || a.contains(QLatin1Char('/')) || a.contains(QLatin1Char('=')) ? quoteShellArg(a) : a);
-    spec.shellCommand = QStringLiteral("cmake %1").arg(quotedArgs.join(QLatin1Char(' ')));
+    spec.shellCommand = utils::WorkspaceSecurityGuard::formatShellCommandPreview(spec.program, spec.arguments);
     return spec;
   }
   return spec;
@@ -573,18 +575,23 @@ BuildCommandSpec BuildProfileManager::reconfigureCommand(BuildToolKind kind,
                                                          const QString& projectRoot,
                                                          BuildProfile profile,
                                                          const QString& configuredBuildDir,
-                                                         bool fallbackIfUnconfigured) {
+                                                         bool fallbackIfUnconfigured,
+                                                         QString* errorOut) {
   const bool useReconfigure =
       !fallbackIfUnconfigured || isBuildDirectoryConfigured(kind, projectRoot, configuredBuildDir);
-  return configureCommand(kind, projectRoot, profile, configuredBuildDir, useReconfigure);
+  return configureCommand(kind, projectRoot, profile, configuredBuildDir, useReconfigure, errorOut);
 }
 
 BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
                                                    const QString& workspaceDir,
                                                    BuildProfile profile,
-                                                   const QString& configuredBuildDir) {
+                                                   const QString& configuredBuildDir,
+                                                   QString* errorOut) {
   const BuildToolKind kind = detectBuildSystem(targetPath, workspaceDir);
   const QString root = resolveProjectRoot(targetPath, workspaceDir);
+  const QString trustRoot = !workspaceDir.trimmed().isEmpty() ? workspaceDir.trimmed() : root;
+  if (!checkWorkspaceTrust(trustRoot, errorOut)) return {};
+
   const QString buildDir = resolveBuildDirectory(kind, root, configuredBuildDir);
 
   BuildCommandSpec spec;
@@ -593,32 +600,40 @@ BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
   spec.resolvedBuildDir = buildDir;
 
   if (kind == BuildToolKind::Meson) {
-    const QString ninjaCmd = QStringLiteral("ninja -C %1").arg(quoteShellArg(buildDir));
+    BuildCommandSpec ninjaStep;
+    ninjaStep.buildSystem = BuildToolKind::Meson;
+    ninjaStep.program = QStringLiteral("ninja");
+    ninjaStep.arguments = {QStringLiteral("-C"), buildDir};
+    ninjaStep.workingDirectory = root;
+    ninjaStep.resolvedBuildDir = buildDir;
+    ninjaStep.shellCommand =
+        utils::WorkspaceSecurityGuard::formatShellCommandPreview(ninjaStep.program, ninjaStep.arguments);
     if (QFileInfo::exists(QDir(buildDir).filePath(QStringLiteral("build.ninja")))) {
-      spec.program = QStringLiteral("ninja");
-      spec.arguments = {QStringLiteral("-C"), buildDir};
-      spec.shellCommand = ninjaCmd;
-    } else {
-      const BuildCommandSpec cfg = configureCommand(kind, root, profile, configuredBuildDir, false);
-      spec.shellCommand = QStringLiteral("%1 && %2").arg(cfg.shellCommand, ninjaCmd);
-      spec.program = QStringLiteral("/bin/sh");
-      spec.arguments = {QStringLiteral("-c"), spec.shellCommand};
+      return ninjaStep;
     }
-    return spec;
+    BuildCommandSpec cfg = configureCommand(kind, root, profile, configuredBuildDir, false, errorOut);
+    if (cfg.isEmpty()) return {};
+    cfg.chainedSteps.append(ninjaStep);
+    cfg.shellCommand = QStringLiteral("%1 && %2").arg(cfg.shellCommand, ninjaStep.shellCommand);
+    return cfg;
   }
   if (kind == BuildToolKind::CMake) {
-    const QString buildCmd = QStringLiteral("cmake --build %1 -j").arg(quoteShellArg(buildDir));
+    BuildCommandSpec buildStep;
+    buildStep.buildSystem = BuildToolKind::CMake;
+    buildStep.program = QStringLiteral("cmake");
+    buildStep.arguments = {QStringLiteral("--build"), buildDir, QStringLiteral("-j")};
+    buildStep.workingDirectory = root;
+    buildStep.resolvedBuildDir = buildDir;
+    buildStep.shellCommand =
+        utils::WorkspaceSecurityGuard::formatShellCommandPreview(buildStep.program, buildStep.arguments);
     if (QFileInfo::exists(QDir(buildDir).filePath(QStringLiteral("CMakeCache.txt")))) {
-      spec.program = QStringLiteral("cmake");
-      spec.arguments = {QStringLiteral("--build"), buildDir, QStringLiteral("-j")};
-      spec.shellCommand = buildCmd;
-    } else {
-      const BuildCommandSpec cfg = configureCommand(kind, root, profile, configuredBuildDir, false);
-      spec.shellCommand = QStringLiteral("%1 && %2").arg(cfg.shellCommand, buildCmd);
-      spec.program = QStringLiteral("/bin/sh");
-      spec.arguments = {QStringLiteral("-c"), spec.shellCommand};
+      return buildStep;
     }
-    return spec;
+    BuildCommandSpec cfg = configureCommand(kind, root, profile, configuredBuildDir, false, errorOut);
+    if (cfg.isEmpty()) return {};
+    cfg.chainedSteps.append(buildStep);
+    cfg.shellCommand = QStringLiteral("%1 && %2").arg(cfg.shellCommand, buildStep.shellCommand);
+    return cfg;
   }
   if (kind == BuildToolKind::Make) {
     const auto maSettings = MakeAutotoolsDetector::loadWorkspaceSettings(root);
@@ -626,10 +641,9 @@ BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
                                     ? configuredBuildDir
                                     : maSettings.buildDirectory;
     const auto det = MakeAutotoolsDetector::detectProject(targetPath, root, effBuildDir);
-    return MakeAutotoolsRunner::buildMakeCommand(det, maSettings);
+    return MakeAutotoolsRunner::buildMakeCommand(det, maSettings, QString(), trustRoot, errorOut);
   }
   if (kind == BuildToolKind::Cargo || kind == BuildToolKind::Odin || kind == BuildToolKind::Zig) {
-    const QString trustRoot = !workspaceDir.trimmed().isEmpty() ? workspaceDir : root;
     auto polySettings = PolyglotBuildDetector::loadWorkspaceSettings(trustRoot);
     const auto det = PolyglotBuildDetector::detectProject(targetPath, trustRoot, polySettings.buildSystemOverride);
     if (profile == BuildProfile::Release) {
@@ -644,14 +658,17 @@ BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
     }
     if (kind == BuildToolKind::Cargo) {
       if (det.kind == PolyglotBuildKind::RustStandalone) {
-        return PolyglotBuildRunner::buildRustcStandaloneCommand(trustRoot, det.singleSourceFile, polySettings);
+        return PolyglotBuildRunner::buildRustcStandaloneCommand(trustRoot, det.singleSourceFile, polySettings,
+                                                                nullptr, errorOut);
       }
-      return PolyglotBuildRunner::buildCargoCommand(trustRoot, det, polySettings, PolyglotBuildAction::Build);
+      return PolyglotBuildRunner::buildCargoCommand(trustRoot, det, polySettings, PolyglotBuildAction::Build, errorOut);
     }
     if (kind == BuildToolKind::Odin) {
-      return PolyglotBuildRunner::buildOdinCommand(trustRoot, det, polySettings, PolyglotBuildAction::Build);
+      return PolyglotBuildRunner::buildOdinCommand(trustRoot, det, polySettings, PolyglotBuildAction::Build,
+                                                   nullptr, errorOut);
     }
-    return PolyglotBuildRunner::buildZigCommand(trustRoot, det, polySettings, PolyglotBuildAction::Build);
+    return PolyglotBuildRunner::buildZigCommand(trustRoot, det, polySettings, PolyglotBuildAction::Build,
+                                                nullptr, errorOut);
   }
 
   QString singleSrc = targetPath.trimmed();
@@ -710,9 +727,13 @@ BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
 
 BuildCommandSpec BuildProfileManager::cleanCommand(const QString& targetPath,
                                                    const QString& workspaceDir,
-                                                   const QString& configuredBuildDir) {
+                                                   const QString& configuredBuildDir,
+                                                   QString* errorOut) {
   const BuildToolKind kind = detectBuildSystem(targetPath, workspaceDir);
   const QString root = resolveProjectRoot(targetPath, workspaceDir);
+  const QString trustRoot = !workspaceDir.trimmed().isEmpty() ? workspaceDir.trimmed() : root;
+  if (!checkWorkspaceTrust(trustRoot, errorOut)) return {};
+
   const QString buildDir = resolveBuildDirectory(kind, root, configuredBuildDir);
 
   BuildCommandSpec spec;
@@ -723,13 +744,13 @@ BuildCommandSpec BuildProfileManager::cleanCommand(const QString& targetPath,
   if (kind == BuildToolKind::Meson) {
     spec.program = QStringLiteral("ninja");
     spec.arguments = {QStringLiteral("-C"), buildDir, QStringLiteral("-t"), QStringLiteral("clean")};
-    spec.shellCommand = QStringLiteral("ninja -C %1 -t clean").arg(quoteShellArg(buildDir));
+    spec.shellCommand = utils::WorkspaceSecurityGuard::formatShellCommandPreview(spec.program, spec.arguments);
     return spec;
   }
   if (kind == BuildToolKind::CMake) {
     spec.program = QStringLiteral("cmake");
     spec.arguments = {QStringLiteral("--build"), buildDir, QStringLiteral("--target"), QStringLiteral("clean")};
-    spec.shellCommand = QStringLiteral("cmake --build %1 --target clean").arg(quoteShellArg(buildDir));
+    spec.shellCommand = utils::WorkspaceSecurityGuard::formatShellCommandPreview(spec.program, spec.arguments);
     return spec;
   }
   if (kind == BuildToolKind::Make) {
@@ -738,20 +759,25 @@ BuildCommandSpec BuildProfileManager::cleanCommand(const QString& targetPath,
                                     ? configuredBuildDir
                                     : maSettings.buildDirectory;
     const auto det = MakeAutotoolsDetector::detectProject(targetPath, root, effBuildDir);
-    return MakeAutotoolsRunner::buildMakeCommand(det, maSettings, QStringLiteral("clean"));
+    return MakeAutotoolsRunner::buildMakeCommand(det, maSettings, QStringLiteral("clean"), trustRoot, errorOut);
   }
   if (kind == BuildToolKind::Cargo || kind == BuildToolKind::Odin || kind == BuildToolKind::Zig) {
-    const QString trustRoot = !workspaceDir.trimmed().isEmpty() ? workspaceDir : root;
     const auto polySettings = PolyglotBuildDetector::loadWorkspaceSettings(trustRoot);
     const auto det = PolyglotBuildDetector::detectProject(targetPath, trustRoot, polySettings.buildSystemOverride);
-    if (kind == BuildToolKind::Cargo && det.kind == PolyglotBuildKind::Cargo) {
-      return PolyglotBuildRunner::buildCargoCommand(trustRoot, det, polySettings, PolyglotBuildAction::Clean);
+    if (kind == BuildToolKind::Cargo) {
+      if (det.kind == PolyglotBuildKind::RustStandalone) {
+        return PolyglotBuildRunner::buildRustcStandaloneCleanCommand(trustRoot, det.singleSourceFile, polySettings,
+                                                                     nullptr, errorOut);
+      }
+      return PolyglotBuildRunner::buildCargoCommand(trustRoot, det, polySettings, PolyglotBuildAction::Clean, errorOut);
     }
     if (kind == BuildToolKind::Odin) {
-      return PolyglotBuildRunner::buildOdinCommand(trustRoot, det, polySettings, PolyglotBuildAction::Clean);
+      return PolyglotBuildRunner::buildOdinCommand(trustRoot, det, polySettings, PolyglotBuildAction::Clean,
+                                                   nullptr, errorOut);
     }
     if (kind == BuildToolKind::Zig) {
-      return PolyglotBuildRunner::buildZigCommand(trustRoot, det, polySettings, PolyglotBuildAction::Clean);
+      return PolyglotBuildRunner::buildZigCommand(trustRoot, det, polySettings, PolyglotBuildAction::Clean,
+                                                  nullptr, errorOut);
     }
   }
 
@@ -759,9 +785,15 @@ BuildCommandSpec BuildProfileManager::cleanCommand(const QString& targetPath,
   if (const QString sib = findSiblingSource(singleSrc); !sib.isEmpty()) singleSrc = sib;
   const QFileInfo srcInfo(singleSrc);
   const QString outBin = srcInfo.dir().filePath(srcInfo.completeBaseName());
-  spec.program = QStringLiteral("rm");
-  spec.arguments = {QStringLiteral("-f"), outBin};
-  spec.shellCommand = QStringLiteral("rm -f %1").arg(quoteShellArg(outBin));
+  QString validatedBin;
+  if (!utils::WorkspaceSecurityGuard::validatePathWithinWorkspace(outBin, trustRoot, &validatedBin, errorOut, false)) {
+    return {};
+  }
+  spec.workingDirectory = srcInfo.absolutePath();
+  spec.resolvedBuildDir = srcInfo.absolutePath();
+  spec.fileToRemove = validatedBin;
+  spec.workspaceRoot = trustRoot;
+  spec.shellCommand = QStringLiteral("remove %1").arg(quoteShellArg(validatedBin));
   return spec;
 }
 

@@ -19,8 +19,15 @@ class PolyglotBuildRunner {
   [[nodiscard]] static bool checkWorkspaceTrust(const QString& workspaceRoot, QString* errorOut = nullptr);
 
   /// @brief Probes local tool binaries and versions without executing any workspace code.
+  ///        When `allowCustomToolPaths` is false (untrusted workspace), custom `odin_path` and
+  ///        `zig_path` values from workspace settings are NOT executed.
   [[nodiscard]] static PolyglotToolAvailability detectTools(const QString& customOdinPath = QString(),
-                                                            const QString& customZigPath = QString());
+                                                            const QString& customZigPath = QString(),
+                                                            bool allowCustomToolPaths = true);
+
+  /// @brief Validates that `odin version` output identifies the Odin programming language compiler
+  ///        (rejecting unrelated binaries such as Debian's medical-imaging `/usr/bin/odin`).
+  [[nodiscard]] static bool isValidOdinVersionOutput(const QString& output);
 
   /// @brief Evaluates whether `cargoPath` shadows a `rustup` proxy on `PATH` (when `+<toolchain>` would fail).
   [[nodiscard]] static bool detectCargoShadowsRustup(const QString& cargoPath,
@@ -57,6 +64,13 @@ class PolyglotBuildRunner {
                                                                     const PolyglotWorkspaceSettings& settings,
                                                                     QString* outBinaryPath = nullptr,
                                                                     QString* errorOut = nullptr);
+
+  /// @brief Synthesizes a trust-gated, workspace-contained Clean action removing a standalone `rustc` output binary.
+  [[nodiscard]] static BuildCommandSpec buildRustcStandaloneCleanCommand(const QString& workspaceRoot,
+                                                                         const QString& sourceFile,
+                                                                         const PolyglotWorkspaceSettings& settings,
+                                                                         QString* outBinaryPath = nullptr,
+                                                                         QString* errorOut = nullptr);
 
   /// @brief Synthesizes a trust-gated Odin `build`/`check`/`test` command supporting package and `-file` modes,
   ///        `-debug -o:none`, `-build-mode:*`, `-collection:*`, `-vet`, `-strict-style`, `-json-errors`, `-out:*`.

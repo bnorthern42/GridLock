@@ -64,10 +64,12 @@ class MakeAutotoolsRunner {
                                                     QString* errorOut = nullptr,
                                                     int timeoutMs = 10000);
 
-  /// @brief Synthesizes a shell-free `make` build command (`-w`, `-j<N>`, optional `-C`, `-f`, `--trace`, `-n`, vars, goal).
+  /// @brief Synthesizes a trust-gated, shell-free `make` build command (`-w`, `-j<N>`, optional `-C`, `-f`, `--trace`, `-n`, vars, goal).
   [[nodiscard]] static BuildCommandSpec buildMakeCommand(const MakeAutotoolsDetection& detection,
                                                          const MakeAutotoolsWorkspaceSettings& settings,
-                                                         const QString& goalOverride = QString());
+                                                         const QString& goalOverride = QString(),
+                                                         const QString& workspaceRoot = QString(),
+                                                         QString* errorOut = nullptr);
 
   /// @brief Synthesizes a trust-gated `autoreconf --install --verbose` command (with missing-tool validation).
   [[nodiscard]] static BuildCommandSpec buildAutoreconfCommand(const QString& workspaceRoot,

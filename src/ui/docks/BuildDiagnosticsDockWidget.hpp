@@ -73,8 +73,12 @@ class BuildDiagnosticsDockWidget : public QWidget {
   void showStatusDiagnostic(const QString& statusText,
                             const QString& detailMessage,
                             const QString& filePath = QString());
-  /// @brief Launches `spec` asynchronously and streams compiler diagnostics.
+  /// @brief Launches `spec` asynchronously (expanding any `chainedSteps`) and streams compiler diagnostics.
   void startBuildCommand(const core::BuildCommandSpec& spec, const QString& statusLabel = QString());
+  /// @brief Launches a sequence of build steps via direct argv (no `/bin/sh -c`), aborting on first failure or cancel.
+  void startBuildQueue(const QVector<core::BuildCommandSpec>& steps, const QString& statusLabel = QString());
+  /// @brief Appends fallback system/MPI directories after existing user `PATH` entries without shadowing user toolchains.
+  [[nodiscard]] static QString buildSubprocessPath(const QString& currentPath);
   /// @brief Terminates the active build subprocess if running.
   void cancelBuild();
   /// @brief Clears parsed diagnostics and resets error/warning counters.
@@ -114,7 +118,9 @@ class BuildDiagnosticsDockWidget : public QWidget {
   void setupUi();
   void applyDynamicSplitterProportions(bool force = false);
   void handleProcessOutput(const QString& chunk);
-  void finishBuild(int exitCode, QProcess::ExitStatus exitStatus, bool failedToStart);
+  void startNextQueuedStep();
+  void finishBuild(int exitCode, QProcess::ExitStatus exitStatus, bool failedToStart,
+                   const QString& startErrorText = QString());
   void updateRunningUiState(bool running);
   void updateSummaryCounts();
 
@@ -141,6 +147,9 @@ class BuildDiagnosticsDockWidget : public QWidget {
 
   QPointer<QProcess> m_process;
   core::BuildCommandSpec m_activeSpec;
+  QVector<core::BuildCommandSpec> m_pendingSteps;
+  QString m_activeStatusLabel;
+  bool m_queueActive = false;
   core::CompilerDiagnosticParser m_parser;
   QVector<core::CompilerDiagnostic> m_allDiagnostics;
   QVector<core::CompilerDiagnostic> m_pluginDiagnostics;

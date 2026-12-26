@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 #include <QStringView>
 #include <QVector>
 
@@ -32,6 +33,20 @@ class WorkspaceSecurityGuard {
   /// @param arg Raw argument string.
   /// @returns POSIX shell-quoted string.
   static QString shellQuotePosix(const QString& arg);
+
+  /// @brief Formats a display-only shell command preview for `program` and `args`, quoting any
+  ///        token outside the strict POSIX safe bareword charset via `shellQuotePosix()`.
+  static QString formatShellCommandPreview(const QString& program, const QStringList& args);
+
+  /// @brief Validates that `candidatePath` resolves strictly inside `workspaceRoot`.
+  /// @par Security
+  /// Rejects control characters, `..` traversal escaping `workspaceRoot`, symlinks resolving
+  /// outside `workspaceRoot`, `workspaceRoot` itself, and directories when `allowDirectory == false`.
+  [[nodiscard]] static bool validatePathWithinWorkspace(const QString& candidatePath,
+                                                        const QString& workspaceRoot,
+                                                        QString* resolvedPathOut = nullptr,
+                                                        QString* errorOut = nullptr,
+                                                        bool allowDirectory = false);
 
   /// @brief Scans `text` in O(N) time for Trojan Source bidirectional override/isolate controls (`U+202A..U+202E`, `U+2066..U+2069`, CVE-2021-42574).
   /// @param text Source text view to scan.

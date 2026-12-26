@@ -5,8 +5,43 @@
 
 #include "WorkspaceSecurityGuard.hpp"
 
+#include <QDir>
+#include <QFileInfo>
+
 namespace gridlock::core::utils {
 namespace {
+
+bool isSafePosixBareWord(const QString& token, bool allowEquals) {
+  if (token.isEmpty()) return false;
+  if (token.startsWith(QLatin1Char('~'))) return false;
+  for (qsizetype i = 0; i < token.size(); ++i) {
+    const char16_t ch = token.at(i).unicode();
+    const bool ok = (ch >= u'a' && ch <= u'z') || (ch >= u'A' && ch <= u'Z') ||
+                    (ch >= u'0' && ch <= u'9') || ch == u'_' || ch == u'.' || ch == u'/' ||
+                    ch == u':' || ch == u'@' || ch == u'+' || ch == u'-' ||
+                    (allowEquals && ch == u'=');
+    if (!ok) return false;
+  }
+  return true;
+}
+
+bool containsControlChars(const QString& s) {
+  for (qsizetype i = 0; i < s.size(); ++i) {
+    const char16_t u = s.at(i).unicode();
+    if (u < 0x20u || u == 0x7Fu) return true;
+  }
+  return false;
+}
+
+bool isStrictlyInsideDir(const QString& canonPath, const QString& canonRoot) {
+  if (canonPath.isEmpty() || canonRoot.isEmpty()) return false;
+  if (canonRoot == QLatin1String("/")) return canonPath.size() > 1 && canonPath.startsWith(QLatin1Char('/'));
+  return canonPath.startsWith(canonRoot + QLatin1Char('/'));
+}
+
+bool isEqualOrInsideDir(const QString& canonPath, const QString& canonRoot) {
+  return canonPath == canonRoot || isStrictlyInsideDir(canonPath, canonRoot);
+}
 
 QString bidiControlDescription(char32_t cp) {
   switch (cp) {
@@ -43,6 +78,137 @@ QString WorkspaceSecurityGuard::shellQuotePosix(const QString& arg) {
   }
   out.append(QLatin1Char('\''));
   return out;
+}
+
+QString WorkspaceSecurityGuard::formatShellCommandPreview(const QString& program, const QStringList& args) {
+  QStringList parts;
+  parts.reserve(args.size() + 1);
+  parts.append(isSafePosixBareWord(program, false) ? program : shellQuotePosix(program));
+  for (const QString& a : args) {
+    parts.append(isSafePosixBareWord(a, true) ? a : shellQuotePosix(a));
+  }
+  return parts.join(QLatin1Char(' '));
+}
+
+bool WorkspaceSecurityGuard::validatePathWithinWorkspace(const QString& candidatePath,
+                                                         const QString& workspaceRoot,
+                                                         QString* resolvedPathOut,
+                                                         QString* errorOut,
+                                                         bool allowDirectory) {
+  const QString candTrim = candidatePath.trimmed();
+  const QString rootTrim = workspaceRoot.trimmed();
+  if (candTrim.isEmpty() || rootTrim.isEmpty()) {
+    if (errorOut) *errorOut = QStringLiteral("Path or workspace root is empty.");
+    return false;
+  }
+  if (containsControlChars(candTrim) || containsControlChars(rootTrim)) {
+    if (errorOut) *errorOut = QStringLiteral("Path contains invalid control characters.");
+    return false;
+  }
+
+  const QFileInfo rootFi(rootTrim);
+  if (!rootFi.exists() || !rootFi.isDir()) {
+    if (errorOut) *errorOut = QStringLiteral("Workspace root directory does not exist: %1").arg(rootTrim);
+    return false;
+  }
+  const QString wsCanon = rootFi.canonicalFilePath();
+  if (wsCanon.isEmpty()) {
+    if (errorOut) *errorOut = QStringLiteral("Unable to canonicalize workspace root: %1").arg(rootTrim);
+    return false;
+  }
+
+  const QString rawAbs = QDir::isAbsolutePath(candTrim) ? candTrim : QDir(wsCanon).filePath(candTrim);
+  const QString cleanedAbs = QDir::cleanPath(rawAbs);
+  const QFileInfo leafFi(cleanedAbs);
+
+  // Reject symlinks whose target escapes workspaceRoot (including dangling symlinks).
+  if (leafFi.isSymLink()) {
+    const QString symTarget = leafFi.symLinkTarget();
+    const QString targetCanon = leafFi.canonicalFilePath();
+    if (targetCanon.isEmpty()) {
+      const QString resolvedTarget = QDir::cleanPath(
+          QDir::isAbsolutePath(symTarget) ? symTarget : QDir(leafFi.absolutePath()).filePath(symTarget));
+      if (!isStrictlyInsideDir(resolvedTarget, wsCanon)) {
+        if (errorOut) {
+          *errorOut = QStringLiteral("Refused path '%1': symlink target escapes workspace '%2'.")
+                          .arg(candTrim, wsCanon);
+        }
+        return false;
+      }
+    } else if (!isStrictlyInsideDir(targetCanon, wsCanon)) {
+      if (errorOut) {
+        *errorOut = QStringLiteral("Refused path '%1': symlink resolves outside workspace '%2'.")
+                        .arg(candTrim, wsCanon);
+      }
+      return false;
+    }
+  }
+
+  if (leafFi.exists()) {
+    if (leafFi.isDir() && !allowDirectory) {
+      if (errorOut) *errorOut = QStringLiteral("Refused path '%1': target is a directory.").arg(candTrim);
+      return false;
+    }
+    const QString leafCanon = leafFi.canonicalFilePath();
+    if (!isStrictlyInsideDir(leafCanon, wsCanon)) {
+      if (errorOut) {
+        *errorOut = QStringLiteral("Refused path '%1': resolves outside workspace '%2'.")
+                        .arg(candTrim, wsCanon);
+      }
+      return false;
+    }
+    if (resolvedPathOut) *resolvedPathOut = leafCanon;
+    return true;
+  }
+
+  // Non-existing leaf: walk upward to the deepest existing ancestor and verify containment.
+  QStringList pendingComponents;
+  QString probe = cleanedAbs;
+  while (true) {
+    const QFileInfo pfi(probe);
+    if (pfi.exists()) {
+      if (!pfi.isDir()) {
+        if (errorOut) {
+          *errorOut = QStringLiteral("Refused path '%1': ancestor '%2' is not a directory.")
+                          .arg(candTrim, probe);
+        }
+        return false;
+      }
+      const QString ancestorCanon = pfi.canonicalFilePath();
+      if (!isEqualOrInsideDir(ancestorCanon, wsCanon)) {
+        if (errorOut) {
+          *errorOut = QStringLiteral("Refused path '%1': parent resolves outside workspace '%2'.")
+                          .arg(candTrim, wsCanon);
+        }
+        return false;
+      }
+      QString rebuilt = ancestorCanon;
+      for (const QString& comp : pendingComponents) {
+        if (comp.isEmpty() || comp == QLatin1String(".") || comp == QLatin1String("..")) {
+          if (errorOut) *errorOut = QStringLiteral("Refused path '%1': invalid traversal component.").arg(candTrim);
+          return false;
+        }
+        rebuilt = QDir(rebuilt).filePath(comp);
+      }
+      rebuilt = QDir::cleanPath(rebuilt);
+      if (!isStrictlyInsideDir(rebuilt, wsCanon)) {
+        if (errorOut) {
+          *errorOut = QStringLiteral("Refused path '%1': escapes workspace '%2'.").arg(candTrim, wsCanon);
+        }
+        return false;
+      }
+      if (resolvedPathOut) *resolvedPathOut = rebuilt;
+      return true;
+    }
+    const QString name = pfi.fileName();
+    const QString parent = QDir::cleanPath(pfi.absolutePath());
+    if (name.isEmpty() || parent.isEmpty() || parent == probe) {
+      if (errorOut) *errorOut = QStringLiteral("Refused path '%1': no existing ancestor inside workspace.").arg(candTrim);
+      return false;
+    }
+    pendingComponents.prepend(name);
+    probe = parent;
+  }
 }
 
 QVector<BidiControlMatch> WorkspaceSecurityGuard::detectBidiControls(QStringView text) {

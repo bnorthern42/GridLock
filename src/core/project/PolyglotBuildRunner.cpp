@@ -9,10 +9,12 @@
 #include "MakeAutotoolsDetector.hpp"
 #include "MakeAutotoolsRunner.hpp"
 #include "PolyglotBuildDetector.hpp"
+#include "../utils/WorkspaceSecurityGuard.hpp"
 
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QStandardPaths>
 
@@ -21,41 +23,42 @@ namespace gridlock::core {
 namespace {
 
 constexpr qint64 kMaxDiscoveryBytes = 8 * 1024 * 1024;
-
-QString quoteShellArg(const QString& arg) {
-  QString escaped = arg;
-  escaped.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
-  return QLatin1Char('\'') + escaped + QLatin1Char('\'');
-}
+constexpr int kToolProbeTimeoutMs = 1500;
 
 QString formatShellCommand(const QString& program, const QStringList& args) {
-  QStringList parts;
-  parts.reserve(args.size() + 1);
-  parts.append(program.contains(QLatin1Char(' ')) ? quoteShellArg(program) : program);
-  for (const QString& a : args) {
-    const bool needsQuote = a.isEmpty() || a.contains(QLatin1Char(' ')) || a.contains(QLatin1Char('\'')) ||
-                            a.contains(QLatin1Char('"')) || a.contains(QLatin1Char('$')) ||
-                            a.contains(QLatin1Char(';')) || a.contains(QLatin1Char('&')) ||
-                            a.contains(QLatin1Char('|')) || a.contains(QLatin1Char('(')) ||
-                            a.contains(QLatin1Char(')'));
-    parts.append(needsQuote ? quoteShellArg(a) : a);
-  }
-  return parts.join(QLatin1Char(' '));
+  return utils::WorkspaceSecurityGuard::formatShellCommandPreview(program, args);
 }
 
-QString probeFirstLine(const QString& exe, const QStringList& args, int timeoutMs = 3000) {
+QString probeToolFirstLine(const QString& exe, const QStringList& args, bool* exitOkOut = nullptr,
+                           int timeoutMs = kToolProbeTimeoutMs) {
+  if (exitOkOut) *exitOkOut = false;
   if (exe.trimmed().isEmpty()) return {};
   QProcess p;
+  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+  env.insert(QStringLiteral("LC_MESSAGES"), QStringLiteral("C"));
+  env.insert(QStringLiteral("LC_NUMERIC"), QStringLiteral("C"));
+  p.setProcessEnvironment(env);
   p.setProcessChannelMode(QProcess::MergedChannels);
   p.start(exe, args);
   if (!p.waitForStarted(timeoutMs) || !p.waitForFinished(timeoutMs)) {
     p.kill();
-    p.waitForFinished(500);
+    p.waitForFinished(300);
     return {};
   }
+  const bool ok = (p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0);
+  if (exitOkOut) *exitOkOut = ok;
   const QString out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
   const int nl = out.indexOf(QLatin1Char('\n'));
   return (nl >= 0 ? out.left(nl) : out).trimmed();
+}
+
+QString resolveRustupExecutable() {
+  QString rustupExe = QStandardPaths::findExecutable(QStringLiteral("rustup"));
+  if (rustupExe.isEmpty()) {
+    const QString homeRustup = QDir::home().filePath(QStringLiteral(".cargo/bin/rustup"));
+    if (QFileInfo(homeRustup).isExecutable()) rustupExe = homeRustup;
+  }
+  return rustupExe;
 }
 
 QString resolveExecutable(const QString& customPath, const QString& defaultName) {
@@ -70,6 +73,16 @@ QString resolveExecutable(const QString& customPath, const QString& defaultName)
   return QStandardPaths::findExecutable(defaultName);
 }
 
+bool isStandaloneOdinDetection(const PolyglotBuildDetection& detection,
+                               const PolyglotWorkspaceSettings& settings) {
+  if (settings.odinSingleFileMode) return true;
+  if (detection.singleSourceFile.isEmpty()) return false;
+  const bool hasOlsJson = !detection.odin.olsJsonPath.isEmpty() && QFileInfo(detection.odin.olsJsonPath).isFile();
+  if (hasOlsJson) return false;
+  return detection.manifestPath.isEmpty() || detection.manifestPath == detection.singleSourceFile ||
+         !QFileInfo(detection.manifestPath).isFile();
+}
+
 QString defaultOdinOutputPath(const PolyglotBuildDetection& detection,
                               const PolyglotWorkspaceSettings& settings) {
   if (!settings.outputBinaryOverride.trimmed().isEmpty()) {
@@ -77,9 +90,7 @@ QString defaultOdinOutputPath(const PolyglotBuildDetection& detection,
     return QDir::isAbsolutePath(ov) ? QDir::cleanPath(ov)
                                     : QDir::cleanPath(QDir(detection.projectRoot).filePath(ov));
   }
-  const bool singleFile = settings.odinSingleFileMode ||
-                          (!detection.singleSourceFile.isEmpty() && !QFileInfo(detection.manifestPath).isFile());
-  if (singleFile) {
+  if (isStandaloneOdinDetection(detection, settings)) {
     const QString src = !settings.odinSingleFile.trimmed().isEmpty() ? settings.odinSingleFile.trimmed()
                                                                      : detection.singleSourceFile;
     const QFileInfo fi(src);
@@ -90,6 +101,34 @@ QString defaultOdinOutputPath(const PolyglotBuildDetection& detection,
   const QString dirName = QFileInfo(detection.projectRoot).fileName();
   const QString base = dirName.isEmpty() ? QStringLiteral("app") : dirName;
   return QDir(detection.projectRoot).filePath(base);
+}
+
+QString defaultRustcStandaloneOutputPath(const QFileInfo& srcFi, const PolyglotWorkspaceSettings& settings,
+                                         bool createBuildDir) {
+  if (!settings.outputBinaryOverride.trimmed().isEmpty()) {
+    const QString ov = settings.outputBinaryOverride.trimmed();
+    return QDir::cleanPath(QDir::isAbsolutePath(ov) ? ov : QDir(srcFi.absolutePath()).filePath(ov));
+  }
+  const QString outDir = QDir(srcFi.absolutePath()).filePath(QStringLiteral("build"));
+  if (createBuildDir) (void)QDir().mkpath(outDir);
+  return QDir::cleanPath(QDir(outDir).filePath(srcFi.completeBaseName()));
+}
+
+BuildCommandSpec makeSafeCleanFileSpec(BuildToolKind kind, const QString& workspaceRoot, const QString& workDir,
+                                       const QString& candidatePath, QString* errorOut) {
+  BuildCommandSpec spec;
+  QString validatedPath;
+  if (!utils::WorkspaceSecurityGuard::validatePathWithinWorkspace(candidatePath, workspaceRoot, &validatedPath,
+                                                                  errorOut, false)) {
+    return spec;
+  }
+  spec.buildSystem = kind;
+  spec.workingDirectory = workDir;
+  spec.resolvedBuildDir = workDir;
+  spec.fileToRemove = validatedPath;
+  spec.workspaceRoot = workspaceRoot;
+  spec.shellCommand = QStringLiteral("remove %1").arg(utils::WorkspaceSecurityGuard::shellQuotePosix(validatedPath));
+  return spec;
 }
 
 }  // namespace
@@ -125,22 +164,36 @@ bool PolyglotBuildRunner::detectCargoShadowsRustup(const QString& cargoPath,
   return false;
 }
 
+bool PolyglotBuildRunner::isValidOdinVersionOutput(const QString& output) {
+  static const QRegularExpression kOdinVerRe(
+      QStringLiteral("^(?:.*[/\\\\])?odin(?:\\.exe)?\\s+version\\s+"
+                     "(?:dev-\\d{4}-\\d{2}(?:[:.\\-+][A-Za-z0-9_.\\-]+)?|"
+                     "\\d+\\.\\d+(?:\\.\\d+)?(?:[:.\\-+][A-Za-z0-9_.\\-]+)?)(?:\\s|$)"),
+      QRegularExpression::CaseInsensitiveOption);
+  return kOdinVerRe.match(output.trimmed()).hasMatch();
+}
+
 PolyglotToolAvailability PolyglotBuildRunner::detectTools(const QString& customOdinPath,
-                                                          const QString& customZigPath) {
+                                                          const QString& customZigPath,
+                                                          bool allowCustomToolPaths) {
   PolyglotToolAvailability t;
   t.cargoPath = QStandardPaths::findExecutable(QStringLiteral("cargo"));
   t.hasCargo = !t.cargoPath.isEmpty();
-  if (t.hasCargo) t.cargoVersion = probeFirstLine(t.cargoPath, {QStringLiteral("--version")});
+  if (t.hasCargo) {
+    bool ok = false;
+    const QString ver = probeToolFirstLine(t.cargoPath, {QStringLiteral("--version")}, &ok);
+    if (ok) t.cargoVersion = ver;
+  }
 
   t.rustcPath = QStandardPaths::findExecutable(QStringLiteral("rustc"));
   t.hasRustc = !t.rustcPath.isEmpty();
-  if (t.hasRustc) t.rustcVersion = probeFirstLine(t.rustcPath, {QStringLiteral("--version")});
-
-  t.rustupPath = QStandardPaths::findExecutable(QStringLiteral("rustup"));
-  if (t.rustupPath.isEmpty()) {
-    const QString homeRustup = QDir::home().filePath(QStringLiteral(".cargo/bin/rustup"));
-    if (QFileInfo(homeRustup).isExecutable()) t.rustupPath = homeRustup;
+  if (t.hasRustc) {
+    bool ok = false;
+    const QString ver = probeToolFirstLine(t.rustcPath, {QStringLiteral("--version")}, &ok);
+    if (ok) t.rustcVersion = ver;
   }
+
+  t.rustupPath = resolveRustupExecutable();
   t.hasRustup = !t.rustupPath.isEmpty();
   t.systemCargoShadowsRustup = detectCargoShadowsRustup(t.cargoPath, t.rustupPath, &t.cargoShadowWarning);
 
@@ -149,13 +202,46 @@ PolyglotToolAvailability PolyglotBuildRunner::detectTools(const QString& customO
   t.rustLldbPath = QStandardPaths::findExecutable(QStringLiteral("rust-lldb"));
   t.hasRustLldb = !t.rustLldbPath.isEmpty();
 
-  t.odinPath = resolveExecutable(customOdinPath, QStringLiteral("odin"));
-  t.hasOdin = !t.odinPath.isEmpty() && QFileInfo(t.odinPath).isExecutable();
-  if (t.hasOdin) t.odinVersion = probeFirstLine(t.odinPath, {QStringLiteral("version")});
+  const QString customOdinTrim = customOdinPath.trimmed();
+  if (!customOdinTrim.isEmpty() && !allowCustomToolPaths) {
+    t.odinPath = customOdinTrim;
+    t.hasOdin = false;
+    t.customOdinPathDeferred = true;
+  } else {
+    t.odinPath = resolveExecutable(customOdinTrim, QStringLiteral("odin"));
+    if (!t.odinPath.isEmpty() && QFileInfo(t.odinPath).isExecutable()) {
+      bool exitOk = false;
+      const QString ver = probeToolFirstLine(t.odinPath, {QStringLiteral("version")}, &exitOk);
+      if (exitOk && isValidOdinVersionOutput(ver)) {
+        t.hasOdin = true;
+        t.odinVersion = ver;
+      } else {
+        t.hasOdin = false;
+        t.odinRejected = true;
+        t.odinRejectionReason =
+            QStringLiteral("Executable '%1' does not identify as the Odin programming language compiler "
+                           "(expected 'odin version ...').")
+                .arg(t.odinPath);
+      }
+    }
+  }
 
-  t.zigPath = resolveExecutable(customZigPath, QStringLiteral("zig"));
-  t.hasZig = !t.zigPath.isEmpty() && QFileInfo(t.zigPath).isExecutable();
-  if (t.hasZig) t.zigVersion = probeFirstLine(t.zigPath, {QStringLiteral("version")});
+  const QString customZigTrim = customZigPath.trimmed();
+  if (!customZigTrim.isEmpty() && !allowCustomToolPaths) {
+    t.zigPath = customZigTrim;
+    t.hasZig = false;
+    t.customZigPathDeferred = true;
+  } else {
+    t.zigPath = resolveExecutable(customZigTrim, QStringLiteral("zig"));
+    if (!t.zigPath.isEmpty() && QFileInfo(t.zigPath).isExecutable()) {
+      bool exitOk = false;
+      const QString ver = probeToolFirstLine(t.zigPath, {QStringLiteral("version")}, &exitOk);
+      if (exitOk && !ver.isEmpty()) {
+        t.hasZig = true;
+        t.zigVersion = ver;
+      }
+    }
+  }
   return t;
 }
 
@@ -164,11 +250,7 @@ RustupProbeResult PolyglotBuildRunner::queryRustupToolchains(const QString& work
   if (!checkWorkspaceTrust(workspaceRoot, &res.errorMessage)) return res;
 
   res.cargoPath = QStandardPaths::findExecutable(QStringLiteral("cargo"));
-  res.rustupPath = QStandardPaths::findExecutable(QStringLiteral("rustup"));
-  if (res.rustupPath.isEmpty()) {
-    const QString homeRustup = QDir::home().filePath(QStringLiteral(".cargo/bin/rustup"));
-    if (QFileInfo(homeRustup).isExecutable()) res.rustupPath = homeRustup;
-  }
+  res.rustupPath = resolveRustupExecutable();
   res.hasRustup = !res.rustupPath.isEmpty();
   res.systemCargoShadowsRustup = detectCargoShadowsRustup(res.cargoPath, res.rustupPath, &res.warningMessage);
   if (!res.hasRustup) {
@@ -203,19 +285,39 @@ CargoMetadataResult PolyglotBuildRunner::queryCargoMetadata(const QString& works
   CargoMetadataResult res;
   if (!checkWorkspaceTrust(workspaceRoot, &res.errorMessage)) return res;
 
-  const QString cargoExe = QStandardPaths::findExecutable(QStringLiteral("cargo"));
+  QString cargoExe = QStandardPaths::findExecutable(QStringLiteral("cargo"));
+  const QString rustupExe = resolveRustupExecutable();
+  const bool shadows = detectCargoShadowsRustup(cargoExe, rustupExe, nullptr);
+  if (cargoExe.isEmpty() && !rustupExe.isEmpty()) {
+    const QString homeCargo = QDir(QFileInfo(rustupExe).absolutePath()).filePath(QStringLiteral("cargo"));
+    if (QFileInfo(homeCargo).isExecutable()) cargoExe = homeCargo;
+  }
   if (cargoExe.isEmpty()) {
     res.errorMessage = QStringLiteral("cargo executable not found on PATH.");
     return res;
   }
 
   QStringList args;
+  QProcess proc;
+  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
   const QString tc = rustToolchain.trimmed();
-  if (!tc.isEmpty()) args << (QLatin1Char('+') + tc);
+  if (!tc.isEmpty()) {
+    if (shadows) {
+      const QString proxyCargo = QDir(QFileInfo(rustupExe).absolutePath()).filePath(QStringLiteral("cargo"));
+      if (QFileInfo(proxyCargo).isExecutable()) {
+        cargoExe = proxyCargo;
+        args << (QLatin1Char('+') + tc);
+      } else {
+        env.insert(QStringLiteral("RUSTUP_TOOLCHAIN"), tc);
+      }
+    } else {
+      args << (QLatin1Char('+') + tc);
+    }
+  }
   args << QStringLiteral("metadata") << QStringLiteral("--format-version") << QStringLiteral("1")
        << QStringLiteral("--no-deps");
 
-  QProcess proc;
+  proc.setProcessEnvironment(env);
   proc.setWorkingDirectory(projectRoot.trimmed().isEmpty() ? workspaceRoot : projectRoot);
   proc.setProcessChannelMode(QProcess::SeparateChannels);
   proc.start(cargoExe, args);
@@ -304,7 +406,11 @@ BuildCommandSpec PolyglotBuildRunner::buildCargoCommand(const QString& workspace
   QString cargoExe = QStandardPaths::findExecutable(QStringLiteral("cargo"));
   if (cargoExe.isEmpty()) cargoExe = QStringLiteral("cargo");
 
-  const QString rustupExe = QStandardPaths::findExecutable(QStringLiteral("rustup"));
+  const QString rustupExe = resolveRustupExecutable();
+  if (cargoExe == QLatin1String("cargo") && !rustupExe.isEmpty()) {
+    const QString homeCargo = QDir(QFileInfo(rustupExe).absolutePath()).filePath(QStringLiteral("cargo"));
+    if (QFileInfo(homeCargo).isExecutable()) cargoExe = homeCargo;
+  }
   const bool shadows = detectCargoShadowsRustup(cargoExe, rustupExe, nullptr);
   const QString tc = settings.rustToolchain.trimmed();
 
@@ -398,17 +504,8 @@ BuildCommandSpec PolyglotBuildRunner::buildRustcStandaloneCommand(const QString&
   QString rustcExe = QStandardPaths::findExecutable(QStringLiteral("rustc"));
   if (rustcExe.isEmpty()) rustcExe = QStringLiteral("rustc");
 
-  const QString outDir = QDir(srcFi.absolutePath()).filePath(QStringLiteral("build"));
-  QString outBin;
-  if (!settings.outputBinaryOverride.trimmed().isEmpty()) {
-    outBin = QDir::isAbsolutePath(settings.outputBinaryOverride.trimmed())
-                 ? settings.outputBinaryOverride.trimmed()
-                 : QDir(srcFi.absolutePath()).filePath(settings.outputBinaryOverride.trimmed());
-  } else {
-    QDir().mkpath(outDir);
-    outBin = QDir(outDir).filePath(srcFi.completeBaseName());
-  }
-  if (outBinaryPath) *outBinaryPath = QDir::cleanPath(outBin);
+  const QString outBin = defaultRustcStandaloneOutputPath(srcFi, settings, true);
+  if (outBinaryPath) *outBinaryPath = outBin;
 
   spec.buildSystem = BuildToolKind::Cargo;
   spec.program = rustcExe;
@@ -432,6 +529,24 @@ BuildCommandSpec PolyglotBuildRunner::buildRustcStandaloneCommand(const QString&
   return spec;
 }
 
+BuildCommandSpec PolyglotBuildRunner::buildRustcStandaloneCleanCommand(const QString& workspaceRoot,
+                                                                       const QString& sourceFile,
+                                                                       const PolyglotWorkspaceSettings& settings,
+                                                                       QString* outBinaryPath,
+                                                                       QString* errorOut) {
+  BuildCommandSpec spec;
+  if (!checkWorkspaceTrust(workspaceRoot, errorOut)) return spec;
+
+  const QFileInfo srcFi(sourceFile.trimmed());
+  if (!srcFi.exists() || !srcFi.isFile()) {
+    if (errorOut) *errorOut = QStringLiteral("Standalone Rust source file not found: %1").arg(sourceFile);
+    return spec;
+  }
+  const QString outBin = defaultRustcStandaloneOutputPath(srcFi, settings, false);
+  if (outBinaryPath) *outBinaryPath = outBin;
+  return makeSafeCleanFileSpec(BuildToolKind::Cargo, workspaceRoot, srcFi.absolutePath(), outBin, errorOut);
+}
+
 BuildCommandSpec PolyglotBuildRunner::buildOdinCommand(const QString& workspaceRoot,
                                                        const PolyglotBuildDetection& detection,
                                                        const PolyglotWorkspaceSettings& settings,
@@ -442,20 +557,27 @@ BuildCommandSpec PolyglotBuildRunner::buildOdinCommand(const QString& workspaceR
   if (!checkWorkspaceTrust(workspaceRoot, errorOut)) return spec;
 
   const QString workDir = !detection.projectRoot.isEmpty() ? detection.projectRoot : workspaceRoot;
-  QString odinExe = resolveExecutable(settings.odinPath, QStringLiteral("odin"));
-  if (odinExe.isEmpty()) odinExe = QStringLiteral("odin");
-
   const QString outBin = defaultOdinOutputPath(detection, settings);
   if (outBinaryPath) *outBinaryPath = outBin;
 
   if (action == PolyglotBuildAction::Clean) {
-    spec.buildSystem = BuildToolKind::Odin;
-    spec.program = QStringLiteral("rm");
-    spec.arguments = {QStringLiteral("-f"), outBin};
-    spec.workingDirectory = workDir;
-    spec.resolvedBuildDir = workDir;
-    spec.shellCommand = formatShellCommand(spec.program, spec.arguments);
-    return spec;
+    return makeSafeCleanFileSpec(BuildToolKind::Odin, workspaceRoot, workDir, outBin, errorOut);
+  }
+
+  QString odinExe = resolveExecutable(settings.odinPath, QStringLiteral("odin"));
+  if (odinExe.isEmpty()) {
+    odinExe = QStringLiteral("odin");
+  } else if (QFileInfo(odinExe).exists() && QFileInfo(odinExe).isExecutable()) {
+    bool exitOk = false;
+    const QString ver = probeToolFirstLine(odinExe, {QStringLiteral("version")}, &exitOk);
+    if (!exitOk || !isValidOdinVersionOutput(ver)) {
+      if (errorOut) {
+        *errorOut = QStringLiteral("Refused '%1': executable does not identify as the Odin compiler "
+                                   "(expected 'odin version ...').")
+                        .arg(odinExe);
+      }
+      return spec;
+    }
   }
 
   spec.buildSystem = BuildToolKind::Odin;
@@ -470,9 +592,7 @@ BuildCommandSpec PolyglotBuildRunner::buildOdinCommand(const QString& workspaceR
   }
   spec.arguments << subcmd;
 
-  const bool singleFile = settings.odinSingleFileMode ||
-                          (!detection.singleSourceFile.isEmpty() && !QFileInfo(detection.manifestPath).isFile() &&
-                           detection.manifestPath == detection.singleSourceFile);
+  const bool singleFile = isStandaloneOdinDetection(detection, settings);
   if (singleFile) {
     const QString file = !settings.odinSingleFile.trimmed().isEmpty() ? settings.odinSingleFile.trimmed()
                                                                       : detection.singleSourceFile;
@@ -549,13 +669,12 @@ BuildCommandSpec PolyglotBuildRunner::buildZigCommand(const QString& workspaceRo
   const QString opt = settings.zigOptimize.trimmed().isEmpty() ? QStringLiteral("Debug")
                                                                : settings.zigOptimize.trimmed();
 
-  spec.buildSystem = BuildToolKind::Zig;
-  spec.program = zigExe;
-  spec.workingDirectory = workDir;
-
   const bool hasBuildZig = (detection.kind == PolyglotBuildKind::ZigBuild) &&
                            QFileInfo::exists(QDir(workDir).filePath(QStringLiteral("build.zig")));
   if (hasBuildZig) {
+    spec.buildSystem = BuildToolKind::Zig;
+    spec.program = zigExe;
+    spec.workingDirectory = workDir;
     spec.resolvedBuildDir = QDir(workDir).filePath(QStringLiteral("zig-out"));
     if (action == PolyglotBuildAction::Clean) {
       spec.arguments << QStringLiteral("build") << QStringLiteral("uninstall");
@@ -583,7 +702,7 @@ BuildCommandSpec PolyglotBuildRunner::buildZigCommand(const QString& workspaceRo
   const QFileInfo srcFi(detection.singleSourceFile.trimmed());
   if (!srcFi.exists() || !srcFi.isFile()) {
     if (errorOut) *errorOut = QStringLiteral("No build.zig or standalone .zig file found in %1.").arg(workDir);
-    return spec;
+    return {};
   }
   QString outBin;
   if (!settings.outputBinaryOverride.trimmed().isEmpty()) {
@@ -596,13 +715,12 @@ BuildCommandSpec PolyglotBuildRunner::buildZigCommand(const QString& workspaceRo
   if (outBinaryPath) *outBinaryPath = QDir::cleanPath(outBin);
 
   if (action == PolyglotBuildAction::Clean) {
-    spec.program = QStringLiteral("rm");
-    spec.arguments = {QStringLiteral("-f"), outBin};
-    spec.resolvedBuildDir = srcFi.absolutePath();
-    spec.shellCommand = formatShellCommand(spec.program, spec.arguments);
-    return spec;
+    return makeSafeCleanFileSpec(BuildToolKind::Zig, workspaceRoot, srcFi.absolutePath(), outBin, errorOut);
   }
 
+  spec.buildSystem = BuildToolKind::Zig;
+  spec.program = zigExe;
+  spec.workingDirectory = workDir;
   spec.resolvedBuildDir = QFileInfo(outBin).absolutePath();
   spec.arguments << ((action == PolyglotBuildAction::Test) ? QStringLiteral("test") : QStringLiteral("build-exe"))
                  << srcFi.absoluteFilePath() << QStringLiteral("-O") << opt;

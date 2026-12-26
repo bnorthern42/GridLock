@@ -8,6 +8,7 @@
 
 #include "MakeAutotoolsDetector.hpp"
 #include "../managers/ConfigManager.hpp"
+#include "../utils/WorkspaceSecurityGuard.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -24,23 +25,8 @@ namespace {
 
 constexpr qint64 kMaxIntrospectionBytes = 4 * 1024 * 1024;
 
-QString quoteShellArg(const QString& arg) {
-  QString escaped = arg;
-  escaped.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
-  return QLatin1Char('\'') + escaped + QLatin1Char('\'');
-}
-
 QString formatShellPreview(const QString& program, const QStringList& args) {
-  QStringList parts;
-  parts.reserve(args.size() + 1);
-  parts.append(program.contains(QLatin1Char(' ')) ? quoteShellArg(program) : program);
-  for (const QString& a : args) {
-    const bool needsQuote = a.isEmpty() || a.contains(QLatin1Char(' ')) || a.contains(QLatin1Char('\'')) ||
-                            a.contains(QLatin1Char('"')) || a.contains(QLatin1Char('$')) ||
-                            a.contains(QLatin1Char(';')) || a.contains(QLatin1Char('&'));
-    parts.append(needsQuote ? quoteShellArg(a) : a);
-  }
-  return parts.join(QLatin1Char(' '));
+  return utils::WorkspaceSecurityGuard::formatShellCommandPreview(program, args);
 }
 
 QString probeFirstVersionLine(const QString& exePath) {
@@ -302,8 +288,13 @@ bool MakeAutotoolsRunner::queryConfigStatusConfig(const QString& workspaceRoot,
 
 BuildCommandSpec MakeAutotoolsRunner::buildMakeCommand(const MakeAutotoolsDetection& detection,
                                                        const MakeAutotoolsWorkspaceSettings& settings,
-                                                       const QString& goalOverride) {
+                                                       const QString& goalOverride,
+                                                       const QString& workspaceRoot,
+                                                       QString* errorOut) {
   BuildCommandSpec spec;
+  const QString trustRoot = !workspaceRoot.trimmed().isEmpty() ? workspaceRoot.trimmed() : detection.projectRoot;
+  if (!checkWorkspaceTrust(trustRoot, errorOut)) return spec;
+
   spec.buildSystem = BuildToolKind::Make;
   const QString buildDir = !settings.buildDirectory.trimmed().isEmpty()
                                ? (QDir::isAbsolutePath(settings.buildDirectory.trimmed())
@@ -463,7 +454,8 @@ BuildCommandSpec MakeAutotoolsRunner::buildCompileDbCommand(const QString& works
 
   MakeAutotoolsWorkspaceSettings buildSettings = settings;
   buildSettings.dryRunEnabled = false;
-  const BuildCommandSpec makeSpec = buildMakeCommand(detection, buildSettings);
+  const BuildCommandSpec makeSpec = buildMakeCommand(detection, buildSettings, QString(), workspaceRoot, errorOut);
+  if (makeSpec.isEmpty()) return spec;
   const QString outDir = !makeSpec.resolvedBuildDir.isEmpty() ? makeSpec.resolvedBuildDir : detection.projectRoot;
   const QString dbPath = QDir(outDir).filePath(QStringLiteral("compile_commands.json"));
   if (outCompileDbPath) *outCompileDbPath = dbPath;
@@ -475,12 +467,22 @@ BuildCommandSpec MakeAutotoolsRunner::buildCompileDbCommand(const QString& works
   if (useBear) {
     if (settings.bearDryRun && tools.bearSupportsParseSh) {
       // Bear 4.2+ dry-run pipeline: `make -n ... | bear parse-sh | bear semantic --input - --output compile_commands.json`
+      // Quote every token unconditionally via WorkspaceSecurityGuard::shellQuotePosix so /bin/sh cannot expand metacharacters.
       MakeAutotoolsWorkspaceSettings drySettings = buildSettings;
       drySettings.dryRunEnabled = true;
-      const BuildCommandSpec dryMake = buildMakeCommand(detection, drySettings);
+      const BuildCommandSpec dryMake = buildMakeCommand(detection, drySettings, QString(), workspaceRoot, errorOut);
+      if (dryMake.isEmpty()) return spec;
+      QStringList dryQuoted;
+      dryQuoted.reserve(dryMake.arguments.size() + 1);
+      dryQuoted.append(utils::WorkspaceSecurityGuard::shellQuotePosix(dryMake.program));
+      for (const QString& a : dryMake.arguments) {
+        dryQuoted.append(utils::WorkspaceSecurityGuard::shellQuotePosix(a));
+      }
       const QString bearExe = tools.bearPath.isEmpty() ? QStringLiteral("bear") : tools.bearPath;
+      const QString qBear = utils::WorkspaceSecurityGuard::shellQuotePosix(bearExe);
+      const QString qDb = utils::WorkspaceSecurityGuard::shellQuotePosix(dbPath);
       const QString pipeCmd = QStringLiteral("%1 | %2 parse-sh | %2 semantic --input - --output %3")
-                                  .arg(dryMake.shellCommand, quoteShellArg(bearExe), quoteShellArg(dbPath));
+                                  .arg(dryQuoted.join(QLatin1Char(' ')), qBear, qDb);
       spec.program = QStringLiteral("/bin/sh");
       spec.arguments = {QStringLiteral("-c"), pipeCmd};
       spec.shellCommand = pipeCmd;

@@ -8,6 +8,7 @@
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -21,6 +22,7 @@
 #include <QSplitter>
 #include <QTableWidget>
 #include <QTableWidgetItem>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include "../../core/managers/ThemeManager.hpp"
@@ -37,6 +39,8 @@ BuildDiagnosticsDockWidget::BuildDiagnosticsDockWidget(QWidget* parent) : QWidge
 
 BuildDiagnosticsDockWidget::~BuildDiagnosticsDockWidget() {
   m_buildSettled = true;
+  m_queueActive = false;
+  m_pendingSteps.clear();
   if (m_process) {
     m_process->disconnect();
     if (m_process->state() != QProcess::NotRunning) {
@@ -271,7 +275,28 @@ QString BuildDiagnosticsDockWidget::rawLogText() const {
 }
 
 bool BuildDiagnosticsDockWidget::isBuildRunning() const {
-  return m_process && m_process->state() != QProcess::NotRunning;
+  return m_queueActive || (m_process && m_process->state() != QProcess::NotRunning);
+}
+
+QString BuildDiagnosticsDockWidget::buildSubprocessPath(const QString& currentPath) {
+  const QChar sep = QDir::listSeparator();
+  QStringList entries;
+  for (const QString& raw : currentPath.split(sep, Qt::SkipEmptyParts)) {
+    const QString trimmed = raw.trimmed();
+    if (!trimmed.isEmpty() && !entries.contains(trimmed)) {
+      entries.append(trimmed);
+    }
+  }
+  static const QStringList kFallbackDirs = {
+      QStringLiteral("/usr/lib64/openmpi/bin"), QStringLiteral("/usr/lib/openmpi/bin"),
+      QStringLiteral("/usr/lib64/mpich/bin"),   QStringLiteral("/usr/lib/mpich/bin"),
+      QStringLiteral("/usr/local/bin"),         QStringLiteral("/usr/bin")};
+  for (const QString& dir : kFallbackDirs) {
+    if (!entries.contains(dir)) {
+      entries.append(dir);
+    }
+  }
+  return entries.join(sep);
 }
 
 QString BuildDiagnosticsDockWidget::selectedProfile() const {
@@ -339,11 +364,20 @@ bool BuildDiagnosticsDockWidget::reconfigureProject(const QString& targetPath) {
   const auto prof = core::BuildProfileManager::profileFromString(selectedProfile());
   const bool alreadyConfigured =
       core::BuildProfileManager::isBuildDirectoryConfigured(kind, projRoot, m_configuredBuildDir);
+  QString err;
   const core::BuildCommandSpec spec =
       alreadyConfigured
-          ? core::BuildProfileManager::reconfigureCommand(kind, projRoot, prof, m_configuredBuildDir, true)
-          : core::BuildProfileManager::configureCommand(kind, projRoot, prof, m_configuredBuildDir, false);
-  if (spec.program.isEmpty() && spec.shellCommand.isEmpty()) return false;
+          ? core::BuildProfileManager::reconfigureCommand(kind, projRoot, prof, m_configuredBuildDir, true, &err)
+          : core::BuildProfileManager::configureCommand(kind, projRoot, prof, m_configuredBuildDir, false, &err);
+  if (spec.isEmpty()) {
+    if (!err.isEmpty()) {
+      showStatusDiagnostic(err.contains(QStringLiteral("untrusted"), Qt::CaseInsensitive)
+                               ? tr("Workspace Untrusted")
+                               : tr("Reconfigure Blocked"),
+                           err, projRoot);
+    }
+    return false;
+  }
   if (m_rawLogToggleBtn && !m_rawLogToggleBtn->isChecked()) {
     m_rawLogToggleBtn->setChecked(true);
   }
@@ -365,77 +399,184 @@ void BuildDiagnosticsDockWidget::clearDiagnostics() {
 }
 
 void BuildDiagnosticsDockWidget::startBuildCommand(const core::BuildCommandSpec& spec, const QString& statusLabel) {
+  startBuildQueue({spec}, statusLabel);
+}
+
+void BuildDiagnosticsDockWidget::startBuildQueue(const QVector<core::BuildCommandSpec>& steps,
+                                                 const QString& statusLabel) {
   if (isBuildRunning()) cancelBuild();
 
-  m_activeSpec = spec;
+  m_pendingSteps.clear();
+  auto appendFlattened = [this](const auto& self, const core::BuildCommandSpec& s) -> void {
+    core::BuildCommandSpec head = s;
+    const QVector<core::BuildCommandSpec> tail = head.chainedSteps;
+    head.chainedSteps.clear();
+    if (!head.isEmpty()) {
+      m_pendingSteps.append(head);
+    }
+    for (const auto& sub : tail) {
+      self(self, sub);
+    }
+  };
+  for (const auto& s : steps) {
+    appendFlattened(appendFlattened, s);
+  }
+
   m_buildSettled = false;
   m_parser.clear();
-  m_parser.setBaseDirectory(spec.workingDirectory);
   m_allDiagnostics.clear();
   m_errorCount = 0;
   m_warningCount = 0;
   if (m_table) m_table->setRowCount(0);
-  if (m_rawLogView) {
-    m_rawLogView->clear();
-    if (!spec.shellCommand.isEmpty()) m_rawLogView->appendPlainText(QStringLiteral("$ %1").arg(spec.shellCommand));
-  }
+  if (m_rawLogView) m_rawLogView->clear();
   updateSummaryCounts();
   applyDynamicSplitterProportions();
+
+  if (m_pendingSteps.isEmpty()) {
+    m_activeSpec = {};
+    m_queueActive = false;
+    finishBuild(-1, QProcess::CrashExit, true, tr("No executable build command specified."));
+    return;
+  }
+
+  m_queueActive = true;
+  m_activeStatusLabel = statusLabel.isEmpty() ? tr("Building...") : statusLabel;
+  updateRunningUiState(true);
+  if (m_statusLabel) m_statusLabel->setText(m_activeStatusLabel);
+  emit buildStarted(m_activeStatusLabel);
+  startNextQueuedStep();
+}
+
+void BuildDiagnosticsDockWidget::startNextQueuedStep() {
+  if (m_buildSettled || !m_queueActive) return;
+  if (m_pendingSteps.isEmpty()) {
+    finishBuild(0, QProcess::NormalExit, false);
+    return;
+  }
+
+  m_activeSpec = m_pendingSteps.takeFirst();
+  if (!m_activeSpec.workingDirectory.isEmpty()) {
+    m_parser.setBaseDirectory(m_activeSpec.workingDirectory);
+  }
+  if (!m_activeSpec.displayLabel.isEmpty() && m_statusLabel) {
+    m_statusLabel->setText(m_activeSpec.displayLabel);
+  }
+
+  // Handle validated in-workspace file removal directly via QFile::remove (never spawning `rm -f`).
+  if (!m_activeSpec.fileToRemove.isEmpty() && m_activeSpec.program.isEmpty()) {
+    const QString removePath = m_activeSpec.fileToRemove;
+    const QString wsRoot = !m_activeSpec.workspaceRoot.trimmed().isEmpty() ? m_activeSpec.workspaceRoot
+                                                                           : m_workspaceRoot;
+    QString validatedPath;
+    QString err;
+    if (!core::utils::WorkspaceSecurityGuard::validatePathWithinWorkspace(removePath, wsRoot, &validatedPath,
+                                                                          &err, false)) {
+      if (m_rawLogView) {
+        m_rawLogView->appendPlainText(QStringLiteral("[Clean Blocked] %1").arg(err));
+      }
+      m_pendingSteps.clear();
+      QTimer::singleShot(0, this, [this, err]() { finishBuild(-1, QProcess::CrashExit, true, err); });
+      return;
+    }
+    if (m_rawLogView) {
+      m_rawLogView->appendPlainText(
+          QStringLiteral("$ remove %1").arg(core::utils::WorkspaceSecurityGuard::shellQuotePosix(validatedPath)));
+    }
+    bool removedOk = true;
+    QString removeErr;
+    const QFileInfo fi(validatedPath);
+    if (fi.exists() || fi.isSymLink()) {
+      QFile target(validatedPath);
+      if (!target.remove()) {
+        removedOk = false;
+        removeErr = QStringLiteral("Failed to remove '%1': %2").arg(validatedPath, target.errorString());
+      }
+    }
+    if (!removedOk) {
+      if (m_rawLogView) m_rawLogView->appendPlainText(QStringLiteral("[Clean Failed] %1").arg(removeErr));
+      m_pendingSteps.clear();
+      QTimer::singleShot(0, this, [this, removeErr]() { finishBuild(-1, QProcess::CrashExit, true, removeErr); });
+      return;
+    }
+    QTimer::singleShot(0, this, [this]() { startNextQueuedStep(); });
+    return;
+  }
+
+  if (m_activeSpec.program.isEmpty()) {
+    const QString err = tr("Refused to execute build step with empty program (shell fallback disabled).");
+    if (m_rawLogView) m_rawLogView->appendPlainText(QStringLiteral("[Build Failed] %1").arg(err));
+    m_pendingSteps.clear();
+    QTimer::singleShot(0, this, [this, err]() { finishBuild(-1, QProcess::CrashExit, true, err); });
+    return;
+  }
+
+  if (m_rawLogView) {
+    const QString preview =
+        core::utils::WorkspaceSecurityGuard::formatShellCommandPreview(m_activeSpec.program, m_activeSpec.arguments);
+    if (!preview.isEmpty()) m_rawLogView->appendPlainText(QStringLiteral("$ %1").arg(preview));
+  }
 
   auto* proc = new QProcess(this);
   m_process = proc;
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("PATH"),
-             QStringLiteral("/usr/lib64/openmpi/bin:/usr/lib/openmpi/bin:/usr/lib64/mpich/bin:/usr/lib/mpich/bin:/usr/bin:/usr/local/bin:") +
-                 env.value(QStringLiteral("PATH")));
-  for (auto it = spec.environmentOverrides.constBegin(); it != spec.environmentOverrides.constEnd(); ++it) {
+  env.insert(QStringLiteral("PATH"), buildSubprocessPath(env.value(QStringLiteral("PATH"))));
+  for (auto it = m_activeSpec.environmentOverrides.constBegin(); it != m_activeSpec.environmentOverrides.constEnd();
+       ++it) {
     if (!it.key().trimmed().isEmpty()) {
       env.insert(it.key().trimmed(), it.value());
     }
   }
   proc->setProcessEnvironment(env);
   proc->setProcessChannelMode(QProcess::MergedChannels);
-  if (!spec.workingDirectory.isEmpty()) proc->setWorkingDirectory(spec.workingDirectory);
+  if (!m_activeSpec.workingDirectory.isEmpty()) proc->setWorkingDirectory(m_activeSpec.workingDirectory);
 
   connect(proc, &QProcess::readyReadStandardOutput, this, [this, proc]() {
     if (proc && proc == m_process) handleProcessOutput(QString::fromUtf8(proc->readAllStandardOutput()));
   });
   connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError err) {
-    if (proc == m_process && err == QProcess::FailedToStart) finishBuild(-1, QProcess::CrashExit, true);
+    if (proc == m_process && err == QProcess::FailedToStart) {
+      const QString msg = tr("Failed to start '%1': %2 (verify '%1' is installed and on PATH).")
+                              .arg(m_activeSpec.program, proc->errorString());
+      finishBuild(-1, QProcess::CrashExit, true, msg);
+    }
   });
   connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
           [this, proc](int code, QProcess::ExitStatus status) {
-            if (proc == m_process) finishBuild(code, status, false);
+            if (proc != m_process) return;
+            const QString tail = QString::fromUtf8(proc->readAllStandardOutput());
+            if (!tail.isEmpty()) handleProcessOutput(tail);
+            if (status == QProcess::NormalExit && code == 0 && !m_pendingSteps.isEmpty()) {
+              proc->deleteLater();
+              m_process.clear();
+              startNextQueuedStep();
+              return;
+            }
+            finishBuild(code, status, false);
           });
 
-  updateRunningUiState(true);
-  const QString lbl = statusLabel.isEmpty() ? tr("Building...") : statusLabel;
-  if (m_statusLabel) m_statusLabel->setText(lbl);
-  emit buildStarted(lbl);
-
-  if (spec.program.isEmpty() && !spec.shellCommand.isEmpty()) {
-    proc->start(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), spec.shellCommand});
-  } else {
-    proc->start(spec.program, spec.arguments);
-  }
+  proc->start(m_activeSpec.program, m_activeSpec.arguments);
 }
 
 void BuildDiagnosticsDockWidget::cancelBuild() {
-  if (!m_process) return;
-  QProcess* proc = m_process.data();
-  m_process.clear();
+  if (!m_process && !m_queueActive) return;
+  m_pendingSteps.clear();
+  m_queueActive = false;
   m_buildSettled = true;
-  proc->disconnect(this);
-  if (proc->state() != QProcess::NotRunning) {
-    connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), proc, &QObject::deleteLater);
-    connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError) {
-      if (proc->state() == QProcess::NotRunning) proc->deleteLater();
-    });
-    proc->kill();
-    if (m_statusLabel) m_statusLabel->setText(tr("Cancelled"));
-  } else {
-    proc->deleteLater();
+  if (m_process) {
+    QProcess* proc = m_process.data();
+    m_process.clear();
+    proc->disconnect(this);
+    if (proc->state() != QProcess::NotRunning) {
+      connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), proc, &QObject::deleteLater);
+      connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError) {
+        if (proc->state() == QProcess::NotRunning) proc->deleteLater();
+      });
+      proc->kill();
+    } else {
+      proc->deleteLater();
+    }
   }
+  if (m_statusLabel) m_statusLabel->setText(tr("Cancelled"));
   updateRunningUiState(false);
   emit buildFinished(false, -1, m_activeSpec);
 }
@@ -456,9 +597,12 @@ void BuildDiagnosticsDockWidget::handleProcessOutput(const QString& chunk) {
   }
 }
 
-void BuildDiagnosticsDockWidget::finishBuild(int exitCode, QProcess::ExitStatus exitStatus, bool failedToStart) {
+void BuildDiagnosticsDockWidget::finishBuild(int exitCode, QProcess::ExitStatus exitStatus, bool failedToStart,
+                                             const QString& startErrorText) {
   if (m_buildSettled) return;
   m_buildSettled = true;
+  m_queueActive = false;
+  m_pendingSteps.clear();
   if (m_process) {
     const QString tail = QString::fromUtf8(m_process->readAllStandardOutput());
     if (!tail.isEmpty()) handleProcessOutput(tail);
@@ -466,6 +610,12 @@ void BuildDiagnosticsDockWidget::finishBuild(int exitCode, QProcess::ExitStatus 
     m_allDiagnostics = m_parser.diagnostics();
     m_process->deleteLater();
     m_process.clear();
+  } else {
+    m_parser.flush();
+    m_allDiagnostics = m_parser.diagnostics();
+  }
+  if (failedToStart && !startErrorText.isEmpty() && m_rawLogView) {
+    m_rawLogView->appendPlainText(QStringLiteral("[Build Failed] %1").arg(startErrorText));
   }
   updateRunningUiState(false);
   updateSummaryCounts();
@@ -491,7 +641,13 @@ void BuildDiagnosticsDockWidget::finishBuild(int exitCode, QProcess::ExitStatus 
     }
   }
   if (m_statusLabel) {
-    m_statusLabel->setText(ok ? tr("Build Succeeded") : tr("Build Failed (exit %1)").arg(exitCode));
+    if (ok) {
+      m_statusLabel->setText(tr("Build Succeeded"));
+    } else if (failedToStart && !m_activeSpec.program.isEmpty()) {
+      m_statusLabel->setText(tr("Failed to start '%1'").arg(m_activeSpec.program));
+    } else {
+      m_statusLabel->setText(tr("Build Failed (exit %1)").arg(exitCode));
+    }
   }
   emit buildFinished(ok, exitCode, m_activeSpec);
 }

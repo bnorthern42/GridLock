@@ -87,12 +87,25 @@ struct BuildCommandSpec {
   QStringList arguments;
   /// @brief Working directory for the subprocess.
   QString workingDirectory;
-  /// @brief Human-readable shell-quoted command preview for build logs.
+  /// @brief Human-readable shell-quoted command preview for build logs (display-only).
   QString shellCommand;
   /// @brief Resolved build output directory (for Meson/CMake out-of-tree builds).
   QString resolvedBuildDir;
   /// @brief Optional environment variable overrides applied to the build subprocess (e.g. Autotools CC/CFLAGS).
   QMap<QString, QString> environmentOverrides;
+  /// @brief Optional per-step status label when queued sequentially.
+  QString displayLabel;
+  /// @brief Optional follow-up build steps executed sequentially via direct argv (no `/bin/sh -c`).
+  QVector<BuildCommandSpec> chainedSteps;
+  /// @brief Optional workspace-contained file path removed directly via `QFile::remove` instead of spawning `rm -f`.
+  QString fileToRemove;
+  /// @brief Workspace root boundary enforced before removing `fileToRemove`.
+  QString workspaceRoot;
+
+  /// @brief Returns true when this spec has neither an executable program nor a validated file removal action.
+  [[nodiscard]] bool isEmpty() const noexcept {
+    return program.isEmpty() && fileToRemove.isEmpty();
+  }
 };
 
 /// @brief Synthesizes configure, reconfigure, build, and clean commands for GridLock build profiles.
@@ -168,30 +181,37 @@ class BuildProfileManager {
                                          const QString& projectRoot,
                                          const QString& configuredBuildDir = QString());
 
-  /// @brief Synthesizes a Meson or CMake configure (or reconfigure) command.
+  /// @brief Checks whether `workspaceRoot` is trusted in global `config.toml` (`[plugins] trusted_workspaces`).
+  [[nodiscard]] static bool checkWorkspaceTrust(const QString& workspaceRoot, QString* errorOut = nullptr);
+
+  /// @brief Synthesizes a trust-gated Meson or CMake configure (or reconfigure) command.
   static BuildCommandSpec configureCommand(BuildToolKind kind,
                                            const QString& projectRoot,
                                            BuildProfile profile,
                                            const QString& configuredBuildDir = QString(),
-                                           bool reconfigure = false);
+                                           bool reconfigure = false,
+                                           QString* errorOut = nullptr);
 
-  /// @brief Synthesizes a reconfigure command, optionally falling back to initial configure when `fallbackIfUnconfigured` is true.
+  /// @brief Synthesizes a trust-gated reconfigure command, optionally falling back to initial configure when `fallbackIfUnconfigured` is true.
   static BuildCommandSpec reconfigureCommand(BuildToolKind kind,
                                              const QString& projectRoot,
                                              BuildProfile profile,
                                              const QString& configuredBuildDir = QString(),
-                                             bool fallbackIfUnconfigured = false);
+                                             bool fallbackIfUnconfigured = false,
+                                             QString* errorOut = nullptr);
 
-  /// @brief Synthesizes the build invocation for `targetPath` under `profile`.
+  /// @brief Synthesizes the trust-gated build invocation for `targetPath` under `profile`.
   static BuildCommandSpec buildCommand(const QString& targetPath,
                                        const QString& workspaceDir,
                                        BuildProfile profile,
-                                       const QString& configuredBuildDir = QString());
+                                       const QString& configuredBuildDir = QString(),
+                                       QString* errorOut = nullptr);
 
-  /// @brief Synthesizes the clean invocation for `targetPath`.
+  /// @brief Synthesizes the trust-gated clean invocation for `targetPath`.
   static BuildCommandSpec cleanCommand(const QString& targetPath,
                                        const QString& workspaceDir,
-                                       const QString& configuredBuildDir = QString());
+                                       const QString& configuredBuildDir = QString(),
+                                       QString* errorOut = nullptr);
 };
 
 /// @brief Streaming parser for GCC, Clang, GNU `as`, GFortran, CMake, and linker diagnostics.
