@@ -57,8 +57,11 @@ class PluginVerifier {
   /// `shutdown()`, and populates `outReport` when non-null.
   /// @param soPath Path to the compiled shared library binary.
   /// @param outReport Optional structured report populated with warnings, errors, and leak metrics.
+  /// @param allowInProcessLoad When false, runs static permissions/ELF/symbol verification only
+  ///        without invoking `QLibrary::load()` (`dlopen()`) on unapproved binaries.
   /// @returns True when `errors` is empty.
-  static bool verifyBinary(const QString& soPath, PluginVerifyReport* outReport = nullptr);
+  static bool verifyBinary(const QString& soPath, PluginVerifyReport* outReport = nullptr,
+                           bool allowInProcessLoad = true);
 };
 
 }  // namespace gridlock::core::plugins

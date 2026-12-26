@@ -597,6 +597,19 @@ class TestCodeFormatter : public QObject {
                qPrintable(captured));
     }
   }
+
+  void testCppFormatterBlockedWhenWorkspaceRootUntrusted() {
+    QTemporaryDir untrustedWs;
+    QVERIFY(untrustedWs.isValid());
+    QVERIFY(!gridlock::core::ConfigManager::instance().isWorkspaceTrusted(untrustedWs.path()));
+    FormatOptions opts;
+    opts.filePath = untrustedWs.filePath(QStringLiteral("main.cpp"));
+    opts.workspaceRoot = untrustedWs.path();
+    opts.sourceText = QStringLiteral("int main(){return 0;}\n");
+    const FormatResult res = CodeFormatterService::formatSync(opts);
+    QVERIFY(!res.ok);
+    QVERIFY(res.trustBlocked);
+  }
 };
 
 QTEST_MAIN(TestCodeFormatter)

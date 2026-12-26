@@ -9,6 +9,7 @@
 #pragma once
 
 #include <QObject>
+#include <QTemporaryDir>
 #include <QtTest/QtTest>
 
 /**
@@ -19,6 +20,7 @@ class TestLspCoordinator : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase();
     /**
      * @brief Verifies Content-Length header generation and JSON payload serialization.
      */
@@ -78,4 +80,7 @@ private slots:
      * @brief Verifies WorkspaceEdit prefers `documentChanges` over `changes` when both keys are present.
      */
     void testRenamePrefersDocumentChangesOverChanges();
+
+private:
+    QTemporaryDir m_testConfigDir;
 };

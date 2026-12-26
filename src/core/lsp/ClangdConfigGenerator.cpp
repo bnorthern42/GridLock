@@ -87,6 +87,9 @@ int detectClangdMajorVersion(const QString& clangdBin) {
     if (m.hasMatch()) {
       major = m.captured(1).toInt();
     }
+  } else {
+    proc.kill();
+    (void)proc.waitForFinished(500);
   }
 
   QMutexLocker lk(&s_mu);

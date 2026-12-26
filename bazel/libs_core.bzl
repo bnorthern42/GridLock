@@ -210,6 +210,7 @@ def define_core_libs():
             "src/core/utils/WorkspaceReplaceEngine.cpp",
             "src/core/lsp/ClangdConfigGenerator.cpp",
             "src/core/lsp/ClangdLspClient.cpp",
+            "src/core/lsp/ClangdLspClientLifecycle.cpp",
             "src/core/lsp/ClangdLspRequests.cpp",
             "src/core/lsp/ClangdLspCodeActions.cpp",
             "src/core/lsp/ClangdLspSemanticTokens.cpp",

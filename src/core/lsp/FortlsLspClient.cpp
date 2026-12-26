@@ -4,6 +4,7 @@
  */
 
 #include "FortlsLspClient.hpp"
+#include "../managers/ConfigManager.hpp"
 #include "../utils/ErrorLog.hpp"
 
 #include <QCoreApplication>
@@ -138,6 +139,11 @@ bool FortlsLspClient::ensureServerInitialized(const QString& rootDir) {
   const QString targetRoot = !m_workspaceRoot.isEmpty()
                                  ? m_workspaceRoot
                                  : (!rootDir.isEmpty() ? rootDir : QDir::currentPath());
+  if (!ConfigManager::instance().isWorkspaceTrusted(targetRoot)) {
+    glLogWarn("lsp", QStringLiteral("Skipped fortls launch in untrusted workspace"),
+              QStringLiteral("root=%1").arg(targetRoot));
+    return false;
+  }
   if (m_process && m_process->state() == QProcess::Running && m_activeRootDir == targetRoot) {
     return true;
   }

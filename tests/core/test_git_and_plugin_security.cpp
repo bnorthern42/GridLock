@@ -7,7 +7,13 @@
 #include "core/git/GitCommandSafety.hpp"
 #include "core/git/GitPatchEmailService.hpp"
 #include "core/git/GitWorkflowService.hpp"
+#include "core/lsp/ClangdLspClient.hpp"
+#include "core/lsp/FortlsLspClient.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include "core/plugins/PluginInstaller.hpp"
+#include "core/plugins/PluginVerifier.hpp"
+#include "core/plugins/loader/PluginManager.hpp"
+#include "core/plugins/loader/PluginManifestParser.hpp"
 #include "core/utils/WorkspaceGitBranchProbe.hpp"
 
 #include <QDir>
@@ -184,6 +190,160 @@ class TestGitAndPluginSecurity : public QObject {
     QVERIFY(!res.ok);
     QVERIFY(res.stderrText.contains(QStringLiteral("output directory"), Qt::CaseInsensitive) ||
             res.stderrText.contains(QStringLiteral("invalid"), Qt::CaseInsensitive));
+  }
+
+  void testSyncFromManifestsRefusedInUntrustedWorkspace() {
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    QVERIFY(!ConfigManager::instance().isWorkspaceTrusted(wsDir.path()));
+
+    const QString gridlockDir = wsDir.filePath(QStringLiteral(".gridlock"));
+    QVERIFY(QDir().mkpath(gridlockDir));
+    const QString wsManifest = QDir(gridlockDir).filePath(QStringLiteral("plugins.toml"));
+    {
+      QFile f(wsManifest);
+      QVERIFY(f.open(QIODevice::WriteOnly));
+      f.write("[[plugins]]\nrepo = \"https://example.invalid/org/demo.git\"\nref = \"main\"\n");
+    }
+
+    ConfigManager::instance().setWorkspace(wsDir.path());
+    gridlock::core::plugins::PluginInstaller installer;
+    QSignalSpy doneSpy(&installer, &gridlock::core::plugins::PluginInstaller::installFinished);
+    const bool started = installer.syncFromManifests(
+        QString(), wsManifest, gridlock::core::plugins::PluginScope::Workspace);
+    QVERIFY(!started);
+    QCOMPARE(doneSpy.count(), 1);
+    const auto buildRes = doneSpy.at(0).at(0).value<gridlock::core::plugins::PluginBuildResult>();
+    QVERIFY(!buildRes.success);
+    QVERIFY(buildRes.errors.join(QLatin1Char('\n')).contains(QStringLiteral("untrusted"), Qt::CaseInsensitive));
+  }
+
+  void testClangdAndFortlsRefuseUntrustedWorkspace() {
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    QVERIFY(!ConfigManager::instance().isWorkspaceTrusted(wsDir.path()));
+
+    // Create dummy executable scripts so even if clangd/fortls aren't on PATH we prove trust blocks spawn.
+    const QString sentinel = wsDir.filePath(QStringLiteral("lsp_spawned.txt"));
+    const QString fakeBin = wsDir.filePath(QStringLiteral("fake_lsp.sh"));
+    {
+      QFile s(fakeBin);
+      QVERIFY(s.open(QIODevice::WriteOnly));
+      s.write("#!/bin/sh\necho ran > \"" + sentinel.toUtf8() + "\"\nexit 0\n");
+      s.close();
+      QVERIFY(s.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    }
+
+    // Test FortlsLspClient refuses untrusted workspace.
+    {
+      gridlock::core::FortlsLspClient fortls;
+      fortls.setFortlsExecutableOverride(fakeBin);
+      fortls.setWorkspaceRoot(wsDir.path());
+      fortls.syncDocument(wsDir.filePath(QStringLiteral("main.f90")), QStringLiteral("program p\nend program\n"));
+      QTest::qWait(150);
+      QVERIFY(!fortls.isRunning());
+      QVERIFY2(!QFileInfo::exists(sentinel), "FortlsLspClient must NOT spawn in untrusted workspace");
+    }
+
+    // Test ClangdLspClient refuses untrusted workspace.
+    {
+      const QString prevClangd = ConfigManager::instance().globalClangdPath();
+      ConfigManager::instance().setGlobalClangdPath(fakeBin);
+      gridlock::core::ClangdLspClient clangd;
+      QSignalSpy warnSpy(&clangd, &gridlock::core::ClangdLspClient::serverStatusWarning);
+      clangd.setWorkspaceRoot(wsDir.path());
+      const bool started = clangd.start(wsDir.path());
+      QTest::qWait(150);
+      ConfigManager::instance().setGlobalClangdPath(prevClangd);
+      QVERIFY(!started);
+      QVERIFY(!clangd.isRunning());
+      QVERIFY(warnSpy.count() >= 1);
+      QVERIFY2(!QFileInfo::exists(sentinel), "ClangdLspClient must NOT spawn in untrusted workspace");
+    }
+  }
+
+  void testPluginVerifierStaticOnlySkipsDlopenAndRecompileDoesNotAutoTrust() {
+    if (QStandardPaths::findExecutable(QStringLiteral("cc")).isEmpty()) {
+      QSKIP("cc compiler not installed");
+    }
+    const QString incDir = gridlock::core::plugins::PluginInstaller::resolveGridLockIncludeDir();
+    if (incDir.isEmpty()) {
+      QSKIP("gridlock/plugin_api.h include dir not found");
+    }
+
+    QTemporaryDir wsDir;
+    QVERIFY(wsDir.isValid());
+    const QString wsPluginsDir = wsDir.filePath(QStringLiteral(".gridlock/plugins"));
+    QVERIFY(QDir().mkpath(wsPluginsDir));
+
+    const QString ctorSentinel = wsDir.filePath(QStringLiteral("ctor_ran.txt"));
+    qputenv("GRIDLOCK_TEST_STATIC_VERIFY_SENTINEL", ctorSentinel.toUtf8());
+    auto clearEnv = qScopeGuard([]() { qunsetenv("GRIDLOCK_TEST_STATIC_VERIFY_SENTINEL"); });
+
+    auto writeSrc = [&](int rev) -> QString {
+      const QString cPath = QDir(wsPluginsDir).filePath(QStringLiteral("ws_demo.c"));
+      QFile f(cPath);
+      if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return {};
+      const QString code = QStringLiteral(
+          "#include <stdio.h>\n"
+          "#include <stdlib.h>\n"
+          "#include \"gridlock/plugin_api.h\"\n"
+          "__attribute__((constructor)) static void ctor(void) {\n"
+          "  const char* p = getenv(\"GRIDLOCK_TEST_STATIC_VERIFY_SENTINEL\");\n"
+          "  if (p && p[0]) { FILE* fp = fopen(p, \"wb\"); if (fp) { fputs(\"ran\", fp); fclose(fp); } }\n"
+          "}\n"
+          "GRIDLOCK_PLUGIN_EXPORT GridLockStatus GRIDLOCK_CALL gridlock_plugin_init(\n"
+          "    const gridlock_host_api_t* h, gridlock_plugin_descriptor_t* d) {\n"
+          "  (void)h;\n"
+          "  d->api_version = GRIDLOCK_PLUGIN_API_VERSION;\n"
+          "  d->struct_size = sizeof(*d);\n"
+          "  d->plugin_id_utf8 = \"org.gridlock.test.ws_demo\";\n"
+          "  d->plugin_name_utf8 = \"WS Demo\";\n"
+          "  d->plugin_version_utf8 = \"1.0.%1\";\n"
+          "  return GRIDLOCK_OK;\n"
+          "}\n").arg(rev);
+      f.write(code.toUtf8());
+      return cPath;
+    };
+
+    const QString cPath = writeSrc(1);
+    QVERIFY(!cPath.isEmpty());
+    const QString soPath = QDir(wsPluginsDir).filePath(QStringLiteral("libws_demo.so"));
+    QProcess cc;
+    cc.start(QStringLiteral("cc"),
+             {QStringLiteral("-std=c99"), QStringLiteral("-shared"), QStringLiteral("-fPIC"),
+              QStringLiteral("-I") + incDir, cPath, QStringLiteral("-o"), soPath});
+    QVERIFY(cc.waitForFinished(15000) && cc.exitCode() == 0);
+
+    // 1. Static-only PluginVerifier must succeed without executing ELF constructors (no dlopen).
+    QFile::remove(ctorSentinel);
+    gridlock::core::plugins::PluginVerifyReport rep;
+    QVERIFY2(gridlock::core::plugins::PluginVerifier::verifyBinary(soPath, &rep, false),
+             qPrintable(rep.formatSummary()));
+    QVERIFY2(!QFileInfo::exists(ctorSentinel),
+             "Static-only PluginVerifier must NEVER dlopen() or run ELF constructors");
+
+    // 2. Trust workspace + rev1 binary hash, edit .c to rev2, recompile -> rev2 MUST NOT be auto-trusted.
+    ConfigManager::instance().setWorkspace(wsDir.path());
+    ConfigManager::instance().trustWorkspace(wsDir.path());
+    const QString canonSo = QFileInfo(soPath).canonicalFilePath();
+    const QString rev1Sha = gridlock::core::plugins::PluginManifest::computeFileSha256Hex(canonSo);
+    QCOMPARE(rev1Sha.size(), 64);
+    ConfigManager::instance().trustWorkspacePlugin(canonSo, rev1Sha);
+
+    QVERIFY(!writeSrc(2).isEmpty());
+    QFile::remove(ctorSentinel);
+    gridlock::core::plugins::PluginManager mgr(nullptr);
+    const auto sum = mgr.recompileAndReloadLocalPlugins();
+    QCOMPARE(sum.failedCount, 0);
+    QCOMPARE(sum.recompiledCount, 1);
+    const QString rev2Sha = gridlock::core::plugins::PluginManifest::computeFileSha256Hex(canonSo);
+    QVERIFY(!rev2Sha.isEmpty() && rev2Sha != rev1Sha);
+    QVERIFY2(!ConfigManager::instance().isWorkspacePluginTrusted(canonSo, rev2Sha),
+             "Recompiled workspace plugin SHA-256 must NOT be silently auto-trusted");
+    QCOMPARE(sum.loadedCount, 0);
+    QVERIFY2(!QFileInfo::exists(ctorSentinel),
+             "Unapproved recompiled workspace plugin must NOT be loaded automatically");
   }
 
  private:

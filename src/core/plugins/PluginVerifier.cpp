@@ -104,8 +104,12 @@ void inspectSymbolHygiene(const QString& canonicalPath, bool* outSawInitExport,
   }
 #elif !defined(_WIN32)
   QProcess proc;
-  proc.start(QStringLiteral("nm"), {QStringLiteral("-D"), QStringLiteral("--defined-only"), canonicalPath});
-  if (proc.waitForFinished(3000) && proc.exitCode() == 0) {
+  proc.start(QStringLiteral("nm"),
+             {QStringLiteral("-D"), QStringLiteral("--defined-only"), QStringLiteral("--"), canonicalPath});
+  if (!proc.waitForFinished(3000)) {
+    proc.kill();
+    (void)proc.waitForFinished(500);
+  } else if (proc.exitCode() == 0) {
     for (const QByteArray& line : proc.readAllStandardOutput().split('\n')) {
       const QList<QByteArray> cols = line.simplified().split(' ');
       if (cols.size() < 3) continue;
@@ -253,7 +257,8 @@ QString PluginVerifyReport::formatSummary() const {
   return lines.join(QLatin1Char('\n'));
 }
 
-bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* outReport) {
+bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* outReport,
+                                  bool allowInProcessLoad) {
   PluginVerifyReport rep;
   const QFileInfo fi(soPath.trimmed());
   rep.libraryPath = !fi.canonicalFilePath().isEmpty() ? fi.canonicalFilePath() : fi.absoluteFilePath();
@@ -278,6 +283,14 @@ bool PluginVerifier::verifyBinary(const QString& soPath, PluginVerifyReport* out
   bool sawInitInSymtab = false;
   QStringList extraTextSyms;
   inspectSymbolHygiene(rep.libraryPath, &sawInitInSymtab, &extraTextSyms, &rep.warnings);
+
+  if (!allowInProcessLoad) {
+    if (!sawInitInSymtab) {
+      rep.errors.append(QStringLiteral("Missing required entry point '%1' in dynamic symbol table.")
+                            .arg(QLatin1String(GRIDLOCK_PLUGIN_INIT_SYMBOL)));
+    }
+    return finish();
+  }
 
   gridlock::GdbRankCoordinator sandboxCoord;
   sandboxCoord.initializeMockSession(2);

@@ -419,6 +419,10 @@ PluginManager::LocalRecompileSummary PluginManager::recompileAndReloadLocalPlugi
         const QString targetSo = QFileInfo::exists(libPrefixed) ? libPrefixed : plainOut;
 
         if (!isUserGlobal) {
+          const QString wsRoot = ConfigManager::instance().workspacePath().trimmed();
+          if (wsRoot.isEmpty() || !ConfigManager::instance().isWorkspaceTrusted(wsRoot)) {
+            continue;
+          }
           const QString oldSha = QFileInfo::exists(targetSo) ? computeFileSha256Hex(targetSo) : QString();
           if (oldSha.isEmpty() || !ConfigManager::instance().isWorkspacePluginTrusted(targetSo, oldSha)) {
             continue;
@@ -434,6 +438,7 @@ PluginManager::LocalRecompileSummary PluginManager::recompileAndReloadLocalPlugi
                   QStringLiteral("-I") + incDir, srcCanon, QStringLiteral("-o"), tmpOut});
         if (!cc.waitForFinished(15000)) {
           cc.kill();
+          (void)cc.waitForFinished(500);
           QFile::remove(tmpOut);
           ++summary.failedCount;
           summary.messages.append(QStringLiteral("Timed out recompiling %1").arg(fi.fileName()));
@@ -452,10 +457,6 @@ PluginManager::LocalRecompileSummary PluginManager::recompileAndReloadLocalPlugi
           ++summary.failedCount;
           summary.messages.append(QStringLiteral("Failed to install rebuilt %1").arg(QFileInfo(targetSo).fileName()));
           continue;
-        }
-        if (!isUserGlobal) {
-          const QString newSha = computeFileSha256Hex(targetSo);
-          if (!newSha.isEmpty()) ConfigManager::instance().trustWorkspacePlugin(targetSo, newSha);
         }
         ++summary.recompiledCount;
         summary.messages.append(QStringLiteral("Recompiled %1 -> %2")
@@ -591,8 +592,14 @@ bool PluginManager::hasGnuUniqueSymbols(const QString& canonicalSoPath) {
   return false;
 #elif !defined(_WIN32)
   QProcess proc;
-  proc.start(QStringLiteral("nm"), {QStringLiteral("-D"), QStringLiteral("--defined-only"), canonicalSoPath});
-  if (!proc.waitForFinished(3000) || proc.exitCode() != 0) return false;
+  proc.start(QStringLiteral("nm"),
+             {QStringLiteral("-D"), QStringLiteral("--defined-only"), QStringLiteral("--"), canonicalSoPath});
+  if (!proc.waitForFinished(3000)) {
+    proc.kill();
+    (void)proc.waitForFinished(500);
+    return false;
+  }
+  if (proc.exitCode() != 0) return false;
   for (const QByteArray& line : proc.readAllStandardOutput().split('\n')) {
     const QList<QByteArray> cols = line.simplified().split(' ');
     if (cols.size() >= 2 && cols.at(1) == QByteArrayLiteral("u")) return true;

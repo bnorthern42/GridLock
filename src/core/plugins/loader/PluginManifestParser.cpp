@@ -19,6 +19,7 @@
 #include <QSaveFile>
 #include <toml++/toml.h>
 
+#include "../../git/GitCommandSafety.hpp"
 #include "../../managers/ConfigManager.hpp"
 
 namespace gridlock::core::plugins {
@@ -670,11 +671,17 @@ QString PluginManifest::queryLocalHeadSha(const QString& repoDir) {
   if (repoDir.trimmed().isEmpty() || !QDir(repoDir).exists()) return QString();
   QProcess proc;
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+  git::applySafeGitEnvironment(env, true);
   proc.setProcessEnvironment(env);
   proc.setWorkingDirectory(repoDir);
-  proc.start(QStringLiteral("git"), {QStringLiteral("rev-parse"), QStringLiteral("HEAD")});
-  if (!proc.waitForFinished(5000) || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+  proc.start(QStringLiteral("git"),
+             git::buildHardenedGitArgs({QStringLiteral("rev-parse"), QStringLiteral("HEAD")}, false));
+  if (!proc.waitForFinished(5000)) {
+    proc.kill();
+    (void)proc.waitForFinished(500);
+    return QString();
+  }
+  if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
     return QString();
   }
   const QString sha = QString::fromUtf8(proc.readAllStandardOutput()).trimmed().toLower();
@@ -686,15 +693,17 @@ QString PluginManifest::queryRemoteRefSha(const QString& normalizedUrl, const QS
   const QString target = gitRef.trimmed().isEmpty() ? QStringLiteral("HEAD") : gitRef.trimmed();
   QProcess proc;
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+  git::applySafeGitEnvironment(env, true);
   proc.setProcessEnvironment(env);
-  QStringList args;
-  if (normalizedUrl.startsWith(QStringLiteral("file://"))) {
-    args << QStringLiteral("-c") << QStringLiteral("protocol.file.allow=always");
-  }
+  QStringList args = git::gitSafeClonePrefixArgs(true);
   args << QStringLiteral("ls-remote") << QStringLiteral("--") << normalizedUrl << target << (target + QStringLiteral("^{}"));
   proc.start(QStringLiteral("git"), args);
-  if (!proc.waitForFinished(8000) || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+  if (!proc.waitForFinished(8000)) {
+    proc.kill();
+    (void)proc.waitForFinished(500);
+    return QString();
+  }
+  if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
     return QString();
   }
   const QStringList lines = QString::fromUtf8(proc.readAllStandardOutput()).trimmed().split(QLatin1Char('\n'), Qt::SkipEmptyParts);

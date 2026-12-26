@@ -138,6 +138,9 @@ class PluginInstaller : public QObject {
   /// @returns True if an asynchronous install pipeline is running.
   bool isRunning() const noexcept { return m_running; }
 
+  /// @brief Overrides the per-step process timeout in milliseconds (default 120000 ms).
+  void setStepTimeoutMs(int timeoutMs) noexcept { m_stepTimeoutMs = timeoutMs > 0 ? timeoutMs : 120000; }
+
   /// @brief Starts an asynchronous clone, build, and atomic install pipeline for `repoSpec` at optional `gitRef` into `scope`.
   /// @param repoSpec Repository shorthand or URL.
   /// @param gitRef Optional branch, tag, or commit SHA.
@@ -245,6 +248,7 @@ class PluginInstaller : public QObject {
   static QString resolveScopeInstallDir(PluginScope scope, const QString& manifestPathHint = QString());
 
   QProcess* m_process = nullptr;
+  int m_stepTimeoutMs = 120000;
   std::unique_ptr<QTemporaryDir> m_stagingDir;
   QString m_clonedRepoDir;
   QString m_activeSourceRoot;

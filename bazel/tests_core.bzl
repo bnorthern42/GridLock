@@ -831,6 +831,7 @@ def define_core_tests():
         name = "git_and_plugin_security_tests",
         srcs = ["tests/core/test_git_and_plugin_security.cpp"],
         copts = HOST_COPTS,
+        data = native.glob(["include/**"]),
         env = {"QT_QPA_PLATFORM": "offscreen"},
         linkopts = QT6_TEST_LINKOPTS,
         deps = [":gridlock_plugins", ":git_and_plugin_security_tests_moc"],

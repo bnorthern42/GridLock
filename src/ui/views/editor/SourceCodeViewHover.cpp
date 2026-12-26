@@ -227,6 +227,8 @@ bool SourceCodeView::saveToFile(const QString& filePath) {
         services::editor::CodeFormatterService::supportsFile(target)) {
         services::editor::FormatOptions opts;
         opts.filePath = target;
+        const QString activeWs = core::ConfigManager::instance().workspacePath().trimmed();
+        opts.workspaceRoot = !activeWs.isEmpty() ? activeWs : QFileInfo(target).absolutePath();
         opts.sourceText = toPlainText();
         opts.timeoutMs = 2500;
         const auto fmtRes = services::editor::CodeFormatterService::formatSync(opts);
@@ -236,6 +238,9 @@ bool SourceCodeView::saveToFile(const QString& filePath) {
                 refreshFoldRegions();
             }
             if (m_editorViewport) m_editorViewport->viewport()->update();
+        } else if (fmtRes.trustBlocked) {
+            emit timepointStatusMessage(
+                tr("Format on Save skipped: workspace is untrusted."));
         } else if (fmtRes.binaryMissing) {
             emit timepointStatusMessage(
                 tr("Format on Save skipped: '%1' not found in PATH.").arg(fmtRes.missingBinaryName));

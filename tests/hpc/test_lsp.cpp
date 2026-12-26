@@ -30,6 +30,12 @@
 
 using namespace gridlock::core;
 
+void TestLspCoordinator::initTestCase() {
+    QVERIFY(m_testConfigDir.isValid());
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", m_testConfigDir.path().toUtf8());
+    ConfigManager::setConfigDirectoryOverride(m_testConfigDir.path());
+}
+
 /**
  * @brief Verifies that encodeLspMessage encodes valid Content-Length headers and compact JSON.
  */
@@ -308,6 +314,8 @@ void TestLspCoordinator::testClangdDiagnosticsAndCompletion() {
     }
 
     const QString repoRoot = QDir(QFileInfo(QStringLiteral(__FILE__)).absolutePath() + QStringLiteral("/..")).canonicalPath();
+    ConfigManager::instance().trustWorkspace(repoRoot);
+    ConfigManager::instance().trustWorkspace(projectRoot);
     client.setWorkspaceRoot(repoRoot);
     QCOMPARE(QFileInfo(ClangdLspClient::discoverCompileCommandsDir(electrodeCppPath)).canonicalFilePath(),
              QFileInfo(buildMesonDir).canonicalFilePath());
@@ -394,6 +402,8 @@ void TestLspCoordinator::testClangdNavigationAndWorkspaceRename() {
 
     // Cross-file definition, references, WorkspaceEdit rename, and publishDiagnostics.
     QTemporaryDir crossDir; QVERIFY(crossDir.isValid());
+    ConfigManager::instance().trustWorkspace(crossDir.path());
+    client.setWorkspaceRoot(crossDir.path());
     const QString headerPath = crossDir.filePath(QStringLiteral("math_ops.hpp"));
     const QString callerPath = crossDir.filePath(QStringLiteral("caller.cpp"));
     const QString brokenPath = crossDir.filePath(QStringLiteral("broken_diag.cpp"));
@@ -550,6 +560,7 @@ void TestLspCoordinator::testUnifiedLifecycleAndCrashRecovery() {
     // 2. Single-process didOpen -> didChange -> didClose lifecycle + unexpected exit crash recovery.
     QTemporaryDir wsDir;
     QVERIFY(wsDir.isValid());
+    ConfigManager::instance().trustWorkspace(wsDir.path());
     const QString docA = wsDir.filePath(QStringLiteral("alpha.cpp"));
     const QString docB = wsDir.filePath(QStringLiteral("beta.cpp"));
     { QFile f(docA); QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text)); f.write("int a = 1;\n"); }
@@ -612,6 +623,7 @@ void TestLspCoordinator::testCrashRestartBackoffAndCircuitBreaker() {
 
     QTemporaryDir tmpDir;
     QVERIFY(tmpDir.isValid());
+    ConfigManager::instance().trustWorkspace(tmpDir.path());
     const QString crashingBin = tmpDir.filePath(QStringLiteral("fake_crashing_clangd.sh"));
     {
         QFile f(crashingBin);
@@ -721,6 +733,7 @@ void TestLspCoordinator::testWorkspaceRetentionPrivateTempAndScopeAnalyzer() {
     QTemporaryDir wsDir;
     QTemporaryDir extDir;
     QVERIFY(wsDir.isValid() && extDir.isValid());
+    ConfigManager::instance().trustWorkspace(wsDir.path());
     const QString wsFile = wsDir.filePath(QStringLiteral("solver.cpp"));
     const QString extHeader = extDir.filePath(QStringLiteral("external_api.hpp"));
     const QString symFile = extDir.filePath(QStringLiteral("solver_link.cpp"));

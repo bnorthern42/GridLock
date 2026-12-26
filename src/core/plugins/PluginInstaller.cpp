@@ -20,6 +20,7 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 
+#include "../git/GitCommandSafety.hpp"
 #include "../managers/ConfigManager.hpp"
 
 namespace gridlock::core::plugins {
@@ -72,6 +73,17 @@ bool hasBuildManifestOrSources(const QString& dirPath) {
               .isEmpty();
 }
 
+QString resolveWorkspaceRootForTrust(const QString& pathHint = QString()) {
+  const QString activeWs = ConfigManager::instance().workspacePath().trimmed();
+  if (!activeWs.isEmpty()) return activeWs;
+  const QString cleanHint = QDir::cleanPath(pathHint.trimmed());
+  if (cleanHint.isEmpty()) return {};
+  const int markerIdx = cleanHint.indexOf(QStringLiteral("/.gridlock"));
+  if (markerIdx > 0) return cleanHint.left(markerIdx);
+  const QFileInfo fi(cleanHint);
+  return fi.isDir() ? fi.absoluteFilePath() : fi.absolutePath();
+}
+
 }  // namespace
 
 PluginInstaller::PluginInstaller(QObject* parent) : QObject(parent) {
@@ -122,10 +134,17 @@ bool PluginInstaller::startInstallFromGit(const QString& repoSpec, const QString
     handleTaskFailure(validationErr);
     return false;
   }
-  if (scope == PluginScope::Workspace && targetDirOverride.trimmed().isEmpty() &&
-      ConfigManager::instance().workspacePath().trimmed().isEmpty()) {
-    handleTaskFailure(QStringLiteral("No active workspace directory is open for workspace-scoped installation."));
-    return false;
+  if (scope == PluginScope::Workspace) {
+    if (targetDirOverride.trimmed().isEmpty() &&
+        ConfigManager::instance().workspacePath().trimmed().isEmpty()) {
+      handleTaskFailure(QStringLiteral("No active workspace directory is open for workspace-scoped installation."));
+      return false;
+    }
+    const QString wsRoot = resolveWorkspaceRootForTrust(targetDirOverride);
+    if (wsRoot.isEmpty() || !ConfigManager::instance().isWorkspaceTrusted(wsRoot)) {
+      handleTaskFailure(QStringLiteral("Refused workspace plugin installation in untrusted workspace '%1'; trust the workspace first.").arg(wsRoot));
+      return false;
+    }
   }
   if (recordInManifest) {
     task.manifestPathToRecord =
@@ -151,10 +170,17 @@ bool PluginInstaller::syncFromManifests(const QString& userManifestPath,
   if (m_running) return false;
   resetRunState(true);
 
-  if (scope == PluginScope::Workspace && workspaceManifestPath.trimmed().isEmpty() &&
-      ConfigManager::instance().workspacePath().trimmed().isEmpty()) {
-    handleTaskFailure(QStringLiteral("No active workspace directory is open for workspace manifest sync."));
-    return false;
+  if (scope == PluginScope::Workspace) {
+    if (workspaceManifestPath.trimmed().isEmpty() &&
+        ConfigManager::instance().workspacePath().trimmed().isEmpty()) {
+      handleTaskFailure(QStringLiteral("No active workspace directory is open for workspace manifest sync."));
+      return false;
+    }
+    const QString wsRoot = resolveWorkspaceRootForTrust(workspaceManifestPath);
+    if (wsRoot.isEmpty() || !ConfigManager::instance().isWorkspaceTrusted(wsRoot)) {
+      handleTaskFailure(QStringLiteral("Refused workspace plugin manifest sync in untrusted workspace '%1'; trust the workspace first.").arg(wsRoot));
+      return false;
+    }
   }
 
   QVector<PluginLockEntry> lockEntries;
@@ -185,9 +211,6 @@ bool PluginInstaller::syncFromManifests(const QString& userManifestPath,
       }
       QString canonBin, binSha;
       if (PluginManifest::isManifestEntryUpToDate(entry, targetScope, installDir, lockEntries, &canonBin, &binSha)) {
-        if (targetScope == PluginScope::Workspace && !canonBin.isEmpty() && !binSha.isEmpty()) {
-          ConfigManager::instance().trustWorkspacePlugin(canonBin, binSha);
-        }
         const QString msg = QStringLiteral("==> Up to date: %1\n").arg(entry.repo);
         m_fullLog.append(msg);
         emit logOutputReceived(msg);
@@ -225,6 +248,13 @@ bool PluginInstaller::startUpdatePlugins(const QVector<PluginUpdateTarget>& targ
   resetRunState(targets.size() > 1);
 
   for (const PluginUpdateTarget& target : targets) {
+    if (target.scope == PluginScope::Workspace) {
+      const QString wsRoot = resolveWorkspaceRootForTrust(target.installDir);
+      if (wsRoot.isEmpty() || !ConfigManager::instance().isWorkspaceTrusted(wsRoot)) {
+        handleTaskFailure(QStringLiteral("Refused workspace plugin update in untrusted workspace '%1'; trust the workspace first.").arg(wsRoot));
+        return false;
+      }
+    }
     SyncTask task;
     task.rawRepo = target.gitRepo.trimmed();
     task.gitRef = target.gitRef.trimmed();
@@ -286,22 +316,22 @@ void PluginInstaller::launchNextSyncTask() {
   m_activeSourceRoot = m_clonedRepoDir;
   m_awaitingClone = true;
 
-  QStringList baseGitArgs;
-  if (m_currentTask.normalizedUrl.startsWith(QStringLiteral("file://"))) {
-    baseGitArgs << QStringLiteral("-c") << QStringLiteral("protocol.file.allow=always");
-  }
+  const QStringList baseCloneArgs = git::gitSafeClonePrefixArgs(true);
+  const QStringList baseCheckoutArgs = git::gitHardeningPrefixArgs(false);
 
   if (isHexCommitShaRef(m_currentTask.gitRef)) {
-    QStringList cloneArgs = baseGitArgs;
+    QStringList cloneArgs = baseCloneArgs;
     cloneArgs << QStringLiteral("clone") << QStringLiteral("--no-checkout") << QStringLiteral("--")
               << m_currentTask.normalizedUrl << m_clonedRepoDir;
     m_pendingSteps.enqueue(BuildStep{QStringLiteral("git"), cloneArgs, m_stagingDir->path(),
                                      QStringLiteral("Cloning %1...").arg(m_currentTask.normalizedUrl)});
-    m_pendingSteps.enqueue(BuildStep{QStringLiteral("git"), {QStringLiteral("checkout"), m_currentTask.gitRef},
+    QStringList checkoutArgs = baseCheckoutArgs;
+    checkoutArgs << QStringLiteral("checkout") << m_currentTask.gitRef;
+    m_pendingSteps.enqueue(BuildStep{QStringLiteral("git"), checkoutArgs,
                                      m_clonedRepoDir,
                                      QStringLiteral("Checking out pinned commit %1...").arg(m_currentTask.gitRef.left(12))});
   } else {
-    QStringList cloneArgs = baseGitArgs;
+    QStringList cloneArgs = baseCloneArgs;
     cloneArgs << QStringLiteral("clone") << QStringLiteral("--depth") << QStringLiteral("1");
     if (!m_currentTask.gitRef.isEmpty()) cloneArgs << QStringLiteral("--branch") << m_currentTask.gitRef;
     cloneArgs << QStringLiteral("--") << m_currentTask.normalizedUrl << m_clonedRepoDir;
@@ -319,6 +349,14 @@ bool PluginInstaller::startBuildFromSourceDirectory(const QString& sourceDir, Pl
   m_scope = scope;
   m_targetDirOverride = targetDirOverride;
   m_buildMode = QStringLiteral("auto");
+
+  if (scope == PluginScope::Workspace) {
+    const QString wsRoot = resolveWorkspaceRootForTrust(targetDirOverride.isEmpty() ? sourceDir : targetDirOverride);
+    if (wsRoot.isEmpty() || !ConfigManager::instance().isWorkspaceTrusted(wsRoot)) {
+      handleTaskFailure(QStringLiteral("Refused building workspace plugin in untrusted workspace '%1'; trust the workspace first.").arg(wsRoot));
+      return false;
+    }
+  }
 
   const QFileInfo srcInfo(sourceDir);
   if (!srcInfo.exists() || !srcInfo.isDir()) {
@@ -481,15 +519,19 @@ void PluginInstaller::launchNextStep() {
   emit logOutputReceived(banner);
 
   if (m_process != nullptr) {
-    m_process->disconnect(this);
-    m_process->deleteLater();
+    git::terminateGitProcessSafely(m_process);
+    m_process = nullptr;
   }
   m_process = new QProcess(this);
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
-  env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));
+  git::applySafeGitEnvironment(env, true);
   m_process->setProcessEnvironment(env);
   m_process->setWorkingDirectory(step.workingDir);
+  git::attachGitProcessTimeout(m_process, m_stepTimeoutMs, [this, prog = step.program]() {
+    m_process = nullptr;
+    if (m_cancelled || !m_running) return;
+    handleTaskFailure(QStringLiteral("Step '%1' timed out after %2 ms.").arg(prog).arg(m_stepTimeoutMs));
+  });
 
   connect(m_process, &QProcess::readyReadStandardOutput, this, [this]() {
     if (m_process) handleProcessOutput(m_process->readAllStandardOutput());
@@ -604,8 +646,10 @@ void PluginInstaller::finalizeInstalledArtifacts() {
                                        QFile::ReadGroup | QFile::ExeGroup);
 
     // Verify the staged temporary binary BEFORE replacing any existing installed library.
+    // Never dlopen() unapproved workspace binaries in-process before explicit user trust.
     PluginVerifyReport verifyRep;
-    const bool verifiedOk = PluginVerifier::verifyBinary(tmpPath, &verifyRep);
+    const bool allowInProcess = (m_scope == PluginScope::UserGlobal);
+    const bool verifiedOk = PluginVerifier::verifyBinary(tmpPath, &verifyRep, allowInProcess);
     for (const QString& w : verifyRep.warnings) {
       const QString wLine = QStringLiteral("warning: [PluginVerifier] %1").arg(w);
       if (!m_warnings.contains(wLine)) m_warnings.append(wLine);
@@ -639,16 +683,14 @@ void PluginInstaller::finalizeInstalledArtifacts() {
 
     const QString sha256 = PluginManifest::computeFileSha256Hex(canonDest);
     if (!sha256.isEmpty() && sha256 != prevSha256) m_anyBinaryChanged = true;
-    if (m_scope == PluginScope::Workspace && m_currentTask.preserveWorkspaceTrust && !sha256.isEmpty()) {
-      ConfigManager::instance().trustWorkspacePlugin(canonDest, sha256);
-    }
     if (primaryInstalled.isEmpty()) {
       primaryInstalled = canonDest;
       primarySha256 = sha256;
     }
     ++m_installedCount;
+    const QString dispName = verifyRep.pluginName.isEmpty() ? outFileName : verifyRep.pluginName;
     const QString msg = QStringLiteral("==> Verified & installed %1 (%2 %3)\n")
-                            .arg(canonDest, verifyRep.pluginName, verifyRep.pluginVersion);
+                            .arg(canonDest, dispName, verifyRep.pluginVersion);
     m_fullLog.append(msg);
     emit logOutputReceived(msg);
   }
