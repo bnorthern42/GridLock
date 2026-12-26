@@ -4,6 +4,7 @@
  */
 
 #include "AsmRefactorProvider.hpp"
+#include "AsmRefactorActions.hpp"
 #include "LineCommentAction.hpp"
 
 #include <QFileInfo>
@@ -153,6 +154,9 @@ class AsmToggleCommentAction final : public IRefactorAction {
 
 AsmRefactorProvider::AsmRefactorProvider() {
   m_actions.push_back(std::make_shared<AsmToggleCommentAction>());
+  m_actions.push_back(createAsmBlockCommentAction());
+  m_actions.push_back(createAsmRenameLabelAction());
+  m_actions.push_back(createAsmExtractEquateAction());
 }
 
 QString AsmRefactorProvider::languageId() const { return QStringLiteral("asm"); }

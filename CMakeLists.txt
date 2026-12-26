@@ -460,9 +460,13 @@ add_library(gridlock_core STATIC
   src/core/refactor/HeaderSourceSyntax.cpp
   src/core/refactor/WorkspaceEditTransaction.cpp
   src/core/refactor/languages/LineCommentAction.cpp
+  src/core/refactor/languages/BlockCommentAction.cpp
+  src/core/refactor/languages/PolyglotLexicalUtils.cpp
+  src/core/refactor/languages/PolyglotRefactorProvider.cpp
   src/core/refactor/languages/CRefactorProvider.cpp
   src/core/refactor/languages/CppRefactorProvider.cpp
   src/core/refactor/languages/FortranRefactorProvider.cpp
+  src/core/refactor/languages/AsmRefactorActions.cpp
   src/core/refactor/languages/AsmRefactorProvider.cpp
   src/core/refactor/languages/BuiltinRefactorProviders.cpp
   src/core/managers/ConfigAutoReloader.cpp

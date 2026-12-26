@@ -46,6 +46,7 @@ class TestRefactorEditorIntegration : public QObject {
   void testRefactorPreviewDialogThemeRefreshAndDiagnosticsFocus();
   void testDynamicEditorRefactorMenusAndAvailability();
   void testPolyglotAndAssemblyToggleCommentEndToEnd();
+  void testPolyglotAndAsmRefactorsUndoAndCParityEndToEnd();
   void testRefactorGenerateSubmenuAtomicUndoAndCommandPalette();
 };
 
@@ -514,6 +515,131 @@ void TestRefactorEditorIntegration::testPolyglotAndAssemblyToggleCommentEndToEnd
     view.setCursorPosition(4, 2);
     QVERIFY(EditorRefactorController::toggleLineComment(&view));
     QCOMPARE(view.toPlainText(), QStringLiteral(".text\n.globl boot\nboot:\n  // nop\n"));
+  }
+}
+
+void TestRefactorEditorIntegration::testPolyglotAndAsmRefactorsUndoAndCParityEndToEnd() {
+  QTemporaryDir wsDir;
+  QVERIFY(wsDir.isValid());
+  SourceCodeView view;
+  view.resize(720, 320);
+
+  // 1. Rust Extract Local Variable (`let`) + Rename Local -> single-step undo restores verbatim.
+  {
+    const QString rsOrig = QStringLiteral("fn f(a: i32) -> i32 {\n    return a * 2 + 1;\n}\n");
+    view.setCurrentFile(wsDir.filePath(QStringLiteral("lib.rs")));
+    view.setSourceCode(rsOrig);
+    view.setSelectionRange(2, 11, 2, 20);  // `a * 2 + 1`
+    QVERIFY(EditorRefactorController::executeServiceAction(
+        &view, u"refactor.extract_variable", ExtractVariableArgs{QStringLiteral("scaled")}, &view));
+    QCOMPARE(view.toPlainText(),
+             QStringLiteral("fn f(a: i32) -> i32 {\n    let scaled = a * 2 + 1;\n    return scaled;\n}\n"));
+    view.undo();
+    QCOMPARE(view.toPlainText(), rsOrig);
+  }
+
+  // 2. Zig Extract Constant (`const`) -> single-step undo; menu omits Block Comment.
+  {
+    const QString zigOrig = QStringLiteral("pub fn f(a: i32) i32 {\n    return a * 2 + 1;\n}\n");
+    view.setCurrentFile(wsDir.filePath(QStringLiteral("main.zig")));
+    view.setSourceCode(zigOrig);
+    view.setSelectionRange(2, 11, 2, 20);
+    QMenu zigMenu;
+    EditorRefactorController::populateRefactorMenu(&zigMenu, &view);
+    for (QAction* a : zigMenu.actions()) {
+      QVERIFY(!a || a->objectName() != QLatin1String("refactorAction_refactor.toggle_block_comment"));
+    }
+    QVERIFY(EditorRefactorController::executeServiceAction(
+        &view, u"refactor.extract_variable", ExtractVariableArgs{QStringLiteral("scaled")}, &view));
+    QCOMPARE(view.toPlainText(),
+             QStringLiteral("pub fn f(a: i32) i32 {\n    const scaled = a * 2 + 1;\n    return scaled;\n}\n"));
+    view.undo();
+    QCOMPARE(view.toPlainText(), zigOrig);
+  }
+
+  // 3. Odin Extract `:=` (no semicolon) -> single-step undo.
+  {
+    const QString odinOrig = QStringLiteral("f :: proc(a: int) -> int {\n    return a * 2 + 1\n}\n");
+    view.setCurrentFile(wsDir.filePath(QStringLiteral("main.odin")));
+    view.setSourceCode(odinOrig);
+    view.setSelectionRange(2, 11, 2, 20);
+    QVERIFY(EditorRefactorController::executeServiceAction(
+        &view, u"refactor.extract_variable", ExtractVariableArgs{QStringLiteral("scaled")}, &view));
+    QCOMPARE(view.toPlainText(),
+             QStringLiteral("f :: proc(a: int) -> int {\n    scaled := a * 2 + 1\n    return scaled\n}\n"));
+    view.undo();
+    QCOMPARE(view.toPlainText(), odinOrig);
+  }
+
+  // 4. ASM GAS `.s`: Rename Label + Extract Equate via resolved dialect + single-step undo;
+  //    conflicting `.s` refuses cleanly with zero mutation.
+  {
+    const QString gasOrig = QStringLiteral(
+        ".text\n.globl run\nrun:\n  movq $32, %rax\n  jmp done\ndone:\n  retq\n");
+    view.setCurrentFile(wsDir.filePath(QStringLiteral("kernel.s")));
+    view.setSourceCode(gasOrig);
+    view.setSelectionRange(5, 6, 5, 10);  // `done`
+    QVERIFY(EditorRefactorController::executeServiceAction(
+        &view, u"refactor.rename_label", RenameArgs{QStringLiteral("finish")}, &view));
+    QVERIFY(view.toPlainText().contains(QStringLiteral("jmp finish\nfinish:\n")));
+    view.undo();
+    QCOMPARE(view.toPlainText(), gasOrig);
+
+    const QString conflict = QStringLiteral("  movq %rax, %rbx\n  stp x29, x30, [sp, #-16]!\n");
+    view.setCurrentFile(wsDir.filePath(QStringLiteral("mixed.s")));
+    view.setSourceCode(conflict);
+    view.setCursorPosition(1, 2);
+    QVERIFY(!EditorRefactorController::executeServiceAction(
+        &view, u"refactor.rename_label", RenameArgs{QStringLiteral("ok")}, &view));
+    QCOMPARE(view.toPlainText(), conflict);
+  }
+
+  // 5. Pure C parity: Toggle Comment + Extract Function (Prompt 652 for-loop + #include + const) + undo.
+  {
+    const QString cOrig = QStringLiteral(
+        "#include \"c_calc.h\"\n"
+        "\n"
+        "int sum_vals(const int *vals, int count) {\n"
+        "    int total = 0;\n"
+        "    for (int i = 0; i < count; ++i) {\n"
+        "        total += vals[i];\n"
+        "    }\n"
+        "    return total;\n"
+        "}\n");
+    view.setCurrentFile(wsDir.filePath(QStringLiteral("c_calc.c")));
+    view.setSourceCode(cOrig);
+    view.setCursorPosition(4, 4);
+    QVERIFY(EditorRefactorController::toggleLineComment(&view));
+    QVERIFY(view.toPlainText().contains(QStringLiteral("    // int total = 0;\n")));
+    view.undo();
+    QCOMPARE(view.toPlainText(), cOrig);
+
+    view.setSelectionRange(5, 0, 7, 5);
+    const RefactorContext cCtx = EditorRefactorController::buildContext(&view);
+    const RefactorService cSvc(EditorRefactorController::sharedRegistry());
+    const PlanResult cPlan = cSvc.planAction(
+        cCtx, ExtractFunctionAction::kActionId, ExtractFunctionArgs{QStringLiteral("acc_vals")});
+    QVERIFY2(cPlan.has_value(), qPrintable(cPlan.has_value() ? QString() : cPlan.error().message));
+    QVERIFY(EditorRefactorController::applyPlanWithOptionalPreview(*cPlan, &view, nullptr, nullptr,
+                                                                   false));
+    const QString extracted = view.toPlainText();
+    QVERIFY(extracted.indexOf(QStringLiteral("#include \"c_calc.h\"")) <
+            extracted.indexOf(QStringLiteral("int acc_vals(")));
+    QVERIFY(extracted.contains(QStringLiteral("const int* vals")));
+    QVERIFY(extracted.contains(QStringLiteral("int count")));
+    view.undo();
+    QCOMPARE(view.toPlainText(), cOrig);
+
+    // Verify LSP C rename + code-action availability parity when clangd reports capabilities.
+    LspRefactorAdapter cAdapter;
+    LspServerCapabilities cCaps;
+    cCaps.initialized = true;
+    cCaps.renameProvider = true;
+    cCaps.codeActionProvider = true;
+    cAdapter.setBackendAttached(true);
+    cAdapter.setServerCapabilities(cCaps);
+    QVERIFY(cAdapter.checkAvailability(LspRefactorOperation::Rename, cCtx).isAvailable());
+    QVERIFY(cAdapter.checkAvailability(LspRefactorOperation::CodeAction, cCtx).isAvailable());
   }
 }
 

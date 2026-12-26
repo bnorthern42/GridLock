@@ -115,10 +115,12 @@ class TestRefactorLanguages final : public QObject {
     QCOMPARE(registry.providerForExtension(u".zig")->languageId(), QStringLiteral("zig"));
     QCOMPARE(registry.providerForExtension(u".zon")->languageId(), QStringLiteral("zig"));
 
-    // Zig exposes line comments only (no block comment action).
+    // Zig exposes line comments, local rename, extract constant, and extract function (never block comment).
     const auto zigActions = registry.providerForLanguage(u"zig")->actions();
-    QCOMPARE(zigActions.size(), std::size_t{1});
-    QCOMPARE(zigActions[0]->descriptor().id, LineCommentAction::kActionId.toString());
+    QVERIFY(zigActions.size() >= std::size_t{4});
+    for (const auto& act : zigActions) {
+      QVERIFY(act->descriptor().id != QLatin1String("refactor.toggle_block_comment"));
+    }
 
     // Unregistered languages must still return nullptr with zero core switch statements.
     QCOMPARE(registry.providerForLanguage(u"python"), nullptr);
@@ -404,6 +406,325 @@ class TestRefactorLanguages final : public QObject {
                               ByteOffset{static_cast<std::uint64_t>(alphaPos + 1)}});
     QCOMPARE(svc.checkAvailability(midUtf8Ctx, LineCommentAction::kActionId).state,
              AvailabilityState::InvalidSelection);
+  }
+
+  void testRustZigOdinSafeRefactorsAndRefusals() {
+    RefactorRegistry registry;
+    registerBuiltinRefactorProviders(registry);
+    RefactorService svc(registry);
+
+    auto rangeOf = [](const QByteArray& src, const QByteArray& needle, qsizetype from = 0) -> ByteRange {
+      const qsizetype pos = src.indexOf(needle, from);
+      return ByteRange{ByteOffset{static_cast<std::uint64_t>(pos)},
+                       ByteOffset{static_cast<std::uint64_t>(pos + needle.size())}};
+    };
+    auto applyAction = [&](const QString& path, const QByteArray& src, const QString& langId,
+                           ByteRange sel, QStringView actionId,
+                           const ActionArguments& args) -> std::expected<QByteArray, RefactorError> {
+      const RefactorContext ctx = makeContext(path, src, makeLang(langId), sel);
+      const auto plan = svc.planAction(ctx, actionId, args);
+      if (!plan.has_value()) return std::unexpected(plan.error());
+      return RefactorValidator::applyDocumentEdit(plan->documents.front(), ctx.document);
+    };
+
+    // 1. Rust: local rename skips //, nested /* /* */ */, "...", r#"..."#, 'a lifetime, and .field.
+    {
+      const QByteArray rs = QByteArrayLiteral(
+          "fn run<'count>(count: i32, obj: S) -> i32 {\n"
+          "  // count in line comment\n"
+          "  /* outer /* count */ inner */\n"
+          "  let s1 = \"count\";\n"
+          "  let s2 = r#\"count\"#;\n"
+          "  let r#type = count + obj.count;\n"
+          "  r#type + count\n"
+          "}\n");
+      const auto renamed = applyAction(
+          QStringLiteral("/tmp/k.rs"), rs, QStringLiteral("rust"),
+          rangeOf(rs, QByteArrayLiteral("count"), rs.indexOf("(count")),
+          u"refactor.rename_local", RenameArgs{QStringLiteral("total")});
+      QVERIFY2(renamed.has_value(), qPrintable(renamed.has_value() ? QString() : renamed.error().message));
+      QVERIFY(renamed->contains("fn run<'count>(total: i32, obj: S)"));
+      QVERIFY(renamed->contains("// count in line comment"));
+      QVERIFY(renamed->contains("/* outer /* count */ inner */"));
+      QVERIFY(renamed->contains("\"count\""));
+      QVERIFY(renamed->contains("r#\"count\"#"));
+      QVERIFY(renamed->contains("let r#type = total + obj.count;"));
+      QVERIFY(renamed->contains("r#type + total"));
+
+      // Reject Rust keyword and scope collision.
+      const auto kwErr = applyAction(
+          QStringLiteral("/tmp/k.rs"), rs, QStringLiteral("rust"),
+          rangeOf(rs, QByteArrayLiteral("count"), rs.indexOf("(count")),
+          u"refactor.rename_local", RenameArgs{QStringLiteral("match")});
+      QVERIFY(!kwErr.has_value());
+      const auto colErr = applyAction(
+          QStringLiteral("/tmp/k.rs"), rs, QStringLiteral("rust"),
+          rangeOf(rs, QByteArrayLiteral("count"), rs.indexOf("(count")),
+          u"refactor.rename_local", RenameArgs{QStringLiteral("s1")});
+      QVERIFY(!colErr.has_value());
+      QCOMPARE(colErr.error().code, RefactorErrorCode::SemanticConflict);
+
+      // Rust Extract Local Variable (`let`) preserves indent; Block Comment wraps/unwraps.
+      const QByteArray rsExpr = QByteArrayLiteral("fn f(a: i32) -> i32 {\n    return a * 2 + 1;\n}\n");
+      const auto extVar = applyAction(
+          QStringLiteral("/tmp/k.rs"), rsExpr, QStringLiteral("rust"),
+          rangeOf(rsExpr, QByteArrayLiteral("a * 2 + 1")),
+          u"refactor.extract_variable", ExtractVariableArgs{QStringLiteral("scaled")});
+      QVERIFY2(extVar.has_value(), qPrintable(extVar.has_value() ? QString() : extVar.error().message));
+      QCOMPARE(*extVar, QByteArrayLiteral("fn f(a: i32) -> i32 {\n    let scaled = a * 2 + 1;\n    return scaled;\n}\n"));
+
+      const auto bcWrap = applyAction(
+          QStringLiteral("/tmp/k.rs"), rsExpr, QStringLiteral("rust"),
+          rangeOf(rsExpr, QByteArrayLiteral("a * 2 + 1")),
+          u"refactor.toggle_block_comment", ToggleCommentArgs{});
+      QVERIFY2(bcWrap.has_value(), qPrintable(bcWrap.has_value() ? QString() : bcWrap.error().message));
+      QVERIFY(bcWrap->contains("/* a * 2 + 1 */"));
+      const auto bcUnwrap = applyAction(
+          QStringLiteral("/tmp/k.rs"), *bcWrap, QStringLiteral("rust"),
+          rangeOf(*bcWrap, QByteArrayLiteral("/* a * 2 + 1 */")),
+          u"refactor.toggle_block_comment", ToggleCommentArgs{});
+      QVERIFY(bcUnwrap.has_value());
+      QCOMPARE(*bcUnwrap, rsExpr);
+
+      // Rust Extract Function succeeds when free vars have explicit types; refuses untyped locals.
+      const QByteArray rsTyped = QByteArrayLiteral(
+          "fn work(a: i32, b: i32) {\n"
+          "    let sum: i32 = a + b;\n"
+          "    println!(\"{}\", sum);\n"
+          "}\n");
+      const auto extFn = applyAction(
+          QStringLiteral("/tmp/k.rs"), rsTyped, QStringLiteral("rust"),
+          rangeOf(rsTyped, QByteArrayLiteral("    let sum: i32 = a + b;\n    println!(\"{}\", sum);\n")),
+          u"refactor.extract_function", ExtractFunctionArgs{QStringLiteral("emit_sum")});
+      QVERIFY2(extFn.has_value(), qPrintable(extFn.has_value() ? QString() : extFn.error().message));
+      QVERIFY(extFn->contains("fn emit_sum(a: i32, b: i32) {"));
+      QVERIFY(extFn->contains("    emit_sum(a, b);"));
+
+      const QByteArray rsUntyped = QByteArrayLiteral(
+          "fn work() {\n"
+          "    let mystery = compute();\n"
+          "    consume(mystery);\n"
+          "}\n");
+      const auto extRefuse = applyAction(
+          QStringLiteral("/tmp/k.rs"), rsUntyped, QStringLiteral("rust"),
+          rangeOf(rsUntyped, QByteArrayLiteral("    consume(mystery);\n")),
+          u"refactor.extract_function", ExtractFunctionArgs{QStringLiteral("helper")});
+      QVERIFY(!extRefuse.has_value());
+      QCOMPARE(extRefuse.error().code, RefactorErrorCode::SemanticConflict);
+    }
+
+    // 2. Zig: local rename skips // and \\ multiline strings; Extract `const`; refuses untyped fn; no block comment.
+    {
+      const QByteArray zig = QByteArrayLiteral(
+          "pub fn step_fn(step: i32) i32 {\n"
+          "    // step in comment\n"
+          "    const txt =\n"
+          "        \\\\step in raw multiline\n"
+          "    ;\n"
+          "    _ = txt;\n"
+          "    return step + 1;\n"
+          "}\n");
+      const auto zRen = applyAction(
+          QStringLiteral("/tmp/k.zig"), zig, QStringLiteral("zig"),
+          rangeOf(zig, QByteArrayLiteral("step"), zig.indexOf("(step")),
+          u"refactor.rename_local", RenameArgs{QStringLiteral("delta")});
+      QVERIFY2(zRen.has_value(), qPrintable(zRen.has_value() ? QString() : zRen.error().message));
+      QVERIFY(zRen->contains("pub fn step_fn(delta: i32) i32"));
+      QVERIFY(zRen->contains("// step in comment"));
+      QVERIFY(zRen->contains("\\\\step in raw multiline"));
+      QVERIFY(zRen->contains("return delta + 1;"));
+
+      QVERIFY(!applyAction(QStringLiteral("/tmp/k.zig"), zig, QStringLiteral("zig"),
+                           rangeOf(zig, QByteArrayLiteral("step"), zig.indexOf("(step")),
+                           u"refactor.rename_local", RenameArgs{QStringLiteral("comptime")})
+                   .has_value());
+
+      const QByteArray zigExpr = QByteArrayLiteral("pub fn f(a: i32) i32 {\n    return a * 2 + 1;\n}\n");
+      const auto zConst = applyAction(
+          QStringLiteral("/tmp/k.zig"), zigExpr, QStringLiteral("zig"),
+          rangeOf(zigExpr, QByteArrayLiteral("a * 2 + 1")),
+          u"refactor.extract_variable", ExtractVariableArgs{QStringLiteral("scaled")});
+      QVERIFY2(zConst.has_value(), qPrintable(zConst.has_value() ? QString() : zConst.error().message));
+      QCOMPARE(*zConst, QByteArrayLiteral("pub fn f(a: i32) i32 {\n    const scaled = a * 2 + 1;\n    return scaled;\n}\n"));
+
+      const RefactorContext zigBcCtx = makeContext(
+          QStringLiteral("/tmp/k.zig"), zigExpr, makeLang(QStringLiteral("zig")),
+          rangeOf(zigExpr, QByteArrayLiteral("a * 2 + 1")));
+      QCOMPARE(svc.checkAvailability(zigBcCtx, u"refactor.toggle_block_comment").state,
+               AvailabilityState::Unsupported);
+
+      const QByteArray zigUntyped = QByteArrayLiteral(
+          "pub fn work() void {\n"
+          "    const v = compute();\n"
+          "    use(v);\n"
+          "}\n");
+      const auto zRefuse = applyAction(
+          QStringLiteral("/tmp/k.zig"), zigUntyped, QStringLiteral("zig"),
+          rangeOf(zigUntyped, QByteArrayLiteral("    use(v);\n")),
+          u"refactor.extract_function", ExtractFunctionArgs{QStringLiteral("helper")});
+      QVERIFY(!zRefuse.has_value());
+      QCOMPARE(zRefuse.error().code, RefactorErrorCode::SemanticConflict);
+    }
+
+    // 3. Odin: local rename skips //, nested /* /* */ */, and `raw`; Extract `:=` (no `;`); Extract `proc`.
+    {
+      const QByteArray odin = QByteArrayLiteral(
+          "compute :: proc(step: int) -> int {\n"
+          "    // step comment\n"
+          "    /* outer /* step */ inner */\n"
+          "    raw := `step raw`\n"
+          "    _ = raw\n"
+          "    return step * 2\n"
+          "}\n");
+      const auto oRen = applyAction(
+          QStringLiteral("/tmp/k.odin"), odin, QStringLiteral("odin"),
+          rangeOf(odin, QByteArrayLiteral("step"), odin.indexOf("(step")),
+          u"refactor.rename_local", RenameArgs{QStringLiteral("delta")});
+      QVERIFY2(oRen.has_value(), qPrintable(oRen.has_value() ? QString() : oRen.error().message));
+      QVERIFY(oRen->contains("compute :: proc(delta: int) -> int"));
+      QVERIFY(oRen->contains("// step comment"));
+      QVERIFY(oRen->contains("/* outer /* step */ inner */"));
+      QVERIFY(oRen->contains("`step raw`"));
+      QVERIFY(oRen->contains("return delta * 2"));
+
+      const QByteArray odinExpr = QByteArrayLiteral("f :: proc(a: int) -> int {\n    return a * 2 + 1\n}\n");
+      const auto oVar = applyAction(
+          QStringLiteral("/tmp/k.odin"), odinExpr, QStringLiteral("odin"),
+          rangeOf(odinExpr, QByteArrayLiteral("a * 2 + 1")),
+          u"refactor.extract_variable", ExtractVariableArgs{QStringLiteral("scaled")});
+      QVERIFY2(oVar.has_value(), qPrintable(oVar.has_value() ? QString() : oVar.error().message));
+      QCOMPARE(*oVar, QByteArrayLiteral("f :: proc(a: int) -> int {\n    scaled := a * 2 + 1\n    return scaled\n}\n"));
+      QVERIFY(!oVar->contains(';'));
+
+      const QByteArray odinProc = QByteArrayLiteral(
+          "run :: proc(a, b: int, vals: []f64) {\n"
+          "    log_step(a, b, vals)\n"
+          "}\n");
+      const auto oProc = applyAction(
+          QStringLiteral("/tmp/k.odin"), odinProc, QStringLiteral("odin"),
+          rangeOf(odinProc, QByteArrayLiteral("    log_step(a, b, vals)\n")),
+          u"refactor.extract_function", ExtractFunctionArgs{QStringLiteral("emit_step")});
+      QVERIFY2(oProc.has_value(), qPrintable(oProc.has_value() ? QString() : oProc.error().message));
+      QVERIFY(oProc->contains("emit_step :: proc(a: int, b: int, vals: []f64) {"));
+      QVERIFY(oProc->contains("    emit_step(a, b, vals)\n"));
+    }
+  }
+
+  void testAsmLabelRenameEquateAndBlockCommentSafety() {
+    RefactorRegistry registry;
+    registerBuiltinRefactorProviders(registry);
+    RefactorService svc(registry);
+
+    auto rangeOf = [](const QByteArray& src, const QByteArray& needle, qsizetype from = 0) -> ByteRange {
+      const qsizetype pos = src.indexOf(needle, from);
+      return ByteRange{ByteOffset{static_cast<std::uint64_t>(pos)},
+                       ByteOffset{static_cast<std::uint64_t>(pos + needle.size())}};
+    };
+
+    // 1. NASM local `.loop:` rename MUST stay inside enclosing global label block (`func_a:`),
+    //    never touching `func_b:`'s `.loop:`, comments, or strings.
+    const QByteArray nasm = QByteArrayLiteral(
+        "section .text\n"
+        "global func_a\n"
+        "func_a:\n"
+        ".loop:\n"
+        "    dec rcx ; .loop comment\n"
+        "    jne .loop\n"
+        "    ret\n"
+        "func_b:\n"
+        ".loop:\n"
+        "    dec rdx\n"
+        "    jne .loop\n"
+        "    ret\n"
+        "section .data\n"
+        "msg db \".loop\", 0\n");
+    const LanguageContext nasmLang = makeLang(QStringLiteral("asm"), QStringLiteral("nasm"));
+    const RefactorContext nasmRenCtx = makeContext(
+        QStringLiteral("/tmp/k.nasm"), nasm, nasmLang,
+        rangeOf(nasm, QByteArrayLiteral(".loop"), nasm.indexOf("func_a:")));
+    const auto nasmRenPlan =
+        svc.planAction(nasmRenCtx, u"refactor.rename_label", RenameArgs{QStringLiteral(".retry")});
+    QVERIFY2(nasmRenPlan.has_value(),
+             qPrintable(nasmRenPlan.has_value() ? QString() : nasmRenPlan.error().message));
+    const auto nasmRenOut =
+        RefactorValidator::applyDocumentEdit(nasmRenPlan->documents.front(), nasmRenCtx.document);
+    QVERIFY(nasmRenOut.has_value());
+    QVERIFY(nasmRenOut->contains("func_a:\n.retry:\n    dec rcx ; .loop comment\n    jne .retry\n"));
+    QVERIFY(nasmRenOut->contains("func_b:\n.loop:\n    dec rdx\n    jne .loop\n"));
+    QVERIFY(nasmRenOut->contains("msg db \".loop\", 0\n"));
+
+    // Reject register/mnemonic collisions on label rename.
+    const RefactorContext nasmGlobalCtx = makeContext(
+        QStringLiteral("/tmp/k.nasm"), nasm, nasmLang,
+        rangeOf(nasm, QByteArrayLiteral("func_a"), nasm.indexOf("func_a:")));
+    QVERIFY(!svc.planAction(nasmGlobalCtx, u"refactor.rename_label", RenameArgs{QStringLiteral("rax")}).has_value());
+    QVERIFY(!svc.planAction(nasmGlobalCtx, u"refactor.rename_label", RenameArgs{QStringLiteral("mov")}).has_value());
+    QVERIFY(!svc.planAction(nasmGlobalCtx, u"refactor.rename_label", RenameArgs{QStringLiteral("func_b")}).has_value());
+
+    // NASM Extract Equate emits `equ`; NASM block comment is Unsupported.
+    const QByteArray nasmEqSrc = QByteArrayLiteral("section .text\n_start:\n    mov rax, 64\n");
+    const RefactorContext nasmEqCtx = makeContext(
+        QStringLiteral("/tmp/k.nasm"), nasmEqSrc, nasmLang,
+        rangeOf(nasmEqSrc, QByteArrayLiteral("64")));
+    const auto nasmEqPlan =
+        svc.planAction(nasmEqCtx, u"refactor.extract_equate", ExtractVariableArgs{QStringLiteral("BUF_SIZE")});
+    QVERIFY2(nasmEqPlan.has_value(),
+             qPrintable(nasmEqPlan.has_value() ? QString() : nasmEqPlan.error().message));
+    const auto nasmEqOut =
+        RefactorValidator::applyDocumentEdit(nasmEqPlan->documents.front(), nasmEqCtx.document);
+    QVERIFY(nasmEqOut.has_value());
+    QVERIFY(nasmEqOut->contains("BUF_SIZE equ 64\n"));
+    QVERIFY(nasmEqOut->contains("mov rax, BUF_SIZE\n"));
+    QCOMPARE(svc.checkAvailability(nasmEqCtx, u"refactor.toggle_block_comment").state,
+             AvailabilityState::Unsupported);
+
+    // 2. GAS x86_64: label rename, `.equ` preserving `$` sigil, and `/* */` block comment.
+    const QByteArray gasX86 = QByteArrayLiteral(
+        ".text\n"
+        ".globl entry\n"
+        "entry:\n"
+        "  movq $64, %rax # entry comment\n"
+        "  jmp done\n"
+        "done:\n"
+        "  retq\n");
+    const LanguageContext gasX86Lang =
+        makeLang(QStringLiteral("asm"), QStringLiteral("gas"), QStringLiteral("x86_64-linux-gnu"));
+    const RefactorContext gasRenCtx = makeContext(
+        QStringLiteral("/tmp/k.s"), gasX86, gasX86Lang, rangeOf(gasX86, QByteArrayLiteral("done")));
+    const auto gasRenPlan =
+        svc.planAction(gasRenCtx, u"refactor.rename_label", RenameArgs{QStringLiteral("exit_ok")});
+    QVERIFY2(gasRenPlan.has_value(),
+             qPrintable(gasRenPlan.has_value() ? QString() : gasRenPlan.error().message));
+    const auto gasRenOut =
+        RefactorValidator::applyDocumentEdit(gasRenPlan->documents.front(), gasRenCtx.document);
+    QVERIFY(gasRenOut.has_value());
+    QVERIFY(gasRenOut->contains("jmp exit_ok\nexit_ok:\n"));
+
+    const RefactorContext gasEqCtx = makeContext(
+        QStringLiteral("/tmp/k.s"), gasX86, gasX86Lang, rangeOf(gasX86, QByteArrayLiteral("$64")));
+    const auto gasEqPlan =
+        svc.planAction(gasEqCtx, u"refactor.extract_equate", ExtractVariableArgs{QStringLiteral("BUF_SIZE")});
+    QVERIFY2(gasEqPlan.has_value(),
+             qPrintable(gasEqPlan.has_value() ? QString() : gasEqPlan.error().message));
+    const auto gasEqOut =
+        RefactorValidator::applyDocumentEdit(gasEqPlan->documents.front(), gasEqCtx.document);
+    QVERIFY(gasEqOut.has_value());
+    QVERIFY(gasEqOut->contains(".equ BUF_SIZE, 64\n"));
+    QVERIFY(gasEqOut->contains("movq $BUF_SIZE, %rax"));
+
+    QCOMPARE(svc.checkAvailability(gasEqCtx, u"refactor.toggle_block_comment").state,
+             AvailabilityState::Available);
+
+    // 3. Unknown / ambiguous `.s` refuses rename_label, extract_equate, and block_comment cleanly.
+    const RefactorContext ambigCtx = makeContext(
+        QStringLiteral("/tmp/unk.s"), gasX86, makeLang(QStringLiteral("asm")),
+        rangeOf(gasX86, QByteArrayLiteral("done")));
+    QCOMPARE(svc.checkAvailability(ambigCtx, u"refactor.rename_label").state,
+             AvailabilityState::Ambiguous);
+    QCOMPARE(svc.checkAvailability(ambigCtx, u"refactor.extract_equate").state,
+             AvailabilityState::Ambiguous);
+    QCOMPARE(svc.checkAvailability(ambigCtx, u"refactor.toggle_block_comment").state,
+             AvailabilityState::Ambiguous);
   }
 };
 

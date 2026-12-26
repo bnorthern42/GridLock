@@ -14,8 +14,10 @@
 #include "../../../core/lsp/FortlsLspClient.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/refactor/ExtractRefactorEngine.hpp"
+#include "../../../core/refactor/languages/AsmRefactorActions.hpp"
 #include "../../../core/refactor/languages/BuiltinRefactorProviders.hpp"
 #include "../../../core/refactor/languages/LineCommentAction.hpp"
+#include "../../../core/refactor/languages/PolyglotRefactorProvider.hpp"
 
 #include <QAction>
 #include <QDir>
@@ -395,12 +397,13 @@ void EditorRefactorController::populateRefactorMenu(
                    if (guardedView) (void)runMoveHeaderSource(guardedView, guardedParent);
                  });
 
-  // 2. Dynamic provider actions from RefactorService (Toggle Line Comment, etc.).
+  // 2. Dynamic provider actions from RefactorService (Toggle Line Comment, Polyglot/ASM refactors).
   targetMenu->addSeparator();
   const std::vector<ActionStatus> actions = service.listActions(ctx);
   bool addedServiceAction = false;
+  const bool isCOrCpp = editor_refactor_detail::isCOrCppLanguage(ctx.language);
   for (const ActionStatus& status : actions) {
-    if (status.descriptor.id == ExtractFunctionAction::kActionId) continue;
+    if (isCOrCpp && status.descriptor.id == ExtractFunctionAction::kActionId) continue;
     QAction* act = targetMenu->addAction(status.descriptor.title);
     act->setObjectName(QStringLiteral("refactorAction_") + status.descriptor.id);
     if (status.descriptor.id == LineCommentAction::kActionId) {
@@ -409,10 +412,49 @@ void EditorRefactorController::populateRefactorMenu(
     act->setEnabled(status.availability.isAvailable());
     if (!status.availability.reason.isEmpty()) act->setToolTip(status.availability.reason);
     const QString actionId = status.descriptor.id;
-    QObject::connect(act, &QAction::triggered, targetMenu, [guardedView, guardedParent, actionId]() {
+    const QString actionTitle = status.descriptor.title;
+    QObject::connect(act, &QAction::triggered, targetMenu,
+                     [guardedView, guardedParent, actionId, actionTitle]() {
       if (!guardedView) return;
-      (void)EditorRefactorController::executeServiceAction(
-          guardedView, actionId, NoArgs{}, guardedParent);
+      QWidget* host = guardedParent ? guardedParent.data() : static_cast<QWidget*>(guardedView.data());
+      auto promptIdentifier = [&](const QString& dlgObjName, const QString& label,
+                                  const QString& initial) -> std::optional<QString> {
+        QInputDialog dlg(host);
+        dlg.setObjectName(dlgObjName);
+        dlg.setAccessibleName(actionTitle);
+        dlg.setWindowTitle(actionTitle);
+        dlg.setLabelText(label);
+        dlg.setTextValue(initial);
+        if (dlg.exec() != QDialog::Accepted) return std::nullopt;
+        const QString val = dlg.textValue().trimmed();
+        return val.isEmpty() ? std::nullopt : std::optional<QString>(val);
+      };
+
+      ActionArguments args = NoArgs{};
+      if (actionId == PolyglotRefactorProvider::kRenameLocalActionId ||
+          actionId == kAsmRenameLabelActionId) {
+        const auto name = promptIdentifier(QStringLiteral("refactorRenamePromptDialog"),
+                                           QObject::tr("New symbol name:"),
+                                           guardedView->selectedText().trimmed());
+        if (!name.has_value()) return;
+        args = RenameArgs{*name};
+      } else if (actionId == PolyglotRefactorProvider::kExtractVariableActionId ||
+                 actionId == kAsmExtractEquateActionId) {
+        const QString defName = (actionId == kAsmExtractEquateActionId)
+                                    ? QStringLiteral("CONST_VAL")
+                                    : QStringLiteral("extracted");
+        const auto name = promptIdentifier(QStringLiteral("refactorExtractVarPromptDialog"),
+                                           QObject::tr("New constant / variable name:"), defName);
+        if (!name.has_value()) return;
+        args = ExtractVariableArgs{*name};
+      } else if (actionId == PolyglotRefactorProvider::kExtractFunctionActionId) {
+        const auto name = promptIdentifier(QStringLiteral("refactorExtractFnPromptDialog"),
+                                           QObject::tr("New function / procedure name:"),
+                                           QStringLiteral("extracted"));
+        if (!name.has_value()) return;
+        args = ExtractFunctionArgs{*name};
+      }
+      (void)EditorRefactorController::executeServiceAction(guardedView, actionId, args, host);
     });
     addedServiceAction = true;
   }
