@@ -7,11 +7,13 @@
 #include "LspCodeActionPopup.hpp"
 #include "LspDiagnosticHoverCard.hpp"
 #include "LspSignaturePopup.hpp"
+#include "LspSymbolHoverCard.hpp"
 #include "SnippetHoverCard.hpp"
 #include "SourceCodeEditingHelpers.hpp"
 #include "../../../core/editor/SnippetRegistry.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
+#include "../../../core/lsp/LspClientRegistry.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
@@ -29,10 +31,130 @@
 
 namespace gridlock::ui {
 
+void SourceCodeView::setDebugHoverActiveQuery(std::function<bool()> query) {
+    m_debugHoverActiveQuery = std::move(query);
+}
+
+void SourceCodeView::setDebugHoverActive(bool active) {
+    m_debugHoverActiveOverride = active;
+}
+
+bool SourceCodeView::isDebugHoverActive() const {
+    if (m_debugHoverActiveOverride.has_value()) return *m_debugHoverActiveOverride;
+    if (m_debugHoverActiveQuery) return m_debugHoverActiveQuery();
+    return m_executionLine > 0;
+}
+
+void SourceCodeView::ensureSymbolHoverCard() {
+    if (!m_symbolHoverCard) {
+        m_symbolHoverCard = new LspSymbolHoverCard(this);
+    }
+}
+
+void SourceCodeView::cancelPendingSymbolHover() {
+    if (m_pendingSymbolHover.requestId > 0) {
+        if (auto* client = effectiveLspRegistry()->clientForFile(m_pendingSymbolHover.filePath)) {
+            client->cancelRequestForFile(m_pendingSymbolHover.filePath, m_pendingSymbolHover.requestId);
+        }
+    }
+    m_pendingSymbolHover = {};
+}
+
+void SourceCodeView::dismissSymbolHoverCard() {
+    cancelPendingSymbolHover();
+    if (m_symbolHoverCard && m_symbolHoverCard->isVisible()) {
+        m_symbolHoverCard->hide();
+    }
+}
+
+bool SourceCodeView::requestLspSymbolHoverAtPos(int lineOneBased,
+                                                int colUtf16,
+                                                const QPoint& globalPos) {
+    if (m_largeFileMode || m_currentFilePath.isEmpty() || isPlainDataFile(m_currentFilePath) ||
+        lineOneBased <= 0 || lineOneBased > blockCount()) {
+        return false;
+    }
+    core::ILspClient* client = effectiveLspRegistry()->clientForFile(m_currentFilePath);
+    if (!client || !client->supportsHoverForFile(m_currentFilePath)) {
+        return false;
+    }
+    flushPendingLspSync();
+    cancelPendingSymbolHover();
+
+    const QPoint anchor = globalPos.isNull()
+                              ? anchorGlobalRightOfGutter(lineOneBased, QPoint())
+                              : globalPos;
+    const int reqId = client->requestHoverAsync(
+        m_currentFilePath, toPlainText(), lineOneBased - 1, (std::max)(0, colUtf16), anchor);
+    if (reqId <= 0) return false;
+
+    m_pendingSymbolHover = PendingSymbolHover{
+        .requestId = reqId,
+        .filePath = m_currentFilePath,
+        .documentRevision = m_engine.revision(),
+        .lineZeroBased = lineOneBased - 1,
+        .colUtf16 = (std::max)(0, colUtf16),
+        .globalPos = anchor,
+    };
+    return true;
+}
+
+bool SourceCodeView::requestLspSymbolHoverAtLastPos(const QPoint& globalPos) {
+    if (m_lastHoverLine <= 0 || m_lastHoverCol < 0) return false;
+    return requestLspSymbolHoverAtPos(
+        m_lastHoverLine, m_lastHoverCol, globalPos.isNull() ? m_lastGlobalMousePos : globalPos);
+}
+
+void SourceCodeView::handleSymbolHoverReady(int requestId,
+                                            const QString& filePath,
+                                            const QString& markdown,
+                                            const QPoint& globalPos) {
+    if (requestId <= 0 || requestId != m_pendingSymbolHover.requestId) {
+        return;
+    }
+    const PendingSymbolHover pending = m_pendingSymbolHover;
+    m_pendingSymbolHover = {};
+
+    if (m_currentFilePath.isEmpty() ||
+        core::lsp_code_action::normalizeUriOrPath(m_currentFilePath) !=
+            core::lsp_code_action::normalizeUriOrPath(filePath)) {
+        return;
+    }
+    if (m_engine.revision() != pending.documentRevision) {
+        return;
+    }
+    if ((m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) ||
+        (m_completionPopup && m_completionPopup->isVisible()) ||
+        (m_codeActionPopup && m_codeActionPopup->isVisible())) {
+        return;
+    }
+
+    if (markdown.trimmed().isEmpty()) {
+        if (m_symbolHoverCard && m_symbolHoverCard->isVisible()) {
+            m_symbolHoverCard->hide();
+        }
+        return;
+    }
+
+    dismissSnippetHoverCard();
+    ensureSymbolHoverCard();
+    const QPoint anchor = !globalPos.isNull() ? globalPos : pending.globalPos;
+    m_symbolHoverCard->showHoverMarkdown(markdown, anchor);
+}
+
+bool SourceCodeView::triggerHoverAtViewPos(const QPoint& viewPos, const QPoint& globalPos) {
+    m_lastMousePos = viewPos;
+    m_lastGlobalMousePos = globalPos.isNull() ? mapToGlobal(viewPos) : globalPos;
+    handleHoverTimeout();
+    return (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible()) ||
+           (m_symbolHoverCard && m_symbolHoverCard->isVisible()) ||
+           m_pendingSymbolHover.requestId > 0 || !m_lastHoveredWord.isEmpty();
+}
+
 void SourceCodeView::handleHoverTimeout() {
     int hoveredLine = 1;
     int hoveredCol = 0;
-    (void)wordUnderViewPos(m_lastMousePos, &hoveredLine, &hoveredCol);
+    const QString plainWord = wordUnderViewPos(m_lastMousePos, &hoveredLine, &hoveredCol);
     bool hasLineDiag = false;
     for (const auto& diag : diagnostics()) {
         if (diag.line != hoveredLine || diag.message.isEmpty()) continue;
@@ -47,11 +169,16 @@ void SourceCodeView::handleHoverTimeout() {
             break;
         }
     }
+    // Priority 1: Diagnostic hover card on active diagnostic ranges (suppresses symbol hover).
     if (hasLineDiag) {
         dismissSnippetHoverCard();
+        dismissSymbolHoverCard();
+        m_lastHoveredWord.clear();
         showDiagnosticHoverCardAtLine(hoveredLine, m_lastGlobalMousePos);
-    } else if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible() &&
-               !m_diagnosticHoverCard->geometry().adjusted(-12, -12, 12, 12).contains(QCursor::pos())) {
+        return;
+    }
+    if (m_diagnosticHoverCard && m_diagnosticHoverCard->isVisible() &&
+        !m_diagnosticHoverCard->geometry().adjusted(-12, -12, 12, 12).contains(QCursor::pos())) {
         dismissDiagnosticHoverCard();
     }
     for (const auto& ann : m_pluginAnnotations) {
@@ -60,12 +187,36 @@ void SourceCodeView::handleHoverTimeout() {
             QToolTip::showText(m_lastGlobalMousePos, tip, this); break;
         }
     }
-    const QString word = extractMemberExprAtColumn(lineText(hoveredLine), hoveredCol, true);
-    if (!word.isEmpty() && word != m_lastHoveredWord) {
-        m_lastHoveredWord = word; emit hoverVariableRequested(word, m_lastGlobalMousePos);
-    } else if (word.isEmpty()) {
+    const QString memberWord = extractMemberExprAtColumn(lineText(hoveredLine), hoveredCol, true);
+    const QString word = !memberWord.isEmpty() ? memberWord : plainWord;
+    if (word.isEmpty()) {
+        dismissSymbolHoverCard();
         if (!m_lastHoveredWord.isEmpty()) emit hideHoverTooltip();
         m_lastHoveredWord.clear();
+        m_lastHoverLine = -1;
+        m_lastHoverCol = -1;
+        return;
+    }
+
+    m_lastHoverLine = hoveredLine;
+    m_lastHoverCol = hoveredCol;
+
+    // Priority 2: Live debugger hover evaluation when a paused debug session is active.
+    if (isDebugHoverActive()) {
+        dismissSymbolHoverCard();
+        if (word != m_lastHoveredWord) {
+            m_lastHoveredWord = word;
+            emit hoverVariableRequested(word, m_lastGlobalMousePos);
+        }
+        return;
+    }
+
+    // Priority 3: LSP symbol hover when not debugging.
+    const bool alreadyShowingSameSymbol =
+        (word == m_lastHoveredWord && m_symbolHoverCard && m_symbolHoverCard->isVisible());
+    if (!alreadyShowingSameSymbol) {
+        m_lastHoveredWord = word;
+        (void)requestLspSymbolHoverAtPos(hoveredLine, hoveredCol, m_lastGlobalMousePos);
     }
 }
 

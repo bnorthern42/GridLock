@@ -202,6 +202,15 @@ void MainWindow::setupDocks() {
           });
   connect(m_state->chrome.editorTabManager, &EditorTabManager::openExecutionControlRequested, this,
           [this](const QString& f, int ln) { openExecutionControlCenter(f, ln); });
+  m_state->chrome.editorTabManager->setDebugHoverActiveQuery([this]() {
+    if (!m_state->debug.debugSessionActive) return false;
+    if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
+      (void)gdbCoord;
+      const auto it = m_state->debug.latestStates.find(m_state->debug.focusedRank);
+      return it != m_state->debug.latestStates.end() && it->second.isStopped();
+    }
+    return false;
+  });
   connect(m_state->chrome.editorTabManager, &EditorTabManager::hoverVariableRequested, this,
           [this](const QString& varName, const QPoint& globalPos) {
             if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {

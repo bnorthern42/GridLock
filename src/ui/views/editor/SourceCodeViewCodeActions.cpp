@@ -142,6 +142,8 @@ void SourceCodeView::bindLspRegistrySignals() {
   core::LspClientRegistry* reg = effectiveLspRegistry();
   if (!reg) return;
   m_lspRegistryConns = {
+      connect(reg, &core::LspClientRegistry::hoverReady, this,
+              &SourceCodeView::handleSymbolHoverReady),
       connect(reg, &core::LspClientRegistry::codeActionsReady, this,
               &SourceCodeView::handleCodeActionsReady),
       connect(reg, &core::LspClientRegistry::codeActionResolved, this,

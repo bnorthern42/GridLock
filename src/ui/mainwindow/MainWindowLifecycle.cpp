@@ -456,6 +456,13 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                     showPlainJaneTooltip(self->m_state->dialogs.plainJaneTooltip, globalPos,
                                          QStringLiteral("<b>%1</b>: %2").arg(varName.toHtmlEscaped(), result.toHtmlEscaped()));
             });
+            connect(gdbCoord, &gridlock::GdbRankCoordinator::hoverEvaluationUnavailable, this,
+                    [self](const QString&, const QString&, QPoint globalPos) {
+                        if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+                        if (SourceCodeView* sv = self->getSourceCodeView()) {
+                            (void)sv->requestLspSymbolHoverAtLastPos(globalPos);
+                        }
+                    });
             if (m_state->chrome.gdbConsoleWidget) {
                 connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived, m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::appendGdbOutput, Qt::UniqueConnection);
                 connect(gdbCoord, &gridlock::GdbRankCoordinator::commandSentToGdb, m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::appendGdbInput, Qt::UniqueConnection);

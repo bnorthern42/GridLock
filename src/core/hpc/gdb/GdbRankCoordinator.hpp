@@ -373,6 +373,8 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void commandSentToGdb(int rankId, const QString& cmd);
   /// @brief Emitted when an editor hover expression finishes evaluating.
   void hoverEvaluationComplete(const QString& varName, const QString& result, QPoint globalPos);
+  /// @brief Emitted when GDB returns an evaluation error for a hover token so LSP hover may fall back.
+  void hoverEvaluationUnavailable(const QString& varName, const QString& errorMsg, QPoint globalPos);
   /// @brief Emitted when `-data-read-memory-bytes` returns raw hex contents.
   void memoryDataReady(int rankId, qint64 beginAddress, const QString& hexContents);
   /// @brief Emitted when a tokenized plugin memory read finishes.

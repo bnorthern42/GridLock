@@ -263,6 +263,8 @@ public:
 
     /** @brief Sets an optional callback invoked when persisted breakpoints are restored into an opened view. */
     void setBreakpointRestoreHook(std::function<void(bool)> hook) { m_breakpointRestoreHook = std::move(hook); }
+    /** @brief Registers a callback reporting whether a paused debug session owns variable hover. */
+    void setDebugHoverActiveQuery(std::function<bool()> query);
     /** @brief Marks whether persisted breakpoints are currently being restored (suppresses write-back). */
     void setRestoringBreakpoints(bool restoring) noexcept { m_restoringBreakpoints = restoring; }
     /** @brief Returns true while persisted breakpoints are being restored into a view. */
@@ -436,6 +438,7 @@ private:
     EditorPluginMenuHook m_editorPluginMenuHook;
     BreakpointPluginMenuHook m_breakpointPluginMenuHook;
     std::function<void(bool)> m_breakpointRestoreHook;
+    std::function<bool()> m_debugHoverActiveQuery;
     mutable bool m_restoringBreakpoints = false;
     QPointer<gridlock::core::plugins::PluginHostBridge> m_pluginBridge;
     QVector<QMetaObject::Connection> m_pluginBridgeConns;

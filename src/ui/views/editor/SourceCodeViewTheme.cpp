@@ -39,6 +39,8 @@ QStringList activeAppSwatchColors() {
 
 void SourceCodeView::handleEngineChange(const core::editor::BufferChangeEvent&) {
     if (m_updatingFromLoad) return;
+    dismissSymbolHoverCard();
+    m_lastHoveredWord.clear();
     const bool fromPlugin = m_pluginBridge && m_bufferId != 0u &&
                             m_pluginBridge->bufferStore()->isApplyingPluginEdit(m_bufferId);
     const size_t curDepth = m_engine.history().undo_depth();

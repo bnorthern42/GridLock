@@ -429,11 +429,29 @@ void SourceCodeView::updateTabStopDistance() {
 
 void SourceCodeView::changeEvent(QEvent* event) {
     QWidget::changeEvent(event);
-    if (event && event->type() == QEvent::FontChange && m_editorViewport) {
+    if (!event) return;
+    if (event->type() == QEvent::FontChange && m_editorViewport) {
         m_editorViewport->set_editor_font(font());
         updateTabStopDistance();
         syncSubwidgetGeometry();
+    } else if (event->type() == QEvent::ActivationChange && !isActiveWindow()) {
+        dismissSymbolHoverCard();
     }
+}
+
+void SourceCodeView::hideEvent(QHideEvent* event) {
+    if (m_hoverTimer) m_hoverTimer->stop();
+    dismissSymbolHoverCard();
+    dismissDiagnosticHoverCard();
+    dismissSnippetHoverCard();
+    m_lastHoveredWord.clear();
+    QWidget::hideEvent(event);
+}
+
+void SourceCodeView::focusOutEvent(QFocusEvent* event) {
+    if (m_hoverTimer) m_hoverTimer->stop();
+    dismissSymbolHoverCard();
+    QWidget::focusOutEvent(event);
 }
 
 void SourceCodeView::setLanguageMode(LanguageMode mode) { m_languageMode = mode; updateSyntaxServiceLanguage(); }

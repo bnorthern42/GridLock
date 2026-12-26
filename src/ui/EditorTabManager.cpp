@@ -257,6 +257,9 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
     connect(view, &SourceCodeView::jumpForwardRequested, this, [this]() { (void)jumpForward(); });
     view->setJumpHistoryQuery([this]() { return canJumpBack(); },
                               [this]() { return canJumpForward(); });
+    if (m_debugHoverActiveQuery) {
+        view->setDebugHoverActiveQuery(m_debugHoverActiveQuery);
+    }
     connect(view, &SourceCodeView::timepointPairCreated, this, &EditorTabManager::timepointPairCreated);
     connect(view, &SourceCodeView::timepointRemoved, this, &EditorTabManager::timepointRemoved);
     connect(view, &SourceCodeView::hoverVariableRequested, this, &EditorTabManager::hoverVariableRequested);
@@ -276,6 +279,13 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
     });
     connect(view, &SourceCodeView::closeViewRequested, this, [this, view](bool force) { closeViewTab(view, force); });
     emit sourceViewCreated(view);
+}
+
+void EditorTabManager::setDebugHoverActiveQuery(std::function<bool()> query) {
+    m_debugHoverActiveQuery = std::move(query);
+    for (SourceCodeView* v : openViews()) {
+        if (v) v->setDebugHoverActiveQuery(m_debugHoverActiveQuery);
+    }
 }
 
 bool EditorTabManager::eventFilter(QObject* watched, QEvent* event) {

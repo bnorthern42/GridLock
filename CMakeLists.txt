@@ -870,6 +870,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/editor/SourceCodeViewCodeActions.cpp
   src/ui/views/editor/LspCodeActionPopup.cpp
   src/ui/views/editor/LspDiagnosticHoverCard.cpp
+  src/ui/views/editor/LspSymbolHoverCard.cpp
   src/ui/views/editor/LspSignaturePopup.cpp
   src/ui/views/editor/GitGutterPopovers.cpp
   src/ui/views/editor/SourceCodeViewGitMenu.cpp
@@ -1058,6 +1059,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/editor/SourceCodeView.hpp
   src/ui/views/editor/LspCodeActionPopup.hpp
   src/ui/views/editor/LspDiagnosticHoverCard.hpp
+  src/ui/views/editor/LspSymbolHoverCard.hpp
   src/ui/views/editor/LspSignaturePopup.hpp
   src/ui/views/editor/GitGutterPopovers.hpp
   src/ui/views/editor/SnippetHoverCard.hpp
@@ -1594,6 +1596,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_lsp_client_registry_tests tests/core/test_lsp_client_registry.cpp)
   target_link_libraries(gridlock_lsp_client_registry_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_lsp_client_registry gridlock_lsp_client_registry_tests)
+
+  add_executable(gridlock_lsp_symbol_hover_tests tests/ui/test_lsp_symbol_hover.cpp)
+  target_link_libraries(gridlock_lsp_symbol_hover_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_lsp_symbol_hover gridlock_lsp_symbol_hover_tests)
 
   add_executable(gridlock_lsp_code_actions_ui_tests tests/core/test_lsp_code_actions_ui.cpp)
   target_link_libraries(gridlock_lsp_code_actions_ui_tests PRIVATE gridlock_ui Qt6::Test)

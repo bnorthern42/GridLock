@@ -631,9 +631,12 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
     } else if (lineTok == 100) {
       static const QRegularExpression val100Re("^100\\^done,value=\"((?:\\\\.|[^\"])*)\""),
           err100Re("msg=\"((?:\\\\.|[^\"])*)\"");
-      if (const auto match = restAfterCaret.startsWith(QLatin1String("done")) ? val100Re.match(line) : err100Re.match(line);
-          match.hasMatch()) {
-        emit hoverEvaluationComplete(rp->lastHoverVarName, mi::unescapeMiString(match.captured(1)), rp->lastHoverPos);
+      if (restAfterCaret.startsWith(QLatin1String("done"))) {
+        if (const auto match = val100Re.match(line); match.hasMatch()) {
+          emit hoverEvaluationComplete(rp->lastHoverVarName, mi::unescapeMiString(match.captured(1)), rp->lastHoverPos);
+        }
+      } else if (const auto match = err100Re.match(line); match.hasMatch()) {
+        emit hoverEvaluationUnavailable(rp->lastHoverVarName, mi::unescapeMiString(match.captured(1)), rp->lastHoverPos);
       }
     } else if (lineTok == 101 || (lineTok >= 101000 && lineTok < 101900)) {
       const QString resolvedExpr = m_evalTokenExprs.contains(lineTok)

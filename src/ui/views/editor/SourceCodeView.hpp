@@ -73,6 +73,7 @@ class LspCodeActionPopup;
 class LspCompletionPopup;
 class LspDiagnosticHoverCard;
 class LspSignaturePopup;
+class LspSymbolHoverCard;
 class VimExCommandBar;
 
 /// @class SourceCodeView
@@ -384,6 +385,22 @@ public:
     [[nodiscard]] LspCodeActionPopup* codeActionPopup() const noexcept { return m_codeActionPopup; }
     /// @brief Returns the active `LspDiagnosticHoverCard` instance (or `nullptr` before first invocation).
     [[nodiscard]] LspDiagnosticHoverCard* diagnosticHoverCard() const noexcept { return m_diagnosticHoverCard; }
+    /// @brief Returns the active `LspSymbolHoverCard` instance (or `nullptr` before first invocation).
+    [[nodiscard]] LspSymbolHoverCard* symbolHoverCard() const noexcept { return m_symbolHoverCard; }
+    /// @brief Hides the active `LspSymbolHoverCard` and cancels any in-flight symbol hover request.
+    void dismissSymbolHoverCard();
+    /// @brief Dispatches an async LSP symbol hover request at 1-based @p lineOneBased and UTF-16 @p colUtf16.
+    bool requestLspSymbolHoverAtPos(int lineOneBased, int colUtf16, const QPoint& globalPos = QPoint());
+    /// @brief Dispatches LSP symbol hover at the most recently hovered editor position (used for debugger fallback).
+    bool requestLspSymbolHoverAtLastPos(const QPoint& globalPos = QPoint());
+    /// @brief Evaluates the full hover priority pipeline (diagnostic -> debugger -> LSP symbol) at @p viewPos.
+    bool triggerHoverAtViewPos(const QPoint& viewPos, const QPoint& globalPos = QPoint());
+    /// @brief Installs a callback querying whether an active paused debug session owns variable hover.
+    void setDebugHoverActiveQuery(std::function<bool()> query);
+    /// @brief Explicitly overrides debugger-hover priority (useful for unit tests).
+    void setDebugHoverActive(bool active);
+    /// @brief Returns true when debugger variable hover has priority over LSP symbol hover.
+    [[nodiscard]] bool isDebugHoverActive() const;
     /// @brief Overrides the `LspClientRegistry` used by this editor view (defaults to `LspClientRegistry::instance()`).
     void setLspRegistry(core::LspClientRegistry* registry);
     /// @brief Returns the active `LspClientRegistry` bound to this editor view.
@@ -609,6 +626,8 @@ protected:
     bool event(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void changeEvent(QEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
 
 public slots:
     void updateLineNumberAreaWidth(int newBlockCount = 0);
@@ -653,6 +672,12 @@ private:
     void updateCompletionPopupForCursorMove();
     void ensureCodeActionPopup();
     void ensureDiagnosticHoverCard();
+    void ensureSymbolHoverCard();
+    void cancelPendingSymbolHover();
+    void handleSymbolHoverReady(int requestId,
+                                const QString& filePath,
+                                const QString& markdown,
+                                const QPoint& globalPos);
     void ensureSignaturePopup();
     void bindLspRegistrySignals();
     void handleCodeActionsReady(quint64 seq,
@@ -721,6 +746,7 @@ private:
     LspCompletionPopup* m_completionPopup = nullptr;
     LspCodeActionPopup* m_codeActionPopup = nullptr;
     LspDiagnosticHoverCard* m_diagnosticHoverCard = nullptr;
+    LspSymbolHoverCard* m_symbolHoverCard = nullptr;
     LspSignaturePopup* m_signaturePopup = nullptr;
     InlineFindBar* m_findBar = nullptr;
     VimExCommandBar* m_exCommandBar = nullptr;
@@ -764,6 +790,19 @@ private:
     std::atomic<quint64> m_gitDiffSeq{0};
     QPoint m_lastMousePos;
     QPoint m_lastGlobalMousePos;
+    int m_lastHoverLine = -1;
+    int m_lastHoverCol = -1;
+    struct PendingSymbolHover {
+        int requestId = 0;
+        QString filePath;
+        uint64_t documentRevision = 0;
+        int lineZeroBased = -1;
+        int colUtf16 = -1;
+        QPoint globalPos;
+    };
+    PendingSymbolHover m_pendingSymbolHover;
+    std::function<bool()> m_debugHoverActiveQuery;
+    std::optional<bool> m_debugHoverActiveOverride;
     int m_executionLine = -1;
     int m_hoveredGutterLine = -1;
     int m_activeFocusRank = 0;

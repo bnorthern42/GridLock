@@ -806,6 +806,21 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_lsp_symbol_hover_moc",
+        src = "tests/ui/test_lsp_symbol_hover.cpp",
+    )
+
+    cc_test(
+        name = "test_lsp_symbol_hover",
+        srcs = ["tests/ui/test_lsp_symbol_hover.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_lsp_symbol_hover_moc"],
+    )
+
+    qt_moc_cpp(
         name = "lsp_code_actions_ui_tests_moc",
         src = "tests/core/test_lsp_code_actions_ui.cpp",
     )
