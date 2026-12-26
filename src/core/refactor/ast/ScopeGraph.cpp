@@ -195,7 +195,7 @@ ScopeGraph ScopeGraph::build(const AstArena& arena, NodeId root) {
         break;
       }
       if (p.kind == AstNodeKind::UnaryExpr &&
-          (p.hasFlag(AstNodeFlags::IsMutBorrowOrAddrOf) || p.operatorText == "&mut")) {
+          (p.hasFlag(AstNodeFlags::IsMutBorrowOrAddrOf) || arena.textOf(p.operatorSpan) == "&mut")) {
         ref.isMutBorrow = true;
         ref.isWrite = true;
         break;
@@ -360,9 +360,10 @@ SelectionFlowAnalysis ScopeGraph::analyzeSelectionFlow(
     } else if ((n.kind == AstNodeKind::ErrorPropagationExpr ||
                 n.hasFlag(AstNodeFlags::HasErrorPropagation)) &&
                !insideInnerFn) {
-      std::string detail = n.operatorText.empty()
+      const std::string_view opText = arena.textOf(n.operatorSpan);
+      std::string detail = opText.empty()
                                ? std::string("error propagation exits selection")
-                               : std::string("error propagation '") + std::string(n.operatorText) +
+                               : std::string("error propagation '") + std::string(opText) +
                                      "' exits selection";
       out.controlFlowExits.push_back(
           ControlFlowExit{ControlFlowExitKind::ErrorPropagation, nid, n.span, std::move(detail)});

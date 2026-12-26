@@ -290,7 +290,7 @@ void OdinParserImpl::parseExpressionTokens(std::size_t start,
           AstNodeKind::AssignExpr,
           m_out.tokens.spanFromBytes(tok(start).span.start, tok(end - 1).span.end), parentNode);
       if (assignNode != kInvalidNodeId) {
-        m_out.arena.nodeMut(assignNode).operatorText = text(i);
+        m_out.arena.nodeMut(assignNode).operatorSpan = tok(i).span;
         if (isOdinCompoundAssign(text(i))) {
           m_out.arena.nodeMut(assignNode).flags |= AstNodeFlags::IsCompoundAssign;
         }
@@ -308,7 +308,7 @@ void OdinParserImpl::parseExpressionTokens(std::size_t start,
       const NodeId ep = m_out.arena.addNode(AstNodeKind::ErrorPropagationExpr, tok(i).span, parentNode);
       if (ep != kInvalidNodeId) {
         m_out.arena.nodeMut(ep).flags |= AstNodeFlags::HasErrorPropagation;
-        m_out.arena.nodeMut(ep).operatorText = "or_return";
+        m_out.arena.nodeMut(ep).operatorSpan = tok(i).span;
       }
       ++i;
       continue;
@@ -321,7 +321,7 @@ void OdinParserImpl::parseExpressionTokens(std::size_t start,
           m_out.tokens.spanFromBytes(tok(i).span.start, tok(i + 1).span.end), parentNode);
       if (un != kInvalidNodeId) {
         m_out.arena.nodeMut(un).flags |= AstNodeFlags::IsMutBorrowOrAddrOf;
-        m_out.arena.nodeMut(un).operatorText = "&";
+        m_out.arena.nodeMut(un).operatorSpan = tok(i).span;
         (void)m_out.arena.addNode(AstNodeKind::IdentExpr, tok(i + 1).span, un);
       }
       i += 2;

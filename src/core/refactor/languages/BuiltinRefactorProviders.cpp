@@ -9,7 +9,6 @@
 #include "CRefactorProvider.hpp"
 #include "CppRefactorProvider.hpp"
 #include "FortranRefactorProvider.hpp"
-#include "PolyglotRefactorProvider.hpp"
 #include "../odin/OdinRefactorProvider.hpp"
 #include "../rust/RustRefactorProvider.hpp"
 #include "../zig/ZigRefactorProvider.hpp"

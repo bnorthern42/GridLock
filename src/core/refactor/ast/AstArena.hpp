@@ -87,10 +87,10 @@ struct AstNode {
   SyntaxSpan typeSpan;
   SyntaxSpan bodySpan;
   SyntaxSpan visibilitySpan;
+  SyntaxSpan operatorSpan;
 
   std::uint32_t flags = AstNodeFlags::None;
   std::uint32_t depth = 0;
-  std::string_view operatorText;
 
   [[nodiscard]] constexpr bool hasFlag(std::uint32_t bit) const noexcept {
     return (flags & bit) != 0u;

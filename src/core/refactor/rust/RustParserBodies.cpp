@@ -272,7 +272,7 @@ void RustParserImpl::parseExpressionTokens(std::size_t start,
           AstNodeKind::AssignExpr,
           m_out.tokens.spanFromBytes(tok(start).span.start, tok(end - 1).span.end), parentNode);
       if (assignNode != kInvalidNodeId) {
-        m_out.arena.nodeMut(assignNode).operatorText = text(i);
+        m_out.arena.nodeMut(assignNode).operatorSpan = tok(i).span;
         if (isCompoundAssignOp(text(i))) {
           m_out.arena.nodeMut(assignNode).flags |= AstNodeFlags::IsCompoundAssign;
         }
@@ -293,7 +293,8 @@ void RustParserImpl::parseExpressionTokens(std::size_t start,
           m_out.tokens.spanFromBytes(tok(i).span.start, tok(i + 2).span.end), parentNode);
       if (un != kInvalidNodeId) {
         m_out.arena.nodeMut(un).flags |= AstNodeFlags::IsMutBorrowOrAddrOf;
-        m_out.arena.nodeMut(un).operatorText = "&mut";
+        m_out.arena.nodeMut(un).operatorSpan =
+            m_out.tokens.spanFromBytes(tok(i).span.start, tok(i + 1).span.end);
         (void)m_out.arena.addNode(AstNodeKind::IdentExpr, tok(i + 2).span, un);
       }
       i += 3;
@@ -366,7 +367,7 @@ void RustParserImpl::parseExpressionTokens(std::size_t start,
       const NodeId ep = m_out.arena.addNode(AstNodeKind::ErrorPropagationExpr, tok(i).span, parentNode);
       if (ep != kInvalidNodeId) {
         m_out.arena.nodeMut(ep).flags |= AstNodeFlags::HasErrorPropagation;
-        m_out.arena.nodeMut(ep).operatorText = "?";
+        m_out.arena.nodeMut(ep).operatorSpan = tok(i).span;
       }
       ++i;
       continue;

@@ -8,12 +8,20 @@
 #include "RefactorTypes.hpp"
 
 #include <QString>
+#include <QStringView>
 
 #include <cstdint>
 #include <stop_token>
 #include <variant>
 
 namespace gridlock::core::refactor {
+
+/** @brief Canonical shared action IDs reused across multi-language refactoring providers. */
+namespace StandardActionIds {
+inline constexpr QStringView kRenameLocalActionId = u"refactor.rename_local";
+inline constexpr QStringView kExtractVariableActionId = u"refactor.extract_variable";
+inline constexpr QStringView kExtractFunctionActionId = u"refactor.extract_function";
+}  // namespace StandardActionIds
 
 /** @brief Minimum level of code analysis required to plan a refactoring action. */
 enum class AnalysisRequirement : std::uint8_t {

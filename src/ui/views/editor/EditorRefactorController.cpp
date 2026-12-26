@@ -20,7 +20,6 @@
 #include "../../../core/refactor/languages/AsmRefactorActions.hpp"
 #include "../../../core/refactor/languages/BuiltinRefactorProviders.hpp"
 #include "../../../core/refactor/languages/LineCommentAction.hpp"
-#include "../../../core/refactor/languages/PolyglotRefactorProvider.hpp"
 
 #include <QAction>
 #include <QDir>
@@ -524,14 +523,14 @@ void EditorRefactorController::populateRefactorMenu(
       };
 
       ActionArguments args = NoArgs{};
-      if (actionId == PolyglotRefactorProvider::kRenameLocalActionId ||
+      if (actionId == StandardActionIds::kRenameLocalActionId ||
           actionId == kAsmRenameLabelActionId) {
         const auto name = promptIdentifier(QStringLiteral("refactorRenamePromptDialog"),
                                            QObject::tr("New symbol name:"),
                                            guardedView->selectedText().trimmed());
         if (!name.has_value()) return;
         args = RenameArgs{*name};
-      } else if (actionId == PolyglotRefactorProvider::kExtractVariableActionId ||
+      } else if (actionId == StandardActionIds::kExtractVariableActionId ||
                  actionId == kAsmExtractEquateActionId ||
                  actionId == QStringLiteral("rust.extract_constant") ||
                  actionId == QStringLiteral("zig.extract_var") ||
@@ -548,7 +547,7 @@ void EditorRefactorController::populateRefactorMenu(
                                            QObject::tr("New constant / variable name:"), defName);
         if (!name.has_value()) return;
         args = ExtractVariableArgs{*name};
-      } else if (actionId == PolyglotRefactorProvider::kExtractFunctionActionId ||
+      } else if (actionId == StandardActionIds::kExtractFunctionActionId ||
                  actionId == QStringLiteral("asm.extract_subroutine")) {
         const auto name = promptIdentifier(QStringLiteral("refactorExtractFnPromptDialog"),
                                            QObject::tr("New function / subroutine name:"),

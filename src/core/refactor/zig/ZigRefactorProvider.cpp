@@ -8,7 +8,6 @@
 
 #include "../ast/PatchSet.hpp"
 #include "../languages/LineCommentAction.hpp"
-#include "../languages/PolyglotRefactorProvider.hpp"
 #include "ZigCoreRefactors.hpp"
 #include "ZigStructuralRefactors.hpp"
 
@@ -132,7 +131,7 @@ ZigRefactorProvider::ZigRefactorProvider() {
   };
 
   // Rename (preserving `refactor.rename_local` backward-compatible ID).
-  add(QString(PolyglotRefactorProvider::kRenameLocalActionId),
+  add(QString(StandardActionIds::kRenameLocalActionId),
       QStringLiteral("Rename Symbol (AST)..."), actionKindCategoryName(ActionKind::Rename), false,
       nullptr, [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {
         const auto* r = std::get_if<RenameArgs>(&args);
@@ -149,7 +148,7 @@ ZigRefactorProvider::ZigRefactorProvider() {
       });
 
   // Extract `const` (preserving `refactor.extract_variable`), Extract `var`, Extract Top-Level `const`, Extract `fn`.
-  add(QString(PolyglotRefactorProvider::kExtractVariableActionId),
+  add(QString(StandardActionIds::kExtractVariableActionId),
       QStringLiteral("Extract Constant (`const`)..."), actionKindCategoryName(ActionKind::Extract),
       false, requireNonEmptySelection,
       [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {
@@ -194,7 +193,7 @@ ZigRefactorProvider::ZigRefactorProvider() {
             std::string_view(nameUtf8.constData(), static_cast<std::size_t>(nameUtf8.size()))));
       });
 
-  add(QString(PolyglotRefactorProvider::kExtractFunctionActionId),
+  add(QString(StandardActionIds::kExtractFunctionActionId),
       QStringLiteral("Extract Function / Method..."), actionKindCategoryName(ActionKind::Extract),
       false, requireNonEmptySelection,
       [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {

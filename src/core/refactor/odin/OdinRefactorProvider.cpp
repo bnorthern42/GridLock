@@ -9,7 +9,6 @@
 #include "../ast/PatchSet.hpp"
 #include "../languages/BlockCommentAction.hpp"
 #include "../languages/LineCommentAction.hpp"
-#include "../languages/PolyglotRefactorProvider.hpp"
 #include "OdinCoreRefactors.hpp"
 #include "OdinStructuralRefactors.hpp"
 
@@ -124,7 +123,7 @@ OdinRefactorProvider::OdinRefactorProvider() {
   };
 
   // Rename (preserving `refactor.rename_local` backward-compatible ID).
-  add(QString(PolyglotRefactorProvider::kRenameLocalActionId),
+  add(QString(StandardActionIds::kRenameLocalActionId),
       QStringLiteral("Rename Symbol (AST)..."), actionKindCategoryName(ActionKind::Rename), true,
       nullptr, [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {
         const auto* r = std::get_if<RenameArgs>(&args);
@@ -141,7 +140,7 @@ OdinRefactorProvider::OdinRefactorProvider() {
       });
 
   // Extract Variable (`:=`), Extract Package Constant (`::`), Extract Procedure (`proc`).
-  add(QString(PolyglotRefactorProvider::kExtractVariableActionId),
+  add(QString(StandardActionIds::kExtractVariableActionId),
       QStringLiteral("Extract Variable (`:=`)..."), actionKindCategoryName(ActionKind::Extract),
       false, requireNonEmptySelection,
       [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {
@@ -170,7 +169,7 @@ OdinRefactorProvider::OdinRefactorProvider() {
             std::string_view(nameUtf8.constData(), static_cast<std::size_t>(nameUtf8.size()))));
       });
 
-  add(QString(PolyglotRefactorProvider::kExtractFunctionActionId),
+  add(QString(StandardActionIds::kExtractFunctionActionId),
       QStringLiteral("Extract Procedure (`proc`)..."), actionKindCategoryName(ActionKind::Extract),
       false, requireNonEmptySelection,
       [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {

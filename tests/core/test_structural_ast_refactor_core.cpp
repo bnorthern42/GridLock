@@ -9,6 +9,7 @@
 
 #include <QtTest>
 
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -21,6 +22,9 @@
 #include "core/refactor/ast/PatchSet.hpp"
 #include "core/refactor/ast/ScopeGraph.hpp"
 #include "core/refactor/ast/SyntaxSpan.hpp"
+#include "core/refactor/odin/OdinParser.hpp"
+#include "core/refactor/rust/RustParser.hpp"
+#include "core/refactor/zig/ZigParser.hpp"
 
 using namespace gridlock::core::refactor;
 using namespace gridlock::core::refactor::ast;
@@ -46,6 +50,7 @@ class TestStructuralAstRefactorCore : public QObject {
   void testScopeGraphAndSelectionFlowAnalysis();
   void testInlineSafetyAnalyzer();
   void testFreshNameGeneratorReindenterAndArenaDepthCap();
+  void testOperatorSpanLifetimeAfterTemporarySourceDestroyed();
 };
 
 void TestStructuralAstRefactorCore::testSyntaxSpanTriviaLexerDelimitersAndStyleDetection() {
@@ -375,7 +380,7 @@ void TestStructuralAstRefactorCore::testScopeGraphAndSelectionFlowAnalysis() {
   const NodeId errProp =
       arena.addNode(AstNodeKind::ErrorPropagationExpr, spanOf(src, "acc?", arena.node(declResult).span.start), declResult);
   arena.nodeMut(errProp).flags = AstNodeFlags::HasErrorPropagation;
-  arena.nodeMut(errProp).operatorText = "?";
+  arena.nodeMut(errProp).operatorSpan = spanOf(src, "?", arena.node(errProp).span.start);
   (void)arena.addNode(AstNodeKind::IdentExpr, spanOf(src, "acc", arena.node(errProp).span.start), errProp);
 
   // Inner loop `for i in 0..3 { break; }` completely inside selection
@@ -425,13 +430,18 @@ void TestStructuralAstRefactorCore::testScopeGraphAndSelectionFlowAnalysis() {
   bool sawReturn = false;
   bool sawErrProp = false;
   bool sawBreak = false;
+  std::string errPropDetail;
   for (const auto& ex : flow.controlFlowExits) {
     if (ex.kind == ControlFlowExitKind::Return) sawReturn = true;
-    if (ex.kind == ControlFlowExitKind::ErrorPropagation) sawErrProp = true;
+    if (ex.kind == ControlFlowExitKind::ErrorPropagation) {
+      sawErrProp = true;
+      errPropDetail = ex.detail;
+    }
     if (ex.kind == ControlFlowExitKind::Break) sawBreak = true;
   }
   QVERIFY(sawReturn);
   QVERIFY(sawErrProp);
+  QCOMPARE(errPropDetail, std::string("error propagation '?' exits selection"));
   QVERIFY(!sawBreak);
 }
 
@@ -592,6 +602,161 @@ void TestStructuralAstRefactorCore::testFreshNameGeneratorReindenterAndArenaDept
   QCOMPARE(visited, deepArena.nodeCount());
   const ScopeGraph deepSg = ScopeGraph::build(deepArena, 0);
   QVERIFY(deepSg.scopeCount() > 0);
+}
+
+void TestStructuralAstRefactorCore::testOperatorSpanLifetimeAfterTemporarySourceDestroyed() {
+  // 1. Rust: parse from heap-allocated temporary buffer, clobber & destroy it, then move result.
+  {
+    auto buf = std::make_unique<std::string>(
+        "fn compute(mut acc: i32, delta: i32) -> Result<i32, i32> {\n"
+        "    let r = &mut acc;\n"
+        "    acc += delta;\n"
+        "    let out = check(acc)?;\n"
+        "    Ok(out)\n"
+        "}\n");
+    rust::RustParsedFile parsed = rust::parseRustFile(*buf);
+    std::fill(buf->begin(), buf->end(), 'Z');
+    buf.reset();
+    rust::RustParsedFile moved = std::move(parsed);
+
+    bool sawAssign = false;
+    bool sawMutBorrow = false;
+    bool sawErrProp = false;
+    moved.arena.walkPreOrder(moved.moduleNode, [&](const AstNode& n) {
+      if (n.kind == AstNodeKind::AssignExpr) {
+        sawAssign = true;
+        QCOMPARE(std::string(moved.arena.textOf(n.operatorSpan)), std::string("+="));
+      } else if (n.kind == AstNodeKind::UnaryExpr) {
+        sawMutBorrow = true;
+        QCOMPARE(std::string(moved.arena.textOf(n.operatorSpan)), std::string("&mut"));
+      } else if (n.kind == AstNodeKind::ErrorPropagationExpr) {
+        sawErrProp = true;
+        QCOMPARE(std::string(moved.arena.textOf(n.operatorSpan)), std::string("?"));
+      }
+    });
+    QVERIFY(sawAssign);
+    QVERIFY(sawMutBorrow);
+    QVERIFY(sawErrProp);
+
+    const std::string_view ownedSrc = moved.arena.source();
+    const SyntaxSpan sel =
+        spanOf(ownedSrc, "let r = &mut acc;\n    acc += delta;\n    let out = check(acc)?;");
+    const ScopeGraph rebuilt = ScopeGraph::build(moved.arena, moved.moduleNode);
+    const SelectionFlowAnalysis flow = rebuilt.analyzeSelectionFlow(moved.arena, sel, rust::rustKeywords());
+    QVERIFY(!flow.mutatedInputs.empty());
+    QCOMPARE(flow.mutatedInputs[0].name, std::string("acc"));
+    bool sawExit = false;
+    for (const auto& ex : flow.controlFlowExits) {
+      if (ex.kind == ControlFlowExitKind::ErrorPropagation) {
+        sawExit = true;
+        QCOMPARE(ex.detail, std::string("error propagation '?' exits selection"));
+      }
+    }
+    QVERIFY(sawExit);
+  }
+
+  // 2. Zig: parse from heap-allocated temporary buffer, clobber & destroy it, then move result.
+  {
+    auto buf = std::make_unique<std::string>(
+        "fn compute(acc_in: i32, delta: i32) !i32 {\n"
+        "    var acc: i32 = acc_in;\n"
+        "    const ptr = &acc;\n"
+        "    acc += delta;\n"
+        "    const out = try check(acc);\n"
+        "    return out;\n"
+        "}\n");
+    zig::ZigParsedFile parsed = zig::parseZigFile(*buf);
+    std::fill(buf->begin(), buf->end(), 'Z');
+    buf.reset();
+    zig::ZigParsedFile moved = std::move(parsed);
+
+    bool sawAssign = false;
+    bool sawAddrOf = false;
+    bool sawTry = false;
+    moved.arena.walkPreOrder(moved.moduleNode, [&](const AstNode& n) {
+      if (n.kind == AstNodeKind::AssignExpr) {
+        sawAssign = true;
+        QCOMPARE(std::string(moved.arena.textOf(n.operatorSpan)), std::string("+="));
+      } else if (n.kind == AstNodeKind::UnaryExpr) {
+        sawAddrOf = true;
+        QCOMPARE(std::string(moved.arena.textOf(n.operatorSpan)), std::string("&"));
+      } else if (n.kind == AstNodeKind::ErrorPropagationExpr) {
+        sawTry = true;
+        QCOMPARE(std::string(moved.arena.textOf(n.operatorSpan)), std::string("try"));
+      }
+    });
+    QVERIFY(sawAssign);
+    QVERIFY(sawAddrOf);
+    QVERIFY(sawTry);
+
+    const std::string_view ownedSrc = moved.arena.source();
+    const SyntaxSpan sel =
+        spanOf(ownedSrc, "const ptr = &acc;\n    acc += delta;\n    const out = try check(acc);");
+    const ScopeGraph rebuilt = ScopeGraph::build(moved.arena, moved.moduleNode);
+    const SelectionFlowAnalysis flow = rebuilt.analyzeSelectionFlow(moved.arena, sel, zig::zigKeywords());
+    QVERIFY(!flow.mutatedInputs.empty());
+    QCOMPARE(flow.mutatedInputs[0].name, std::string("acc"));
+    bool sawExit = false;
+    for (const auto& ex : flow.controlFlowExits) {
+      if (ex.kind == ControlFlowExitKind::ErrorPropagation) {
+        sawExit = true;
+        QCOMPARE(ex.detail, std::string("error propagation 'try' exits selection"));
+      }
+    }
+    QVERIFY(sawExit);
+  }
+
+  // 3. Odin: parse from heap-allocated temporary buffer, clobber & destroy it, then move result.
+  {
+    auto buf = std::make_unique<std::string>(
+        "package demo\n"
+        "compute :: proc(acc_in: int, delta: int) -> (int, bool) {\n"
+        "    acc := acc_in\n"
+        "    ptr := &acc\n"
+        "    acc += delta\n"
+        "    out := check(acc) or_return\n"
+        "    return out, true\n"
+        "}\n");
+    odin::OdinParsedFile parsed = odin::parseOdinFile(*buf);
+    std::fill(buf->begin(), buf->end(), 'Z');
+    buf.reset();
+    odin::OdinParsedFile moved = std::move(parsed);
+
+    bool sawAssign = false;
+    bool sawAddrOf = false;
+    bool sawOrReturn = false;
+    moved.arena.walkPreOrder(moved.moduleNode, [&](const AstNode& n) {
+      if (n.kind == AstNodeKind::AssignExpr) {
+        sawAssign = true;
+        QCOMPARE(std::string(moved.arena.textOf(n.operatorSpan)), std::string("+="));
+      } else if (n.kind == AstNodeKind::UnaryExpr) {
+        sawAddrOf = true;
+        QCOMPARE(std::string(moved.arena.textOf(n.operatorSpan)), std::string("&"));
+      } else if (n.kind == AstNodeKind::ErrorPropagationExpr) {
+        sawOrReturn = true;
+        QCOMPARE(std::string(moved.arena.textOf(n.operatorSpan)), std::string("or_return"));
+      }
+    });
+    QVERIFY(sawAssign);
+    QVERIFY(sawAddrOf);
+    QVERIFY(sawOrReturn);
+
+    const std::string_view ownedSrc = moved.arena.source();
+    const SyntaxSpan sel =
+        spanOf(ownedSrc, "ptr := &acc\n    acc += delta\n    out := check(acc) or_return");
+    const ScopeGraph rebuilt = ScopeGraph::build(moved.arena, moved.moduleNode);
+    const SelectionFlowAnalysis flow = rebuilt.analyzeSelectionFlow(moved.arena, sel, odin::odinKeywords());
+    QVERIFY(!flow.mutatedInputs.empty());
+    QCOMPARE(flow.mutatedInputs[0].name, std::string("acc"));
+    bool sawExit = false;
+    for (const auto& ex : flow.controlFlowExits) {
+      if (ex.kind == ControlFlowExitKind::ErrorPropagation) {
+        sawExit = true;
+        QCOMPARE(ex.detail, std::string("error propagation 'or_return' exits selection"));
+      }
+    }
+    QVERIFY(sawExit);
+  }
 }
 
 QTEST_MAIN(TestStructuralAstRefactorCore)

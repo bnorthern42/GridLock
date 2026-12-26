@@ -9,7 +9,6 @@
 #include "../ast/PatchSet.hpp"
 #include "../languages/BlockCommentAction.hpp"
 #include "../languages/LineCommentAction.hpp"
-#include "../languages/PolyglotRefactorProvider.hpp"
 #include "RustCoreRefactors.hpp"
 #include "RustStructuralRefactors.hpp"
 
@@ -162,7 +161,7 @@ RustRefactorProvider::RustRefactorProvider() {
       QByteArrayLiteral("/*"), QByteArrayLiteral("*/"), /*allowNested=*/true));
 
   // Rename (preserving `refactor.rename_local` ID).
-  add(QString(PolyglotRefactorProvider::kRenameLocalActionId),
+  add(QString(StandardActionIds::kRenameLocalActionId),
       QStringLiteral("Rename Symbol (AST)..."), actionKindCategoryName(ActionKind::Rename), true,
       [](const RefactorContext&) { return Availability{AvailabilityState::Available, {}}; },
       [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {
@@ -177,7 +176,7 @@ RustRefactorProvider::RustRefactorProvider() {
       });
 
   // Extract Variable (preserving `refactor.extract_variable` ID).
-  add(QString(PolyglotRefactorProvider::kExtractVariableActionId),
+  add(QString(StandardActionIds::kExtractVariableActionId),
       QStringLiteral("Extract Local Variable (`let`)..."),
       actionKindCategoryName(ActionKind::Extract), false, requireNonEmptySelection,
       [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {
@@ -209,7 +208,7 @@ RustRefactorProvider::RustRefactorProvider() {
       });
 
   // Extract Function / Method (preserving `refactor.extract_function` ID).
-  add(QString(PolyglotRefactorProvider::kExtractFunctionActionId),
+  add(QString(StandardActionIds::kExtractFunctionActionId),
       QStringLiteral("Extract Function / Method..."),
       actionKindCategoryName(ActionKind::Extract), false, requireNonEmptySelection,
       [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {
