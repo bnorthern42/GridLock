@@ -85,6 +85,7 @@ void TestMainWindowUI::testBuildDiagnosticsDockJumpAndSquiggles() {
   QApplication::processEvents();
 
   QVERIFY(mw.switchWorkspaceDirectory(wsDir.path()));
+  gridlock::core::ConfigManager::instance().trustWorkspace(wsDir.path());
   mw.loadSourceFile(srcPath);
   QApplication::processEvents();
 

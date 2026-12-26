@@ -96,6 +96,7 @@ void TestMainWindowUI::testDynamicSourceMappingLoopBranchSteppingAndRankContext(
 }
 void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatchedToolbar() {
     auto& cfg = gridlock::core::ConfigManager::instance(); cfg.setDebuggerEngine(QStringLiteral("gdb")); cfg.setGlobalMpiArgs(QStringLiteral("--oversubscribe"));
+    cfg.trustWorkspace(QDir::currentPath());
     auto& mainWindow = gridlock::tests::acquireSharedMainWindow(1440, 900); mainWindow.show(); QApplication::processEvents();
     QVERIFY(mainWindow.coordinator() && QString::fromLatin1(mainWindow.coordinator()->metaObject()->className()).contains(QStringLiteral("GdbRankCoordinator")));
     cfg.setDebuggerEngine(QStringLiteral("lldb-dap")); QApplication::processEvents(); QVERIFY(mainWindow.coordinator() && QString::fromLatin1(mainWindow.coordinator()->metaObject()->className()).contains(QStringLiteral("DapCoordinator")));
@@ -186,6 +187,7 @@ void TestMainWindowUI::testRealCompiledTargetDwarfMappingBreakpointRunAndLatched
     auto* consoleCmdEdit = gdbConsole ? gdbConsole->findChild<QLineEdit*>(QStringLiteral("gdbConsoleCommandEdit")) : nullptr; auto* consoleExecBtn = gdbConsole ? gdbConsole->findChild<QPushButton*>(QStringLiteral("gdbConsoleExecuteBtn")) : nullptr; auto* consoleViewport = gdbConsole ? gdbConsole->findChild<QPlainTextEdit*>(QStringLiteral("gdbConsoleViewport")) : nullptr;
     QVERIFY(threadCombo && callStackTable && varsDock && gdbConsole && consoleCmdEdit && consoleExecBtn && consoleViewport);
     QTemporaryDir nestedDir; QVERIFY(nestedDir.isValid());
+    cfg.trustWorkspace(nestedDir.path());
     const QString nestedCpp = nestedDir.filePath(QStringLiteral("nested_stack.cpp"));
     { QFile nf(nestedCpp); QVERIFY(nf.open(QIODevice::WriteOnly));
       nf.write("int watchedCounter = 10;\nclass CellMesh { protected: int protDim = 9; public: int dims = 3; };\nstruct SubdomainBlock { CellMesh mesh; double tol = 1e-6; };\n__attribute__((noinline)) int innerCallee(int innerVal) {\n    int innerLocal = innerVal + 7;\n    int stateVal = 111;\n    stateVal = 999;\n    return innerLocal + stateVal;\n}\n__attribute__((noinline)) int outerCaller(int outerSecret) {\n    SubdomainBlock domain_cfg{};\n    int outerLocal = outerSecret + (domain_cfg.mesh.dims > 0 ? 1 : 0) + (domain_cfg.tol > 0.0 ? 0 : 1);\n    int res = innerCallee(outerLocal);\n    return res;\n}\n__attribute__((noinline)) int loopProbe(int step) {\n    int v = step * 10;\n    return v;\n}\nint main(int argc, char** argv) {\n    (void)argc; (void)argv;\n    int total = outerCaller(4242);\n    for (int step = 1; step <= 4; ++step) total += loopProbe(step);\n    watchedCounter = 77;\n    return (total + watchedCounter) == 0 ? 1 : 0;\n}\n"); }
@@ -381,6 +383,8 @@ static void testCleanExitWhileTargetRunning() {
     QTemporaryDir spinDir; QVERIFY(spinDir.isValid()); const QString spinCpp = spinDir.filePath(QStringLiteral("spin_exit.cpp"));
     { QFile sf(spinCpp); QVERIFY(sf.open(QIODevice::WriteOnly)); sf.write("#include <unistd.h>\nint main() { while (true) { usleep(20000); } return 0; }\n"); }
     auto& cfg = gridlock::core::ConfigManager::instance(); cfg.setDebuggerEngine(QStringLiteral("gdb")); cfg.setGlobalMpiArgs(QStringLiteral("--oversubscribe"));
+    cfg.trustWorkspace(QDir::currentPath());
+    cfg.trustWorkspace(spinDir.path());
     auto isGone = [](qint64 pid) { if (pid <= 0 || ::kill(static_cast<pid_t>(pid), 0) != 0) return true; QFile f(QStringLiteral("/proc/%1/status").arg(pid)); return !f.open(QIODevice::ReadOnly) || f.readAll().contains("State:\tZ"); };
     const int ranks = 1;
     auto mw = std::make_unique<gridlock::ui::MainWindow>(); mw->resize(1440, 900); mw->show(); QApplication::processEvents();
@@ -517,6 +521,8 @@ static void testPreLaunchExecutableGuardAndExtensionlessSiblingCompile() {
     { QFile cf(csvFile); QVERIFY(cf.open(QIODevice::WriteOnly)); cf.write("rank,latency_us\n0,12.4\n"); }
     QVERIFY(QDir().mkpath(subDir));
     auto& mw = gridlock::tests::acquireSharedMainWindow(1280, 800); mw.show(); QApplication::processEvents();
+    gridlock::core::ConfigManager::instance().trustWorkspace(QDir::currentPath());
+    gridlock::core::ConfigManager::instance().trustWorkspace(tDir.path());
     auto* targetCombo = mw.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector"));
     auto* progOut = mw.findChild<QPlainTextEdit*>(QStringLiteral("programOutputView"));
     auto* runAct = mw.findChild<QAction*>(QStringLiteral("actionRunTarget"));

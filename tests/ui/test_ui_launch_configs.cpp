@@ -72,6 +72,7 @@ void TestMainWindowUI::testLaunchConfigDialogEnvEditorAndRunWithoutDebugger() {
   auto& cfg = gridlock::core::ConfigManager::instance();
   const QString origWs = cfg.workspacePath();
   cfg.setWorkspace(wsDir.path());
+  cfg.trustWorkspace(wsDir.path());
 
   auto& mw = gridlock::tests::acquireSharedMainWindow(1440, 900);
   mw.show();

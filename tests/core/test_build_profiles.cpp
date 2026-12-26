@@ -38,6 +38,9 @@ void TestBuildProfiles::testProfileCommandSynthesisAndDiagnosticParsing() {
   QTemporaryDir wsTmp;
   QVERIFY(cfgTmp.isValid() && wsTmp.isValid());
   qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+  ConfigManager::setConfigDirectoryOverride(cfgTmp.path());
+  ConfigManager::instance().loadConfig();
+  ConfigManager::instance().trustWorkspace(wsTmp.path());
 
   // 1. Profile string round-trip & compiler flags across all 5 built-in profiles.
   QCOMPARE(BuildProfileManager::availableProfiles().size(), 5);
@@ -208,6 +211,9 @@ void TestBuildProfiles::testSingleFileAssemblyBuildProfilesAndAssemblerDiagnosti
   QTemporaryDir wsTmp;
   QVERIFY(cfgTmp.isValid() && wsTmp.isValid());
   qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+  ConfigManager::setConfigDirectoryOverride(cfgTmp.path());
+  ConfigManager::instance().loadConfig();
+  ConfigManager::instance().trustWorkspace(wsTmp.path());
 
   QVERIFY(BuildProfileManager::isAssemblySourceExt(QStringLiteral("s")));
   QVERIFY(BuildProfileManager::isAssemblySourceExt(QStringLiteral("S")));

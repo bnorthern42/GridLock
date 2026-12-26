@@ -927,6 +927,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/project/ProjectSettingsDialog.cpp
   src/ui/dialogs/project/MakeAutotoolsDialog.cpp
   src/ui/dialogs/project/PolyglotBuildDialog.cpp
+  src/ui/dialogs/project/PolyglotBuildDialogActions.cpp
   src/ui/dialogs/project/LaunchConfigDialog.cpp
   src/ui/dialogs/project/EnvVarsEditorWidget.cpp
   src/ui/dialogs/project/AboutDialog.cpp
@@ -1663,6 +1664,14 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_polyglot_builds_tests tests/core/test_polyglot_builds.cpp)
   target_link_libraries(gridlock_polyglot_builds_tests PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(polyglot_builds_tests gridlock_polyglot_builds_tests)
+
+  add_executable(gridlock_build_trust_and_shell_safety_tests tests/core/test_build_trust_and_shell_safety.cpp)
+  target_link_libraries(gridlock_build_trust_and_shell_safety_tests PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(build_trust_and_shell_safety_tests gridlock_build_trust_and_shell_safety_tests)
+
+  add_executable(gridlock_polyglot_build_dialog_security_tests tests/ui/test_polyglot_build_dialog_security.cpp)
+  target_link_libraries(gridlock_polyglot_build_dialog_security_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(polyglot_build_dialog_security_tests gridlock_polyglot_build_dialog_security_tests)
 
   add_executable(gridlock_plugin_abi_tests tests/core/test_plugin_abi.cpp)
   target_compile_definitions(gridlock_plugin_abi_tests PRIVATE GRIDLOCK_PLUGIN_ABI_STANDALONE_MAIN)

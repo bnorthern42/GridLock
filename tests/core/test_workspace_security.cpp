@@ -6,9 +6,11 @@
 
 #include <QDir>
 #include <QFile>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/project/BuildProfileManager.hpp"
 #include "../../src/core/utils/WorkspaceSecurityGuard.hpp"
 
@@ -22,12 +24,24 @@ class TestWorkspaceSecurity : public QObject {
 
 private slots:
     void testCommandAndArgumentIsolation() {
+        QTemporaryDir cfgTmp;
         QTemporaryDir wsDir;
-        QVERIFY(wsDir.isValid());
+        QVERIFY(cfgTmp.isValid() && wsDir.isValid());
+        const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        const auto restoreCfg = qScopeGuard([&]() {
+            gridlock::core::ConfigManager::setConfigDirectoryOverride(QString());
+            if (prevCfg.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+            else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+            gridlock::core::ConfigManager::instance().loadConfig();
+        });
+        qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgTmp.path().toUtf8());
+        gridlock::core::ConfigManager::setConfigDirectoryOverride(cfgTmp.path());
+        gridlock::core::ConfigManager::instance().loadConfig();
 
         // Craft malicious directory and filename containing shell metacharacters.
         const QString trickyDir = wsDir.filePath(QStringLiteral("proj; $(whoami) `id` \"quoted\""));
         QVERIFY(QDir().mkpath(trickyDir));
+        gridlock::core::ConfigManager::instance().trustWorkspace(trickyDir);
         const QString srcFile = trickyDir + QStringLiteral("/main's $(id).cpp");
         {
             QFile f(srcFile);

@@ -55,6 +55,8 @@ void TestMainWindowUI::testBuildPreflightValidatedPatchingAndSafetyGuards() {
         f.write("int main() { return 0; }\n");
     }
     auto& mw = gridlock::tests::acquireSharedMainWindow(1366, 840);
+    gridlock::core::ConfigManager::instance().trustWorkspace(QDir::currentPath());
+    gridlock::core::ConfigManager::instance().trustWorkspace(wsDir.path());
     mw.show();
     QApplication::processEvents();
     auto* targetCombo = mw.findChild<QComboBox*>(QStringLiteral("toolbarTargetSelector"));

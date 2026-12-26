@@ -60,6 +60,7 @@ class PolyglotBuildDialog : public QDialog {
   void updateTrustUiState();
   void updatePageFromDetection();
   void populateStaticManifestViews();
+  void updateOdinVersionBanner();
   void updateZigVersionBanner();
   void showStatusMessage(const QString& text, bool isError = false);
 
@@ -68,6 +69,7 @@ class PolyglotBuildDialog : public QDialog {
   void onOverrideChanged(int idx);
   void onRefreshRustMetadata();
   void onRunCargoAction(core::PolyglotBuildAction action);
+  void onBrowseOdinExecutable();
   void onRunOdinAction(core::PolyglotBuildAction action);
   void onBrowseZigExecutable();
   void onRefreshZigSteps();
@@ -77,6 +79,7 @@ class PolyglotBuildDialog : public QDialog {
   QString m_targetPath;
   core::PolyglotBuildDetection m_detection;
   core::PolyglotToolAvailability m_tools;
+  core::PolyglotWorkspaceSettings m_loadedSettings;
 
   QLabel* m_modeBadge = nullptr;
   QLabel* m_rootLabel = nullptr;
@@ -108,6 +111,9 @@ class PolyglotBuildDialog : public QDialog {
   QPushButton* m_rustCleanBtn = nullptr;
 
   // Odin page
+  QLineEdit* m_odinExeEdit = nullptr;
+  QPushButton* m_odinBrowseBtn = nullptr;
+  QLabel* m_odinVersionBadge = nullptr;
   QComboBox* m_odinModeCombo = nullptr;
   QLineEdit* m_odinSingleFileEdit = nullptr;
   QCheckBox* m_odinDebugPresetCheck = nullptr;
@@ -115,6 +121,7 @@ class PolyglotBuildDialog : public QDialog {
   QComboBox* m_odinBuildModeCombo = nullptr;
   QTableWidget* m_odinCollectionsTable = nullptr;
   QLineEdit* m_odinExtraCollectionsEdit = nullptr;
+  QLineEdit* m_odinExtraArgsEdit = nullptr;
   QCheckBox* m_odinVetCheck = nullptr;
   QCheckBox* m_odinStrictStyleCheck = nullptr;
   QCheckBox* m_odinJsonErrorsCheck = nullptr;

@@ -763,7 +763,7 @@ ui_src_files = [
   'src/ui/dialogs/debugger/EventPointEditorDialog.cpp', 'src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp',
   'src/ui/widgets/debugger/ActionPipelineEditorWidget.cpp',
   'src/ui/dialogs/debugger/XrefInspectorDialog.cpp',
-  'src/ui/dialogs/project/ProjectSettingsDialog.cpp', 'src/ui/dialogs/project/MakeAutotoolsDialog.cpp', 'src/ui/dialogs/project/PolyglotBuildDialog.cpp', 'src/ui/dialogs/project/LaunchConfigDialog.cpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.cpp', 'src/ui/dialogs/project/AboutDialog.cpp', 'src/ui/dialogs/project/ProjectWizard.cpp', 'src/ui/dialogs/project/ProjectWizardMpi.cpp', 'src/ui/dialogs/project/UiShowcaseDialog.cpp',
+  'src/ui/dialogs/project/ProjectSettingsDialog.cpp', 'src/ui/dialogs/project/MakeAutotoolsDialog.cpp', 'src/ui/dialogs/project/PolyglotBuildDialog.cpp', 'src/ui/dialogs/project/PolyglotBuildDialogActions.cpp', 'src/ui/dialogs/project/LaunchConfigDialog.cpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.cpp', 'src/ui/dialogs/project/AboutDialog.cpp', 'src/ui/dialogs/project/ProjectWizard.cpp', 'src/ui/dialogs/project/ProjectWizardMpi.cpp', 'src/ui/dialogs/project/UiShowcaseDialog.cpp',
   'src/ui/style/WorkstationProxyStyle.cpp',
   'src/ui/dialogs/search/CommandPaletteDialog.cpp', 'src/ui/dialogs/search/CommandPaletteCatalog.cpp', 'src/ui/dialogs/search/CommandPaletteMatcher.cpp', 'src/ui/dialogs/search/CommandPaletteRender.cpp',
   'src/ui/EditorTabManager.cpp', 'src/ui/EditorTabManagerTabs.cpp', 'src/ui/EditorTabManagerSplits.cpp', 'src/ui/EditorTabManagerActions.cpp', 'src/ui/EditorTabManagerPlugins.cpp',
@@ -1521,6 +1521,18 @@ gridlock_polyglot_builds_tests = executable('gridlock_polyglot_builds_tests', ['
   qt6.compile_moc(sources : 'tests/core/test_polyglot_builds.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('polyglot_builds_tests', gridlock_polyglot_builds_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_build_trust_and_shell_safety_tests = executable('gridlock_build_trust_and_shell_safety_tests',
+  ['tests/core/test_build_trust_and_shell_safety.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_build_trust_and_shell_safety.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
+test('build_trust_and_shell_safety_tests', gridlock_build_trust_and_shell_safety_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_polyglot_build_dialog_security_tests = executable('gridlock_polyglot_build_dialog_security_tests',
+  ['tests/ui/test_polyglot_build_dialog_security.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_polyglot_build_dialog_security.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('polyglot_build_dialog_security_tests', gridlock_polyglot_build_dialog_security_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_plugin_abi_tests = executable('gridlock_plugin_abi_tests',
   ['tests/core/test_plugin_abi.cpp'],

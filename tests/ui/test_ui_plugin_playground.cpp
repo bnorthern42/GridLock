@@ -250,6 +250,17 @@ class TestPluginPlaygroundUi : public QObject {
              "floatingPanelCloseButton must use padding: 0px so the close glyph is never clipped");
 
     // Build must still succeed for inspection_demo.cpp even while modified playground tab + floating canvas are open!
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.loadConfig();
+    cfg.trustWorkspace(QDir::currentPath());
+    if (!cfg.workspacePath().isEmpty()) cfg.trustWorkspace(cfg.workspacePath());
+    const QString activeTarget = mw.activeTargetSourcePath();
+    if (!activeTarget.isEmpty()) {
+      cfg.trustWorkspace(QFileInfo(activeTarget).absolutePath());
+      const QString projRoot =
+          gridlock::core::BuildProfileManager::resolveProjectRoot(activeTarget, cfg.workspacePath());
+      if (!projRoot.isEmpty()) cfg.trustWorkspace(projRoot);
+    }
     QVERIFY2(mw.buildTargetWorkflow(),
              "Build toolbar action must NOT abort when a modified playground tab or floating canvas is open");
     if (auto* buildDock = mw.buildDiagnosticsDock(); buildDock && buildDock->isBuildRunning()) {

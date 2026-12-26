@@ -437,6 +437,7 @@ def define_ui_libs():
             "src/ui/dialogs/project/ProjectSettingsDialog.cpp",
             "src/ui/dialogs/project/MakeAutotoolsDialog.cpp",
             "src/ui/dialogs/project/PolyglotBuildDialog.cpp",
+            "src/ui/dialogs/project/PolyglotBuildDialogActions.cpp",
             "src/ui/dialogs/project/LaunchConfigDialog.cpp",
             "src/ui/dialogs/project/EnvVarsEditorWidget.cpp",
             "src/ui/dialogs/project/AboutDialog.cpp",

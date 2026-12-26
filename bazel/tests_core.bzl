@@ -809,6 +809,20 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "build_trust_and_shell_safety_tests_moc",
+        src = "tests/core/test_build_trust_and_shell_safety.cpp",
+    )
+
+    cc_test(
+        name = "build_trust_and_shell_safety_tests",
+        srcs = ["tests/core/test_build_trust_and_shell_safety.cpp"],
+        copts = HOST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":build_trust_and_shell_safety_tests_moc"],
+    )
+
+    qt_moc_cpp(
         name = "mi_parser_tests_moc",
         src = "tests/hpc/test_mi_parser.cpp",
     )

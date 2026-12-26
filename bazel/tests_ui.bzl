@@ -1312,3 +1312,17 @@ def define_ui_tests():
         deps = [":gridlock_ui_playground", ":plugin_playground_tests_moc"],
     )
 
+    qt_moc_cpp(
+        name = "polyglot_build_dialog_security_tests_moc",
+        src = "tests/ui/test_polyglot_build_dialog_security.cpp",
+    )
+
+    cc_test(
+        name = "polyglot_build_dialog_security_tests",
+        srcs = ["tests/ui/test_polyglot_build_dialog_security.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":polyglot_build_dialog_security_tests_moc"],
+    )
+
