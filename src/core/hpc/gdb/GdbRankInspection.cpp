@@ -33,7 +33,7 @@ bool validateSafeDebuggerInput(const QString& rawInput) {
   const QString trimmed = rawInput.trimmed();
   if (trimmed.isEmpty()) return false;
   static const QRegularExpression shellPrefixRe(
-      QStringLiteral("^(?:!|shell(?:\\s|$)|pipe(?:\\s|\\||$)|make(?:\\s|$))"),
+      QStringLiteral("^(?:!|\\||shell(?:\\s|$)|pipe(?:\\s|\\||$)|make(?:\\s|$))"),
       QRegularExpression::CaseInsensitiveOption);
   if (shellPrefixRe.match(trimmed).hasMatch() || trimmed.contains(QStringLiteral("$(")) ||
       trimmed.contains(QStringLiteral("${")) || trimmed.contains(QStringLiteral("&&")) ||
@@ -41,8 +41,9 @@ bool validateSafeDebuggerInput(const QString& rawInput) {
     return false;
   }
   QString masked = trimmed;
-  static const QRegularExpression benignRegAddrRe(QStringLiteral("\\$(?=[A-Za-z0-9_])|&(?=[A-Za-z0-9_(])"));
-  masked.replace(benignRegAddrRe, QStringLiteral("_GL_OP_"));
+  static const QRegularExpression benignRegAddrRe(
+      QStringLiteral("\\$(?=[A-Za-z0-9_])|&(?=\\s*[A-Za-z0-9_(~$])|(?<=[A-Za-z0-9_)])\\s*\\|\\s*(?=[A-Za-z0-9_(~$])"));
+  masked.replace(benignRegAddrRe, QStringLiteral(" _GL_OP_ "));
   const auto res = core::MiSanitizer::sanitize(masked.toStdString());
   return !res.dropped && !res.depthExceeded && !res.wasTruncated;
 }

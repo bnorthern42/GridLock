@@ -109,7 +109,7 @@ void RegisterView::buildSimdTreeToolbarAndTabs(QWidget* layoutHost) {
   fhb->setContentsMargins(4, 1, 4, 1);
   fhb->setSpacing(6);
   auto* fpLabel = new QLabel(tr("FP Traps:"), fpTrapBar);
-  fpLabel->setToolTip(tr("Hardware SIGFPE trap controls (via feenableexcept / GDB inferior call)"));
+  fpLabel->setToolTip(tr("Hardware SIGFPE trap controls (direct MXCSR/FCTRL/FPCR register masks)"));
   fhb->addWidget(fpLabel);
 
   auto makeTrapCheck = [&](const QString& text, const QString& objName, const QString& tip) {

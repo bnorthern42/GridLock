@@ -6,13 +6,19 @@
  */
 
 #include <QCheckBox>
+#include <QDir>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QProcess>
 #include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QTreeWidgetItem>
 
 #include "core/analyzers/FloatingPointDiagnostics.hpp"
+#include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/models/VariableTreeModel.hpp"
 #include "ui/docks/VariablesDockWidget.hpp"
 #include "ui/views/memory/RegisterView.hpp"
@@ -32,16 +38,179 @@ class TestFpDiagnostics : public QObject {
     QCOMPARE(FloatingPointDiagnostics::toGlibcFenvMask(kFpTrapUnderflow, CpuArch::X86_64), 0x10U);
     QCOMPARE(FloatingPointDiagnostics::toGlibcFenvMask(kFpTrapUnderflow, CpuArch::AArch64), 0x08U);
 
-    const QStringList x86Cmds = FloatingPointDiagnostics::buildGdbTrapCommands(mask, CpuArch::X86_64);
-    QCOMPARE(x86Cmds.size(), 2);
-    QVERIFY(x86Cmds[0].contains(QLatin1String("fedisableexcept(0x3d)")));
-    QVERIFY(x86Cmds[1].contains(QLatin1String("feenableexcept(0xd)")));
+    // 1. x86-64 / x86-32 INV | DIV0: direct register read-modify-write, zero inferior fe*except calls.
+    const uint32_t invDiv0 = kFpTrapInvalid | kFpTrapDivByZero;
+    const QStringList x86InvDiv0 =
+        FloatingPointDiagnostics::buildGdbTrapCommands(invDiv0, CpuArch::X86_64);
+    QCOMPARE(x86InvDiv0.size(), 2);
+    for (const QString& c : x86InvDiv0) {
+      QVERIFY(!c.contains(QLatin1String("feenableexcept")));
+      QVERIFY(!c.contains(QLatin1String("fedisableexcept")));
+    }
+    QCOMPARE(x86InvDiv0[0], QStringLiteral("set $mxcsr = ($mxcsr | 0x1e80) & ~0x0280"));
+    QCOMPARE(x86InvDiv0[1], QStringLiteral("set $fctrl = ($fctrl | 0x3d) & ~0x05"));
+    QCOMPARE(FloatingPointDiagnostics::buildGdbTrapCommands(invDiv0, CpuArch::X86_32), x86InvDiv0);
 
-    const QStringList clearCmds =
+    // Pure bitwise verification on default x86-64 MXCSR=0x1fa0 (all masks 0x1f80 + PE=0x20)
+    // and FCTRL=0x037f (PC=0x0300, DM=0x02): unmasks IM/ZM while preserving DM, PE, RC, FZ, DAZ, PC.
+    constexpr uint32_t kMxcsrBefore = 0x1fa0U;
+    constexpr uint32_t kMxcsrArmed = (kMxcsrBefore | 0x1e80U) & ~0x0280U;
+    static_assert(kMxcsrArmed == 0x1d20U);
+    static_assert((kMxcsrArmed & 0x0280U) == 0U);
+    static_assert((kMxcsrArmed & 0x0100U) == 0x0100U);  // DM preserved untouched
+    static_assert((kMxcsrArmed & 0x0020U) == 0x0020U);  // PE sticky bit preserved
+    static_assert((kMxcsrArmed | 0x1e80U) == 0x1fa0U);  // Clear restores 0x1fa0
+
+    constexpr uint32_t kFctrlBefore = 0x037fU;
+    constexpr uint32_t kFctrlArmed = (kFctrlBefore | 0x3dU) & ~0x05U;
+    static_assert(kFctrlArmed == 0x037aU);
+    static_assert((kFctrlArmed & 0x02U) == 0x02U);      // DM preserved untouched
+    static_assert((kFctrlArmed & 0x0300U) == 0x0300U);  // PC preserved untouched
+
+    // Verify decoded activeTrapMask agrees with the armed 0x1d20 MXCSR state.
+    const FtzDazStatus armedStatus =
+        FloatingPointDiagnostics::decodeFtzDazStatus(kMxcsrArmed, CpuArch::X86_64);
+    QCOMPARE(armedStatus.activeTrapMask, invDiv0);
+
+    // 2. x86-64 clearing (kFpTrapNone): re-masks managed bits without clobbering DM/RC/FZ/DAZ/sticky.
+    const QStringList clearX86 =
         FloatingPointDiagnostics::buildGdbTrapCommands(kFpTrapNone, CpuArch::X86_64);
-    QCOMPARE(clearCmds.size(), 1);
+    QCOMPARE(clearX86, (QStringList{
+                           QStringLiteral("set $mxcsr = ($mxcsr | 0x1e80)"),
+                           QStringLiteral("set $fctrl = ($fctrl | 0x3d)"),
+                       }));
+
+    // 3. AArch64 active-high polarity ($fpcr IOE=0x0100, DZE=0x0200, managed=0x1f00, IDE=0x8000 untouched).
+    const QStringList armInvDiv0 =
+        FloatingPointDiagnostics::buildGdbTrapCommands(invDiv0, CpuArch::AArch64);
+    QCOMPARE(armInvDiv0, (QStringList{
+                             QStringLiteral("set $fpcr = ($fpcr & ~0x1f00) | 0x0300"),
+                         }));
+    const QStringList clearArm =
+        FloatingPointDiagnostics::buildGdbTrapCommands(kFpTrapNone, CpuArch::AArch64);
+    QCOMPARE(clearArm, (QStringList{
+                           QStringLiteral("set $fpcr = ($fpcr & ~0x1f00)"),
+                       }));
+
+    // 4. Unknown / unsupported architectures emit zero fe*except calls and zero invalid register writes.
+    QVERIFY(FloatingPointDiagnostics::buildGdbTrapCommands(invDiv0, CpuArch::Unknown).isEmpty());
+    QVERIFY(FloatingPointDiagnostics::buildGdbTrapCommands(invDiv0, CpuArch::RiscV64).isEmpty());
+    QVERIFY(FloatingPointDiagnostics::buildGdbTrapCommands(invDiv0, CpuArch::Arm32).isEmpty());
+
     QVERIFY(FloatingPointDiagnostics::formatTrapMaskSummary(mask).contains(QLatin1String("FE_INVALID")));
     QVERIFY(FloatingPointDiagnostics::formatTrapMaskSummary(mask).contains(QLatin1String("FE_OVERFLOW")));
+  }
+
+  void testGdbCoordinatorDispatchesDirectTrapCommandsAndRefreshesRegisters() {
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(1);
+    coord.processGdbOutput(
+        0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"/tmp/a.c\",line=\"5\",args=[]}\n"));
+
+    QStringList sentMi;
+    QStringList errors;
+    connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, &coord,
+            [&sentMi](int, const QString& cmd) { sentMi.append(cmd.trimmed()); });
+    connect(&coord, &IBackendCoordinator::debuggerConsoleOutput, &coord,
+            [&errors](int, const QString& text, bool isErr) {
+              if (isErr) errors.append(text);
+            });
+
+    const QStringList allTrapCmds =
+        FloatingPointDiagnostics::buildGdbTrapCommands(kFpTrapInvalid | kFpTrapDivByZero, CpuArch::X86_64) +
+        FloatingPointDiagnostics::buildGdbTrapCommands(kFpTrapNone, CpuArch::X86_64) +
+        FloatingPointDiagnostics::buildGdbTrapCommands(kFpTrapInvalid | kFpTrapDivByZero, CpuArch::AArch64) +
+        FloatingPointDiagnostics::buildGdbTrapCommands(kFpTrapNone, CpuArch::AArch64);
+    QCOMPARE(allTrapCmds.size(), 6);
+    for (const QString& cmd : allTrapCmds) {
+      coord.sendDebuggerCommand(0, cmd);
+    }
+    QVERIFY2(errors.isEmpty(), qPrintable(errors.join(QStringLiteral(" | "))));
+    QVERIFY(sentMi.contains(
+        QStringLiteral("204-interpreter-exec console \"set $mxcsr = ($mxcsr | 0x1e80) & ~0x0280\"")));
+    QVERIFY(sentMi.contains(
+        QStringLiteral("204-interpreter-exec console \"set $fctrl = ($fctrl | 0x3d) & ~0x05\"")));
+    QVERIFY(sentMi.contains(
+        QStringLiteral("204-interpreter-exec console \"set $fpcr = ($fpcr & ~0x1f00) | 0x0300\"")));
+    QVERIFY(sentMi.contains(QStringLiteral("-data-list-register-values r")));
+
+    // Shell escapes and command chaining must remain strictly blocked.
+    sentMi.clear();
+    errors.clear();
+    coord.sendDebuggerCommand(0, QStringLiteral("print rank; rm -rf /"));
+    coord.sendDebuggerCommand(0, QStringLiteral("pipe print x | cat"));
+    coord.sendDebuggerCommand(0, QStringLiteral("| id"));
+    QVERIFY(sentMi.isEmpty());
+    QCOMPARE(errors.size(), 3);
+  }
+
+  void testLiveGdbBatchMxcsrPersistenceAndSigfpeDelivery() {
+#if !defined(__x86_64__)
+    QSKIP("Live $mxcsr/$fctrl GDB batch verification requires an x86_64 host.");
+#else
+    const QString gcc = QStandardPaths::findExecutable(QStringLiteral("gcc"));
+    const QString gdb = QStandardPaths::findExecutable(QStringLiteral("gdb"));
+    if (gcc.isEmpty() || gdb.isEmpty()) {
+      QSKIP("Skipping live GDB batch FP trap test: gcc or gdb unavailable.");
+    }
+
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString cPath = tmpDir.filePath(QStringLiteral("fp_trap_probe.c"));
+    const QString binPath = tmpDir.filePath(QStringLiteral("fp_trap_probe"));
+    {
+      QFile f(cPath);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write(
+          "int main(void) {\n"
+          "  volatile double x = 1.0;\n"
+          "  volatile double y = 3.0;\n"
+          "  volatile double z = x / y;\n"
+          "  volatile double zero = 0.0;\n"
+          "  volatile double boom = x / zero;\n"
+          "  return (int)(z + boom);\n"
+          "}\n");
+    }
+    {
+      QProcess cc;
+      cc.start(gcc, {QStringLiteral("-g"), QStringLiteral("-O0"), cPath, QStringLiteral("-o"), binPath});
+      QVERIFY(cc.waitForFinished(15000));
+      QCOMPARE(cc.exitCode(), 0);
+    }
+
+    const QStringList armCmds = FloatingPointDiagnostics::buildGdbTrapCommands(
+        kFpTrapInvalid | kFpTrapDivByZero, CpuArch::X86_64);
+    const QStringList clearCmds =
+        FloatingPointDiagnostics::buildGdbTrapCommands(kFpTrapNone, CpuArch::X86_64);
+    QCOMPARE(armCmds.size(), 2);
+    QCOMPARE(clearCmds.size(), 2);
+
+    QStringList gdbArgs = {
+        QStringLiteral("--nx"),
+        QStringLiteral("--batch"),
+        QStringLiteral("-ex"), QStringLiteral("b 6"),
+        QStringLiteral("-ex"), QStringLiteral("run"),
+        QStringLiteral("-ex"), QStringLiteral("printf \"BEFORE=0x%x\\n\", $mxcsr"),
+    };
+    for (const QString& c : armCmds) gdbArgs << QStringLiteral("-ex") << c;
+    gdbArgs << QStringLiteral("-ex") << QStringLiteral("printf \"ARMED=0x%x\\n\", $mxcsr");
+    for (const QString& c : clearCmds) gdbArgs << QStringLiteral("-ex") << c;
+    gdbArgs << QStringLiteral("-ex") << QStringLiteral("printf \"CLEARED=0x%x\\n\", $mxcsr");
+    for (const QString& c : armCmds) gdbArgs << QStringLiteral("-ex") << c;
+    gdbArgs << QStringLiteral("-ex") << QStringLiteral("continue")
+            << QStringLiteral("-ex") << QStringLiteral("printf \"POST_SIGFPE=0x%x\\n\", $mxcsr")
+            << binPath;
+
+    QProcess dbg;
+    dbg.setProcessChannelMode(QProcess::MergedChannels);
+    dbg.start(gdb, gdbArgs);
+    QVERIFY(dbg.waitForFinished(15000));
+    const QString out = QString::fromUtf8(dbg.readAll());
+    QVERIFY2(out.contains(QStringLiteral("BEFORE=0x1fa0")), qPrintable(out));
+    QVERIFY2(out.contains(QStringLiteral("ARMED=0x1d20")), qPrintable(out));
+    QVERIFY2(out.contains(QStringLiteral("CLEARED=0x1fa0")), qPrintable(out));
+    QVERIFY2(out.contains(QStringLiteral("SIGFPE")), qPrintable(out));
+#endif
   }
 
   void testFtzDazDecodeAndCrossRankAudit() {

@@ -218,6 +218,9 @@ void GdbRankCoordinator::sendDebuggerCommand(int rank, const QString& command) {
       escaped.replace(QStringLiteral("\\"), QStringLiteral("\\\\")).replace(QStringLiteral("\""), QStringLiteral("\\\""));
       m_pendingConsoleCmdCount[targetRank] = m_pendingConsoleCmdCount.value(targetRank, 0) + 1;
       writeCmd(targetRank, QStringLiteral("204-interpreter-exec console \"%1\"\n").arg(escaped));
+      if (trimmed.startsWith(QLatin1String("set $"), Qt::CaseInsensitive)) {
+        writeCmd(targetRank, QStringLiteral("-data-list-register-values r\n"));
+      }
     }
   };
   if (rank < 0) { for (int r = 0; r < static_cast<int>(m_processes.size()); ++r) sendToSingleRank(r); }

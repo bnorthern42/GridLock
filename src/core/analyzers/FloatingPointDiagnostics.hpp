@@ -2,7 +2,7 @@
 
 /**
  * @file FloatingPointDiagnostics.hpp
- * @brief Hardware FP trap controls (`feenableexcept`), x86-64 `MXCSR` / ARMv8-A `FPCR`
+ * @brief Hardware FP trap controls (direct `MXCSR`/`FCTRL`/`FPCR` register masks),
  *        FTZ/DAZ subnormal flushing audits, faulting SIMD lane detection, and
  *        mixed-precision / NaN / Inf / subnormal diagnostics.
  */
@@ -141,7 +141,7 @@ class FloatingPointDiagnostics {
   /// @brief Formats a human-readable summary of enabled `FpTrapFlag` bits.
   [[nodiscard]] static QString formatTrapMaskSummary(uint32_t trapMask);
 
-  /// @brief Generates GDB inferior commands (`fedisableexcept`/`feenableexcept`) to configure @p trapMask.
+  /// @brief Generates direct GDB register read-modify-write commands (`$mxcsr`/`$fctrl` on x86, `$fpcr` on AArch64) to configure @p trapMask.
   [[nodiscard]] static QStringList buildGdbTrapCommands(uint32_t trapMask, hpc::CpuArch arch);
 
   /// @brief Decodes `MXCSR` (x86-64) or `FPCR` (ARMv8-A) FTZ/DAZ and exception status bits.

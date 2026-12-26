@@ -612,12 +612,22 @@ void DapCoordinator::readMemory(int rankId, const QString& memoryReference, int 
 void DapCoordinator::sendDebuggerCommand(int rank, const QString& command) {
   const QString trimmed = command.trimmed();
   if (trimmed.isEmpty()) return;
-  // Mask benign `$reg` / `&var` prefixes before validating against shell metacharacters.
+  // Mask benign `$reg`, `&expr`, and C bitwise `&`/`|` operators before validating against shell metacharacters.
+  static const QRegularExpression shellRe(
+      QStringLiteral("^(?:!|\\||shell(?:\\s|$)|pipe(?:\\s|\\||$))"),
+      QRegularExpression::CaseInsensitiveOption);
+  if (shellRe.match(trimmed).hasMatch() || trimmed.contains(QStringLiteral("$(")) ||
+      trimmed.contains(QStringLiteral("${")) || trimmed.contains(QStringLiteral("&&")) ||
+      trimmed.contains(QStringLiteral("||"))) {
+    emit debuggerConsoleOutput((std::max)(0, rank), QStringLiteral("Error: Command blocked by MiSanitizer security policy."), true);
+    return;
+  }
   QString masked = trimmed;
-  masked.replace(QRegularExpression(QStringLiteral("\\$(?=[A-Za-z0-9_])|&(?=[A-Za-z0-9_(])")), QStringLiteral("_GL_"));
-  static const QRegularExpression shellRe(QStringLiteral("^(?:!|shell(?:\\s|$)|pipe(?:\\s|\\||$))"), QRegularExpression::CaseInsensitiveOption);
+  masked.replace(QRegularExpression(
+                     QStringLiteral("\\$(?=[A-Za-z0-9_])|&(?=\\s*[A-Za-z0-9_(~$])|(?<=[A-Za-z0-9_)])\\s*\\|\\s*(?=[A-Za-z0-9_(~$])")),
+                 QStringLiteral(" _GL_ "));
   const auto san = gridlock::core::MiSanitizer::sanitize(masked.toStdString());
-  if (shellRe.match(trimmed).hasMatch() || trimmed.contains(QStringLiteral("$(")) || san.dropped || san.depthExceeded || san.wasTruncated) {
+  if (san.dropped || san.depthExceeded || san.wasTruncated) {
     emit debuggerConsoleOutput((std::max)(0, rank), QStringLiteral("Error: Command blocked by MiSanitizer security policy."), true);
     return;
   }

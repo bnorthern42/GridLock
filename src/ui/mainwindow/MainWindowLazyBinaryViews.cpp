@@ -89,6 +89,16 @@ QWidget* MainWindowLazyRegistry::buildLazyRegisterView() {
                      const QStringList cmds =
                          core::analyzers::FloatingPointDiagnostics::buildGdbTrapCommands(trapMask, arch);
                      const int targetRank = (std::max)(0, rankId);
+                     if (cmds.isEmpty()) {
+                       if (m_mw.statusBar()) {
+                         m_mw.statusBar()->showMessage(
+                             MainWindow::tr("FP Traps (Rank %1): unsupported architecture (%2)")
+                                 .arg(targetRank)
+                                 .arg(core::hpc::RegisterCatalog::architectureLabel(arch)),
+                             3500);
+                       }
+                       return;
+                     }
                      for (const QString& cmd : cmds) {
                        m_state.debug.coordinator->sendDebuggerCommand(targetRank, cmd);
                      }

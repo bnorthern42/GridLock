@@ -23,13 +23,38 @@ constexpr uint32_t kX86FeInvalid = 0x01U;
 constexpr uint32_t kX86FeDivByZero = 0x04U;
 constexpr uint32_t kX86FeOverflow = 0x08U;
 constexpr uint32_t kX86FeUnderflow = 0x10U;
-constexpr uint32_t kX86FeAllExcept = 0x3DU;
 
 constexpr uint32_t kArm64FeInvalid = 0x01U;
 constexpr uint32_t kArm64FeDivByZero = 0x02U;
 constexpr uint32_t kArm64FeOverflow = 0x04U;
 constexpr uint32_t kArm64FeUnderflow = 0x08U;
-constexpr uint32_t kArm64FeAllExcept = 0x1FU;
+
+// x86 / x86-64 SSE MXCSR exception mask bits (1 = masked, 0 = unmasked; DM=0x0100 left untouched).
+constexpr uint32_t kX86MxcsrIm = 0x0080U;
+constexpr uint32_t kX86MxcsrZm = 0x0200U;
+constexpr uint32_t kX86MxcsrOm = 0x0400U;
+constexpr uint32_t kX86MxcsrUm = 0x0800U;
+constexpr uint32_t kX86MxcsrPm = 0x1000U;
+constexpr uint32_t kX86MxcsrManagedMask =
+    kX86MxcsrIm | kX86MxcsrZm | kX86MxcsrOm | kX86MxcsrUm | kX86MxcsrPm;  // 0x1e80
+
+// x86 / x86-64 x87 FCTRL exception mask bits (1 = masked, 0 = unmasked; DM=0x02 left untouched).
+constexpr uint32_t kX86FctrlIm = 0x01U;
+constexpr uint32_t kX86FctrlZm = 0x04U;
+constexpr uint32_t kX86FctrlOm = 0x08U;
+constexpr uint32_t kX86FctrlUm = 0x10U;
+constexpr uint32_t kX86FctrlPm = 0x20U;
+constexpr uint32_t kX86FctrlManagedMask =
+    kX86FctrlIm | kX86FctrlZm | kX86FctrlOm | kX86FctrlUm | kX86FctrlPm;  // 0x3d
+
+// AArch64 FPCR exception trap enable bits (1 = trap enabled, 0 = untrapped; IDE=0x8000 left untouched).
+constexpr uint32_t kArm64FpcrIoe = 0x0100U;
+constexpr uint32_t kArm64FpcrDze = 0x0200U;
+constexpr uint32_t kArm64FpcrOfe = 0x0400U;
+constexpr uint32_t kArm64FpcrUfe = 0x0800U;
+constexpr uint32_t kArm64FpcrIxe = 0x1000U;
+constexpr uint32_t kArm64FpcrManagedMask =
+    kArm64FpcrIoe | kArm64FpcrDze | kArm64FpcrOfe | kArm64FpcrUfe | kArm64FpcrIxe;  // 0x1f00
 
 constexpr double kMinNormalDouble = 2.2250738585072014e-308;
 constexpr double kMinNormalFloat = 1.1754943508222875e-38;
@@ -119,13 +144,60 @@ QString FloatingPointDiagnostics::formatTrapMaskSummary(uint32_t trapMask) {
 }
 
 QStringList FloatingPointDiagnostics::buildGdbTrapCommands(uint32_t trapMask, hpc::CpuArch arch) {
-  const uint32_t allMask = (arch == hpc::CpuArch::AArch64) ? kArm64FeAllExcept : kX86FeAllExcept;
-  const uint32_t enableMask = toGlibcFenvMask(trapMask, arch);
   QStringList cmds;
-  cmds << QStringLiteral("call (int)fedisableexcept(0x%1)").arg(allMask, 0, 16);
-  if (enableMask != 0U) {
-    cmds << QStringLiteral("call (int)feenableexcept(0x%1)").arg(enableMask, 0, 16);
+  if (arch == hpc::CpuArch::X86_64 || arch == hpc::CpuArch::X86_32) {
+    uint32_t mxcsrUnmask = 0U;
+    uint32_t fctrlUnmask = 0U;
+    if ((trapMask & kFpTrapInvalid) != 0U) {
+      mxcsrUnmask |= kX86MxcsrIm;
+      fctrlUnmask |= kX86FctrlIm;
+    }
+    if ((trapMask & kFpTrapDivByZero) != 0U) {
+      mxcsrUnmask |= kX86MxcsrZm;
+      fctrlUnmask |= kX86FctrlZm;
+    }
+    if ((trapMask & kFpTrapOverflow) != 0U) {
+      mxcsrUnmask |= kX86MxcsrOm;
+      fctrlUnmask |= kX86FctrlOm;
+    }
+    if ((trapMask & kFpTrapUnderflow) != 0U) {
+      mxcsrUnmask |= kX86MxcsrUm;
+      fctrlUnmask |= kX86FctrlUm;
+    }
+    if (mxcsrUnmask != 0U) {
+      cmds << QStringLiteral("set $mxcsr = ($mxcsr | 0x%1) & ~0x%2")
+                  .arg(kX86MxcsrManagedMask, 4, 16, QLatin1Char('0'))
+                  .arg(mxcsrUnmask, 4, 16, QLatin1Char('0'));
+      cmds << QStringLiteral("set $fctrl = ($fctrl | 0x%1) & ~0x%2")
+                  .arg(kX86FctrlManagedMask, 2, 16, QLatin1Char('0'))
+                  .arg(fctrlUnmask, 2, 16, QLatin1Char('0'));
+    } else {
+      cmds << QStringLiteral("set $mxcsr = ($mxcsr | 0x%1)")
+                  .arg(kX86MxcsrManagedMask, 4, 16, QLatin1Char('0'));
+      cmds << QStringLiteral("set $fctrl = ($fctrl | 0x%1)")
+                  .arg(kX86FctrlManagedMask, 2, 16, QLatin1Char('0'));
+    }
+    return cmds;
   }
+
+  if (arch == hpc::CpuArch::AArch64) {
+    uint32_t fpcrEnable = 0U;
+    if ((trapMask & kFpTrapInvalid) != 0U) fpcrEnable |= kArm64FpcrIoe;
+    if ((trapMask & kFpTrapDivByZero) != 0U) fpcrEnable |= kArm64FpcrDze;
+    if ((trapMask & kFpTrapOverflow) != 0U) fpcrEnable |= kArm64FpcrOfe;
+    if ((trapMask & kFpTrapUnderflow) != 0U) fpcrEnable |= kArm64FpcrUfe;
+    if (fpcrEnable != 0U) {
+      cmds << QStringLiteral("set $fpcr = ($fpcr & ~0x%1) | 0x%2")
+                  .arg(kArm64FpcrManagedMask, 4, 16, QLatin1Char('0'))
+                  .arg(fpcrEnable, 4, 16, QLatin1Char('0'));
+    } else {
+      cmds << QStringLiteral("set $fpcr = ($fpcr & ~0x%1)")
+                  .arg(kArm64FpcrManagedMask, 4, 16, QLatin1Char('0'));
+    }
+    return cmds;
+  }
+
+  // Unsupported or unknown architecture: never emit inferior fe*except dummy-frame calls.
   return cmds;
 }
 
