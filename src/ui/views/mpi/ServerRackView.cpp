@@ -157,16 +157,25 @@ void ServerRackView::setSessionIdle(int configuredRanks) {
  * @param ranks List of incoming RankState snapshots.
  */
 void ServerRackView::updateRanks(const QList<RankState>& ranks) {
-    m_rankCount = ranks.size();
-    m_selectedRank = 0;
+    QList<RankState> sortedRanks;
+    sortedRanks.reserve(ranks.size());
+    for (int i = 0; i < ranks.size(); ++i) {
+        RankState st = ranks[i];
+        if (st.rankId < 0) st.rankId = i;
+        sortedRanks.append(std::move(st));
+    }
+    std::stable_sort(sortedRanks.begin(), sortedRanks.end(),
+                     [](const RankState& a, const RankState& b) { return a.rankId < b.rankId; });
+
+    m_rankCount = sortedRanks.size();
+    m_selectedRank = sortedRanks.isEmpty() ? 0 : sortedRanks.first().rankId;
     m_states.clear();
     m_cachedRankPcs.clear();
     clear();
 
-    for (int i = 0; i < ranks.size(); ++i) {
-        RankState st = ranks[i];
-        const int rankId = (st.rankId >= 0) ? st.rankId : i;
-        st.rankId = rankId;
+    for (int i = 0; i < sortedRanks.size(); ++i) {
+        RankState st = sortedRanks[i];
+        const int rankId = st.rankId;
         const bool isIdle = (st.isIdle() || st.isExited());
         const bool isRunning = st.isRunning();
         const QString rawReg16 = st.registers.value(16).trimmed();
@@ -436,11 +445,25 @@ QHash<int, uint64_t> ServerRackView::rankPcAddresses() const {
  * @return True if rank was within range; false otherwise.
  */
 bool ServerRackView::selectRank(int rankId) {
-    if (rankId < 0 || rankId >= count()) {
+    if (rankId < 0 || count() <= 0) {
+        return false;
+    }
+    int rowIdx = -1;
+    if (rankId < count() && item(rankId) && item(rankId)->data(Qt::UserRole).toInt() == rankId) {
+        rowIdx = rankId;
+    } else {
+        for (int i = 0; i < count(); ++i) {
+            if (item(i) && item(i)->data(Qt::UserRole).toInt() == rankId) {
+                rowIdx = i;
+                break;
+            }
+        }
+    }
+    if (rowIdx < 0) {
         return false;
     }
     m_selectedRank = rankId;
-    setCurrentRow(rankId);
+    setCurrentRow(rowIdx);
     viewport()->update();
 
     const uint64_t pcAddr = rankPcAddress(rankId);

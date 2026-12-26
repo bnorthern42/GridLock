@@ -1203,8 +1203,9 @@ test('perf_hud_tests', gridlock_perf_hud_tests, env: ['QT_QPA_PLATFORM=offscreen
 
 gridlock_mpi_diag_ts_tests = executable('gridlock_mpi_diag_ts_tests', ['tests/ui/test_mpi_diagnostics_timestamps.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_mpi_diagnostics_timestamps.cpp', dependencies : qt6_dep),
+  compiled_resources,
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
-test('mpi_diagnostics_timestamp_tests', gridlock_mpi_diag_ts_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+test('mpi_diagnostics_timestamp_tests', gridlock_mpi_diag_ts_tests, env: ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
 
 gridlock_caliper_preset_tests = executable('gridlock_caliper_preset_tests', ['tests/core/test_caliper_presets.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_caliper_presets.cpp', dependencies : qt6_dep),

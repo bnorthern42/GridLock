@@ -310,7 +310,6 @@ QWidget* MainWindowLazyRegistry::buildLazyMpiDiagnosticsWidget() {
                      });
   }
   if (auto* mq = m_state.chrome.mpiDiagnosticsWidget->messageQueueWidget()) {
-    const QPointer<MainWindow> self(&m_mw);
     QObject::connect(mq, &MpiMessageQueueWidget::openMemoryAtAddressRequested, &m_mw,
                      [this](int rankId, uint64_t addr) {
                        if (addr == 0ULL) return;
@@ -322,20 +321,8 @@ QWidget* MainWindowLazyRegistry::buildLazyMpiDiagnosticsWidget() {
                          m_mw.activateBottomTab(mv);
                        }
                      });
-    QObject::connect(mq, &MpiMessageQueueWidget::jumpToCallsiteRequested, &m_mw,
-                     [self](int rank, const QString& file, int line) {
-                       if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
-                       self->setFocusedRank(rank);
-                       if (!file.isEmpty() && line > 0) (void)self->openFileAtLine(file, line);
-                     });
-    if (m_state.debug.queueAnalyzer) {
-      const auto snap = m_state.debug.queueAnalyzer->snapshot();
-      mq->updateSnapshot(snap);
-      if (auto* ca = m_state.chrome.mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
-        ca->updateSemanticValidation(snap.collectiveFindings, snap.lateRank);
-      }
-    }
   }
+  m_mw.bindMpiDiagnosticsWidget(m_state.chrome.mpiDiagnosticsWidget);
   if (m_state.debug.collectiveAnalyzer) {
     if (auto* ca = m_state.chrome.mpiDiagnosticsWidget->collectiveAlignmentWidget()) {
       ca->updateGroups(m_state.debug.collectiveAnalyzer->alignmentGroups(),

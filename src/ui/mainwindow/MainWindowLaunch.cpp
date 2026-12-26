@@ -53,6 +53,7 @@
 #include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
 #include "../widgets/mpi/MpiMessageQueueWidget.hpp"
+#include "../widgets/mpi/MpiNetworkLogWidget.hpp"
 
 #include <QSplitter>
 
@@ -129,6 +130,10 @@ QComboBox* MainWindow::createLaunchConfigSelector(QToolBar* toolbar) {
             const auto active = lcm.activeConfig(ws);
             if (m_state->chrome.rankCountSpin && active.mpiRanks > 0) m_state->chrome.rankCountSpin->setValue(active.mpiRanks);
             if (!active.targetBinary.isEmpty()) (void)selectTargetByName(active.targetBinary);
+            if (m_state->chrome.mpiDiagnosticsWidget) {
+                m_state->chrome.mpiDiagnosticsWidget->setReplayMode(
+                    gridlock::core::mpi::MpiDeterministicReplay::modeFromString(active.mpiReplayMode));
+            }
             syncCoordinatorWithConfig();
             markSessionDirty();
         }
@@ -188,6 +193,10 @@ void MainWindow::openLaunchConfigurationsDialog() {
         const auto active = gridlock::core::LaunchConfigManager::instance().activeConfig(ws);
         if (m_state->chrome.rankCountSpin && active.mpiRanks > 0) m_state->chrome.rankCountSpin->setValue(active.mpiRanks);
         if (!active.targetBinary.isEmpty()) (void)selectTargetByName(active.targetBinary);
+        if (m_state->chrome.mpiDiagnosticsWidget) {
+            m_state->chrome.mpiDiagnosticsWidget->setReplayMode(
+                gridlock::core::mpi::MpiDeterministicReplay::modeFromString(active.mpiReplayMode));
+        }
         syncCoordinatorWithConfig();
         markSessionDirty();
     }
@@ -597,6 +606,48 @@ void MainWindow::teardownMpiQueueRoutes() {
     }
 }
 
+void MainWindow::onMpiReplayModeChanged(gridlock::core::mpi::MpiReplayMode mode) {
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
+    auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
+    ps.mpiReplayMode = gridlock::core::mpi::MpiDeterministicReplay::modeToString(mode);
+    if (mode != gridlock::core::mpi::MpiReplayMode::Off) {
+        ps.enablePmpiQueueSidecar = true;
+    }
+    gridlock::core::ConfigManager::instance().saveProjectSettings(ps);
+}
+
+void MainWindow::onMpiMessageQueueJumpRequested(int rank, const QString& file, int line) {
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
+    setFocusedRank(rank);
+    if (!file.isEmpty() && line > 0) (void)openFileAtLine(file, line);
+}
+
+void MainWindow::bindMpiDiagnosticsWidget(MpiDiagnosticsWidget* widget) {
+    if (!widget) return;
+    const auto curPs = gridlock::core::ConfigManager::instance().loadProjectSettings();
+    widget->setReplayMode(gridlock::core::mpi::MpiDeterministicReplay::modeFromString(curPs.mpiReplayMode));
+    connect(widget, &MpiDiagnosticsWidget::replayModeChanged, this,
+            &MainWindow::onMpiReplayModeChanged, Qt::UniqueConnection);
+    if (auto* qw = widget->messageQueueWidget()) {
+        connect(qw, &MpiMessageQueueWidget::jumpToCallsiteRequested, this,
+                &MainWindow::onMpiMessageQueueJumpRequested, Qt::UniqueConnection);
+    }
+    if (m_state->debug.queueAnalyzer) {
+        const auto snap = m_state->debug.queueAnalyzer->snapshot();
+        if (auto* qw = widget->messageQueueWidget()) qw->updateSnapshot(snap);
+        if (auto* ca = widget->collectiveAlignmentWidget()) {
+            ca->updateSemanticValidation(snap.collectiveFindings, snap.lateRank);
+        }
+        widget->updateRmaReport(snap.rmaReport);
+    }
+    if (m_state->debug.coordinator && widget->networkLogWidget()) {
+        connect(m_state->debug.coordinator, &IBackendCoordinator::targetOutputReceived,
+                widget->networkLogWidget(),
+                qOverload<const QString&, const QString&>(&MpiNetworkLogWidget::appendText),
+                Qt::UniqueConnection);
+    }
+}
+
 void MainWindow::bindMpiQueueRoutes() {
     teardownMpiQueueRoutes();
     if (!m_state->debug.coordinator) return;
@@ -636,32 +687,7 @@ void MainWindow::bindMpiQueueRoutes() {
             (void)self->m_state->debug.commRegistry->ingestSharedMemorySession(pmpiPrefix, maxR);
         }
     });
-    if (m_state->chrome.mpiDiagnosticsWidget && m_state->chrome.mpiDiagnosticsWidget->messageQueueWidget()) {
-        auto* qw = m_state->chrome.mpiDiagnosticsWidget->messageQueueWidget();
-        QObject::disconnect(qw, &MpiMessageQueueWidget::jumpToCallsiteRequested, this, nullptr);
-        connect(qw, &MpiMessageQueueWidget::jumpToCallsiteRequested, this,
-                [self](int rank, const QString& file, int line) {
-                    if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
-                    self->setFocusedRank(rank);
-                    if (!file.isEmpty() && line > 0) (void)self->openFileAtLine(file, line);
-                });
-    }
-    if (m_state->chrome.mpiDiagnosticsWidget) {
-        const auto curPs = gridlock::core::ConfigManager::instance().loadProjectSettings();
-        m_state->chrome.mpiDiagnosticsWidget->setReplayMode(
-            gridlock::core::mpi::MpiDeterministicReplay::modeFromString(curPs.mpiReplayMode));
-        QObject::disconnect(m_state->chrome.mpiDiagnosticsWidget, &MpiDiagnosticsWidget::replayModeChanged, this, nullptr);
-        connect(m_state->chrome.mpiDiagnosticsWidget, &MpiDiagnosticsWidget::replayModeChanged, this,
-                [self](gridlock::core::mpi::MpiReplayMode mode) {
-                    if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
-                    auto ps = gridlock::core::ConfigManager::instance().loadProjectSettings();
-                    ps.mpiReplayMode = gridlock::core::mpi::MpiDeterministicReplay::modeToString(mode);
-                    if (mode != gridlock::core::mpi::MpiReplayMode::Off) {
-                        ps.enablePmpiQueueSidecar = true;
-                    }
-                    gridlock::core::ConfigManager::instance().saveProjectSettings(ps);
-                });
-    }
+    bindMpiDiagnosticsWidget(m_state->chrome.mpiDiagnosticsWidget);
     if (m_state->debug.deadlockAnalyzer) {
         connect(m_state->debug.deadlockAnalyzer, &gridlock::core::DeadlockAnalyzer::rankFinalizingDetected, this,
                 [self](int rankId, const QString&, const QString&, int) {

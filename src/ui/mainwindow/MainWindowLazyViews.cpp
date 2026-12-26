@@ -235,8 +235,18 @@ QWidget* MainWindowLazyRegistry::buildLazyServerRackContainer() {
   if (!m_state.debug.latestStates.empty()) {
     QList<RankState> snapshot;
     snapshot.reserve(static_cast<qsizetype>(m_state.debug.latestStates.size()));
-    for (const auto& [rk, st] : m_state.debug.latestStates) snapshot.append(st);
+    for (const auto& [rk, st] : m_state.debug.latestStates) {
+      RankState copy = st;
+      copy.rankId = rk;
+      snapshot.append(std::move(copy));
+    }
+    std::sort(snapshot.begin(), snapshot.end(),
+              [](const RankState& a, const RankState& b) { return a.rankId < b.rankId; });
     m_state.chrome.serverRackView->updateRanks(snapshot);
+    if (m_state.debug.focusedRank >= 0) {
+      const QSignalBlocker sb(m_state.chrome.serverRackView);
+      (void)m_state.chrome.serverRackView->selectRank(m_state.debug.focusedRank);
+    }
   } else {
     m_state.chrome.serverRackView->setSessionIdle(m_mw.configuredRankCount());
   }
@@ -338,8 +348,10 @@ QWidget* MainWindowLazyRegistry::buildLazyOsThreadsView() {
       m_state.chrome.osThreadsView->setTraceFilePath(gdbCoord->activePthreadTraceFile());
     }
   }
-  for (auto it = m_state.debug.cachedThreads.cbegin(); it != m_state.debug.cachedThreads.cend(); ++it) {
-    m_state.chrome.osThreadsView->updateFromDebuggerThreads(it.key(), it.value());
+  QList<int> threadRanks = m_state.debug.cachedThreads.keys();
+  std::sort(threadRanks.begin(), threadRanks.end());
+  for (int rk : threadRanks) {
+    m_state.chrome.osThreadsView->updateFromDebuggerThreads(rk, m_state.debug.cachedThreads.value(rk));
   }
   m_state.chrome.osThreadsView->reloadStyle();
   return m_state.chrome.osThreadsView;

@@ -203,7 +203,8 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                                static_cast<QObject*>(m_state->chrome.differentialGrid), static_cast<QObject*>(m_state->dialogs.arrayPlotDialog), static_cast<QObject*>(m_state->dialogs.pointerGraphDialog),
                                static_cast<QObject*>(m_state->chrome.gdbConsoleWidget), static_cast<QObject*>(m_state->chrome.expressionEvaluatorWidget),
                                static_cast<QObject*>(m_state->dialogs.signalCatchpointDialog), static_cast<QObject*>(m_state->dialogs.checkpointDialog),
-                               static_cast<QObject*>(m_state->chrome.executionControlDock)}) {
+                               static_cast<QObject*>(m_state->chrome.executionControlDock),
+                               static_cast<QObject*>(networkLog())}) {
             if (child) {
                 QObject::disconnect(m_state->debug.coordinator, nullptr, child, nullptr);
                 QObject::disconnect(child, nullptr, m_state->debug.coordinator, nullptr);
@@ -502,11 +503,6 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         connect(m_state->debug.coordinator, &IBackendCoordinator::programOutputReceived, this, [self](int rank, const QString& text, bool isErr) {
             if (self && !self->m_state->debug.isShuttingDown && !self->m_state->debug.isClosing) self->appendProgramOutput(rank, text, isErr);
         });
-        if (networkLog()) {
-            connect(m_state->debug.coordinator, &IBackendCoordinator::targetOutputReceived, this, [self](const QString& category, const QString& output) {
-                if (self && !self->m_state->debug.isShuttingDown && !self->m_state->debug.isClosing && self->networkLog()) self->networkLog()->appendText(category, output);
-            });
-        }
         connect(m_state->debug.coordinator, &IBackendCoordinator::memoryRead, this, [self](int rankId, const QString& address, const QByteArray& data) {
             if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
             if (!self->m_state->debug.suppressMemViewBroadcast && self->m_state->chrome.memView && rankId == self->m_state->chrome.memView->focusedRank()) {

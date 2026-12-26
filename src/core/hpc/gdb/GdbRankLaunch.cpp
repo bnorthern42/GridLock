@@ -502,7 +502,11 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   const QString mpiDisp = mpiBin.isEmpty() ? QString() : (QFileInfo(mpiBin).fileName() + (customMpiArgs.trimmed().isEmpty() ? QString() : QStringLiteral(" ") + customMpiArgs.trimmed()) + QStringLiteral(" -np %1 ").arg(rankCount));
   m_lastLaunchCommandSummary = QStringLiteral("[CWD: %1] %2%3%4%5").arg(workDir, ompDisp, mpiDisp, executable, execArgs.isEmpty() ? QString() : QStringLiteral(" ") + execArgs);
 
-  const QString pmpiSo = (projCfg.enablePmpiQueueSidecar || qEnvironmentVariableIntValue("GRIDLOCK_ENABLE_PMPI_SIDECAR") > 0)
+  const QString replayModeCfg = projCfg.mpiReplayMode.trimmed().toLower();
+  const bool wantReplay =
+      (replayModeCfg == QLatin1String("record") || replayModeCfg == QLatin1String("replay"));
+  const QString pmpiSo = (projCfg.enablePmpiQueueSidecar || wantReplay ||
+                          qEnvironmentVariableIntValue("GRIDLOCK_ENABLE_PMPI_SIDECAR") > 0)
                              ? core::MpiQueueAnalyzer::resolvePmpiLibraryPath()
                              : QString();
   if (!pmpiSo.isEmpty()) {

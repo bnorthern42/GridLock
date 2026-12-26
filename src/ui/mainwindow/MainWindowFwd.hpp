@@ -80,6 +80,7 @@ enum class RankSubGroupKind;
 
 namespace gridlock::core::mpi {
 class MpiCommunicatorRegistry;
+enum class MpiReplayMode;
 }  // namespace gridlock::core::mpi
 
 namespace gridlock::core::mcp {

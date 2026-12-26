@@ -15,6 +15,7 @@
 #include "../../core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../core/managers/ConfigAutoReloader.hpp"
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/mpi/MpiDeterministicReplay.hpp"
 #include "../../core/project/BuildProfileManager.hpp"
 #include "../../core/utils/WorkspaceGitBranchProbe.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
@@ -342,6 +343,10 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (m_state->chrome.configAutoReloader) m_state->chrome.configAutoReloader->refreshWatchedPaths();
     if (m_state->debug.pluginManager != nullptr) { m_state->debug.pluginManager->discoverAndLoad(); rebuildToolsPluginsMenu(); }
     const auto loadedPs = cfg.loadProjectSettings();
+    if (m_state->chrome.mpiDiagnosticsWidget) {
+        m_state->chrome.mpiDiagnosticsWidget->setReplayMode(
+            gridlock::core::mpi::MpiDeterministicReplay::modeFromString(loadedPs.mpiReplayMode));
+    }
     for (const auto& w : loadedPs.watchExpressions) if (m_state->chrome.differentialGrid) m_state->chrome.differentialGrid->addVariableColumn(QString::fromStdString(w));
     if (m_state->chrome.terminalDock) { const QString psWd = QString::fromStdString(loadedPs.workingDirectory); m_state->chrome.terminalDock->setWorkingDirectory((!psWd.isEmpty() && QDir(psWd).exists()) ? psWd : resolvedDir); }
     const QString folderName = QFileInfo(resolvedDir).fileName();

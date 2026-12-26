@@ -1413,9 +1413,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(gridlock_perf_hud_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(perf_hud_tests gridlock_perf_hud_tests)
 
-  add_executable(gridlock_mpi_diag_ts_tests tests/ui/test_mpi_diagnostics_timestamps.cpp)
+  add_executable(gridlock_mpi_diag_ts_tests tests/ui/test_mpi_diagnostics_timestamps.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(gridlock_mpi_diag_ts_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(mpi_diagnostics_timestamp_tests gridlock_mpi_diag_ts_tests)
+  set_tests_properties(mpi_diagnostics_timestamp_tests PROPERTIES RUN_SERIAL TRUE)
 
   add_executable(gridlock_caliper_preset_tests tests/core/test_caliper_presets.cpp)
   target_link_libraries(gridlock_caliper_preset_tests PRIVATE gridlock_ui Qt6::Test)

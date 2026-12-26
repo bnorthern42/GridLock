@@ -670,10 +670,14 @@ def define_ui_tests():
 
     cc_test(
         name = "mpi_diagnostics_timestamp_tests",
-        srcs = ["tests/ui/test_mpi_diagnostics_timestamps.cpp"],
+        srcs = [
+            "tests/ui/test_mpi_diagnostics_timestamps.cpp",
+            ":gridlock_resources_cpp",
+        ],
         copts = QT_WIDGET_TEST_COPTS,
         env = {"QT_QPA_PLATFORM": "offscreen"},
         linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
         deps = [":gridlock_ui", ":mpi_diagnostics_timestamp_tests_moc"],
     )
 

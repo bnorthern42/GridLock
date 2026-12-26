@@ -708,6 +708,9 @@ private:
     bool populatePluginCommandSubmenus(QMenu* rootMenu);
     void bindPluginCoordinatorSignals(IBackendCoordinator* coord);
     void bindMpiQueueRoutes();
+    void bindMpiDiagnosticsWidget(MpiDiagnosticsWidget* widget);
+    void onMpiReplayModeChanged(gridlock::core::mpi::MpiReplayMode mode);
+    void onMpiMessageQueueJumpRequested(int rank, const QString& file, int line);
     void teardownMpiQueueRoutes();
     void syncCommunicatorViews();
     void applyServerRackCommunicatorFilter(const QString& commId);
