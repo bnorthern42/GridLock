@@ -8,6 +8,7 @@
 #include "EditorRefactorController.hpp"
 #include "GitGutterPopovers.hpp"
 #include "../../../core/git/GitCommandSafety.hpp"
+#include "../../../core/process/TrustedProcessRunner.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
@@ -154,20 +155,22 @@ QString SourceCodeView::computeUnifiedGitDiffForBuffer(
     const QString canonPath = fi.canonicalFilePath().isEmpty() ? fi.absoluteFilePath() : fi.canonicalFilePath();
     const QString workDir = QFileInfo(canonPath).absolutePath();
     auto runGit = [&](const QStringList& args, int* exitOut = nullptr) -> QByteArray {
-        QProcess proc;
-        proc.setWorkingDirectory(workDir);
-        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-        core::git::applySafeGitEnvironment(env, true);
-        proc.setProcessEnvironment(env);
-        proc.setProcessChannelMode(QProcess::SeparateChannels);
-        proc.start(QStringLiteral("git"), core::git::buildHardenedGitArgs(args, false));
-        if (!proc.waitForFinished(1500)) {
-            proc.kill(); proc.waitForFinished(200);
+        core::process::ProcessRequest req;
+        req.program = QStringLiteral("git");
+        req.args = args;
+        req.workingDir = workDir;
+        req.trustPolicy = core::process::ProcessTrustPolicy::HardenedUntrustedGitReadOnly;
+        req.localePolicy = core::process::ProcessLocalePolicy::MachineParseUtf8;
+        req.timeoutMs = 1500;
+        req.maxStdoutBytes = 4LL * 1024LL * 1024LL;
+        const core::process::ProcessResult res =
+            core::process::TrustedProcessRunner::sharedDefault().runBoundedSync(req);
+        if (!res.started || res.timedOut) {
             if (exitOut) *exitOut = -1;
             return {};
         }
-        if (exitOut) *exitOut = proc.exitCode();
-        return proc.readAllStandardOutput();
+        if (exitOut) *exitOut = res.exitCode;
+        return res.stdoutBytes;
     };
     int lsExit = -1;
     const QString relPath = QString::fromUtf8(runGit(

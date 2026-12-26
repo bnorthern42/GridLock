@@ -4,6 +4,7 @@
  */
 
 #include "CaliperProfilerView.hpp"
+#include "../../../core/hpc/analysis/CaliperQueryRunner.hpp"
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -304,6 +305,14 @@ CaliperProfilerView::CaliperProfilerView(QWidget* parent) : QWidget(parent) {
   reloadStyle();
 }
 
+CaliperProfilerView::~CaliperProfilerView() {
+  ++m_primaryQueryGeneration;
+  for (const auto& h : m_queryHandles) {
+    if (h) h->cancel();
+  }
+  m_queryHandles.clear();
+}
+
 void CaliperProfilerView::loadCaliFile(const QString& filePath) {
   startAsyncCaliQuery(filePath, false);
 }
@@ -319,63 +328,22 @@ void CaliperProfilerView::startAsyncCaliQuery(const QString& filePath, bool isCo
   if (exe.isEmpty()) return;
 
   const uint64_t requestGen = isComparison ? 0ULL : ++m_primaryQueryGeneration;
-  auto applyParsedRun = [this, isComparison, requestGen](const CaliperRun& run) {
-    if (!isComparison && requestGen != m_primaryQueryGeneration) return;
-    if (run.isEmpty()) return;
-    if (isComparison && !m_runs.isEmpty()) {
-      addComparisonRunData(run);
-    } else {
-      setPrimaryRun(run);
-    }
-  };
-
-  auto* proc = new QProcess(this);
-  proc->setProcessChannelMode(QProcess::MergedChannels);
-  connect(proc, &QProcess::errorOccurred, this, [proc](QProcess::ProcessError err) {
-    if (err == QProcess::FailedToStart) proc->deleteLater();
-  });
-  connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
-          [this, proc, exe, cleaned, isComparison, requestGen, applyParsedRun](
-              int exitCode, QProcess::ExitStatus status) {
-            const QString out = QString::fromUtf8(proc->readAllStandardOutput());
-            proc->deleteLater();
-            if (!isComparison && requestGen != m_primaryQueryGeneration) return;
-
-            CaliperRun run;
-            if (status == QProcess::NormalExit && exitCode == 0) {
-              run = CaliperProfileModel::parseFromRawOutput(out, cleaned);
-            }
-            if (!run.isEmpty()) {
-              applyParsedRun(run);
-              return;
-            }
-
-            auto* fallback = new QProcess(this);
-            fallback->setProcessChannelMode(QProcess::MergedChannels);
-            auto* timeoutTimer = new QTimer(fallback);
-            timeoutTimer->setSingleShot(true);
-            timeoutTimer->setInterval(5000);
-            connect(timeoutTimer, &QTimer::timeout, fallback, [fallback]() {
-              if (fallback->state() != QProcess::NotRunning) fallback->kill();
-            });
-            connect(fallback, &QProcess::errorOccurred, this,
-                    [fallback, timeoutTimer](QProcess::ProcessError err) {
-                      if (err == QProcess::FailedToStart) {
-                        timeoutTimer->stop();
-                        fallback->deleteLater();
-                      }
-                    });
-            connect(fallback, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
-                    [fallback, timeoutTimer, cleaned, applyParsedRun](int, QProcess::ExitStatus) {
-                      timeoutTimer->stop();
-                      const QString fbOut = QString::fromUtf8(fallback->readAllStandardOutput());
-                      fallback->deleteLater();
-                      applyParsedRun(CaliperProfileModel::parseFromRawOutput(fbOut, cleaned));
-                    });
-            timeoutTimer->start();
-            fallback->start(exe, {QStringLiteral("-t"), cleaned});
-          });
-  proc->start(exe, {QStringLiteral("-q"), QStringLiteral("FORMAT json(object)"), cleaned});
+  const QPointer<CaliperProfilerView> self(this);
+  auto handle = core::CaliperQueryRunner::runAsync(
+      exe, cleaned,
+      [self, cleaned, isComparison, requestGen](core::CaliperQueryRunResult res) {
+        if (!self || res.canceled) return;
+        if (!isComparison && requestGen != self->m_primaryQueryGeneration) return;
+        if (!res.succeeded) return;
+        const CaliperRun run = CaliperProfileModel::parseFromRawOutput(res.rawOutput, cleaned);
+        if (run.isEmpty()) return;
+        if (isComparison && !self->m_runs.isEmpty()) {
+          self->addComparisonRunData(run);
+        } else {
+          self->setPrimaryRun(run);
+        }
+      });
+  m_queryHandles.append(std::move(handle));
 }
 
 void CaliperProfilerView::setPrimaryRun(const CaliperRun& run) {

@@ -99,14 +99,12 @@ QString readP4ClientFromConfig(const QString& p4ConfigPath) {
 
 }  // namespace
 
-WorkspaceGitBranchProbe::WorkspaceGitBranchProbe(QObject* parent) : QObject(parent) {
+WorkspaceGitBranchProbe::WorkspaceGitBranchProbe(QObject* parent)
+    : QObject(parent), m_runner(std::make_unique<process::TrustedProcessRunner>()) {
     m_watcher = new QFileSystemWatcher(this);
     m_debounceTimer = new QTimer(this);
     m_debounceTimer->setSingleShot(true);
     m_debounceTimer->setInterval(40);
-    m_procTimeoutTimer = new QTimer(this);
-    m_procTimeoutTimer->setSingleShot(true);
-    m_procTimeoutTimer->setInterval(1500);
 
     connect(m_watcher, &QFileSystemWatcher::fileChanged, this, [this](const QString&) {
         if (m_debounceTimer) m_debounceTimer->start();
@@ -115,11 +113,11 @@ WorkspaceGitBranchProbe::WorkspaceGitBranchProbe(QObject* parent) : QObject(pare
         if (m_debounceTimer) m_debounceTimer->start();
     });
     connect(m_debounceTimer, &QTimer::timeout, this, &WorkspaceGitBranchProbe::refresh);
-    connect(m_procTimeoutTimer, &QTimer::timeout, this, &WorkspaceGitBranchProbe::cancelAsyncDirtyCheck);
 }
 
 WorkspaceGitBranchProbe::~WorkspaceGitBranchProbe() {
     cancelAsyncDirtyCheck();
+    m_runner.reset();
 }
 
 GitBranchSnapshot WorkspaceGitBranchProbe::inspectDirectory(const QString& startPath) {
@@ -324,10 +322,8 @@ void WorkspaceGitBranchProbe::startAsyncVcsCheck() {
     const QString kind = m_snapshot.vcsKind;
     if (kind == QLatin1String("GIT")) {
         defaultBin = QStringLiteral("git");
-        args = git::buildHardenedGitArgs(
-            {QStringLiteral("--no-optional-locks"), QStringLiteral("status"),
-             QStringLiteral("--porcelain"), QStringLiteral("-uno"), QStringLiteral("--branch")},
-            false);
+        args = {QStringLiteral("--no-optional-locks"), QStringLiteral("status"),
+                QStringLiteral("--porcelain"), QStringLiteral("-uno"), QStringLiteral("--branch")};
     } else if (kind == QLatin1String("JJ")) {
         defaultBin = QStringLiteral("jj");
         args = {QStringLiteral("log"), QStringLiteral("-r"), QStringLiteral("@"), QStringLiteral("--no-graph"),
@@ -343,76 +339,54 @@ void WorkspaceGitBranchProbe::startAsyncVcsCheck() {
     }
 
     const QString exe = resolveCliExecutable(defaultBin);
-    if (exe.isEmpty()) return;
+    if (exe.isEmpty() || !m_runner) return;
 
     const quint64 gen = m_generation;
-    auto* proc = new QProcess(this);
-    m_statusProc = proc;
-    proc->setWorkingDirectory(m_workspaceRoot);
-    if (kind == QLatin1String("GIT")) {
-        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-        git::applySafeGitEnvironment(env, true);
-        proc->setProcessEnvironment(env);
-    }
-    connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
-            [this, proc, gen, kind](int exitCode, QProcess::ExitStatus exitStatus) {
-                if (m_procTimeoutTimer && m_statusProc == proc) m_procTimeoutTimer->stop();
-                const QByteArray out = proc->readAllStandardOutput();
-                proc->deleteLater();
-                if (m_statusProc == proc) m_statusProc.clear();
-                if (gen != m_generation || !m_enabled || !m_snapshot.inGitRepo) return;
-                if (exitStatus != QProcess::NormalExit || exitCode != 0) return;
+    process::ProcessRequest req;
+    req.program = exe;
+    req.args = args;
+    req.workingDir = m_workspaceRoot;
+    req.workspaceRoot = m_workspaceRoot;
+    req.trustPolicy = (kind == QLatin1String("GIT"))
+                          ? process::ProcessTrustPolicy::HardenedUntrustedGitReadOnly
+                          : process::ProcessTrustPolicy::SystemToolReadOnly;
+    req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+    req.timeoutMs = 1500;
+    req.maxStdoutBytes = 1024LL * 1024LL;
 
-                if (kind == QLatin1String("GIT")) {
-                    bool dirty = false;
-                    for (const QByteArray& rawLine : out.split('\n')) {
-                        if (rawLine.isEmpty() || rawLine.startsWith("##")) continue;
-                        dirty = true;
-                        break;
-                    }
-                    if (m_snapshot.dirty != dirty) {
-                        m_snapshot.dirty = dirty;
-                        emitIfChanged(false);
-                    }
-                } else {
-                    const QString refined = QString::fromUtf8(out).trimmed().section(QLatin1Char('\n'), 0, 0).trimmed();
-                    if (!refined.isEmpty() && m_snapshot.branchName != refined) {
-                        m_snapshot.branchName = refined;
-                        emitIfChanged(false);
-                    }
-                }
-            });
-    connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
-        if (m_procTimeoutTimer && m_statusProc == proc) m_procTimeoutTimer->stop();
-        if (m_statusProc == proc) m_statusProc.clear();
-        if (proc->state() == QProcess::NotRunning) proc->deleteLater();
+    const QPointer<WorkspaceGitBranchProbe> self(this);
+    m_statusHandle = m_runner->runAsync(req, [self, gen, kind](process::ProcessResult res) {
+        if (!self) return;
+        self->m_statusHandle.reset();
+        if (gen != self->m_generation || !self->m_enabled || !self->m_snapshot.inGitRepo) return;
+        if (!res.succeeded()) return;
+
+        if (kind == QLatin1String("GIT")) {
+            bool dirty = false;
+            for (const QByteArray& rawLine : res.stdoutBytes.split('\n')) {
+                if (rawLine.isEmpty() || rawLine.startsWith("##")) continue;
+                dirty = true;
+                break;
+            }
+            if (self->m_snapshot.dirty != dirty) {
+                self->m_snapshot.dirty = dirty;
+                self->emitIfChanged(false);
+            }
+        } else {
+            const QString refined =
+                QString::fromUtf8(res.stdoutBytes).trimmed().section(QLatin1Char('\n'), 0, 0).trimmed();
+            if (!refined.isEmpty() && self->m_snapshot.branchName != refined) {
+                self->m_snapshot.branchName = refined;
+                self->emitIfChanged(false);
+            }
+        }
     });
-    if (m_procTimeoutTimer) m_procTimeoutTimer->start();
-    proc->start(exe, args);
 }
 
 void WorkspaceGitBranchProbe::cancelAsyncDirtyCheck() {
-    if (m_procTimeoutTimer) m_procTimeoutTimer->stop();
-    if (m_statusProc) {
-        QProcess* p = m_statusProc.data();
-        m_statusProc.clear();
-        p->disconnect(this);
-        if (p->state() != QProcess::NotRunning) {
-            if (QCoreApplication::closingDown()) {
-                p->kill();
-                p->waitForFinished(500);
-                delete p;
-            } else {
-                p->setParent(nullptr);
-                connect(p, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), p, &QObject::deleteLater);
-                connect(p, &QProcess::errorOccurred, p, [p](QProcess::ProcessError) {
-                    if (p->state() == QProcess::NotRunning) p->deleteLater();
-                });
-                p->kill();
-            }
-        } else {
-            p->deleteLater();
-        }
+    if (m_statusHandle) {
+        m_statusHandle->cancel();
+        m_statusHandle.reset();
     }
 }
 

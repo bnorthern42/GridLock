@@ -56,6 +56,11 @@ QSize ExecutionControlDock::preferredFloatingSize(const QSize& maxBounds) const 
 }
 
 ExecutionControlDock::~ExecutionControlDock() {
+  ++m_caliperPlotGeneration;
+  if (m_caliperPlotHandle) {
+    m_caliperPlotHandle->cancel();
+    m_caliperPlotHandle.reset();
+  }
   flushFloatingSizePersistence();
 }
 

@@ -2,6 +2,7 @@
 /// @brief Implementation of the asynchronous `cali-query` report viewer widget.
 
 #include "CaliperReportWidget.hpp"
+#include "../../core/hpc/analysis/CaliperQueryRunner.hpp"
 
 #include "../../core/hpc/analysis/CaliperQueryParser.hpp"
 #include "../../core/managers/ConfigManager.hpp"
@@ -233,15 +234,11 @@ void CaliperReportWidget::showEmptyState(const QString& message) {
 }
 
 void CaliperReportWidget::cancelRunningQuery() {
-  if (!m_queryProcess) return;
-  QProcess* proc = m_queryProcess.data();
-  m_queryProcess.clear();
-  proc->disconnect(this);
-  if (proc->state() != QProcess::NotRunning) {
-    proc->kill();
-    proc->waitForFinished(150);
+  ++m_queryGeneration;
+  if (m_queryHandle) {
+    m_queryHandle->cancel();
+    m_queryHandle.reset();
   }
-  proc->deleteLater();
 }
 
 void CaliperReportWidget::refreshReport() {
@@ -271,57 +268,36 @@ void CaliperReportWidget::loadCaliFile(const QString& filePath) {
 
   cancelRunningQuery();
   showEmptyState(tr("Running cali-query on %1...").arg(QFileInfo(cleaned).fileName()));
-  startCaliQuery(exe, cleaned, true);
+  startCaliQuery(exe, cleaned);
 }
 
-void CaliperReportWidget::startCaliQuery(const QString& exe, const QString& filePath, bool useJsonFormat) {
-  auto* proc = new QProcess(this);
-  m_queryProcess = proc;
-  proc->setProcessChannelMode(QProcess::MergedChannels);
-  connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
-          [this, proc, exe, filePath, useJsonFormat](int exitCode, QProcess::ExitStatus exitStatus) {
-            if (proc != m_queryProcess) {
-              proc->deleteLater();
-              return;
-            }
-            const QString output = QString::fromUtf8(proc->readAllStandardOutput());
-            m_queryProcess.clear();
-            proc->deleteLater();
-
-            if (exitStatus != QProcess::NormalExit || exitCode != 0) {
-              if (useJsonFormat) {
-                startCaliQuery(exe, filePath, false);
-                return;
-              }
-              m_rawOutput = output;
-              if (m_copyRawBtn) m_copyRawBtn->setEnabled(!m_rawOutput.isEmpty());
-              showEmptyState(
-                  tr("cali-query exited with code %1:\n%2")
-                      .arg(exitCode)
-                      .arg(output.trimmed().isEmpty() ? tr("(no output)") : output.trimmed()));
-              return;
-            }
-            if (useJsonFormat) {
-              const auto check = core::CaliperQueryParser::parseJsonOutput(output);
-              if (check.headers.isEmpty() || check.rows.isEmpty()) {
-                startCaliQuery(exe, filePath, false);
-                return;
-              }
-            }
-            populateFromRawOutput(output, QFileInfo(filePath).fileName());
-          });
-  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError err) {
-    if (proc != m_queryProcess || err != QProcess::FailedToStart) return;
-    m_queryProcess.clear();
-    proc->deleteLater();
-    showEmptyState(tr("Failed to start cali-query executable."));
-  });
-
-  if (useJsonFormat) {
-    proc->start(exe, {QStringLiteral("-q"), QStringLiteral("FORMAT json(object)"), filePath});
-  } else {
-    proc->start(exe, {QStringLiteral("-t"), filePath});
-  }
+void CaliperReportWidget::startCaliQuery(const QString& exe, const QString& filePath) {
+  const uint64_t gen = ++m_queryGeneration;
+  const QPointer<CaliperReportWidget> self(this);
+  m_queryHandle = core::CaliperQueryRunner::runAsync(
+      exe, filePath,
+      [self, gen, filePath](core::CaliperQueryRunResult res) {
+        if (!self || gen != self->m_queryGeneration || res.canceled) return;
+        self->m_queryHandle.reset();
+        if (!res.started && !res.timedOut) {
+          self->showEmptyState(tr("Failed to start cali-query executable."));
+          return;
+        }
+        if (res.timedOut) {
+          self->showEmptyState(tr("cali-query timed out while reading %1.").arg(QFileInfo(filePath).fileName()));
+          return;
+        }
+        if (!res.succeeded) {
+          self->m_rawOutput = res.rawOutput;
+          if (self->m_copyRawBtn) self->m_copyRawBtn->setEnabled(!self->m_rawOutput.isEmpty());
+          self->showEmptyState(
+              tr("cali-query exited with code %1:\n%2")
+                  .arg(res.exitCode)
+                  .arg(res.rawOutput.trimmed().isEmpty() ? tr("(no output)") : res.rawOutput.trimmed()));
+          return;
+        }
+        self->populateFromRawOutput(res.rawOutput, QFileInfo(filePath).fileName());
+      });
 }
 
 void CaliperReportWidget::populateFromRawOutput(const QString& rawOutput, const QString& sourceLabel) {

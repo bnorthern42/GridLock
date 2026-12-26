@@ -13,7 +13,10 @@
 #include "../../core/execution_control/EventPointRegistry.hpp"
 #include "../../core/execution_control/TimepointTracker.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
+#include "../../core/process/ProcessTypes.hpp"
 #include "../widgets/debugger/ActionPipelineEditorWidget.hpp"
+
+#include <memory>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -415,6 +418,7 @@ class ExecutionControlDock : public QDockWidget {
   QLabel* m_summaryStatsLabel = nullptr;
   QSizeGrip* m_sizeGrip = nullptr;
   uint64_t m_caliperPlotGeneration = 0;
+  std::shared_ptr<core::process::ProcessHandle> m_caliperPlotHandle;
   /// @}
 };
 

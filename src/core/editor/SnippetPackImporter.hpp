@@ -8,6 +8,7 @@
 #pragma once
 
 #include "SnippetRegistry.hpp"
+#include "../process/ProcessTypes.hpp"
 
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -188,7 +189,7 @@ class SnippetPackImporter : public QObject {
 
   QNetworkAccessManager* m_nam = nullptr;
   QVector<QPointer<QNetworkReply>> m_activeReplies;
-  QProcess* m_gitProcess = nullptr;
+  std::shared_ptr<process::ProcessHandle> m_gitCloneHandle;
   std::unique_ptr<QTemporaryDir> m_tempDir;
   QString m_activeWorkspaceRoot;
   uint64_t m_fetchGeneration = 0;

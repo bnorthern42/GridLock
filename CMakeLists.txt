@@ -576,6 +576,7 @@ add_library(gridlock_core STATIC
   src/core/project/ProjectScaffolderTemplates.cpp
   src/core/hpc/system/CaliperEnv.cpp
   src/core/hpc/analysis/CaliperQueryParser.cpp
+  src/core/hpc/analysis/CaliperQueryRunner.cpp
   src/core/config/InitLuaLoader.cpp
   src/core/config/InitLuaSettings.cpp
   # Headers with Q_OBJECT for AUTOMOC

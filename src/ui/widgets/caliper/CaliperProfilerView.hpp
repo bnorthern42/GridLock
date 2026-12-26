@@ -9,12 +9,14 @@
 #include "CaliperProfileModel.hpp"
 #include "CaliperTimelineWidget.hpp"
 #include "../../dialogs/plotter/TimingPlotCanvasWidget.hpp"
+#include "../../../core/process/ProcessTypes.hpp"
 
 #include <QPointer>
-#include <QProcess>
 #include <QString>
 #include <QVector>
 #include <QWidget>
+
+#include <memory>
 
 class QLabel;
 class QLineEdit;
@@ -33,7 +35,7 @@ class CaliperProfilerView : public QWidget {
   enum class ActiveMode { Flamegraph = 0, Timeline = 1, Compare = 2 };
 
   explicit CaliperProfilerView(QWidget* parent = nullptr);
-  ~CaliperProfilerView() override = default;
+  ~CaliperProfilerView() override;
 
   /// @brief Loads a primary `.cali` file asynchronously via `cali-query`.
   void loadCaliFile(const QString& filePath);
@@ -83,6 +85,7 @@ class CaliperProfilerView : public QWidget {
 
   ActiveMode m_activeMode = ActiveMode::Flamegraph;
   uint64_t m_primaryQueryGeneration = 0;
+  QVector<std::shared_ptr<core::process::ProcessHandle>> m_queryHandles;
   QString m_currentZoomPath;
   QVector<CaliperRun> m_runs;
 

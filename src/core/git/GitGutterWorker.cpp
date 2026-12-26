@@ -6,11 +6,11 @@
 
 #include "GitGutterWorker.hpp"
 #include "GitCommandSafety.hpp"
+#include "../process/TrustedProcessRunner.hpp"
 
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
-#include <QProcess>
 #include <QRegularExpression>
 #include <QTimeZone>
 
@@ -32,13 +32,6 @@ QString formatCompactDate(qint64 epochSec) {
   if (epochSec <= 0) return QStringLiteral("--/--/--");
   const QDateTime dt = QDateTime::fromSecsSinceEpoch(epochSec, QTimeZone::utc());
   return dt.toString(QStringLiteral("MM/dd/yy"));
-}
-
-void reapProcessOnTimeout(QProcess& proc) {
-  if (proc.state() != QProcess::NotRunning) {
-    proc.kill();
-    proc.waitForFinished(500);
-  }
 }
 
 }  // namespace
@@ -283,21 +276,18 @@ QHash<int, GitBlameLine> GitGutterWorker::runGitBlameSync(const QString& filePat
   const QFileInfo fi(filePath);
   if (filePath.isEmpty() || !fi.exists()) return {};
 
-  QProcess proc;
-  proc.setWorkingDirectory(fi.absolutePath());
-  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  applySafeGitEnvironment(env, true);
-  proc.setProcessEnvironment(env);
-  proc.start(QStringLiteral("git"),
-             buildHardenedGitArgs({QStringLiteral("blame"), QStringLiteral("--porcelain"),
-                                   QStringLiteral("HEAD"), QStringLiteral("--"), fi.fileName()},
-                                  false));
-  if (!proc.waitForStarted(1500) || !proc.waitForFinished(4000)) {
-    reapProcessOnTimeout(proc);
-    return {};
-  }
-  if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) return {};
-  return parseBlamePorcelain(QString::fromUtf8(proc.readAllStandardOutput()));
+  process::ProcessRequest req;
+  req.program = QStringLiteral("git");
+  req.args = {QStringLiteral("blame"), QStringLiteral("--porcelain"),
+              QStringLiteral("HEAD"), QStringLiteral("--"), fi.fileName()};
+  req.workingDir = fi.absolutePath();
+  req.trustPolicy = process::ProcessTrustPolicy::HardenedUntrustedGitReadOnly;
+  req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+  req.timeoutMs = 4000;
+
+  const process::ProcessResult res = process::TrustedProcessRunner::sharedDefault().runBoundedSync(req);
+  if (!res.succeeded()) return {};
+  return parseBlamePorcelain(QString::fromUtf8(res.stdoutBytes));
 }
 
 std::optional<GitBlameLine> GitGutterWorker::runGitBlameLineSync(const QString& filePath,
@@ -307,22 +297,19 @@ std::optional<GitBlameLine> GitGutterWorker::runGitBlameLineSync(const QString& 
 
   const QString lineArg = QStringLiteral("%1,%1").arg(lineOneBased);
   auto runOnce = [&](bool useHead) -> QHash<int, GitBlameLine> {
-    QProcess proc;
-    proc.setWorkingDirectory(fi.absolutePath());
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    applySafeGitEnvironment(env, true);
-    proc.setProcessEnvironment(env);
-    QStringList args{QStringLiteral("blame"), QStringLiteral("--porcelain"),
-                     QStringLiteral("-L"), lineArg};
-    if (useHead) args << QStringLiteral("HEAD");
-    args << QStringLiteral("--") << fi.fileName();
-    proc.start(QStringLiteral("git"), buildHardenedGitArgs(args, false));
-    if (!proc.waitForStarted(1500) || !proc.waitForFinished(4000)) {
-      reapProcessOnTimeout(proc);
-      return {};
-    }
-    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) return {};
-    return parseBlamePorcelain(QString::fromUtf8(proc.readAllStandardOutput()));
+    process::ProcessRequest req;
+    req.program = QStringLiteral("git");
+    req.args = {QStringLiteral("blame"), QStringLiteral("--porcelain"),
+                QStringLiteral("-L"), lineArg};
+    if (useHead) req.args << QStringLiteral("HEAD");
+    req.args << QStringLiteral("--") << fi.fileName();
+    req.workingDir = fi.absolutePath();
+    req.trustPolicy = process::ProcessTrustPolicy::HardenedUntrustedGitReadOnly;
+    req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+    req.timeoutMs = 4000;
+    const process::ProcessResult res = process::TrustedProcessRunner::sharedDefault().runBoundedSync(req);
+    if (!res.succeeded()) return {};
+    return parseBlamePorcelain(QString::fromUtf8(res.stdoutBytes));
   };
 
   QHash<int, GitBlameLine> parsed = runOnce(true);
@@ -340,20 +327,23 @@ bool GitGutterWorker::stageFileSync(const QString& filePath, QString* errorOut) 
     if (errorOut) *errorOut = QStringLiteral("File does not exist on disk.");
     return false;
   }
-  QProcess proc;
-  proc.setWorkingDirectory(fi.absolutePath());
-  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  applySafeGitEnvironment(env, true);
-  proc.setProcessEnvironment(env);
-  proc.start(QStringLiteral("git"),
-             buildHardenedGitArgs({QStringLiteral("add"), QStringLiteral("--"), fi.fileName()}, false));
-  if (!proc.waitForStarted(1500) || !proc.waitForFinished(4000)) {
-    reapProcessOnTimeout(proc);
+  process::ProcessRequest req;
+  req.program = QStringLiteral("git");
+  req.args = {QStringLiteral("add"), QStringLiteral("--"), fi.fileName()};
+  req.workingDir = fi.absolutePath();
+  req.trustPolicy = process::ProcessTrustPolicy::HardenedUntrustedGitReadOnly;
+  req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+  req.timeoutMs = 4000;
+  const process::ProcessResult res = process::TrustedProcessRunner::sharedDefault().runBoundedSync(req);
+  if (res.timedOut) {
     if (errorOut) *errorOut = QStringLiteral("git add timed out.");
     return false;
   }
-  if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
-    if (errorOut) *errorOut = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+  if (!res.succeeded()) {
+    if (errorOut) {
+      const QString err = QString::fromUtf8(res.stderrBytes).trimmed();
+      *errorOut = err.isEmpty() ? res.errorString : err;
+    }
     return false;
   }
   return true;

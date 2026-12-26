@@ -9,6 +9,7 @@
 #include "MakeAutotoolsDetector.hpp"
 #include "MakeAutotoolsRunner.hpp"
 #include "PolyglotBuildDetector.hpp"
+#include "../process/TrustedProcessRunner.hpp"
 #include "../utils/WorkspaceSecurityGuard.hpp"
 
 #include <QDir>
@@ -33,21 +34,18 @@ QString probeToolFirstLine(const QString& exe, const QStringList& args, bool* ex
                            int timeoutMs = kToolProbeTimeoutMs) {
   if (exitOkOut) *exitOkOut = false;
   if (exe.trimmed().isEmpty()) return {};
-  QProcess p;
-  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("LC_MESSAGES"), QStringLiteral("C"));
-  env.insert(QStringLiteral("LC_NUMERIC"), QStringLiteral("C"));
-  p.setProcessEnvironment(env);
-  p.setProcessChannelMode(QProcess::MergedChannels);
-  p.start(exe, args);
-  if (!p.waitForStarted(timeoutMs) || !p.waitForFinished(timeoutMs)) {
-    p.kill();
-    p.waitForFinished(300);
-    return {};
-  }
-  const bool ok = (p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0);
-  if (exitOkOut) *exitOkOut = ok;
-  const QString out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+  process::ProcessRequest req;
+  req.program = exe;
+  req.args = args;
+  req.trustPolicy = process::ProcessTrustPolicy::SystemToolReadOnly;
+  req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+  req.timeoutMs = timeoutMs;
+  req.maxStdoutBytes = 1024LL * 1024LL;
+  req.mergeStderrIntoStdout = true;
+  const process::ProcessResult res = process::TrustedProcessRunner::sharedDefault().runBoundedSync(req);
+  if (!res.started || res.timedOut) return {};
+  if (exitOkOut) *exitOkOut = res.succeeded();
+  const QString out = QString::fromUtf8(res.stdoutBytes).trimmed();
   const int nl = out.indexOf(QLatin1Char('\n'));
   return (nl >= 0 ? out.left(nl) : out).trimmed();
 }
@@ -258,22 +256,25 @@ RustupProbeResult PolyglotBuildRunner::queryRustupToolchains(const QString& work
     return res;
   }
 
-  QProcess proc;
-  proc.setWorkingDirectory(workspaceRoot);
-  proc.setProcessChannelMode(QProcess::SeparateChannels);
-  proc.start(res.rustupPath, {QStringLiteral("toolchain"), QStringLiteral("list")});
-  if (!proc.waitForStarted(3000) || !proc.waitForFinished(timeoutMs)) {
-    proc.kill();
-    proc.waitForFinished(500);
+  process::ProcessRequest req;
+  req.program = res.rustupPath;
+  req.args = {QStringLiteral("toolchain"), QStringLiteral("list")};
+  req.workingDir = workspaceRoot;
+  req.workspaceRoot = workspaceRoot;
+  req.trustPolicy = process::ProcessTrustPolicy::WorkspaceTrustedRequired;
+  req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+  req.timeoutMs = timeoutMs;
+  const process::ProcessResult procRes = process::TrustedProcessRunner::sharedDefault().runBoundedSync(req);
+  if (!procRes.started || procRes.timedOut) {
     res.errorMessage = QStringLiteral("rustup toolchain list timed out or failed to start.");
     return res;
   }
-  if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
-    res.errorMessage = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+  if (!procRes.succeeded()) {
+    res.errorMessage = QString::fromUtf8(procRes.stderrBytes).trimmed();
     if (res.errorMessage.isEmpty()) res.errorMessage = QStringLiteral("rustup toolchain list failed.");
     return res;
   }
-  res.toolchains = PolyglotBuildDetector::parseRustupToolchainList(QString::fromUtf8(proc.readAllStandardOutput()));
+  res.toolchains = PolyglotBuildDetector::parseRustupToolchainList(QString::fromUtf8(procRes.stdoutBytes));
   res.ok = true;
   return res;
 }
@@ -298,8 +299,7 @@ CargoMetadataResult PolyglotBuildRunner::queryCargoMetadata(const QString& works
   }
 
   QStringList args;
-  QProcess proc;
-  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+  QMap<QString, QString> extraEnv;
   const QString tc = rustToolchain.trimmed();
   if (!tc.isEmpty()) {
     if (shadows) {
@@ -308,7 +308,7 @@ CargoMetadataResult PolyglotBuildRunner::queryCargoMetadata(const QString& works
         cargoExe = proxyCargo;
         args << (QLatin1Char('+') + tc);
       } else {
-        env.insert(QStringLiteral("RUSTUP_TOOLCHAIN"), tc);
+        extraEnv.insert(QStringLiteral("RUSTUP_TOOLCHAIN"), tc);
       }
     } else {
       args << (QLatin1Char('+') + tc);
@@ -317,43 +317,35 @@ CargoMetadataResult PolyglotBuildRunner::queryCargoMetadata(const QString& works
   args << QStringLiteral("metadata") << QStringLiteral("--format-version") << QStringLiteral("1")
        << QStringLiteral("--no-deps");
 
-  proc.setProcessEnvironment(env);
-  proc.setWorkingDirectory(projectRoot.trimmed().isEmpty() ? workspaceRoot : projectRoot);
-  proc.setProcessChannelMode(QProcess::SeparateChannels);
-  proc.start(cargoExe, args);
-  if (!proc.waitForStarted(3000)) {
+  process::ProcessRequest req;
+  req.program = cargoExe;
+  req.args = args;
+  req.workingDir = projectRoot.trimmed().isEmpty() ? workspaceRoot : projectRoot;
+  req.workspaceRoot = workspaceRoot;
+  req.extraEnv = extraEnv;
+  req.trustPolicy = process::ProcessTrustPolicy::WorkspaceTrustedRequired;
+  req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+  req.timeoutMs = timeoutMs;
+  req.maxStdoutBytes = kMaxDiscoveryBytes;
+  const process::ProcessResult procRes = process::TrustedProcessRunner::sharedDefault().runBoundedSync(req);
+  if (!procRes.started) {
     res.errorMessage = QStringLiteral("Failed to launch cargo metadata.");
     return res;
   }
-  QByteArray stdoutBuf;
-  QByteArray stderrBuf;
-  while (proc.state() != QProcess::NotRunning) {
-    (void)proc.waitForReadyRead(250);
-    stdoutBuf.append(proc.readAllStandardOutput());
-    stderrBuf.append(proc.readAllStandardError());
-    if (stdoutBuf.size() > kMaxDiscoveryBytes) {
-      proc.kill();
-      proc.waitForFinished(500);
-      res.errorMessage = QStringLiteral("cargo metadata output exceeded size limit.");
-      return res;
-    }
-    if (proc.waitForFinished(50)) break;
-    timeoutMs -= 300;
-    if (timeoutMs <= 0) {
-      proc.kill();
-      proc.waitForFinished(500);
-      res.errorMessage = QStringLiteral("cargo metadata timed out.");
-      return res;
-    }
+  if (procRes.truncated) {
+    res.errorMessage = QStringLiteral("cargo metadata output exceeded size limit.");
+    return res;
   }
-  stdoutBuf.append(proc.readAllStandardOutput());
-  stderrBuf.append(proc.readAllStandardError());
-  if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
-    res.errorMessage = QString::fromUtf8(stderrBuf).trimmed();
+  if (procRes.timedOut) {
+    res.errorMessage = QStringLiteral("cargo metadata timed out.");
+    return res;
+  }
+  if (!procRes.succeeded()) {
+    res.errorMessage = QString::fromUtf8(procRes.stderrBytes).trimmed();
     if (res.errorMessage.isEmpty()) res.errorMessage = QStringLiteral("cargo metadata exited with an error.");
     return res;
   }
-  return PolyglotBuildDetector::parseCargoMetadataJson(QString::fromUtf8(stdoutBuf));
+  return PolyglotBuildDetector::parseCargoMetadataJson(QString::fromUtf8(procRes.stdoutBytes));
 }
 
 ZigStepsResult PolyglotBuildRunner::queryZigBuildSteps(const QString& workspaceRoot,
@@ -374,22 +366,26 @@ ZigStepsResult PolyglotBuildRunner::queryZigBuildSteps(const QString& workspaceR
     return res;
   }
 
-  QProcess proc;
-  proc.setWorkingDirectory(workDir);
-  proc.setProcessChannelMode(QProcess::SeparateChannels);
-  proc.start(zigExe, {QStringLiteral("build"), QStringLiteral("--list-steps")});
-  if (!proc.waitForStarted(3000) || !proc.waitForFinished(timeoutMs)) {
-    proc.kill();
-    proc.waitForFinished(500);
+  process::ProcessRequest req;
+  req.program = zigExe;
+  req.args = {QStringLiteral("build"), QStringLiteral("--list-steps")};
+  req.workingDir = workDir;
+  req.workspaceRoot = workspaceRoot;
+  req.trustPolicy = process::ProcessTrustPolicy::WorkspaceTrustedRequired;
+  req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+  req.timeoutMs = timeoutMs;
+  req.maxStdoutBytes = kMaxDiscoveryBytes;
+  const process::ProcessResult procRes = process::TrustedProcessRunner::sharedDefault().runBoundedSync(req);
+  if (!procRes.started || procRes.timedOut) {
     res.errorMessage = QStringLiteral("zig build --list-steps timed out or failed to start.");
     return res;
   }
-  if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
-    res.errorMessage = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+  if (!procRes.succeeded()) {
+    res.errorMessage = QString::fromUtf8(procRes.stderrBytes).trimmed();
     if (res.errorMessage.isEmpty()) res.errorMessage = QStringLiteral("zig build --list-steps failed.");
     return res;
   }
-  res.steps = PolyglotBuildDetector::parseZigListSteps(QString::fromUtf8(proc.readAllStandardOutput()));
+  res.steps = PolyglotBuildDetector::parseZigListSteps(QString::fromUtf8(procRes.stdoutBytes));
   res.ok = true;
   return res;
 }

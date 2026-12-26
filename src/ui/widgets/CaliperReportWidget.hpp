@@ -4,6 +4,9 @@
 #pragma once
 
 #include "../../core/hpc/analysis/CaliperQueryParser.hpp"
+#include "../../core/process/ProcessTypes.hpp"
+
+#include <memory>
 
 #include <QPointer>
 #include <QProcess>
@@ -71,7 +74,7 @@ class CaliperReportWidget : public QWidget {
 
  private:
   QString resolveCaliQueryExecutable() const;
-  void startCaliQuery(const QString& exe, const QString& filePath, bool useJsonFormat);
+  void startCaliQuery(const QString& exe, const QString& filePath);
   void showEmptyState(const QString& message);
   void applyRowFilter();
   void cancelRunningQuery();
@@ -88,7 +91,8 @@ class CaliperReportWidget : public QWidget {
   QTableWidget* m_table = nullptr;
   CaliperProfilerView* m_profilerView = nullptr;
 
-  QPointer<QProcess> m_queryProcess;
+  std::shared_ptr<core::process::ProcessHandle> m_queryHandle;
+  uint64_t m_queryGeneration = 0;
   QString m_currentFilePath;
   QString m_rawOutput;
   QString m_sourceLabel;

@@ -32,29 +32,30 @@ bool hasControlChars(const QString& s) {
 
 }  // namespace
 
-GitWorkflowService::GitWorkflowService(QObject* parent) : QObject(parent) {}
+GitWorkflowService::GitWorkflowService(QObject* parent)
+    : QObject(parent), m_runner(std::make_unique<process::TrustedProcessRunner>()) {}
 
 GitWorkflowService::~GitWorkflowService() {
   ++m_generation;
-  m_activeProcesses.clear();
-  stopAndReapChildGitProcesses(this);
+  cancelAll();
+  m_runner.reset();
 }
 
 void GitWorkflowService::cancelAll() {
   ++m_generation;
-  const auto active = m_activeProcesses.values();
-  m_activeProcesses.clear();
-  for (const QPointer<QProcess>& proc : active) {
-    cancelGitProcessAsync(proc.data());
+  const auto active = m_activeHandles.values();
+  m_activeHandles.clear();
+  for (const auto& h : active) {
+    if (h) h->cancel();
   }
 }
 
 void GitWorkflowService::cancelRequest(uint64_t requestId) {
-  const auto it = m_activeProcesses.find(requestId);
-  if (it == m_activeProcesses.end()) return;
-  QPointer<QProcess> proc = it.value();
-  m_activeProcesses.erase(it);
-  cancelGitProcessAsync(proc.data());
+  const auto it = m_activeHandles.find(requestId);
+  if (it == m_activeHandles.end()) return;
+  auto h = it.value();
+  m_activeHandles.erase(it);
+  if (h) h->cancel();
 }
 
 bool GitWorkflowService::isSafeRefName(const QString& ref) {
@@ -185,80 +186,57 @@ uint64_t GitWorkflowService::launchGit(const QString& repoRoot,
   const uint64_t reqId = ++m_nextRequestId;
   const uint64_t gen = m_generation;
 
-  auto* proc = new QProcess(this);
-  proc->setWorkingDirectory(cleanRoot);
-  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  applySafeGitEnvironment(env, true);
-  for (auto it = extraEnv.cbegin(); it != extraEnv.cend(); ++it) {
-    env.insert(it.key(), it.value());
-  }
-  proc->setProcessEnvironment(env);
-
-  auto* timer = new QTimer(proc);
-  timer->setSingleShot(true);
-  timer->setInterval(m_timeoutMs);
-
-  struct State {
-    bool completed = false;
-    bool timedOut = false;
-    CompletionHandler handler;
-  };
-  auto state = std::make_shared<State>();
-  state->handler = std::move(handler);
-  m_activeProcesses.insert(reqId, proc);
-
-  auto finalize = [this, proc, timer, state, reqId, gen, op](bool ok, int exitCode, const QString& errOverride) {
-    if (state->completed) return;
-    state->completed = true;
-    timer->stop();
-    const bool stillTracked = (m_activeProcesses.remove(reqId) > 0);
-    constexpr qsizetype kMaxOutBytes = 2 * 1024 * 1024;
-    QByteArray rawOut = proc ? proc->readAllStandardOutput() : QByteArray();
-    if (rawOut.size() > kMaxOutBytes) rawOut.truncate(kMaxOutBytes);
-    const QString outStr = QString::fromUtf8(rawOut);
-    const QString errStr = proc ? QString::fromUtf8(proc->readAllStandardError()).trimmed() : QString();
-    if (proc) terminateGitProcessSafely(proc);
-    if (!stillTracked || gen != m_generation) return;
-
-    GitWorkflowOpResult res;
-    res.requestId = reqId;
-    res.ok = ok;
-    res.exitCode = exitCode;
-    res.op = op;
-    res.stdoutText = outStr;
-    res.stderrText = errStr;
-    if (!ok) {
-      res.errorMessage = !errOverride.isEmpty()
-                             ? errOverride
-                             : (!res.stderrText.isEmpty()
-                                    ? res.stderrText
-                                    : tr("git %1 failed with exit code %2").arg(op).arg(exitCode));
-    }
-    if (state->handler) state->handler(res);
-    emit operationFinished(reqId, op, res);
-  };
-
-  connect(timer, &QTimer::timeout, proc, [state, finalize, op]() {
-    if (state->completed) return;
-    state->timedOut = true;
-    finalize(false, -1, tr("git %1 timed out").arg(op));
-  });
-  connect(proc, &QProcess::errorOccurred, this, [proc, state, finalize, op](QProcess::ProcessError err) {
-    if (state->completed || state->timedOut) return;
-    if (err == QProcess::FailedToStart) {
-      finalize(false, -1, tr("Failed to start git for %1: %2").arg(op, proc->errorString()));
-    }
-  });
-  connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
-          [state, finalize](int exitCode, QProcess::ExitStatus status) {
-            if (state->completed) return;
-            finalize(status == QProcess::NormalExit && exitCode == 0, exitCode, QString());
-          });
-
   const bool trustedWrite = ConfigManager::instance().isWorkspaceTrusted(cleanRoot) &&
                             isGitTrustedWriteSubcommand(args);
-  timer->start();
-  proc->start(m_gitExecutable, buildHardenedGitArgs(args, trustedWrite));
+  process::ProcessRequest req;
+  req.program = m_gitExecutable;
+  req.workingDir = cleanRoot;
+  req.workspaceRoot = cleanRoot;
+  req.timeoutMs = m_timeoutMs;
+  req.maxStdoutBytes = 2LL * 1024LL * 1024LL;
+  req.maxStderrBytes = 2LL * 1024LL * 1024LL;
+  req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+  req.extraEnv = extraEnv;
+  if (trustedWrite) {
+    req.trustPolicy = process::ProcessTrustPolicy::WorkspaceTrustedRequired;
+    req.args = buildHardenedGitArgs(args, true);
+    req.extraEnv.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+    req.extraEnv.insert(QStringLiteral("GIT_PAGER"), QStringLiteral("cat"));
+    req.extraEnv.insert(QStringLiteral("PAGER"), QStringLiteral("cat"));
+  } else {
+    req.trustPolicy = process::ProcessTrustPolicy::HardenedUntrustedGitReadOnly;
+    req.args = args;
+  }
+
+  const QPointer<GitWorkflowService> self(this);
+  auto handle = m_runner->runAsync(
+      req, [self, reqId, gen, op, cb = std::move(handler)](process::ProcessResult pRes) mutable {
+        if (!self) return;
+        const bool stillTracked = (self->m_activeHandles.remove(reqId) > 0);
+        if (!stillTracked || gen != self->m_generation || pRes.canceled) return;
+
+        GitWorkflowOpResult res;
+        res.requestId = reqId;
+        res.ok = pRes.succeeded();
+        res.exitCode = pRes.exitCode;
+        res.op = op;
+        res.stdoutText = QString::fromUtf8(pRes.stdoutBytes);
+        res.stderrText = QString::fromUtf8(pRes.stderrBytes).trimmed();
+        if (!res.ok) {
+          if (pRes.timedOut) {
+            res.errorMessage = tr("git %1 timed out").arg(op);
+          } else if (!pRes.started) {
+            res.errorMessage = tr("Failed to start git for %1: %2").arg(op, pRes.errorString);
+          } else {
+            res.errorMessage = !res.stderrText.isEmpty()
+                                   ? res.stderrText
+                                   : tr("git %1 failed with exit code %2").arg(op).arg(res.exitCode);
+          }
+        }
+        if (cb) cb(res);
+        emit self->operationFinished(reqId, op, res);
+      });
+  m_activeHandles.insert(reqId, std::move(handle));
   return reqId;
 }
 

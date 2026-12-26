@@ -15,6 +15,7 @@
 
 #include "CapstoneDecoder.hpp"
 #include "../hpc/dwarf/LibdwDwarfReader.hpp"
+#include "../process/IProcessRunner.hpp"
 
 namespace gridlock {
 namespace core {
@@ -266,6 +267,9 @@ public:
     static QString formatStatusBarSummary(const ProcessMemoryTelemetry& mem,
                                           const QString& displayFormat = QStringLiteral("gb"));
 
+    /// @brief Overrides the `IProcessRunner` used for fallback `objdump` invocations (nullptr restores default).
+    void setProcessRunner(process::IProcessRunner* runner) noexcept { m_processRunner = runner; }
+
 private:
     void parseSections();
     void parseSymbols();
@@ -298,6 +302,7 @@ private:
     bool m_useCapstone = (GRIDLOCK_HAS_CAPSTONE != 0);
     bool m_useLibdw = (GRIDLOCK_HAS_LIBDW != 0);
     mutable bool m_dwarfLineTableLoaded = false;
+    process::IProcessRunner* m_processRunner = nullptr;
 };
 
 namespace utils {

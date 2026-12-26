@@ -8,11 +8,11 @@
  */
 
 #include "ElfBinaryInspector.hpp"
+#include "../process/TrustedProcessRunner.hpp"
 
 #include <algorithm>
 #include <QFile>
 #include <QFileInfo>
-#include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
 
@@ -262,11 +262,11 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
     // Step 2: Fallback to cached objdump binary with C++ demangling (-C) and DWARF line numbers (-l).
     m_cachedDecodedInstructions.clear();
     static const QString kObjdumpBin = QStandardPaths::findExecutable(QStringLiteral("objdump"));
+    const QString objdumpProg = kObjdumpBin.isEmpty() ? QStringLiteral("objdump") : kObjdumpBin;
     uint64_t stopAddr = 0;
     const bool validRange = !__builtin_add_overflow(effectiveStart, effectiveSize, &stopAddr);
-    if (m_patchedByteCount == 0 && validRange && !kObjdumpBin.isEmpty() && !m_filePath.isEmpty() &&
-        !m_filePath.contains(QChar('\0')) && QFileInfo::exists(m_filePath)) {
-        QProcess proc;
+    if (m_patchedByteCount == 0 && validRange && (!kObjdumpBin.isEmpty() || m_processRunner) &&
+        !m_filePath.isEmpty() && !m_filePath.contains(QChar('\0')) && QFileInfo::exists(m_filePath)) {
         const QStringList args = {
             QStringLiteral("-d"), QStringLiteral("-l"), QStringLiteral("-C"),
             QStringLiteral("-M"), QStringLiteral("intel"), QStringLiteral("--no-show-raw-insn"),
@@ -274,9 +274,19 @@ QString ElfBinaryInspector::disassembleRange(uint64_t startAddr, uint64_t size,
             QStringLiteral("--stop-address=0x%1").arg(stopAddr, 0, 16),
             QStringLiteral("--"), m_filePath
         };
-        proc.start(kObjdumpBin, args);
-        if (proc.waitForFinished(2500) && proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0) {
-            const QString out = QString::fromUtf8(proc.readAllStandardOutput());
+        process::IProcessRunner& runner = m_processRunner
+                                              ? *m_processRunner
+                                              : process::TrustedProcessRunner::sharedDefault();
+        process::ProcessRequest req;
+        req.program = objdumpProg;
+        req.args = args;
+        req.trustPolicy = process::ProcessTrustPolicy::SystemToolReadOnly;
+        req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+        req.timeoutMs = 2500;
+        req.maxStdoutBytes = 16LL * 1024LL * 1024LL;
+        const process::ProcessResult res = runner.runBoundedSync(req);
+        if (res.succeeded()) {
+            const QString out = QString::fromUtf8(res.stdoutBytes);
             const QStringList lines = out.split('\n');
             QString formatted;
             QString currentSym = effectiveSymName.isEmpty() ? QStringLiteral("entry") : effectiveSymName;
@@ -479,20 +489,30 @@ void ElfBinaryInspector::ensureDwarfLineTableLoaded() const {
         }
     }
 
-    // Fallback path: shell out to objdump --dwarf=decodedline.
+    // Fallback path: shell out to objdump --dwarf=decodedline via IProcessRunner.
     static const QString kObjdumpBin = QStandardPaths::findExecutable(QStringLiteral("objdump"));
-    if (kObjdumpBin.isEmpty()) return;
+    const QString objdumpProg = kObjdumpBin.isEmpty() ? QStringLiteral("objdump") : kObjdumpBin;
+    if (kObjdumpBin.isEmpty() && !m_processRunner) return;
 
-    QProcess proc;
-    proc.start(kObjdumpBin, {QStringLiteral("--dwarf=decodedline"), QStringLiteral("--"), m_filePath});
-    if (!proc.waitForFinished(3000) || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+    process::IProcessRunner& runner = m_processRunner
+                                          ? *m_processRunner
+                                          : process::TrustedProcessRunner::sharedDefault();
+    process::ProcessRequest req;
+    req.program = objdumpProg;
+    req.args = {QStringLiteral("--dwarf=decodedline"), QStringLiteral("--"), m_filePath};
+    req.trustPolicy = process::ProcessTrustPolicy::SystemToolReadOnly;
+    req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+    req.timeoutMs = 3000;
+    req.maxStdoutBytes = 16LL * 1024LL * 1024LL;
+    const process::ProcessResult res = runner.runBoundedSync(req);
+    if (!res.succeeded()) {
         return;
     }
 
     static const QRegularExpression kRowRe(QStringLiteral("^(\\S+)\\s+(\\d+)\\s+0x([0-9a-fA-F]+)\\b"));
     const QString binDir = QFileInfo(m_filePath).absolutePath();
     QString currentUnitDir = binDir;
-    const QString out = QString::fromUtf8(proc.readAllStandardOutput());
+    const QString out = QString::fromUtf8(res.stdoutBytes);
     for (const QString& rawLine : out.split(QLatin1Char('\n'))) {
         const QString trimmed = rawLine.trimmed();
         if (trimmed.isEmpty() || trimmed.startsWith(QStringLiteral("File name")) ||

@@ -11,9 +11,13 @@
 #include <QFileSystemWatcher>
 #include <QObject>
 #include <QPointer>
-#include <QProcess>
 #include <QString>
 #include <QTimer>
+
+#include "../process/ProcessTypes.hpp"
+#include "../process/TrustedProcessRunner.hpp"
+
+#include <memory>
 
 namespace gridlock::core::utils {
 
@@ -120,8 +124,8 @@ class WorkspaceGitBranchProbe : public QObject {
 
   QFileSystemWatcher* m_watcher = nullptr;
   QTimer* m_debounceTimer = nullptr;
-  QTimer* m_procTimeoutTimer = nullptr;
-  QPointer<QProcess> m_statusProc;
+  std::unique_ptr<process::TrustedProcessRunner> m_runner;
+  std::shared_ptr<process::ProcessHandle> m_statusHandle;
 };
 
 }  // namespace gridlock::core::utils

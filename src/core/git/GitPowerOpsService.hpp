@@ -15,8 +15,12 @@
 #include <QStringList>
 #include <QVector>
 
+#include "../process/ProcessTypes.hpp"
+#include "../process/TrustedProcessRunner.hpp"
+
 #include <cstdint>
 #include <functional>
+#include <memory>
 
 class QProcess;
 
@@ -44,7 +48,7 @@ class GitPowerOpsService final : public QObject {
 
   void cancelAll();
   void cancelRequest(uint64_t requestId);
-  [[nodiscard]] int activeRequestCount() const noexcept { return m_activeProcesses.size(); }
+  [[nodiscard]] int activeRequestCount() const noexcept { return m_activeHandles.size(); }
 
   // Pure parsing & validation helpers (directly unit-testable).
   [[nodiscard]] static bool isSafeRevisionToken(const QString& token);
@@ -163,7 +167,8 @@ class GitPowerOpsService final : public QObject {
   int m_timeoutMs = 30000;
   uint64_t m_generation = 1;
   uint64_t m_nextRequestId = 0;
-  QHash<uint64_t, QPointer<QProcess>> m_activeProcesses;
+  std::unique_ptr<process::TrustedProcessRunner> m_runner;
+  QHash<uint64_t, std::shared_ptr<process::ProcessHandle>> m_activeHandles;
 };
 
 }  // namespace gridlock::core::git

@@ -27,9 +27,16 @@
 namespace gridlock::core {
 
 LocalSlurmBackend::LocalSlurmBackend(QObject* parent)
-    : HpcBackend(parent), m_pollTimer(new QTimer(this)) {
+    : HpcBackend(parent),
+      m_pollTimer(new QTimer(this)),
+      m_ownedRunner(std::make_unique<process::TrustedProcessRunner>()),
+      m_runner(m_ownedRunner.get()) {
   m_pollTimer->setInterval(m_pollInterval);
   connect(m_pollTimer, &QTimer::timeout, this, &LocalSlurmBackend::pollActiveJobState);
+}
+
+void LocalSlurmBackend::setProcessRunner(process::IProcessRunner* runner) {
+  m_runner = runner ? runner : m_ownedRunner.get();
 }
 
 LocalSlurmBackend::~LocalSlurmBackend() {
@@ -39,6 +46,10 @@ LocalSlurmBackend::~LocalSlurmBackend() {
     m_pollTimer->stop();
     m_pollTimer->disconnect(this);
   }
+  for (const auto& h : m_activeHandles) {
+    if (h) h->cancel();
+  }
+  m_activeHandles.clear();
   stopSshTunnel();
   if (m_activeJobId > 0) {
     const int activeId = m_activeJobId;
@@ -53,18 +64,7 @@ LocalSlurmBackend::~LocalSlurmBackend() {
       qWarning() << "[Slurm] Destructor failed to start detached scancel for job" << activeId;
     }
   }
-  for (QProcess* childProc : findChildren<QProcess*>()) {
-    if (!childProc) continue;
-    childProc->disconnect(this);
-    childProc->disconnect();
-    if (childProc->state() != QProcess::NotRunning) {
-      childProc->terminate();
-      if (!childProc->waitForFinished(250)) {
-        childProc->kill();
-        childProc->waitForFinished(100);
-      }
-    }
-  }
+  m_ownedRunner.reset();
 }
 
 void LocalSlurmBackend::setPollInterval(std::chrono::milliseconds interval) {
@@ -205,31 +205,34 @@ void LocalSlurmBackend::fetchPackages() {
   if (spackBin.isEmpty()) spackBin = QStandardPaths::findExecutable(QStringLiteral("spack"));
   if (spackBin.isEmpty()) spackBin = QStringLiteral("spack");
 
-  auto* proc = new QProcess(this);
-  connect(proc, &QProcess::errorOccurred, this, [this, proc, spackBin, configuredRoot](QProcess::ProcessError) {
-    if (proc->property("gl_handled").toBool()) return;
-    proc->setProperty("gl_handled", true);
+  process::ProcessRequest req;
+  req.program = spackBin;
+  req.args = {QStringLiteral("find")};
+  req.trustPolicy = process::ProcessTrustPolicy::SystemToolReadOnly;
+  req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+  req.timeoutMs = 15000;
+
+  const QPointer<LocalSlurmBackend> self(this);
+  auto handle = m_runner->runAsync(req, [self, spackBin, configuredRoot](process::ProcessResult res) {
+    if (!self || self->m_shuttingDown) return;
     HpcResult r;
-    r.success = false;
-    r.errorOutput = QStringLiteral("Failed to start spack ('%1', root '%2'): %3")
-                        .arg(spackBin, configuredRoot, proc->errorString());
-    proc->deleteLater();
-    emit statusMessage(r.errorOutput, true);
-    emit packagesReady(r);
+    if (!res.started || res.timedOut) {
+      r.success = false;
+      r.errorOutput = res.timedOut
+                          ? QStringLiteral("spack find timed out after 15 seconds.")
+                          : QStringLiteral("Failed to start spack ('%1', root '%2'): %3")
+                                .arg(spackBin, configuredRoot, res.errorString);
+      emit self->statusMessage(r.errorOutput, true);
+      emit self->packagesReady(r);
+      return;
+    }
+    r.output = QString::fromUtf8(res.stdoutBytes);
+    r.errorOutput = QString::fromUtf8(res.stderrBytes);
+    r.success = res.succeeded();
+    if (!r.success && r.errorOutput.trimmed().isEmpty()) r.errorOutput = r.output;
+    emit self->packagesReady(r);
   });
-  connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          [this, proc](int code, QProcess::ExitStatus status) {
-            if (proc->property("gl_handled").toBool()) return;
-            proc->setProperty("gl_handled", true);
-            HpcResult r;
-            r.output = QString::fromUtf8(proc->readAllStandardOutput());
-            r.errorOutput = QString::fromUtf8(proc->readAllStandardError());
-            r.success = (status == QProcess::NormalExit && code == 0);
-            if (!r.success && r.errorOutput.trimmed().isEmpty()) r.errorOutput = r.output;
-            proc->deleteLater();
-            emit packagesReady(r);
-          });
-  proc->start(spackBin, {QStringLiteral("find")});
+  m_activeHandles.append(std::move(handle));
 }
 
 void LocalSlurmBackend::submitSlurmJob(const QString& script) {
@@ -253,7 +256,10 @@ void LocalSlurmBackend::submitDebugJob(const QString& scriptTemplate,
   m_resolvedComputeEndpoints.clear();
 
   const auto sl = ConfigManager::instance().slurmSettings();
-  const QString sbatchExe = resolveSlurmExecutable(sl.sbatchPath, QStringLiteral("sbatch"));
+  const QString resolvedSbatch = resolveSlurmExecutable(sl.sbatchPath, QStringLiteral("sbatch"));
+  const QString sbatchExe = resolvedSbatch.isEmpty() && (m_runner != m_ownedRunner.get())
+                                ? QStringLiteral("sbatch")
+                                : resolvedSbatch;
   if (sbatchExe.isEmpty()) {
     const QString configured = sl.sbatchPath.trimmed().isEmpty() ? QStringLiteral("sbatch") : sl.sbatchPath.trimmed();
     const QString err = QStringLiteral(
@@ -322,65 +328,72 @@ void LocalSlurmBackend::submitDebugJob(const QString& scriptTemplate,
                               QFileDevice::ReadGroup | QFileDevice::ExeGroup);
   }
 
-  auto* proc = new QProcess(this);
+  process::ProcessRequest req;
+  req.program = sbatchExe;
+  req.args = {QStringLiteral("--parsable"), m_lastStagedScriptPath};
   if (!workingDir.trimmed().isEmpty() && QFileInfo(workingDir.trimmed()).isDir()) {
-    proc->setWorkingDirectory(workingDir.trimmed());
+    req.workingDir = workingDir.trimmed();
   }
-  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
-    if (proc->property("gl_handled").toBool()) return;
-    proc->setProperty("gl_handled", true);
-    const QString err = QStringLiteral("Failed to execute sbatch: %1").arg(proc->errorString());
-    proc->deleteLater();
-    emit statusMessage(err, true);
-    emit slurmJobSubmitted(HpcResult{false, QString(), err});
-    emit jobFailed(-1, err);
+  req.trustPolicy = process::ProcessTrustPolicy::SystemToolReadOnly;
+  req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+  req.timeoutMs = 15000;
+
+  const QPointer<LocalSlurmBackend> self(this);
+  auto handle = m_runner->runAsync(req, [self](process::ProcessResult res) {
+    if (!self || self->m_shuttingDown) return;
+    if (!res.started || res.timedOut) {
+      const QString err = res.timedOut
+                              ? QStringLiteral("Slurm sbatch submission timed out.")
+                              : QStringLiteral("Failed to execute sbatch: %1").arg(res.errorString);
+      emit self->statusMessage(err, true);
+      emit self->slurmJobSubmitted(HpcResult{false, QString(), err});
+      emit self->jobFailed(-1, err);
+      return;
+    }
+    const QString out = QString::fromUtf8(res.stdoutBytes).trimmed();
+    const QString err = QString::fromUtf8(res.stderrBytes).trimmed();
+    if (!res.succeeded()) {
+      const QString msg = err.isEmpty()
+                              ? QStringLiteral("sbatch exited with code %1: %2").arg(res.exitCode).arg(out)
+                              : err;
+      emit self->statusMessage(msg, true);
+      emit self->slurmJobSubmitted(HpcResult{false, out, msg});
+      emit self->jobFailed(-1, msg);
+      return;
+    }
+
+    const int jobId = SlurmScriptBuilder::parseJobIdFromSbatchStdout(out);
+    if (jobId <= 0) {
+      const QString msg = QStringLiteral("Unable to parse numeric SLURM_JOB_ID from sbatch output: '%1'").arg(out);
+      emit self->statusMessage(msg, true);
+      emit self->slurmJobSubmitted(HpcResult{false, out, msg});
+      emit self->jobFailed(-1, msg);
+      return;
+    }
+
+    self->m_activeJobId = jobId;
+    self->m_lastReportedState = QStringLiteral("SUBMITTED");
+    const QString okMsg = QStringLiteral("Submitted Slurm batch job %1 (%2 rank%3); polling queue state...")
+                              .arg(jobId)
+                              .arg(self->m_expectedRanks)
+                              .arg(self->m_expectedRanks == 1 ? QString() : QStringLiteral("s"));
+    emit self->statusMessage(okMsg, false);
+    emit self->slurmJobSubmitted(HpcResult{true, okMsg, QString()});
+    emit self->jobStateChanged(jobId, self->m_lastReportedState);
+    self->m_pollTimer->start();
+    QTimer::singleShot((std::min)(std::chrono::milliseconds(50), self->m_pollInterval),
+                       self.data(), &LocalSlurmBackend::pollActiveJobState);
   });
-  connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          [this, proc](int exitCode, QProcess::ExitStatus exitStatus) {
-            if (proc->property("gl_handled").toBool()) return;
-            proc->setProperty("gl_handled", true);
-            const QString out = QString::fromUtf8(proc->readAllStandardOutput()).trimmed();
-            const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
-            proc->deleteLater();
-
-            if (exitStatus != QProcess::NormalExit || exitCode != 0) {
-              const QString msg = err.isEmpty()
-                                      ? QStringLiteral("sbatch exited with code %1: %2").arg(exitCode).arg(out)
-                                      : err;
-              emit statusMessage(msg, true);
-              emit slurmJobSubmitted(HpcResult{false, out, msg});
-              emit jobFailed(-1, msg);
-              return;
-            }
-
-            const int jobId = SlurmScriptBuilder::parseJobIdFromSbatchStdout(out);
-            if (jobId <= 0) {
-              const QString msg = QStringLiteral("Unable to parse numeric SLURM_JOB_ID from sbatch output: '%1'").arg(out);
-              emit statusMessage(msg, true);
-              emit slurmJobSubmitted(HpcResult{false, out, msg});
-              emit jobFailed(-1, msg);
-              return;
-            }
-
-            m_activeJobId = jobId;
-            m_lastReportedState = QStringLiteral("SUBMITTED");
-            const QString okMsg = QStringLiteral("Submitted Slurm batch job %1 (%2 rank%3); polling queue state...")
-                                      .arg(jobId)
-                                      .arg(m_expectedRanks)
-                                      .arg(m_expectedRanks == 1 ? QString() : QStringLiteral("s"));
-            emit statusMessage(okMsg, false);
-            emit slurmJobSubmitted(HpcResult{true, okMsg, QString()});
-            emit jobStateChanged(jobId, m_lastReportedState);
-            m_pollTimer->start();
-            QTimer::singleShot((std::min)(std::chrono::milliseconds(50), m_pollInterval), this, &LocalSlurmBackend::pollActiveJobState);
-          });
-  proc->start(sbatchExe, {QStringLiteral("--parsable"), m_lastStagedScriptPath});
+  m_activeHandles.append(std::move(handle));
 }
 
 void LocalSlurmBackend::pollActiveJobState() {
   if (m_activeJobId <= 0 || m_pollInFlight) return;
   const auto sl = ConfigManager::instance().slurmSettings();
-  const QString squeueExe = resolveSlurmExecutable(sl.squeuePath, QStringLiteral("squeue"), m_activeSiblingBinDir);
+  const QString resolvedSqueue = resolveSlurmExecutable(sl.squeuePath, QStringLiteral("squeue"), m_activeSiblingBinDir);
+  const QString squeueExe = resolvedSqueue.isEmpty() && (m_runner != m_ownedRunner.get())
+                                ? QStringLiteral("squeue")
+                                : resolvedSqueue;
   if (squeueExe.isEmpty()) {
     m_pollTimer->stop();
     const int failedId = m_activeJobId;
@@ -393,84 +406,92 @@ void LocalSlurmBackend::pollActiveJobState() {
 
   m_pollInFlight = true;
   const int polledJobId = m_activeJobId;
-  auto* proc = new QProcess(this);
-  auto handled = std::make_shared<bool>(false);
-  connect(proc, &QProcess::errorOccurred, this, [this, proc, polledJobId, handled](QProcess::ProcessError) {
-    if (*handled) return;
-    *handled = true;
-    m_pollInFlight = false;
-    const QString msg = QStringLiteral("Slurm squeue error: %1").arg(proc->errorString());
-    proc->deleteLater();
-    if (m_activeJobId != polledJobId) return;
-    if (m_pollTimer) m_pollTimer->stop();
-    m_activeJobId = -1;
-    emit statusMessage(msg, true);
-    emit jobFailed(polledJobId, msg);
+  process::ProcessRequest req;
+  req.program = squeueExe;
+  req.args = {QStringLiteral("-j"), QString::number(polledJobId),
+              QStringLiteral("-h"), QStringLiteral("-o"), QStringLiteral("%T")};
+  req.trustPolicy = process::ProcessTrustPolicy::SystemToolReadOnly;
+  req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+  req.timeoutMs = 10000;
+
+  const QPointer<LocalSlurmBackend> self(this);
+  auto handle = m_runner->runAsync(req, [self, polledJobId](process::ProcessResult res) {
+    if (!self) return;
+    self->m_pollInFlight = false;
+    if (self->m_shuttingDown || self->m_activeJobId != polledJobId) return;
+
+    if (res.timedOut) {
+      emit self->statusMessage(
+          QStringLiteral("Slurm squeue poll for job %1 timed out; retrying on next interval.").arg(polledJobId),
+          true);
+      return;
+    }
+    if (!res.started) {
+      const QString msg = QStringLiteral("Slurm squeue error: %1").arg(res.errorString);
+      if (self->m_pollTimer) self->m_pollTimer->stop();
+      self->m_activeJobId = -1;
+      emit self->statusMessage(msg, true);
+      emit self->jobFailed(polledJobId, msg);
+      return;
+    }
+
+    const QString out = QString::fromUtf8(res.stdoutBytes).trimmed();
+    const QString err = QString::fromUtf8(res.stderrBytes).trimmed();
+    if (!res.succeeded()) {
+      self->m_pollTimer->stop();
+      self->m_activeJobId = -1;
+      const QString msg = err.isEmpty() ? QStringLiteral("squeue exited with code %1").arg(res.exitCode) : err;
+      emit self->statusMessage(msg, true);
+      emit self->jobFailed(polledJobId, msg);
+      return;
+    }
+
+    QString rawToken = out.section(QRegularExpression(QStringLiteral("\\s+")), 0, 0).toUpper();
+    if (rawToken.endsWith(QLatin1Char('+'))) rawToken.chop(1);
+
+    if (rawToken.isEmpty()) {
+      if (++self->m_emptyPollRetries >= 3) {
+        self->m_pollTimer->stop();
+        self->m_activeJobId = -1;
+        const QString msg = QStringLiteral("Slurm job %1 exited or disappeared from squeue before attach.").arg(polledJobId);
+        emit self->statusMessage(msg, true);
+        emit self->jobFailed(polledJobId, msg);
+      }
+      return;
+    }
+    self->m_emptyPollRetries = 0;
+
+    if (SlurmScriptBuilder::isPendingSlurmState(rawToken)) {
+      if (self->m_lastReportedState != rawToken) {
+        self->m_lastReportedState = rawToken;
+        emit self->jobStateChanged(polledJobId, rawToken);
+        emit self->statusMessage(QStringLiteral("Slurm job %1 state: %2").arg(polledJobId).arg(rawToken), false);
+      }
+      return;
+    }
+
+    if (SlurmScriptBuilder::isRunningSlurmState(rawToken)) {
+      self->m_pollTimer->stop();
+      self->m_lastReportedState = QStringLiteral("RUNNING");
+      emit self->jobStateChanged(polledJobId, self->m_lastReportedState);
+      emit self->statusMessage(
+          QStringLiteral("Slurm job %1 is RUNNING; discovering allocated compute nodes...").arg(polledJobId), false);
+      self->resolveRunningJobNodes(polledJobId);
+      return;
+    }
+
+    if (SlurmScriptBuilder::isTerminalFailureSlurmState(rawToken)) {
+      self->m_pollTimer->stop();
+      self->m_activeJobId = -1;
+      self->m_lastReportedState = rawToken;
+      emit self->jobStateChanged(polledJobId, rawToken);
+      const QString msg = QStringLiteral("Slurm job %1 ended in state %2 before debugger attach.").arg(polledJobId).arg(rawToken);
+      emit self->statusMessage(msg, true);
+      emit self->jobFailed(polledJobId, msg);
+    }
   });
-  connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          [this, proc, polledJobId, handled](int exitCode, QProcess::ExitStatus exitStatus) {
-            if (*handled) return;
-            *handled = true;
-            m_pollInFlight = false;
-            const QString out = QString::fromUtf8(proc->readAllStandardOutput()).trimmed();
-            const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
-            proc->deleteLater();
-            if (m_activeJobId != polledJobId) return;
-
-            if (exitStatus != QProcess::NormalExit || exitCode != 0) {
-              m_pollTimer->stop();
-              m_activeJobId = -1;
-              const QString msg = err.isEmpty() ? QStringLiteral("squeue exited with code %1").arg(exitCode) : err;
-              emit statusMessage(msg, true);
-              emit jobFailed(polledJobId, msg);
-              return;
-            }
-
-            QString rawToken = out.section(QRegularExpression(QStringLiteral("\\s+")), 0, 0).toUpper();
-            if (rawToken.endsWith(QLatin1Char('+'))) rawToken.chop(1);
-
-            if (rawToken.isEmpty()) {
-              if (++m_emptyPollRetries >= 3) {
-                m_pollTimer->stop();
-                m_activeJobId = -1;
-                const QString msg = QStringLiteral("Slurm job %1 exited or disappeared from squeue before attach.").arg(polledJobId);
-                emit statusMessage(msg, true);
-                emit jobFailed(polledJobId, msg);
-              }
-              return;
-            }
-            m_emptyPollRetries = 0;
-
-            if (SlurmScriptBuilder::isPendingSlurmState(rawToken)) {
-              if (m_lastReportedState != rawToken) {
-                m_lastReportedState = rawToken;
-                emit jobStateChanged(polledJobId, rawToken);
-                emit statusMessage(QStringLiteral("Slurm job %1 state: %2").arg(polledJobId).arg(rawToken), false);
-              }
-              return;
-            }
-
-            if (SlurmScriptBuilder::isRunningSlurmState(rawToken)) {
-              m_pollTimer->stop();
-              m_lastReportedState = QStringLiteral("RUNNING");
-              emit jobStateChanged(polledJobId, m_lastReportedState);
-              emit statusMessage(QStringLiteral("Slurm job %1 is RUNNING; discovering allocated compute nodes...").arg(polledJobId), false);
-              resolveRunningJobNodes(polledJobId);
-              return;
-            }
-
-            if (SlurmScriptBuilder::isTerminalFailureSlurmState(rawToken)) {
-              m_pollTimer->stop();
-              m_activeJobId = -1;
-              m_lastReportedState = rawToken;
-              emit jobStateChanged(polledJobId, rawToken);
-              const QString msg = QStringLiteral("Slurm job %1 ended in state %2 before debugger attach.").arg(polledJobId).arg(rawToken);
-              emit statusMessage(msg, true);
-              emit jobFailed(polledJobId, msg);
-            }
-          });
-  proc->start(squeueExe, {QStringLiteral("-j"), QString::number(polledJobId),
-                          QStringLiteral("-h"), QStringLiteral("-o"), QStringLiteral("%T")});
+  if (m_activeHandles.size() > 32) m_activeHandles.removeFirst();
+  m_activeHandles.append(std::move(handle));
 }
 
 void LocalSlurmBackend::resolveRunningJobNodes(int jobId) {
@@ -485,44 +506,43 @@ void LocalSlurmBackend::resolveRunningJobNodes(int jobId) {
   }
 
   const auto sl = ConfigManager::instance().slurmSettings();
-  const QString squeueExe = resolveSlurmExecutable(sl.squeuePath, QStringLiteral("squeue"), m_activeSiblingBinDir);
+  const QString resolvedSqueue = resolveSlurmExecutable(sl.squeuePath, QStringLiteral("squeue"), m_activeSiblingBinDir);
+  const QString squeueExe = resolvedSqueue.isEmpty() && (m_runner != m_ownedRunner.get())
+                                ? QStringLiteral("squeue")
+                                : resolvedSqueue;
   if (squeueExe.isEmpty()) {
     runScontrolShowHostnames(jobId, QString());
     return;
   }
 
-  auto* proc = new QProcess(this);
-  auto handled = std::make_shared<bool>(false);
-  connect(proc, &QProcess::errorOccurred, this, [this, proc, jobId, handled](QProcess::ProcessError) {
-    if (*handled) return;
-    *handled = true;
-    proc->deleteLater();
-    if (m_activeJobId != jobId) return;
-    runScontrolShowHostnames(jobId, QString());
+  process::ProcessRequest req;
+  req.program = squeueExe;
+  req.args = {QStringLiteral("-j"), QString::number(jobId),
+              QStringLiteral("-h"), QStringLiteral("-o"), QStringLiteral("%N")};
+  req.trustPolicy = process::ProcessTrustPolicy::SystemToolReadOnly;
+  req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+  req.timeoutMs = 10000;
+
+  const QPointer<LocalSlurmBackend> self(this);
+  auto handle = m_runner->runAsync(req, [self, jobId](process::ProcessResult res) {
+    if (!self || self->m_shuttingDown || self->m_activeJobId != jobId) return;
+    QString nodelist = res.succeeded() ? QString::fromUtf8(res.stdoutBytes).trimmed() : QString();
+    const QString upper = nodelist.toUpper();
+    if (SlurmScriptBuilder::isRunningSlurmState(upper) || SlurmScriptBuilder::isPendingSlurmState(upper) ||
+        nodelist.contains(QRegularExpression(QStringLiteral("\\s")))) {
+      nodelist.clear();
+    }
+    self->runScontrolShowHostnames(jobId, nodelist);
   });
-  connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          [this, proc, jobId, handled](int exitCode, QProcess::ExitStatus exitStatus) {
-            if (*handled) return;
-            *handled = true;
-            QString nodelist = (exitStatus == QProcess::NormalExit && exitCode == 0)
-                                   ? QString::fromUtf8(proc->readAllStandardOutput()).trimmed()
-                                   : QString();
-            proc->deleteLater();
-            if (m_activeJobId != jobId) return;
-            const QString upper = nodelist.toUpper();
-            if (SlurmScriptBuilder::isRunningSlurmState(upper) || SlurmScriptBuilder::isPendingSlurmState(upper) ||
-                nodelist.contains(QRegularExpression(QStringLiteral("\\s")))) {
-              nodelist.clear();
-            }
-            runScontrolShowHostnames(jobId, nodelist);
-          });
-  proc->start(squeueExe, {QStringLiteral("-j"), QString::number(jobId),
-                          QStringLiteral("-h"), QStringLiteral("-o"), QStringLiteral("%N")});
+  m_activeHandles.append(std::move(handle));
 }
 
 void LocalSlurmBackend::runScontrolShowHostnames(int jobId, const QString& nodelistExpr) {
   const auto sl = ConfigManager::instance().slurmSettings();
-  const QString scontrolExe = resolveSlurmExecutable(sl.scontrolPath, QStringLiteral("scontrol"), m_activeSiblingBinDir);
+  const QString resolvedScontrol = resolveSlurmExecutable(sl.scontrolPath, QStringLiteral("scontrol"), m_activeSiblingBinDir);
+  const QString scontrolExe = resolvedScontrol.isEmpty() && (m_runner != m_ownedRunner.get())
+                                  ? QStringLiteral("scontrol")
+                                  : resolvedScontrol;
   if (scontrolExe.isEmpty()) {
     const int failedId = m_activeJobId;
     m_activeJobId = -1;
@@ -532,54 +552,55 @@ void LocalSlurmBackend::runScontrolShowHostnames(int jobId, const QString& nodel
     return;
   }
 
-  auto launchHostnames = [this, scontrolExe, jobId](const QString& expr) {
+  const QPointer<LocalSlurmBackend> self(this);
+  auto launchHostnames = [this, self, scontrolExe, jobId](const QString& expr) {
+    if (!self || self->m_shuttingDown) return;
     if (!expr.isEmpty() && !isSafeSshOrSlurmToken(expr)) {
       m_activeJobId = -1;
       const QString msg = QStringLiteral("Rejected unsafe Slurm nodelist expression '%1'.").arg(expr);
       emit statusMessage(msg, true); emit jobFailed(jobId, msg); return;
     }
-    auto* proc = new QProcess(this);
-    auto handled = std::make_shared<bool>(false);
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    if (!expr.isEmpty()) env.insert(QStringLiteral("SLURM_NODELIST"), expr);
-    proc->setProcessEnvironment(env);
-    connect(proc, &QProcess::errorOccurred, this, [this, proc, jobId, handled](QProcess::ProcessError) {
-      if (*handled) return;
-      *handled = true;
-      const QString msg = QStringLiteral("Slurm scontrol error: %1").arg(proc->errorString());
-      proc->deleteLater();
-      if (m_activeJobId != jobId) return;
-      m_activeJobId = -1;
-      emit statusMessage(msg, true);
-      emit jobFailed(jobId, msg);
+    process::ProcessRequest req;
+    req.program = scontrolExe;
+    req.args = {QStringLiteral("show"), QStringLiteral("hostnames")};
+    if (!expr.isEmpty()) {
+      req.args.append(expr);
+      req.extraEnv.insert(QStringLiteral("SLURM_NODELIST"), expr);
+    }
+    req.trustPolicy = process::ProcessTrustPolicy::SystemToolReadOnly;
+    req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+    req.timeoutMs = 10000;
+
+    auto handle = m_runner->runAsync(req, [self, jobId](process::ProcessResult res) {
+      if (!self || self->m_shuttingDown || self->m_activeJobId != jobId) return;
+      if (!res.started || res.timedOut) {
+        self->m_activeJobId = -1;
+        const QString msg = res.timedOut
+                                ? QStringLiteral("Slurm scontrol show hostnames timed out.")
+                                : QStringLiteral("Slurm scontrol error: %1").arg(res.errorString);
+        emit self->statusMessage(msg, true);
+        emit self->jobFailed(jobId, msg);
+        return;
+      }
+      const QString out = QString::fromUtf8(res.stdoutBytes);
+      const QString err = QString::fromUtf8(res.stderrBytes).trimmed();
+      if (!res.succeeded()) {
+        self->m_activeJobId = -1;
+        const QString msg = err.isEmpty()
+                                ? QStringLiteral("scontrol show hostnames exited with code %1").arg(res.exitCode)
+                                : err;
+        emit self->statusMessage(msg, true);
+        emit self->jobFailed(jobId, msg);
+        return;
+      }
+      QStringList hosts;
+      for (const QString& ln : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        const QString h = ln.trimmed();
+        if (!h.isEmpty()) hosts.append(h);
+      }
+      self->finalizeAttachTargets(jobId, hosts);
     });
-    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-            [this, proc, jobId, handled](int exitCode, QProcess::ExitStatus exitStatus) {
-              if (*handled) return;
-              *handled = true;
-              const QString out = QString::fromUtf8(proc->readAllStandardOutput());
-              const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
-              proc->deleteLater();
-              if (m_activeJobId != jobId) return;
-              if (exitStatus != QProcess::NormalExit || exitCode != 0) {
-                m_activeJobId = -1;
-                const QString msg = err.isEmpty()
-                                        ? QStringLiteral("scontrol show hostnames exited with code %1").arg(exitCode)
-                                        : err;
-                emit statusMessage(msg, true);
-                emit jobFailed(jobId, msg);
-                return;
-              }
-              QStringList hosts;
-              for (const QString& ln : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
-                const QString h = ln.trimmed();
-                if (!h.isEmpty()) hosts.append(h);
-              }
-              finalizeAttachTargets(jobId, hosts);
-            });
-    QStringList args = {QStringLiteral("show"), QStringLiteral("hostnames")};
-    if (!expr.isEmpty()) args.append(expr);
-    proc->start(scontrolExe, args);
+    m_activeHandles.append(std::move(handle));
   };
 
   if (!nodelistExpr.trimmed().isEmpty()) {
@@ -587,33 +608,33 @@ void LocalSlurmBackend::runScontrolShowHostnames(int jobId, const QString& nodel
     return;
   }
 
-  auto* jobProc = new QProcess(this);
-  auto jobHandled = std::make_shared<bool>(false);
-  connect(jobProc, &QProcess::errorOccurred, this, [this, jobProc, jobId, jobHandled](QProcess::ProcessError) {
-    if (*jobHandled) return;
-    *jobHandled = true;
-    const QString msg = QStringLiteral("Slurm scontrol show job error: %1").arg(jobProc->errorString());
-    jobProc->deleteLater();
-    if (m_activeJobId != jobId) return;
-    m_activeJobId = -1;
-    emit statusMessage(msg, true);
-    emit jobFailed(jobId, msg);
+  process::ProcessRequest jobReq;
+  jobReq.program = scontrolExe;
+  jobReq.args = {QStringLiteral("show"), QStringLiteral("job"), QString::number(jobId)};
+  jobReq.trustPolicy = process::ProcessTrustPolicy::SystemToolReadOnly;
+  jobReq.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+  jobReq.timeoutMs = 10000;
+
+  auto jobHandle = m_runner->runAsync(jobReq, [self, jobId, launchHostnames](process::ProcessResult res) {
+    if (!self || self->m_shuttingDown || self->m_activeJobId != jobId) return;
+    if (!res.started || res.timedOut) {
+      self->m_activeJobId = -1;
+      const QString msg = res.timedOut
+                              ? QStringLiteral("Slurm scontrol show job timed out.")
+                              : QStringLiteral("Slurm scontrol show job error: %1").arg(res.errorString);
+      emit self->statusMessage(msg, true);
+      emit self->jobFailed(jobId, msg);
+      return;
+    }
+    const QString out = QString::fromUtf8(res.stdoutBytes);
+    QString extracted;
+    static const QRegularExpression nlRx(QStringLiteral("\\bNodeList=(\\S+)"));
+    if (const auto m = nlRx.match(out); m.hasMatch() && m.captured(1) != QLatin1String("(null)")) {
+      extracted = m.captured(1).trimmed();
+    }
+    launchHostnames(extracted);
   });
-  connect(jobProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          [this, jobProc, jobId, launchHostnames, jobHandled](int, QProcess::ExitStatus) {
-            if (*jobHandled) return;
-            *jobHandled = true;
-            const QString out = QString::fromUtf8(jobProc->readAllStandardOutput());
-            jobProc->deleteLater();
-            if (m_activeJobId != jobId) return;
-            QString extracted;
-            static const QRegularExpression nlRx(QStringLiteral("\\bNodeList=(\\S+)"));
-            if (const auto m = nlRx.match(out); m.hasMatch() && m.captured(1) != QLatin1String("(null)")) {
-              extracted = m.captured(1).trimmed();
-            }
-            launchHostnames(extracted);
-          });
-  jobProc->start(scontrolExe, {QStringLiteral("show"), QStringLiteral("job"), QString::number(jobId)});
+  m_activeHandles.append(std::move(jobHandle));
 }
 
 void LocalSlurmBackend::finalizeAttachTargets(int jobId, const QStringList& hostnames) {
@@ -685,6 +706,7 @@ void LocalSlurmBackend::finalizeAttachTargets(int jobId, const QStringList& host
     sshArgs << QStringLiteral("--") << targetLogin;
 
     m_sshTunnelProcess = std::make_unique<QProcess>();
+    process::TrustedProcessRunner::configureChildProcessGroup(m_sshTunnelProcess.get());
     connect(m_sshTunnelProcess.get(), &QProcess::errorOccurred, this, [this, targetLogin](QProcess::ProcessError) {
       if (!m_shuttingDown && m_sshTunnelProcess) {
         emit statusMessage(QStringLiteral("SSH tunnel error (%1): %2").arg(targetLogin, m_sshTunnelProcess->errorString()), true);
@@ -734,15 +756,17 @@ void LocalSlurmBackend::stopSshTunnel() {
   if (!m_sshTunnelProcess) return;
   m_sshTunnelProcess->disconnect(this);
   m_sshTunnelProcess->disconnect();
-  if (m_sshTunnelProcess->state() != QProcess::NotRunning) {
-    m_sshTunnelProcess->terminate();
-    if (!m_sshTunnelProcess->waitForFinished(300)) { m_sshTunnelProcess->kill(); m_sshTunnelProcess->waitForFinished(200); }
-  }
+  process::TrustedProcessRunner::terminateProcessGroupSync(m_sshTunnelProcess.get(),
+                                                           m_sshTunnelProcess->processId(), 300, 200);
   m_sshTunnelProcess.reset();
 }
 
 void LocalSlurmBackend::cancelActiveJob() {
   if (m_pollTimer) m_pollTimer->stop();
+  for (const auto& h : m_activeHandles) {
+    if (h) h->cancel();
+  }
+  m_activeHandles.clear();
   stopSshTunnel();
   if (m_activeJobId > 0) { const int id = m_activeJobId; m_activeJobId = -1; cancelSlurmJob(id); }
 }
@@ -759,28 +783,32 @@ void LocalSlurmBackend::cancelSlurmJob(int jobId) {
     emit statusMessage(r.errorOutput, true); emit commandFinished(QStringLiteral("scancel"), r); return;
   }
 
-  auto* proc = new QProcess(this);
-  auto handled = std::make_shared<bool>(false);
-  connect(proc, &QProcess::errorOccurred, this, [this, proc, jobId, handled](QProcess::ProcessError) {
-    if (*handled) return;
-    *handled = true;
-    const QString err = QStringLiteral("Slurm scancel error for job %1: %2").arg(jobId).arg(proc->errorString());
-    proc->deleteLater();
-    emit statusMessage(err, true); emit commandFinished(QStringLiteral("scancel"), {false, QString(), err});
+  process::ProcessRequest req;
+  req.program = scancelExe;
+  req.args = {QString::number(jobId)};
+  req.trustPolicy = process::ProcessTrustPolicy::SystemToolReadOnly;
+  req.localePolicy = process::ProcessLocalePolicy::MachineParseUtf8;
+  req.timeoutMs = 10000;
+
+  const QPointer<LocalSlurmBackend> self(this);
+  auto handle = m_runner->runAsync(req, [self, jobId](process::ProcessResult res) {
+    if (!self || self->m_shuttingDown) return;
+    if (!res.started || res.timedOut) {
+      const QString err = res.timedOut
+                              ? QStringLiteral("Slurm scancel timed out for job %1.").arg(jobId)
+                              : QStringLiteral("Slurm scancel error for job %1: %2").arg(jobId).arg(res.errorString);
+      emit self->statusMessage(err, true);
+      emit self->commandFinished(QStringLiteral("scancel"), {false, QString(), err});
+      return;
+    }
+    const QString out = QString::fromUtf8(res.stdoutBytes).trimmed();
+    const QString err = QString::fromUtf8(res.stderrBytes).trimmed();
+    HpcResult r{res.succeeded(),
+                out.isEmpty() ? QStringLiteral("Cancelled Slurm job %1 (scancel)").arg(jobId) : out, err};
+    emit self->statusMessage(r.success ? r.output : (err.isEmpty() ? QStringLiteral("scancel %1 failed").arg(jobId) : err), !r.success);
+    emit self->commandFinished(QStringLiteral("scancel"), r);
   });
-  connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          [this, proc, jobId, handled](int exitCode, QProcess::ExitStatus exitStatus) {
-            if (*handled) return;
-            *handled = true;
-            const QString out = QString::fromUtf8(proc->readAllStandardOutput()).trimmed();
-            const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
-            proc->deleteLater();
-            HpcResult r{exitStatus == QProcess::NormalExit && exitCode == 0,
-                        out.isEmpty() ? QStringLiteral("Cancelled Slurm job %1 (scancel)").arg(jobId) : out, err};
-            emit statusMessage(r.success ? r.output : (err.isEmpty() ? QStringLiteral("scancel %1 failed").arg(jobId) : err), !r.success);
-            emit commandFinished(QStringLiteral("scancel"), r);
-          });
-  proc->start(scancelExe, {QString::number(jobId)});
+  m_activeHandles.append(std::move(handle));
 }
 
 }  // namespace gridlock::core

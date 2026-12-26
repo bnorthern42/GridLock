@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../../core/editor/BufferEngine.hpp"
+#include "../../core/process/IProcessRunner.hpp"
 
 namespace gridlock::services::editor {
 
@@ -45,6 +46,7 @@ struct FormatOptions {
   int startLineOneBased = 0;  ///< 1-based inclusive start line (0 = full document).
   int endLineOneBased = 0;    ///< 1-based inclusive end line (0 = full document).
   int timeoutMs = 5000;
+  core::process::IProcessRunner* processRunner = nullptr;  ///< Optional mock/custom runner override.
 };
 
 struct FormatResult {

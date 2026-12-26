@@ -7,6 +7,7 @@
 #include "CodeFormatterService.hpp"
 
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/process/TrustedProcessRunner.hpp"
 #include "../../core/project/PolyglotBuildDetector.hpp"
 #include "../../core/utils/ErrorLog.hpp"
 
@@ -508,8 +509,12 @@ FormatResult CodeFormatterService::formatSync(const FormatOptions& options) {
                                     ? options.workspaceRoot.trimmed()
                                     : discoverProjectRoot(desc.rootMarkers, options.filePath);
 
+  core::process::IProcessRunner& runner =
+      options.processRunner ? *options.processRunner
+                            : core::process::TrustedProcessRunner::sharedDefault();
+
   if (desc.requiresTrust || !options.workspaceRoot.trimmed().isEmpty()) {
-    if (effectiveRoot.isEmpty() || !core::ConfigManager::instance().isWorkspaceTrusted(effectiveRoot)) {
+    if (effectiveRoot.isEmpty() || !runner.isWorkspaceTrusted(effectiveRoot)) {
       res.trustBlocked = true;
       res.errorMessage = QObject::tr(
           "Workspace is untrusted; trust '%1' before running external formatter '%2'.")
@@ -530,12 +535,7 @@ FormatResult CodeFormatterService::formatSync(const FormatOptions& options) {
     return res;
   }
 
-  QProcess proc;
   const QFileInfo fi(options.filePath);
-  if (fi.dir().exists()) {
-    proc.setWorkingDirectory(fi.absolutePath());
-  }
-
   const bool hasRange =
       options.startLineOneBased > 0 && options.endLineOneBased >= options.startLineOneBased;
   const QStringList args = formatter->buildArguments(options, effectiveRoot);
@@ -552,39 +552,54 @@ FormatResult CodeFormatterService::formatSync(const FormatOptions& options) {
     stdinBytes = slice.join(QLatin1Char('\n')).toUtf8();
   }
 
-  proc.start(exe, args, QIODevice::ReadWrite);
-  if (!proc.waitForStarted(2000)) {
-    res.errorMessage = QObject::tr("Failed to launch '%1': %2").arg(binName, proc.errorString());
+  const int waitMs = std::clamp(options.timeoutMs, 250, 30000);
+  core::process::ProcessRequest req;
+  req.program = exe;
+  req.args = args;
+  if (fi.dir().exists()) {
+    req.workingDir = fi.absolutePath();
+  }
+  req.workspaceRoot = effectiveRoot;
+  if (desc.inputMode == FormatterInputMode::Stdin) {
+    req.stdinBytes = stdinBytes;
+  }
+  req.trustPolicy = (desc.requiresTrust || !options.workspaceRoot.trimmed().isEmpty())
+                        ? core::process::ProcessTrustPolicy::WorkspaceTrustedRequired
+                        : core::process::ProcessTrustPolicy::SystemToolReadOnly;
+  req.localePolicy = core::process::ProcessLocalePolicy::MachineParseUtf8;
+  req.timeoutMs = waitMs;
+  req.maxStdoutBytes = 16LL * 1024LL * 1024LL;
+
+  const core::process::ProcessResult procRes = runner.runBoundedSync(req);
+  if (procRes.trustBlocked) {
+    res.trustBlocked = true;
+    res.errorMessage = QObject::tr(
+        "Workspace is untrusted; trust '%1' before running external formatter '%2'.")
+        .arg(effectiveRoot.isEmpty() ? options.filePath : effectiveRoot, binName);
     return res;
   }
-
-  if (desc.inputMode == FormatterInputMode::Stdin && !stdinBytes.isEmpty()) {
-    proc.write(stdinBytes);
+  if (!procRes.started) {
+    res.errorMessage = QObject::tr("Failed to launch '%1': %2").arg(binName, procRes.errorString);
+    return res;
   }
-  proc.closeWriteChannel();
-
-  const int waitMs = std::clamp(options.timeoutMs, 250, 30000);
-  if (!proc.waitForFinished(waitMs)) {
-    proc.kill();
-    proc.waitForFinished(1000);
+  if (procRes.timedOut) {
     res.errorMessage = QObject::tr("Formatter '%1' timed out after %2 ms.").arg(binName).arg(waitMs);
     return res;
   }
-
-  if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
-    const QString stderrText = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+  if (!procRes.succeeded()) {
+    const QString stderrText = QString::fromUtf8(procRes.stderrBytes).trimmed();
     res.errorMessage = stderrText.isEmpty()
-                           ? QObject::tr("Formatter '%1' exited with code %2.").arg(binName).arg(proc.exitCode())
+                           ? QObject::tr("Formatter '%1' exited with code %2.").arg(binName).arg(procRes.exitCode)
                            : QObject::tr("Formatter '%1' failed: %2").arg(binName, stderrText);
     glLogWarn("formatter", QStringLiteral("External formatter exited with error"),
               QStringLiteral("tool=%1 code=%2 err=%3")
                   .arg(binName)
-                  .arg(proc.exitCode())
+                  .arg(procRes.exitCode)
                   .arg(stderrText.left(240)));
     return res;
   }
 
-  QString outputText = QString::fromUtf8(proc.readAllStandardOutput());
+  QString outputText = QString::fromUtf8(procRes.stdoutBytes);
   if (desc.spliceSelectionSlice && hasRange) {
     const QStringList allLines = options.sourceText.split(QLatin1Char('\n'));
     const int sIdx = std::clamp(options.startLineOneBased - 1, 0,

@@ -28,6 +28,7 @@
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/utils/WorkspaceSecurityGuard.hpp"
 #include "../widgets/EmptyStateItemView.hpp"
+#include "../../core/process/TrustedProcessRunner.hpp"
 
 namespace gridlock::ui {
 
@@ -43,20 +44,16 @@ BuildDiagnosticsDockWidget::~BuildDiagnosticsDockWidget() {
   m_pendingSteps.clear();
   if (m_process) {
     m_process->disconnect();
-    if (m_process->state() != QProcess::NotRunning) {
-      m_process->kill();
-      m_process->waitForFinished(2000);
-    }
+    core::process::TrustedProcessRunner::terminateProcessGroupSync(
+        m_process.data(), m_process->processId(), 250, 2000);
     delete m_process;
     m_process.clear();
   }
   for (QProcess* childProc : findChildren<QProcess*>()) {
     if (!childProc) continue;
     childProc->disconnect();
-    if (childProc->state() != QProcess::NotRunning) {
-      childProc->kill();
-      childProc->waitForFinished(2000);
-    }
+    core::process::TrustedProcessRunner::terminateProcessGroupSync(
+        childProc, childProc->processId(), 250, 2000);
     delete childProc;
   }
 }
@@ -554,6 +551,7 @@ void BuildDiagnosticsDockWidget::startNextQueuedStep() {
             finishBuild(code, status, false);
           });
 
+  core::process::TrustedProcessRunner::configureChildProcessGroup(proc);
   proc->start(m_activeSpec.program, m_activeSpec.arguments);
 }
 
@@ -565,16 +563,7 @@ void BuildDiagnosticsDockWidget::cancelBuild() {
   if (m_process) {
     QProcess* proc = m_process.data();
     m_process.clear();
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) {
-      connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), proc, &QObject::deleteLater);
-      connect(proc, &QProcess::errorOccurred, proc, [proc](QProcess::ProcessError) {
-        if (proc->state() == QProcess::NotRunning) proc->deleteLater();
-      });
-      proc->kill();
-    } else {
-      proc->deleteLater();
-    }
+    core::process::TrustedProcessRunner::terminateProcessGroupAsync(proc, proc->processId(), 250);
   }
   if (m_statusLabel) m_statusLabel->setText(tr("Cancelled"));
   updateRunningUiState(false);

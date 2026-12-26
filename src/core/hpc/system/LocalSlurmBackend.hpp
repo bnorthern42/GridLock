@@ -5,6 +5,8 @@
 
 #include "../HpcBackend.hpp"
 #include "RemoteTargetConfig.hpp"
+#include "../../process/IProcessRunner.hpp"
+#include "../../process/TrustedProcessRunner.hpp"
 
 #include <QList>
 #include <QPointer>
@@ -59,6 +61,12 @@ class LocalSlurmBackend : public HpcBackend {
 
   /// @brief Cancels the currently tracked active or pending Slurm job and tears down any associated SSH port-forwarding tunnel.
   void cancelActiveJob();
+
+  /// @brief Overrides the `IProcessRunner` used for `sbatch`/`squeue`/`scontrol`/`scancel`/`spack` (pass nullptr to restore default).
+  void setProcessRunner(process::IProcessRunner* runner);
+
+  /// @brief Returns true while an asynchronous `squeue` poll is in flight.
+  [[nodiscard]] bool isPollInFlight() const noexcept { return m_pollInFlight; }
 
   /// @brief Sets the `squeue` poll interval (default `1000 ms`, clamped `>= 10 ms`).
   void setPollInterval(std::chrono::milliseconds interval);
@@ -148,6 +156,9 @@ class LocalSlurmBackend : public HpcBackend {
   bool m_pollInFlight = false;
   bool m_shuttingDown = false;
   QString m_lastReportedState;
+  std::unique_ptr<process::TrustedProcessRunner> m_ownedRunner;
+  process::IProcessRunner* m_runner = nullptr;
+  QVector<std::shared_ptr<process::ProcessHandle>> m_activeHandles;
   QString m_stagingDirOverride;
   QString m_activeStagingDir;
   QString m_stagedTargetBinary;

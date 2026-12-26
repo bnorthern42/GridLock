@@ -20,6 +20,9 @@
 #include <signal.h>
 #endif
 
+#include "core/binary/ElfBinaryInspector.hpp"
+#include "core/hpc/analysis/CaliperQueryRunner.hpp"
+#include "core/hpc/system/LocalSlurmBackend.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/process/IProcessRunner.hpp"
 #include "core/process/MockProcessRunner.hpp"
@@ -330,6 +333,156 @@ class TestProcessRunner : public QObject {
     QVERIFY(res2.succeeded());
     QCOMPARE(res2.stdoutBytes, QByteArrayLiteral("disasm_ok"));
     QCOMPARE(mock.recordedRequests().size(), 3);
+  }
+
+  // 9. Mock seam: LocalSlurmBackend recovers m_pollInFlight on simulated squeue timeout
+  void testLocalSlurmBackendRecoversPollInFlightOnTimeout() {
+    QTemporaryDir stageDir;
+    QVERIFY(stageDir.isValid());
+
+    MockProcessRunner mock;
+    mock.setDeferAsyncCompletion(true);
+
+    gridlock::core::LocalSlurmBackend slurm;
+    slurm.setProcessRunner(&mock);
+    slurm.setStagingDirectory(stageDir.path());
+    slurm.setPollInterval(std::chrono::milliseconds(25));
+
+    QSignalSpy stateSpy(&slurm, &gridlock::core::LocalSlurmBackend::jobStateChanged);
+    QSignalSpy statusSpy(&slurm, &gridlock::core::LocalSlurmBackend::statusMessage);
+
+    slurm.submitDebugJob(QStringLiteral("#!/bin/sh\n#SBATCH --nodes=1\n"),
+                         QStringLiteral("/bin/true"));
+    QCOMPARE(mock.recordedRequests().size(), 1);
+    QVERIFY(mock.recordedRequests().at(0).args.contains(QStringLiteral("--parsable")));
+    QVERIFY(mock.recordedRequests().at(0).timeoutMs > 0);
+
+    // Complete sbatch -> job 4242.
+    ProcessResult sbatchOk;
+    sbatchOk.started = true;
+    sbatchOk.exitCode = 0;
+    sbatchOk.exitStatus = QProcess::NormalExit;
+    sbatchOk.stdoutBytes = QByteArrayLiteral("4242\n");
+    QVERIFY(mock.completeNextAsync(sbatchOk));
+    QCOMPARE(slurm.activeJobId(), 4242);
+
+    // Wait for first squeue poll to be dispatched.
+    QTRY_VERIFY_WITH_TIMEOUT(mock.recordedRequests().size() >= 2, 2000);
+    QVERIFY(slurm.isPollInFlight());
+
+    // Simulate squeue timeout; m_pollInFlight MUST recover to false so subsequent polls run!
+    ProcessResult squeueTimeout;
+    squeueTimeout.started = true;
+    squeueTimeout.timedOut = true;
+    squeueTimeout.errorString = QStringLiteral("squeue timed out");
+    QVERIFY(mock.completeNextAsync(squeueTimeout));
+    QVERIFY2(!slurm.isPollInFlight(),
+             "LocalSlurmBackend must release m_pollInFlight when squeue times out");
+    QCOMPARE(slurm.activeJobId(), 4242);
+
+    // Next timer tick must dispatch a fresh squeue poll.
+    QTRY_VERIFY_WITH_TIMEOUT(mock.recordedRequests().size() >= 3, 2000);
+    QVERIFY(slurm.isPollInFlight());
+
+    ProcessResult pendingRes;
+    pendingRes.started = true;
+    pendingRes.exitCode = 0;
+    pendingRes.exitStatus = QProcess::NormalExit;
+    pendingRes.stdoutBytes = QByteArrayLiteral("PENDING\n");
+    QVERIFY(mock.completeNextAsync(pendingRes));
+    QVERIFY(!slurm.isPollInFlight());
+    QVERIFY(stateSpy.count() >= 2);
+  }
+
+  // 10. Mock seam: ElfBinaryInspector passes MachineParseUtf8 locale and -- to objdump
+  void testElfBinaryInspectorObjdumpLocaleAndTimeoutSeam() {
+    const QString binPath = QStandardPaths::findExecutable(QStringLiteral("true"));
+    if (binPath.isEmpty()) QSKIP("/bin/true not found on PATH");
+
+    gridlock::core::ElfBinaryInspector inspector;
+    QVERIFY(inspector.loadFile(binPath));
+    inspector.setUseCapstone(false);
+    inspector.setUseLibdw(false);
+
+    MockProcessRunner mock;
+    ProcessResult disasmOk;
+    disasmOk.started = true;
+    disasmOk.exitCode = 0;
+    disasmOk.exitStatus = QProcess::NormalExit;
+    disasmOk.stdoutBytes = QByteArrayLiteral(
+        "0000000000401000 <main>:\n"
+        "  401000: nop\n"
+        "  401001: ret\n");
+    mock.enqueueResult(disasmOk);
+
+    ProcessResult dwarfTimeout;
+    dwarfTimeout.started = true;
+    dwarfTimeout.timedOut = true;
+    mock.enqueueResult(dwarfTimeout);
+
+    inspector.setProcessRunner(&mock);
+    const QString disasm = inspector.disassembleRange(inspector.entryPoint(), 64);
+    QVERIFY(disasm.contains(QStringLiteral("nop")));
+    QVERIFY(disasm.contains(QStringLiteral("ret")));
+
+    (void)inspector.sourceLocationToAddress(QStringLiteral("main.c"), 10);
+
+    QCOMPARE(mock.recordedRequests().size(), 2);
+    for (const ProcessRequest& req : mock.recordedRequests()) {
+      QCOMPARE(req.localePolicy, ProcessLocalePolicy::MachineParseUtf8);
+      QCOMPARE(req.trustPolicy, ProcessTrustPolicy::SystemToolReadOnly);
+      QVERIFY(req.timeoutMs > 0);
+      const qsizetype ddIdx = req.args.indexOf(QStringLiteral("--"));
+      QVERIFY2(ddIdx >= 0 && ddIdx + 1 < req.args.size(),
+               "objdump invocation must place '--' before binary path operand");
+      QCOMPARE(req.args.at(ddIdx + 1), binPath);
+    }
+  }
+
+  // 11. Mock seam: CaliperQueryRunner enforces -- before file operand, LC_NUMERIC=C locale, and fallback
+  void testCaliperQueryRunnerDoubleDashLocaleAndFallback() {
+    MockProcessRunner mock;
+    // Primary JSON attempt fails -> triggers tabular `-t -- <file>` fallback.
+    ProcessResult primaryFail;
+    primaryFail.started = true;
+    primaryFail.exitCode = 1;
+    primaryFail.exitStatus = QProcess::NormalExit;
+    primaryFail.stdoutBytes = QByteArrayLiteral("unsupported format");
+    mock.enqueueResult(primaryFail);
+
+    ProcessResult fallbackOk;
+    fallbackOk.started = true;
+    fallbackOk.exitCode = 0;
+    fallbackOk.exitStatus = QProcess::NormalExit;
+    fallbackOk.stdoutBytes = QByteArrayLiteral(
+        "Path          Time (s)\n"
+        "main          1.250\n"
+        "main/compute  0.900\n");
+    mock.enqueueResult(fallbackOk);
+
+    const QString trickyPath = QStringLiteral("-weird_leading_dash.cali");
+    bool done = false;
+    gridlock::core::CaliperQueryRunResult runRes;
+    (void)gridlock::core::CaliperQueryRunner::runAsync(
+        QStringLiteral("cali-query"), trickyPath,
+        [&](gridlock::core::CaliperQueryRunResult r) {
+          runRes = std::move(r);
+          done = true;
+        },
+        &mock);
+
+    QVERIFY(done);
+    QVERIFY(runRes.succeeded);
+    QVERIFY(runRes.usedFallbackTabular);
+    QCOMPARE(mock.recordedRequests().size(), 2);
+
+    const ProcessRequest& req0 = mock.recordedRequests().at(0);
+    const ProcessRequest& req1 = mock.recordedRequests().at(1);
+    QCOMPARE(req0.localePolicy, ProcessLocalePolicy::MachineParseUtf8);
+    QCOMPARE(req1.localePolicy, ProcessLocalePolicy::MachineParseUtf8);
+    QCOMPARE(req0.args, QStringList({QStringLiteral("-q"), QStringLiteral("FORMAT json(object)"),
+                                     QStringLiteral("--"), trickyPath}));
+    QCOMPARE(req1.args, QStringList({QStringLiteral("-t"), QStringLiteral("--"), trickyPath}));
   }
 };
 
