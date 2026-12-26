@@ -150,17 +150,9 @@ void DapCoordinator::stopAdapter() {
   }
 }
 
-/**
- * @brief Transmits the DAP `initialize` request advertising 1-based line and column indexing.
- */
+/** @brief Transmits the DAP `initialize` request with safe LLDB init defaults. */
 void DapCoordinator::initializeAdapter() {
-  QJsonObject args;
-  args["clientID"] = "gridlock";
-  args["clientName"] = "GridLock IDE";
-  args["adapterID"] = "lldb";
-  args["linesStartAt1"] = true;
-  args["columnsStartAt1"] = true;
-  sendRequest("initialize", args);
+  sendRequest(QStringLiteral("initialize"), buildInitializeArguments());
 }
 
 /**
@@ -582,25 +574,19 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
       }
       // Upon `initialize` response, send `launch` configured from execution context / `ProjectSettings`.
       const auto settings = gridlock::core::ConfigManager::instance().loadProjectSettings();
-      QJsonObject launchArgs;
       const QString programToLaunch = m_currentBinaryPath.isEmpty() ? QString::fromStdString(settings.targetBinary) : m_currentBinaryPath;
-      launchArgs["program"] = programToLaunch;
-      launchArgs["stopOnEntry"] = false;
-
-      // Tokenize target CLI arguments (preserving quoted strings) and environment assignments.
       QString rawArgs = targetArguments().trimmed();
       if (rawArgs.isEmpty()) rawArgs = !settings.targetArguments.isEmpty() ? settings.targetArguments.trimmed() : QString::fromStdString(settings.programArguments).trimmed();
-      QJsonArray argsArray;
-      for (const QString& arg : QProcess::splitCommand(rawArgs)) argsArray.append(arg);
-      launchArgs["args"] = argsArray;
-      const QJsonArray envArray = buildLaunchEnvArray(QString::fromStdString(settings.environmentVariables));
-      if (!envArray.isEmpty()) launchArgs["env"] = envArray;
       QString cwd = workingDirectory().trimmed();
       if (cwd.isEmpty()) cwd = QString::fromStdString(settings.workingDirectory).trimmed();
-      if (cwd.isEmpty()) cwd = gridlock::core::ConfigManager::instance().workspacePath().trimmed();
+      const QString wsRoot = gridlock::core::ConfigManager::instance().workspacePath().trimmed();
+      if (cwd.isEmpty()) cwd = wsRoot;
       if (cwd.isEmpty()) cwd = QFileInfo(programToLaunch).absolutePath();
-      launchArgs["cwd"] = cwd;
-      sendRequest("launch", launchArgs);
+      const QString trustRoot = !wsRoot.isEmpty() ? wsRoot : cwd;
+      const bool trusted = !trustRoot.isEmpty() && gridlock::core::ConfigManager::instance().isWorkspaceTrusted(trustRoot);
+      sendRequest(QStringLiteral("launch"),
+                  buildLaunchArguments(programToLaunch, rawArgs,
+                                       QString::fromStdString(settings.environmentVariables), cwd, trusted));
     } else if (command == "stackTrace") {
       // Parse up to 64 unwound stack frames, cache frame descriptors, and broadcast `stackTraceUpdated`.
       if (m_stackTraceRequests.contains(respSeq)) {

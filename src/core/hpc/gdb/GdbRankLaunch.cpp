@@ -173,8 +173,22 @@ ResolvedGdbBinary resolveEffectiveGdbLaunch(const QString& explicitOverride = QS
   return fail;
 }
 
+void applyDeterministicGdbLocale(QProcessEnvironment* env) {
+  if (!env) return;
+  if (env->contains(QStringLiteral("LC_ALL"))) {
+    if (!env->contains(QStringLiteral("LC_CTYPE"))) {
+      const QString lcAll = env->value(QStringLiteral("LC_ALL"));
+      if (!lcAll.isEmpty()) env->insert(QStringLiteral("LC_CTYPE"), lcAll);
+    }
+    env->remove(QStringLiteral("LC_ALL"));
+  }
+  env->insert(QStringLiteral("LC_MESSAGES"), QStringLiteral("C"));
+  env->insert(QStringLiteral("LC_NUMERIC"), QStringLiteral("C"));
+}
+
 void applyResolvedGdbEnv(QProcessEnvironment* env, const ResolvedGdbBinary& resolved) {
   if (!env) return;
+  applyDeterministicGdbLocale(env);
   if (!resolved.extraLdLibraryPath.isEmpty()) {
     const QString cur = env->value(QStringLiteral("LD_LIBRARY_PATH"));
     env->insert(QStringLiteral("LD_LIBRARY_PATH"), cur.isEmpty() ? resolved.extraLdLibraryPath : (resolved.extraLdLibraryPath + QLatin1Char(':') + cur));
@@ -191,6 +205,32 @@ QHash<QString, QString> GdbRankCoordinator::mergeUserLaunchEnvironment(const QSt
     merged.insert(it.key(), it.value());
   }
   return merged;
+}
+
+QHash<QString, QString> GdbRankCoordinator::resolveEffectiveLaunchEnvironment(
+    const QString& hpcEnvRaw,
+    const QString& projectEnvRaw,
+    bool workspaceTrusted,
+    bool* outBlockedUntrusted) {
+  if (outBlockedUntrusted) *outBlockedUntrusted = false;
+  if (!workspaceTrusted) {
+    const QHash<QString, QString> projEnv = core::LaunchConfigManager::parseEnvironmentLines(projectEnvRaw);
+    if (!projEnv.isEmpty() && outBlockedUntrusted) *outBlockedUntrusted = true;
+    return core::LaunchConfigManager::parseEnvironmentLines(hpcEnvRaw);
+  }
+  return mergeUserLaunchEnvironment(hpcEnvRaw, projectEnvRaw);
+}
+
+QString GdbRankCoordinator::resolveEffectiveMpiArgs(const QString& customMpiArgs,
+                                                    bool workspaceTrusted,
+                                                    bool* outBlockedUntrusted) {
+  if (outBlockedUntrusted) *outBlockedUntrusted = false;
+  const QString trimmed = customMpiArgs.trimmed();
+  if (!workspaceTrusted && !trimmed.isEmpty()) {
+    if (outBlockedUntrusted) *outBlockedUntrusted = true;
+    return {};
+  }
+  return trimmed;
 }
 
 QStringList GdbRankCoordinator::buildGdbSetEnvironmentCommands(const QHash<QString, QString>& envMap) {
@@ -300,6 +340,9 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
     auto rp = std::make_unique<RankProcess>();
     rp->id = r; rp->process = std::make_unique<QProcess>(); rp->pendingAttach = true; rp->isAttached = true; rp->isRemoteAttach = true;
     rp->state.rankId = r; rp->state.currentState = RankExecutionState::Launching; rp->state.lastFiredTimestamp = QStringLiteral("synced");
+    QProcessEnvironment remoteEnv = QProcessEnvironment::systemEnvironment();
+    applyDeterministicGdbLocale(&remoteEnv);
+    rp->process->setProcessEnvironment(remoteEnv);
     connect(rp->process.get(), &QProcess::readyReadStandardOutput, this, [this, r]() { handleGdbOutput(r); });
     rp->process->start(gdbPath, buildGdbBaseArgs(core::ConfigManager::instance().loadUserGdbInit()));
     const bool started = rp->process->waitForStarted(2000);
@@ -460,8 +503,16 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     env.insert(QStringLiteral("LD_LIBRARY_PATH"), resolvedLd);
   }
   applyResolvedGdbEnv(&env, resolvedGdb);
-  const QHash<QString, QString> userEnv = mergeUserLaunchEnvironment(
-      hs.envVars, QString::fromStdString(projCfg.environmentVariables));
+  const QString activeWsRoot = core::ConfigManager::instance().workspacePath().trimmed();
+  const QString trustRoot = !activeWsRoot.isEmpty() ? activeWsRoot : workDir;
+  const bool workspaceTrusted = !trustRoot.isEmpty() && core::ConfigManager::instance().isWorkspaceTrusted(trustRoot);
+  bool blockedEnv = false;
+  const QHash<QString, QString> userEnv = resolveEffectiveLaunchEnvironment(
+      hs.envVars, QString::fromStdString(projCfg.environmentVariables), workspaceTrusted, &blockedEnv);
+  if (blockedEnv) {
+    glLogWarn("gdb", QStringLiteral("Blocked workspace environmentVariables in untrusted workspace"),
+              QStringLiteral("root=%1").arg(trustRoot));
+  }
   for (auto it = userEnv.constBegin(); it != userEnv.constEnd(); ++it) {
     env.insert(it.key(), it.value());
   }
@@ -481,8 +532,14 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
                             : (execArgs + QLatin1Char(' ') + pluginTargetArgs.join(QLatin1Char(' '))));
   const QString pluginLdPreload = env.value(QStringLiteral("LD_PRELOAD")).trimmed();
 
+  bool blockedMpiArgs = false;
+  const QString effectiveCustomMpiArgs = resolveEffectiveMpiArgs(customMpiArgs, workspaceTrusted, &blockedMpiArgs);
+  if (blockedMpiArgs) {
+    glLogWarn("gdb", QStringLiteral("Blocked workspace mpiArgs in untrusted workspace"),
+              QStringLiteral("root=%1").arg(trustRoot));
+  }
   QStringList userMpiTokens = pluginWrapperArgs;
-  const QStringList rawMpiTokens = QProcess::splitCommand(customMpiArgs);
+  const QStringList rawMpiTokens = QProcess::splitCommand(effectiveCustomMpiArgs);
   for (int ti = 0; ti < rawMpiTokens.size(); ++ti) {
     const QString& tok = rawMpiTokens[ti];
     if ((tok == QStringLiteral("-np") || tok == QStringLiteral("-n")) && ti + 1 < rawMpiTokens.size()) { ++ti; continue; }
@@ -518,13 +575,14 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
                                 ? core::hpc::threads::OsThreadTracker::resolvePthreadLibraryPath()
                                 : QString();
   if (!pthreadSo.isEmpty()) {
-    static std::atomic<uint32_t> s_ptSeq{1u};
-    m_pthreadTraceFile = QDir::temp().filePath(
-        QStringLiteral("gridlock_pthread_%1_%2_%3.trace")
-            .arg(::getuid())
-            .arg(QCoreApplication::applicationPid())
-            .arg(s_ptSeq.fetch_add(1u)));
-    QFile::remove(m_pthreadTraceFile);
+    QString ptDirErr;
+    m_pthreadTraceDir = core::HpcIpcCleaner::createPrivateSessionDirectory(
+        QStringLiteral("gridlock_pthread"), &ptDirErr);
+    if (!m_pthreadTraceDir.isEmpty()) {
+      m_pthreadTraceFile = QDir(m_pthreadTraceDir).filePath(QStringLiteral("events.trace"));
+    } else {
+      m_pthreadTraceFile.clear();
+    }
   } else {
     m_pthreadTraceFile.clear();
   }
@@ -676,7 +734,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   launchOpts.rawExtraFlags = userMpiTokens.join(QLatin1Char(' '));
   QStringList mpiArgs = core::MpiLauncherCommandBuilder::buildGlobalFlags(launchOpts, effectiveFamily);
 
-  // Guard against multi-node launches attempting to open node-local /tmp/gridlock_mi_* FIFOs.
+  // Guard against multi-node launches attempting to open node-local MPMD session FIFOs.
   const QString activeHostfile = core::HpcIpcCleaner::extractHostfileFromArgs(mpiArgs, hs.hostsFile);
   const auto hostAnalysis = core::HpcIpcCleaner::analyzeHostfile(activeHostfile);
   const bool multiNodeSlurm = core::HpcIpcCleaner::isMultiNodeSlurmAllocation(env);
@@ -687,27 +745,25 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     return;
   }
 
-  // Sweep orphaned FIFO directories from dead GridLock PIDs before creating a new session directory.
-  (void)core::HpcIpcCleaner::sweepStaleFifoDirectories();
-  static std::atomic<int> s_sessionSeq{1};
-  m_fifoTempDir = QStringLiteral("/tmp/gridlock_mi_%1_%2").arg(QCoreApplication::applicationPid()).arg(s_sessionSeq.fetch_add(1));
-  QDir().mkpath(m_fifoTempDir);
+  // Sweep orphaned FIFO directories from dead GridLock PIDs before creating a private 0700 session directory.
+  (void)core::HpcIpcCleaner::sweepDefaultStaleSessionDirectories();
+  QString fifoDirErr;
+  m_fifoTempDir = core::HpcIpcCleaner::createPrivateSessionDirectory(QStringLiteral("gridlock_mi"), &fifoDirErr);
+  if (m_fifoTempDir.isEmpty()) {
+    emit sessionErrorOccurred(QStringLiteral("Failed to create private 0700 GDB/MI FIFO directory: %1").arg(fifoDirErr));
+    stopAll();
+    return;
+  }
   const QString perRankFlag = core::MpiLauncherCommandBuilder::rankCountFlag(effectiveFamily);
   for (int i = 0; i < rankCount; ++i) {
     const QString inFifo = QStringLiteral("%1/r%2.in").arg(m_fifoTempDir).arg(i), outFifo = QStringLiteral("%1/r%2.out").arg(m_fifoTempDir).arg(i);
-    if ((::mkfifo(inFifo.toUtf8().constData(), 0600) != 0 && errno != EEXIST) ||
-        (::mkfifo(outFifo.toUtf8().constData(), 0600) != 0 && errno != EEXIST)) {
-      emit sessionErrorOccurred(QStringLiteral("Failed to create GDB/MI FIFO pipes in %1: %2")
-                                    .arg(m_fifoTempDir, QString::fromLocal8Bit(std::strerror(errno))));
-      stopAll();
-      return;
-    }
-    const int inFd = ::open(inFifo.toUtf8().constData(), O_RDWR | O_NONBLOCK), outFd = ::open(outFifo.toUtf8().constData(), O_RDWR | O_NONBLOCK);
+    QString fifoErr;
+    const int inFd = core::HpcIpcCleaner::createAndOpenPrivateFifo(inFifo, &fifoErr);
+    const int outFd = (inFd >= 0) ? core::HpcIpcCleaner::createAndOpenPrivateFifo(outFifo, &fifoErr) : -1;
     if (inFd < 0 || outFd < 0) {
       if (inFd >= 0) ::close(inFd);
       if (outFd >= 0) ::close(outFd);
-      emit sessionErrorOccurred(QStringLiteral("Failed to open GDB/MI FIFO pipes in %1: %2")
-                                    .arg(m_fifoTempDir, QString::fromLocal8Bit(std::strerror(errno))));
+      emit sessionErrorOccurred(QStringLiteral("Failed to create/open private GDB/MI FIFO pipes: %1").arg(fifoErr));
       stopAll();
       return;
     }

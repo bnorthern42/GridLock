@@ -595,12 +595,24 @@ void TestDapLifecycle::testLaunchEnvironmentNewlineParsing() {
     const QJsonArray parsed = DapCoordinator::buildLaunchEnvArray(rawEnv);
     QCOMPARE(parsed, (QJsonArray{QStringLiteral("EMPTY="), QStringLiteral("EQ=a=b"), QStringLiteral("FOO=bar baz")}));
 
-    // End-to-end check: `initialize` response builds `launch` JSON with newline-parsed `arguments.env`.
+    // End-to-end check: `initialize` response builds `launch` JSON with newline-parsed `arguments.env` in trusted workspace.
+    QTemporaryDir cfgDir;
     QTemporaryDir wsDir;
-    QVERIFY(wsDir.isValid());
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    const bool hadCfgEnv = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const QByteArray prevCfgEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
     auto& cfg = gridlock::core::ConfigManager::instance();
     const QString prevWs = cfg.workspacePath();
+    cfg.loadConfig();
+    auto restoreCfg = qScopeGuard([&]() {
+        cfg.setWorkspace(prevWs);
+        if (hadCfgEnv) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfgEnv);
+        else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        cfg.loadConfig();
+    });
     cfg.setWorkspace(wsDir.path());
+    cfg.trustWorkspace(wsDir.path());
     auto ps = cfg.loadProjectSettings();
     ps.targetBinary = wsDir.filePath(QStringLiteral("demo_bin")).toStdString();
     ps.environmentVariables = rawEnv.toStdString();
@@ -613,8 +625,6 @@ void TestDapLifecycle::testLaunchEnvironmentNewlineParsing() {
     const QByteArray framed =
         "Content-Length: " + QByteArray::number(initResp.size()) + "\r\n\r\n" + initResp;
     dap.processRawData(framed);
-
-    cfg.setWorkspace(prevWs);
 
     QVERIFY(!dap.allWrittenData.isEmpty());
     const QByteArray& rawOut = dap.allWrittenData.last();

@@ -5,16 +5,22 @@
 
 #include <cerrno>
 #include <csignal>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
 #include <limits>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QHostInfo>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QString>
 #include <QStringList>
 
@@ -57,7 +63,129 @@ struct ShmCleanupResult {
 /// @brief Stateless OS and filesystem utilities for MPMD FIFO hygiene, multi-node launch guards, and HPC fabric shared-memory reclamation.
 class HpcIpcCleaner {
  public:
-  /// @brief Sweeps `gridlock_mi_<pid>_*` directories in `baseDir` whose owning PID is no longer alive.
+  /// @brief Returns true when `dirPath` exists as a non-symlink directory owned by `geteuid()` with `0700` permissions.
+  static bool isVerifiedPrivateDir(const QString& dirPath) {
+    if (dirPath.trimmed().isEmpty()) return false;
+    const QByteArray raw = QFile::encodeName(dirPath);
+    struct stat st{};
+    if (::lstat(raw.constData(), &st) != 0) return false;
+    if (!S_ISDIR(st.st_mode)) return false;
+    if (st.st_uid != ::geteuid()) return false;
+    if ((st.st_mode & 0777) != 0700) return false;
+    return ::access(raw.constData(), W_OK | X_OK) == 0;
+  }
+
+  /// @brief Resolves the preferred base directory for private per-session IPC directories:
+  ///        prefers verified `0700` `QStandardPaths::RuntimeLocation` (e.g. `/run/user/<uid>`),
+  ///        falling back to `QDir::tempPath()`.
+  static QString preferredPrivateIpcBaseDir() {
+    const QString runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation).trimmed();
+    if (!runtimeDir.isEmpty() && isVerifiedPrivateDir(runtimeDir)) {
+      return runtimeDir;
+    }
+    return QDir::tempPath();
+  }
+
+  /// @brief Atomically creates a private `0700` per-session directory `<base>/<prefix>_<pid>_XXXXXX`
+  ///        via `mkdtemp()` and verifies ownership (`geteuid()`) and `0700` permissions via `lstat()`.
+  static QString createPrivateSessionDirectory(const QString& prefix,
+                                               QString* outError = nullptr,
+                                               const QString& baseDirOverride = QString()) {
+    const QString cleanPrefix = prefix.trimmed().isEmpty() ? QStringLiteral("gridlock_ipc") : prefix.trimmed();
+    const QString baseDir = !baseDirOverride.trimmed().isEmpty()
+                                ? baseDirOverride.trimmed()
+                                : preferredPrivateIpcBaseDir();
+    if (baseDir.isEmpty() || !QDir(baseDir).exists()) {
+      if (outError) *outError = QStringLiteral("IPC base directory does not exist: %1").arg(baseDir);
+      return {};
+    }
+    const QString tmplStr = QDir(baseDir).filePath(
+        QStringLiteral("%1_%2_XXXXXX").arg(cleanPrefix).arg(static_cast<qint64>(::getpid())));
+    QByteArray tmpl = QFile::encodeName(tmplStr);
+    tmpl.append('\0');
+    char* created = ::mkdtemp(tmpl.data());
+    if (created == nullptr) {
+      if (outError) {
+        *outError = QStringLiteral("mkdtemp failed under %1: %2")
+                        .arg(baseDir, QString::fromLocal8Bit(std::strerror(errno)));
+      }
+      return {};
+    }
+    const QString createdPath = QFile::decodeName(created);
+    (void)::chmod(created, 0700);
+    if (!isVerifiedPrivateDir(createdPath)) {
+      QDir(createdPath).removeRecursively();
+      if (outError) *outError = QStringLiteral("Created session directory failed 0700/UID verification: %1").arg(createdPath);
+      return {};
+    }
+    return createdPath;
+  }
+
+  /// @brief Opens an existing FIFO path strictly with `O_NOFOLLOW` and verifies via `fstat()`
+  ///        that the open descriptor is a FIFO (`S_ISFIFO`) owned by `geteuid()` with no group/other perms.
+  static int openExistingPrivateFifoNoFollow(const QString& fifoPath, QString* outError = nullptr) {
+    const QByteArray raw = QFile::encodeName(fifoPath);
+    const int fd = ::open(raw.constData(), O_RDWR | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+      if (outError) {
+        *outError = QStringLiteral("Failed to open FIFO %1 (O_NOFOLLOW): %2")
+                        .arg(fifoPath, QString::fromLocal8Bit(std::strerror(errno)));
+      }
+      return -1;
+    }
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode) || st.st_uid != ::geteuid() ||
+        (st.st_mode & 0077) != 0) {
+      ::close(fd);
+      if (outError) {
+        *outError = QStringLiteral("FIFO failed S_ISFIFO / owner / 0600 verification: %1").arg(fifoPath);
+      }
+      return -1;
+    }
+    return fd;
+  }
+
+  /// @brief Verifies parent directory is private `0700`, creates a `0600` FIFO (rejecting any
+  ///        pre-existing path or symlink), opens it with `O_NOFOLLOW`, and verifies `fstat()`.
+  static int createAndOpenPrivateFifo(const QString& fifoPath, QString* outError = nullptr) {
+    const QString parentDir = QFileInfo(fifoPath).absolutePath();
+    if (!isVerifiedPrivateDir(parentDir)) {
+      if (outError) {
+        *outError = QStringLiteral("Refused creating FIFO inside non-private parent directory: %1").arg(parentDir);
+      }
+      return -1;
+    }
+    const QByteArray raw = QFile::encodeName(fifoPath);
+    if (::mkfifo(raw.constData(), 0600) != 0) {
+      if (outError) {
+        *outError = QStringLiteral("mkfifo failed for %1: %2")
+                        .arg(fifoPath, QString::fromLocal8Bit(std::strerror(errno)));
+      }
+      return -1;
+    }
+    (void)::chmod(raw.constData(), 0600);
+    const int fd = openExistingPrivateFifoNoFollow(fifoPath, outError);
+    if (fd < 0) {
+      (void)::unlink(raw.constData());
+      return -1;
+    }
+    return fd;
+  }
+
+  /// @brief Sweeps dead-PID session directories in both verified `RuntimeLocation` and `QDir::tempPath()`.
+  static FifoSweepResult sweepDefaultStaleSessionDirectories(pid_t currentPid = ::getpid()) {
+    FifoSweepResult total = sweepStaleFifoDirectories(QDir::tempPath(), currentPid);
+    const QString runtimeDir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation).trimmed();
+    if (!runtimeDir.isEmpty() && runtimeDir != QDir::tempPath() && isVerifiedPrivateDir(runtimeDir)) {
+      const FifoSweepResult rt = sweepStaleFifoDirectories(runtimeDir, currentPid);
+      total.removedDirs += rt.removedDirs;
+      total.preservedLiveDirs += rt.preservedLiveDirs;
+      total.removedPaths.append(rt.removedPaths);
+    }
+    return total;
+  }
+
+  /// @brief Sweeps `gridlock_mi_<pid>_*` and `gridlock_pthread*_` directories in `baseDir` whose owning PID is no longer alive.
   /// @par Safety & Ownership Checks
   /// Probes ownership via `kill(pid, 0)` and deletes a directory strictly when `errno == ESRCH`,
   /// `pid > 1`, `pid != currentPid`, and the directory is owned by `geteuid()` without following
@@ -72,9 +200,11 @@ class HpcIpcCleaner {
     if (!root.exists()) {
       return res;
     }
-    static const QRegularExpression kFifoDirRe(QStringLiteral("^gridlock_mi_(\\d+)_\\d+$"));
+    static const QRegularExpression kFifoDirRe(
+        QStringLiteral("^gridlock_(?:mi|pthread|pthread_run)_(\\d+)_[A-Za-z0-9_]+$"));
     const QFileInfoList entries = root.entryInfoList(
-        {QStringLiteral("gridlock_mi_*")}, QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+        {QStringLiteral("gridlock_mi_*"), QStringLiteral("gridlock_pthread_*")},
+        QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
     const uint myUid = static_cast<uint>(::geteuid());
     for (const QFileInfo& fi : entries) {
       if (fi.isSymLink() || fi.ownerId() != myUid) continue;
@@ -195,7 +325,7 @@ class HpcIpcCleaner {
     return false;
   }
 
-  /// @brief Formats an actionable warning steering multi-node launches away from node-local `/tmp/gridlock_mi_*` FIFOs toward `LocalSlurmBackend` or remote `gdbserver --multi`.
+  /// @brief Formats an actionable warning steering multi-node launches away from node-local MPMD FIFOs toward `LocalSlurmBackend` or remote `gdbserver --multi`.
   static QString multiNodeFifoWarningMessage(const QStringList& remoteHosts, bool fromSlurmEnv) {
     const QString reason = !remoteHosts.isEmpty()
                                ? QStringLiteral("Hostfile targets remote node(s): %1.")
@@ -203,7 +333,7 @@ class HpcIpcCleaner {
                                : QStringLiteral("Multi-node Slurm allocation detected (SLURM_NNODES > 1).");
     Q_UNUSED(fromSlurmEnv);
     return QStringLiteral(
-               "Local MPMD FIFO launch blocked: %1 Node-local /tmp/gridlock_mi_* FIFOs cannot be opened "
+               "Local MPMD FIFO launch blocked: %1 Node-local MPMD session FIFOs cannot be opened "
                "by ranks on remote hosts. Use File -> Submit Slurm Job... (LocalSlurmBackend) or "
                "Debug -> Attach to Remote gdbserver --multi for multi-node debugging.")
         .arg(reason);

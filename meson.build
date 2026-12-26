@@ -1536,6 +1536,12 @@ gridlock_git_and_plugin_security_tests = executable('gridlock_git_and_plugin_sec
   dependencies : [gridlock_plugins_dep, qt6_test_dep], build_by_default : false)
 test('git_and_plugin_security_tests', gridlock_git_and_plugin_security_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
+gridlock_debugger_safe_init_and_fifo_tests = executable('gridlock_debugger_safe_init_and_fifo_tests',
+  ['tests/core/test_debugger_safe_init_and_fifo.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_debugger_safe_init_and_fifo.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_hpc_dep, qt6_test_dep], build_by_default : false)
+test('debugger_safe_init_and_fifo_tests', gridlock_debugger_safe_init_and_fifo_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
 gridlock_polyglot_build_dialog_security_tests = executable('gridlock_polyglot_build_dialog_security_tests',
   ['tests/ui/test_polyglot_build_dialog_security.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_polyglot_build_dialog_security.cpp', dependencies : qt6_dep),

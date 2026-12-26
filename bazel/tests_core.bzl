@@ -838,6 +838,20 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "debugger_safe_init_and_fifo_tests_moc",
+        src = "tests/core/test_debugger_safe_init_and_fifo.cpp",
+    )
+
+    cc_test(
+        name = "debugger_safe_init_and_fifo_tests",
+        srcs = ["tests/core/test_debugger_safe_init_and_fifo.cpp"],
+        copts = HOST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_hpc", ":debugger_safe_init_and_fifo_tests_moc"],
+    )
+
+    qt_moc_cpp(
         name = "mi_parser_tests_moc",
         src = "tests/hpc/test_mi_parser.cpp",
     )

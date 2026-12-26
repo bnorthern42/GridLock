@@ -107,12 +107,24 @@ class GdbRankCoordinator : public IBackendCoordinator {
           QStringLiteral("/usr/lib64/openmpi/lib"),
           QStringLiteral("/usr/lib/openmpi/lib")});
 
-  /// @brief Builds base GDB CLI arguments ending with `--interpreter=mi3`, including `--nx` by default unless `loadUserGdbInit` is true.
+  /// @brief Builds base GDB CLI arguments ending with `--interpreter=mi3`, always disabling auto-load
+  ///        (and disabling `local-gdbinit` when `loadUserGdbInit` is true, or passing `--nx` when false).
   static QStringList buildGdbBaseArgs(bool loadUserGdbInit = false);
 
   /// @brief Merges newline-delimited HPC and launch-config environment overrides (`projectEnvRaw` takes precedence over `hpcEnvRaw`).
   static QHash<QString, QString> mergeUserLaunchEnvironment(const QString& hpcEnvRaw,
                                                             const QString& projectEnvRaw);
+
+  /// @brief Trust-aware launch environment resolver: ignores workspace `projectEnvRaw` when `workspaceTrusted` is false.
+  static QHash<QString, QString> resolveEffectiveLaunchEnvironment(const QString& hpcEnvRaw,
+                                                                   const QString& projectEnvRaw,
+                                                                   bool workspaceTrusted,
+                                                                   bool* outBlockedUntrusted = nullptr);
+
+  /// @brief Trust-aware MPI extra-args resolver: drops workspace `customMpiArgs` when `workspaceTrusted` is false.
+  static QString resolveEffectiveMpiArgs(const QString& customMpiArgs,
+                                         bool workspaceTrusted,
+                                         bool* outBlockedUntrusted = nullptr);
 
   /// @brief Formats sorted `-gdb-set environment KEY=VALUE` MI commands for `envMap`, skipping unsafe control-character entries.
   static QStringList buildGdbSetEnvironmentCommands(const QHash<QString, QString>& envMap);
@@ -794,7 +806,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   QHash<int, QHash<int, uint64_t>> m_rankBreakpointAddresses;
   QHash<int, QHash<QString, QSet<int>>> m_rankSlidBreakpointIds;
   std::vector<PendingWatchpoint> m_pendingWatchpoints;
-  QString m_fifoTempDir, m_currentBinaryPath, m_lastLaunchCommandSummary, m_pmpiShmPrefix, m_pthreadTraceFile;
+  QString m_fifoTempDir, m_pthreadTraceDir, m_currentBinaryPath, m_lastLaunchCommandSummary, m_pmpiShmPrefix, m_pthreadTraceFile;
   QString m_schedulerLockingMode = QStringLiteral("off");
   QHash<int, QHash<QString, QString>> m_varNameMap, m_varNameRevMap;
   QHash<int, qint64> m_rankPids;

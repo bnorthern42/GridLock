@@ -339,6 +339,15 @@ class DapCoordinator : public IBackendCoordinator {
   bool validateLaunchEnvironment(int ranks, QString* outError = nullptr) const override;
   /// @brief Parses newline-delimited `KEY=VALUE` environment settings into the sorted `["KEY=VALUE", ...]` JSON array expected by `lldb-dap`.
   static QJsonArray buildLaunchEnvArray(const QString& rawEnv);
+  /// @brief Builds the DAP `initialize` arguments object including `$__lldb_sourceInitFile: false`.
+  static QJsonObject buildInitializeArguments();
+  /// @brief Builds the DAP `launch` arguments object with safe LLDB init commands and workspace-trust-gated `env`.
+  static QJsonObject buildLaunchArguments(const QString& program,
+                                          const QString& rawArgs,
+                                          const QString& rawEnv,
+                                          const QString& cwd,
+                                          bool workspaceTrusted,
+                                          bool* outBlockedUntrustedEnv = nullptr);
   /// @brief Writes raw `data` bytes to `address` via base64-encoded DAP `writeMemory`.
   void writeMemory(int rankId, uint64_t address, const QByteArray& data) override {
     Q_UNUSED(rankId);

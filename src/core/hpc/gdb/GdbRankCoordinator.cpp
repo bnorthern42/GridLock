@@ -22,7 +22,7 @@
 namespace gridlock {
 
 GdbRankCoordinator::GdbRankCoordinator(QObject* parent) : IBackendCoordinator(parent) {
-  (void)core::HpcIpcCleaner::sweepStaleFifoDirectories();
+  (void)core::HpcIpcCleaner::sweepDefaultStaleSessionDirectories();
 }
 GdbRankCoordinator::~GdbRankCoordinator() { m_inDestructor = true; m_shuttingDown = true; QSignalBlocker b(this); stopAll(true); }
 
@@ -30,6 +30,10 @@ QStringList GdbRankCoordinator::buildGdbBaseArgs(bool loadUserGdbInit) {
   QStringList args = {QStringLiteral("--quiet")};
   if (!loadUserGdbInit) {
     args << QStringLiteral("--nx");
+  }
+  args << QStringLiteral("-iex") << QStringLiteral("set auto-load off");
+  if (loadUserGdbInit) {
+    args << QStringLiteral("-iex") << QStringLiteral("set auto-load local-gdbinit off");
   }
   args << QStringLiteral("-iex") << QStringLiteral("set debuginfod enabled off")
        << QStringLiteral("--interpreter=mi3");
@@ -190,6 +194,8 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
   }
   for (pid_t pid : spawnedPids) if (pid > 0 && ::kill(pid, 0) == 0) ::kill(pid, SIGKILL);
   if (!m_fifoTempDir.isEmpty()) { QDir(m_fifoTempDir).removeRecursively(); m_fifoTempDir.clear(); }
+  if (!m_pthreadTraceDir.isEmpty()) { QDir(m_pthreadTraceDir).removeRecursively(); m_pthreadTraceDir.clear(); }
+  m_pthreadTraceFile.clear();
   m_currentBinaryPath.clear();
   if (!silentShutdown) {
     m_shuttingDown = prevShuttingDown;

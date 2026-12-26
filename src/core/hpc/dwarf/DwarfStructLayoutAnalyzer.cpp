@@ -277,7 +277,19 @@ StructLayoutReport DwarfStructLayoutAnalyzer::analyzeStructFromBinary(const QStr
         return err;
     }
     QProcess proc;
+    QProcessEnvironment gdbEnv = QProcessEnvironment::systemEnvironment();
+    if (gdbEnv.contains(QStringLiteral("LC_ALL"))) {
+        if (!gdbEnv.contains(QStringLiteral("LC_CTYPE"))) {
+            const QString lcAll = gdbEnv.value(QStringLiteral("LC_ALL"));
+            if (!lcAll.isEmpty()) gdbEnv.insert(QStringLiteral("LC_CTYPE"), lcAll);
+        }
+        gdbEnv.remove(QStringLiteral("LC_ALL"));
+    }
+    gdbEnv.insert(QStringLiteral("LC_MESSAGES"), QStringLiteral("C"));
+    gdbEnv.insert(QStringLiteral("LC_NUMERIC"), QStringLiteral("C"));
+    proc.setProcessEnvironment(gdbEnv);
     proc.start(gdbPath, {QStringLiteral("-batch"), QStringLiteral("-nx"), QStringLiteral("-q"),
+                         QStringLiteral("-iex"), QStringLiteral("set auto-load off"),
                          QStringLiteral("-ex"), QStringLiteral("ptype /o ") + err.structName,
                          QStringLiteral("--"), binInfo.absoluteFilePath()});
     const auto clamped = std::clamp(timeout, std::chrono::milliseconds(500), std::chrono::milliseconds(15000));

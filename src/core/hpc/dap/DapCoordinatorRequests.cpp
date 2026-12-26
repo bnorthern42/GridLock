@@ -21,7 +21,51 @@
 #include "../gdb/MiSanitizer.hpp"
 #include "../memory/NativeMemoryReader.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include "core/utils/ErrorLog.hpp"
 #include <utility>
+
+QJsonObject DapCoordinator::buildInitializeArguments() {
+  QJsonObject args;
+  args[QStringLiteral("clientID")] = QStringLiteral("gridlock");
+  args[QStringLiteral("clientName")] = QStringLiteral("GridLock IDE");
+  args[QStringLiteral("adapterID")] = QStringLiteral("lldb");
+  args[QStringLiteral("linesStartAt1")] = true;
+  args[QStringLiteral("columnsStartAt1")] = true;
+  args[QStringLiteral("$__lldb_sourceInitFile")] = false;
+  return args;
+}
+
+QJsonObject DapCoordinator::buildLaunchArguments(const QString& program,
+                                                 const QString& rawArgs,
+                                                 const QString& rawEnv,
+                                                 const QString& cwd,
+                                                 bool workspaceTrusted,
+                                                 bool* outBlockedUntrustedEnv) {
+  if (outBlockedUntrustedEnv) *outBlockedUntrustedEnv = false;
+  QJsonObject launchArgs;
+  launchArgs[QStringLiteral("program")] = program;
+  launchArgs[QStringLiteral("stopOnEntry")] = false;
+  launchArgs[QStringLiteral("initCommands")] = QJsonArray{
+      QStringLiteral("settings set target.load-cwd-lldbinit false"),
+  };
+
+  QJsonArray argsArray;
+  for (const QString& arg : QProcess::splitCommand(rawArgs.trimmed())) argsArray.append(arg);
+  launchArgs[QStringLiteral("args")] = argsArray;
+
+  const QJsonArray envArray = buildLaunchEnvArray(rawEnv);
+  if (!envArray.isEmpty()) {
+    if (workspaceTrusted) {
+      launchArgs[QStringLiteral("env")] = envArray;
+    } else {
+      if (outBlockedUntrustedEnv) *outBlockedUntrustedEnv = true;
+      glLogWarn("dap", QStringLiteral("Blocked workspace environmentVariables in untrusted workspace"),
+                QStringLiteral("cwd=%1").arg(cwd));
+    }
+  }
+  launchArgs[QStringLiteral("cwd")] = cwd;
+  return launchArgs;
+}
 
 /** @brief Steps over the current source line (`threadId <= 0` broadcasts across active threads). */
 void DapCoordinator::stepOver(int threadId) {

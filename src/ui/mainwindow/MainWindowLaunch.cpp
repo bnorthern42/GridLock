@@ -29,6 +29,7 @@
 
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../core/hpc/analysis/MpiQueueAnalyzer.hpp"
+#include "../../core/hpc/system/HpcIpcCleaner.hpp"
 #include "../../core/mpi/MpiDeterministicReplay.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
@@ -291,20 +292,22 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
     if (ps.enablePthreadTracing) {
         const QString pthreadSo = gridlock::core::hpc::threads::OsThreadTracker::resolvePthreadLibraryPath();
         if (!pthreadSo.isEmpty()) {
-            const QString prevPreload = env.value(QStringLiteral("LD_PRELOAD")).trimmed();
-            env.insert(QStringLiteral("LD_PRELOAD"),
-                       prevPreload.isEmpty() ? pthreadSo : (prevPreload + QLatin1Char(':') + pthreadSo));
-            static std::atomic<uint32_t> s_runPtSeq{1u};
-            const QString traceFile = QDir::temp().filePath(
-                QStringLiteral("gridlock_pthread_run_%1_%2.trace")
-                    .arg(QCoreApplication::applicationPid())
-                    .arg(s_runPtSeq.fetch_add(1u)));
-            QFile::remove(traceFile);
-            env.insert(QStringLiteral(GRIDLOCK_PTHREAD_TRACE_FILE_ENV), traceFile);
-            env.insert(QStringLiteral(GRIDLOCK_PTHREAD_RANK_ENV), QStringLiteral("0"));
-            if (m_state->chrome.osThreadsView) {
-                m_state->chrome.osThreadsView->clearData();
-                m_state->chrome.osThreadsView->setTraceFilePath(traceFile);
+            const QString prevDir = property("gridlock_last_pthread_run_dir").toString();
+            if (!prevDir.isEmpty()) QDir(prevDir).removeRecursively();
+            const QString runTraceDir = gridlock::core::HpcIpcCleaner::createPrivateSessionDirectory(
+                QStringLiteral("gridlock_pthread_run"));
+            if (!runTraceDir.isEmpty()) {
+                setProperty("gridlock_last_pthread_run_dir", runTraceDir);
+                const QString prevPreload = env.value(QStringLiteral("LD_PRELOAD")).trimmed();
+                env.insert(QStringLiteral("LD_PRELOAD"),
+                           prevPreload.isEmpty() ? pthreadSo : (prevPreload + QLatin1Char(':') + pthreadSo));
+                const QString traceFile = QDir(runTraceDir).filePath(QStringLiteral("events.trace"));
+                env.insert(QStringLiteral(GRIDLOCK_PTHREAD_TRACE_FILE_ENV), traceFile);
+                env.insert(QStringLiteral(GRIDLOCK_PTHREAD_RANK_ENV), QStringLiteral("0"));
+                if (m_state->chrome.osThreadsView) {
+                    m_state->chrome.osThreadsView->clearData();
+                    m_state->chrome.osThreadsView->setTraceFilePath(traceFile);
+                }
             }
         }
     }
