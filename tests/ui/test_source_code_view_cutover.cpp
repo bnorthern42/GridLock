@@ -5,10 +5,13 @@
  *        with zero `QPlainTextEdit` inheritance (Milestone 3B-1).
  */
 
+#include "core/execution_control/EventPointRegistry.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/lsp/ClangdLspClient.hpp"
 #include "core/lsp/WorkspaceEditApplier.hpp"
+#include "core/managers/ConfigManager.hpp"
 #include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
+#include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/CodeDiagnosticsPanel.hpp"
 #include "ui/views/editor/LspCodeActionPopup.hpp"
 #include "ui/views/editor/LspDiagnosticHoverCard.hpp"
@@ -23,6 +26,7 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTextDocument>
@@ -797,6 +801,114 @@ class SourceCodeViewCutoverTests : public QObject {
     QCOMPARE(bpSpy.first().at(2).toBool(), true);
     QCOMPARE(countBreakInserts(), 1);
     QVERIFY(view.hasBreakpoint(7));
+  }
+
+  void testMainWindowConditionalBpSingleBreakInsertOkReturnAndPreLaunch() {
+    QTemporaryDir isoCfg, wsDir;
+    QVERIFY(isoCfg.isValid() && wsDir.isValid());
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString prevCfgDir = cfg.hasConfigDirectoryOverride() ? cfg.configDirectory() : QString();
+    const QString prevEngine = cfg.debuggerEngine();
+    cfg.setConfigDirectoryOverride(isoCfg.path());
+    cfg.setDebuggerEngine(QStringLiteral("gdb"));
+    gridlock::core::execution::EventPointRegistry::instance().clear();
+    const auto cleanup = qScopeGuard([&]() {
+      gridlock::core::execution::EventPointRegistry::instance().clear();
+      cfg.setDebuggerEngine(prevEngine);
+      cfg.setConfigDirectoryOverride(prevCfgDir);
+    });
+
+    const QString srcPath = wsDir.filePath(QStringLiteral("p647_bp.cpp"));
+    const QString code = QStringLiteral(
+        "int main() {\n  int step = 0;\n  for (int i = 0; i < 4; ++i) {\n"
+        "    step += 1;\n    step += 2;\n  }\n  return step;\n}\n");
+    { QFile f(srcPath); QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate)); f.write(code.toUtf8()); }
+    const QString canonSrc = QFileInfo(srcPath).canonicalFilePath();
+
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(1);
+    coord.processGdbOutput(
+        0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={func=\"main\",file=\"p647_bp.cpp\",line=\"2\"}\n"));
+    gridlock::ui::MainWindow mw;
+    mw.setCoordinator(&coord);
+    mw.loadSourceFile(canonSrc);
+    QApplication::processEvents();
+    SourceCodeView* sv = mw.sourceCodeView();
+    QVERIFY(sv != nullptr);
+
+    QStringList sentCmds;
+    QObject::connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, &coord,
+                     [&](int, const QString& cmd) { sentCmds.append(cmd); });
+    auto findOpenBpDialog = []() -> gridlock::ui::ConditionalBreakpointDialog* {
+      for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (auto* d = qobject_cast<gridlock::ui::ConditionalBreakpointDialog*>(w); d && d->isVisible()) return d;
+      }
+      return nullptr;
+    };
+    auto breakInsertCmds = [&sentCmds]() {
+      QStringList out;
+      for (const QString& c : sentCmds) if (c.contains(QLatin1String("-break-insert"))) out.append(c.trimmed());
+      return out;
+    };
+
+    // 1. Mid-session fresh line 4 accepted via Done/OK button -> exactly 1 -break-insert -c "step == 2".
+    sentCmds.clear();
+    QTimer::singleShot(0, sv, [&]() {
+      if (auto* dlg = findOpenBpDialog()) {
+        if (auto* edit = dlg->findChild<QLineEdit*>(QStringLiteral("breakpointConditionEdit"))) edit->setText(QStringLiteral("step == 2"));
+        if (auto* doneBtn = dlg->findChild<QPushButton*>(QStringLiteral("doneBreakpointBtn"))) doneBtn->click();
+      }
+    });
+    sv->openConditionalBreakpointDialogAtLine(4);
+    QCOMPARE(breakInsertCmds().size(), 1);
+    QVERIFY(breakInsertCmds().first().contains(QStringLiteral("-c \"step == 2\"")));
+    QVERIFY(!breakInsertCmds().first().contains(QStringLiteral("-f ")));
+
+    coord.processGdbOutput(
+        0, QStringLiteral("^done,bkpt={number=\"2\",type=\"breakpoint\",disp=\"keep\",enabled=\"y\","
+                          "addr=\"0x0000000000401140\",func=\"main\",file=\"p647_bp.cpp\","
+                          "fullname=\"%1\",line=\"4\",original-location=\"%1:4\"}\n").arg(canonSrc));
+
+    // 2. Mid-session fresh line 5 accepted via Return key in m_conditionEdit -> 1 -break-insert -c "step == 3".
+    sentCmds.clear();
+    QTimer::singleShot(0, sv, [&]() {
+      if (auto* dlg = findOpenBpDialog()) {
+        if (auto* edit = dlg->findChild<QLineEdit*>(QStringLiteral("breakpointConditionEdit"))) {
+          edit->setFocus(); edit->setText(QStringLiteral("step == 3")); QTest::keyClick(edit, Qt::Key_Return);
+        }
+      }
+    });
+    sv->openConditionalBreakpointDialogAtLine(5);
+    QCOMPARE(breakInsertCmds().size(), 1);
+    QVERIFY(breakInsertCmds().first().contains(QStringLiteral("-c \"step == 3\"")));
+
+    // 3. Updating existing conditional BP on line 4 -> deletes #2 and emits 1 new -break-insert.
+    sentCmds.clear();
+    QTimer::singleShot(0, sv, [&]() {
+      if (auto* dlg = findOpenBpDialog()) {
+        if (auto* edit = dlg->findChild<QLineEdit*>(QStringLiteral("breakpointConditionEdit"))) edit->setText(QStringLiteral("step == 7"));
+        if (auto* doneBtn = dlg->findChild<QPushButton*>(QStringLiteral("doneBreakpointBtn"))) doneBtn->click();
+      }
+    });
+    sv->openConditionalBreakpointDialogAtLine(4);
+    QCOMPARE(breakInsertCmds().size(), 1);
+    QVERIFY(breakInsertCmds().first().contains(QStringLiteral("-c \"step == 7\"")));
+    QVERIFY(sentCmds.join(QLatin1Char('\n')).contains(QStringLiteral("-break-delete 2")));
+
+    // 4. Pre-launch / attach coordinator sync (open views + syncRegisteredEventPointsToCoordinator) -> 1 insert per line.
+    gridlock::GdbRankCoordinator attachCoord;
+    attachCoord.initializeMockSession(1);
+    attachCoord.processGdbOutput(
+        0, QStringLiteral("*stopped,reason=\"signal-received\",frame={func=\"main\",file=\"p647_bp.cpp\",line=\"2\"}\n"));
+    QStringList attachCmds;
+    QObject::connect(&attachCoord, &gridlock::GdbRankCoordinator::commandSentToGdb, &attachCoord,
+                     [&](int, const QString& cmd) { if (cmd.contains(QLatin1String("-break-insert"))) attachCmds.append(cmd.trimmed()); });
+    mw.setCoordinator(&attachCoord);
+    for (int bpLine : sv->breakpoints())
+      attachCoord.setBreakpoint(canonSrc, bpLine, sv->breakpointCondition(bpLine), sv->breakpointRankFilterForLine(bpLine));
+    mw.syncRegisteredEventPointsToCoordinator();
+    QCOMPARE(attachCmds.size(), 2);
+    mw.setCoordinator(nullptr);
   }
 };
 

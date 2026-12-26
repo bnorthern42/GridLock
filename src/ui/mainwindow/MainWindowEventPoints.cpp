@@ -333,8 +333,14 @@ void MainWindow::setupExecutionControlDock() {
             bps.insert(ep.line);
             sv->setBreakpoints(bps);
           }
-          sv->setBreakpointEnabled(ep.line, ep.enabled);
-          sv->setBreakpointOptions(ep.line, meta.condition, meta.ignoreCount, meta.logMessage);
+          if (sv->isBreakpointEnabledForLine(ep.line) != ep.enabled) {
+            sv->setBreakpointEnabled(ep.line, ep.enabled);
+          }
+          if (sv->breakpointCondition(ep.line) != meta.condition ||
+              sv->breakpointIgnoreCountForLine(ep.line) != meta.ignoreCount ||
+              sv->breakpointLogMessageForLine(ep.line) != meta.logMessage) {
+            sv->setBreakpointOptions(ep.line, meta.condition, meta.ignoreCount, meta.logMessage);
+          }
         }
       }
       refreshBreakpointsDock();
@@ -524,9 +530,50 @@ void MainWindow::openCreateEventPointDialog(int initialEventType) {
 void MainWindow::syncRegisteredEventPointsToCoordinator() {
   if (!m_state->debug.coordinator) return;
   gridlock::core::execution::TimepointTracker::instance().clearPendingRunStarts();
+
+  QSet<QString> syncedLineKeys;
+  auto recordLineKey = [&syncedLineKeys](const QString& rawFile, int ln) {
+    if (rawFile.trimmed().isEmpty() || ln <= 0) return;
+    const QFileInfo fi(rawFile);
+    const QString absPath = fi.absoluteFilePath();
+    syncedLineKeys.insert(QStringLiteral("%1:%2").arg(absPath).arg(ln));
+    if (const QString canon = fi.canonicalFilePath(); !canon.isEmpty() && canon != absPath) {
+      syncedLineKeys.insert(QStringLiteral("%1:%2").arg(canon).arg(ln));
+    }
+  };
+  if (m_state->chrome.editorTabManager) {
+    for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) {
+      if (!sv || sv->currentFile().isEmpty()) continue;
+      for (int bpLine : sv->breakpoints()) recordLineKey(sv->currentFile(), bpLine);
+    }
+  } else if (SourceCodeView* sv = sourceCodeView(); sv && !sv->currentFile().isEmpty()) {
+    for (int bpLine : sv->breakpoints()) recordLineKey(sv->currentFile(), bpLine);
+  }
+  for (auto it = m_state->debug.persistentBreakpoints.constBegin();
+       it != m_state->debug.persistentBreakpoints.constEnd(); ++it) {
+    for (int bpLine : *it) recordLineKey(it.key(), bpLine);
+  }
+  QSet<QString> syncedSymbols;
+  for (const auto& symBp : gridlock::core::BreakpointManager::instance().symbolicBreakpoints()) {
+    if (!symBp.symbol.trimmed().isEmpty()) syncedSymbols.insert(symBp.symbol.trimmed());
+  }
+
+  using gridlock::core::execution::EventPointType;
   const auto all = gridlock::core::execution::EventPointRegistry::instance().allEventPoints();
   for (const auto& ep : all) {
     if (!ep.enabled) continue;
+    if ((ep.type == EventPointType::SourceBreakpoint || ep.type == EventPointType::Tracepoint) &&
+        !ep.file.trimmed().isEmpty() && ep.line > 0) {
+      const QFileInfo fi(ep.file.trimmed());
+      const QString absKey = QStringLiteral("%1:%2").arg(fi.absoluteFilePath()).arg(ep.line);
+      const QString canonKey = fi.canonicalFilePath().isEmpty()
+                                   ? absKey
+                                   : QStringLiteral("%1:%2").arg(fi.canonicalFilePath()).arg(ep.line);
+      if (syncedLineKeys.contains(absKey) || syncedLineKeys.contains(canonKey)) continue;
+    } else if (ep.type == EventPointType::SymbolicBreakpoint &&
+               syncedSymbols.contains(ep.symbol.trimmed())) {
+      continue;
+    }
     EventPointEditorDialog::syncSpecToCoordinator(ep, m_state->debug.coordinator);
   }
 }

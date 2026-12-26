@@ -4,6 +4,7 @@
  *        `TutorialDialog`, `AboutDialog`, `GitGutterPopovers`, and `ProjectWizard`.
  */
 
+#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
@@ -712,6 +713,97 @@ class TestUiHelpersAndDialogs : public QObject {
     QVERIFY2(!dlgF9.isVisible(), "F9 inside m_conditionEdit must close the dialog");
     QCOMPARE(f9RemoveSpy.count(), 1);
     QCOMPARE(f9AcceptSpy.count(), 1);
+  }
+
+  void testConditionalBreakpointDialogCompetingParentF9AndXcbModifiers() {
+    auto sendOverrideAndPress = [](QWidget* target, Qt::Key key, Qt::KeyboardModifiers mods,
+                                   const QString& text = QString()) {
+      QKeyEvent ov(QEvent::ShortcutOverride, key, mods, text);
+      ov.ignore();
+      QApplication::sendEvent(target, &ov);
+      QKeyEvent kp(QEvent::KeyPress, key, mods, text);
+      QApplication::sendEvent(target, &kp);
+      QKeyEvent kr(QEvent::KeyRelease, key, mods, text);
+      QApplication::sendEvent(target, &kr);
+      QApplication::processEvents();
+    };
+
+    for (const Qt::ShortcutContext ctx : {Qt::WindowShortcut, Qt::ApplicationShortcut}) {
+      QWidget parentWin;
+      parentWin.resize(640, 480);
+      auto* parentF9Act = new QAction(QStringLiteral("ParentToggleBp"), &parentWin);
+      parentF9Act->setShortcut(QKeySequence(Qt::Key_F9));
+      parentF9Act->setShortcutContext(ctx);
+      parentWin.addAction(parentF9Act);
+      QSignalSpy parentF9Spy(parentF9Act, &QAction::triggered);
+      parentWin.show();
+      QApplication::processEvents();
+
+      // 1. Typing 'Z' works and F9 with NoModifier, KeypadModifier, GroupSwitchModifier, or
+      //    AltModifier (libxdo/xdotool key F9 XKB level-4 Mod1Mask) removes once without firing parent F9.
+      for (const Qt::KeyboardModifiers mods :
+           {Qt::KeyboardModifiers(Qt::NoModifier), Qt::KeyboardModifiers(Qt::KeypadModifier),
+            Qt::KeyboardModifiers(Qt::GroupSwitchModifier), Qt::KeyboardModifiers(Qt::AltModifier)}) {
+        gridlock::ui::ConditionalBreakpointDialog dlg(QString(), &parentWin);
+        auto* condEdit = dlg.findChild<QLineEdit*>(QStringLiteral("breakpointConditionEdit"));
+        QVERIFY(condEdit != nullptr);
+        QSignalSpy removeSpy(&dlg, &gridlock::ui::ConditionalBreakpointDialog::removeBreakpointRequested);
+
+        dlg.show();
+        QApplication::processEvents();
+        condEdit->setFocus();
+        QApplication::processEvents();
+
+        QTest::keyClicks(condEdit, QStringLiteral("Z"));
+        QApplication::processEvents();
+        QCOMPARE(condEdit->text(), QStringLiteral("Z"));
+        QVERIFY(dlg.isVisible());
+
+        sendOverrideAndPress(condEdit, Qt::Key_F9, mods);
+        QCOMPARE(removeSpy.count(), 1);
+        QVERIFY(dlg.isRemoveRequested());
+        QVERIFY(!dlg.isVisible());
+        QCOMPARE(parentF9Spy.count(), 0);
+      }
+
+      // 2. Real QWindow QShortcutMap key delivery + non-editor child focus + Escape cancellation.
+      {
+        gridlock::ui::ConditionalBreakpointDialog dlg(QStringLiteral("rank == 0"), &parentWin);
+        auto* enabledChk = dlg.findChild<QCheckBox*>(QStringLiteral("bpEnabledCheck"));
+        QVERIFY(enabledChk != nullptr);
+        QSignalSpy removeSpy(&dlg, &gridlock::ui::ConditionalBreakpointDialog::removeBreakpointRequested);
+        dlg.show();
+        QApplication::processEvents();
+        enabledChk->setFocus();
+        QApplication::processEvents();
+        QVERIFY(dlg.windowHandle() != nullptr);
+
+        QTest::keyClick(dlg.windowHandle(), Qt::Key_F9);
+        QApplication::processEvents();
+        QCOMPARE(removeSpy.count(), 1);
+        QVERIFY(!dlg.isVisible());
+        QCOMPARE(parentF9Spy.count(), 0);
+      }
+      {
+        gridlock::ui::ConditionalBreakpointDialog dlgEsc(QStringLiteral("step == 2"), &parentWin);
+        auto* condEdit = dlgEsc.findChild<QLineEdit*>(QStringLiteral("breakpointConditionEdit"));
+        QVERIFY(condEdit != nullptr);
+        QSignalSpy removeSpy(&dlgEsc, &gridlock::ui::ConditionalBreakpointDialog::removeBreakpointRequested);
+        QSignalSpy acceptSpy(&dlgEsc, &QDialog::accepted);
+        dlgEsc.show();
+        QApplication::processEvents();
+        condEdit->setFocus();
+        QApplication::processEvents();
+
+        QTest::keyClick(dlgEsc.windowHandle(), Qt::Key_Escape);
+        QApplication::processEvents();
+        QVERIFY(!dlgEsc.isVisible());
+        QVERIFY(!dlgEsc.isRemoveRequested());
+        QCOMPARE(removeSpy.count(), 0);
+        QCOMPARE(acceptSpy.count(), 0);
+        QCOMPARE(parentF9Spy.count(), 0);
+      }
+    }
   }
 };
 

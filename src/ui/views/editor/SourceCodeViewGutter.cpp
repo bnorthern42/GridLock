@@ -209,11 +209,11 @@ const SourceCodeView::AnchoredBreakpoint* SourceCodeView::findBreakpointConst(in
 
 void SourceCodeView::upsertAnchoredBreakpoint(int lineOneBased, const BreakpointVisualInfo& info, const QString& suspendScope) {
     if (lineOneBased <= 0) return;
-    syncGutterBpToRegistry(m_currentFilePath, lineOneBased, info);
     if (AnchoredBreakpoint* existing = findBreakpointMutable(lineOneBased)) {
         existing->requestedLineOneBased = lineOneBased;
         existing->info = info;
         existing->suspendScope = suspendScope;
+        syncGutterBpToRegistry(m_currentFilePath, lineOneBased, info);
         return;
     }
     AnchoredBreakpoint bp;
@@ -229,6 +229,7 @@ void SourceCodeView::upsertAnchoredBreakpoint(int lineOneBased, const Breakpoint
     m_anchoredBreakpoints.push_back(std::move(bp));
     syncSubwidgetGeometry();
     if (m_lineNumberArea) m_lineNumberArea->updateGeometry();
+    syncGutterBpToRegistry(m_currentFilePath, lineOneBased, info);
 }
 
 bool SourceCodeView::eraseAnchoredBreakpoint(int lineOneBased, bool syncRegistry) {

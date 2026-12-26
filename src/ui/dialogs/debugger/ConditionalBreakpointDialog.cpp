@@ -25,6 +25,7 @@
 #include <QGuiApplication>
 #include <QHeaderView>
 #include <QHBoxLayout>
+#include <QHideEvent>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -39,12 +40,12 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QSettings>
-#include <QShortcut>
 #include <QShowEvent>
 #include <QSpinBox>
 #include <QStringListModel>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QWindow>
 
 namespace gridlock::ui {
 
@@ -55,22 +56,43 @@ constexpr int kCalloutCaretHeightPx = 10;
 constexpr int kDefaultAnchorCaretOffsetPx = 18;
 constexpr int kAnchorVerticalGapPx = 6;
 constexpr int kScreenEdgeMarginPx = 8;
+
+bool isRemoveShortcutKeyEvent(const QKeyEvent* keyEvent) noexcept {
+    if (!keyEvent || keyEvent->key() != Qt::Key_F9) return false;
+    // Reject Ctrl, Shift, and Meta chords while accepting plain F9 as well as KeypadModifier,
+    // GroupSwitchModifier, and AltModifier (libxdo / xdotool key F9 sets Mod1Mask on Linux
+    // evdev XKB maps where XK_F9 spans levels 0..5 before XF86Switch_VT_9).
+    constexpr Qt::KeyboardModifiers kDisallowedMods =
+        Qt::ControlModifier | Qt::ShiftModifier | Qt::MetaModifier;
+    return (keyEvent->modifiers() & kDisallowedMods) == Qt::NoModifier;
+}
 }  // namespace
 
 /**
- * @brief Intercepts arrow keys and enter/tab from condition editor to navigate LSP popup.
+ * @brief Intercepts F9 across all dialog children and arrow/enter/tab keys for LSP completion navigation.
  */
 bool ConditionalBreakpointDialog::eventFilter(QObject* watched, QEvent* event) {
     if (event && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
         auto* keyEvent = static_cast<QKeyEvent*>(event);
-        if (keyEvent->key() == Qt::Key_F9 && keyEvent->modifiers() == Qt::NoModifier) {
-            if (event->type() == QEvent::ShortcutOverride) {
+        if (isRemoveShortcutKeyEvent(keyEvent)) {
+            bool inDialog = (watched == this) || (windowHandle() && watched == windowHandle());
+            if (!inDialog) {
+                if (auto* w = qobject_cast<QWidget*>(watched)) {
+                    inDialog = (w == this || isAncestorOf(w));
+                }
+            }
+            if (!inDialog && isVisible() && isModal() && QApplication::activeModalWidget() == this) {
+                inDialog = true;
+            }
+            if (inDialog) {
+                if (event->type() == QEvent::ShortcutOverride) {
+                    keyEvent->accept();
+                    return true;
+                }
                 keyEvent->accept();
+                triggerRemoveBreakpoint();
                 return true;
             }
-            keyEvent->accept();
-            triggerRemoveBreakpoint();
-            return true;
         }
     }
     if (watched == m_conditionEdit && event && event->type() == QEvent::KeyPress && m_completionPopup && m_completionPopup->isVisible()) {
@@ -102,6 +124,10 @@ bool ConditionalBreakpointDialog::eventFilter(QObject* watched, QEvent* event) {
  * @param parent Optional parent widget.
  */
 ConditionalBreakpointDialog::~ConditionalBreakpointDialog() {
+    if (m_appFilterInstalled && qApp) {
+        qApp->removeEventFilter(this);
+        m_appFilterInstalled = false;
+    }
     if (m_completionDebounceTimer) m_completionDebounceTimer->stop();
     if (m_activeCompletionSeq > 0) {
         core::ClangdLspClient::instance().cancelCompletionSeq(m_activeCompletionSeq);
@@ -458,11 +484,8 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
             this, [this](bool) { reloadStyle(); });
     adjustSize();
 
-    // Wire Remove Breakpoint button and child-scoped F9 shortcut to mark breakpoint removed and close.
+    // Wire Remove Breakpoint button; F9 is handled unambiguously via ShortcutOverride + KeyPress.
     connect(m_removeBtn, &QPushButton::clicked, this, &ConditionalBreakpointDialog::triggerRemoveBreakpoint);
-    auto* f9Shortcut = new QShortcut(QKeySequence(Qt::Key_F9), this);
-    f9Shortcut->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(f9Shortcut, &QShortcut::activated, this, &ConditionalBreakpointDialog::triggerRemoveBreakpoint);
 
     // Wire Cancel to reject cleanly and primary Done button to accept changes and close popover.
     connect(m_cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
@@ -488,93 +511,59 @@ void ConditionalBreakpointDialog::setTargetLineContext(int lineOneBased, const Q
     m_titleLabel->setText(summary);
 }
 
-/**
- * @brief Stores full source document context for virtual-buffer `clangd` LSP expression completion.
- * @param filePath Active source file path.
- * @param fullSourceText Full text of the active editor document.
- * @param lineOneBased 1-based breakpoint line number.
- */
+/// @brief Stores full source document context for virtual-buffer `clangd` LSP expression completion.
 void ConditionalBreakpointDialog::setSourceDocumentContext(const QString& filePath,
                                                            const QString& fullSourceText,
                                                            int lineOneBased) {
     m_sourceFilePath = filePath;
     m_fullSourceText = fullSourceText;
-    if (lineOneBased > 0) {
-        m_targetLine = lineOneBased;
-    }
+    if (lineOneBased > 0) m_targetLine = lineOneBased;
 }
 
-/**
- * @brief Queries ClangdLspClient for member/symbol completions matching expr at m_targetLine.
- * @param expr Partial C/C++ condition expression (e.g., "data[i]." or "send_buf.").
- * @return Ordered list of completion candidates.
- */
+/// @brief Queries ClangdLspClient for member/symbol completions matching expr at m_targetLine.
 QStringList ConditionalBreakpointDialog::completionsForExpression(const QString& expr) const {
     if (m_fullSourceText.isEmpty()) return {};
-    const int line = (std::max)(1, m_targetLine);
     return core::ClangdLspClient::instance().completeExpressionAtLine(
-        m_sourceFilePath, m_fullSourceText, line, expr);
+        m_sourceFilePath, m_fullSourceText, (std::max)(1, m_targetLine), expr);
 }
 
-/**
- * @brief Appends or replaces the trailing member/identifier token in m_conditionEdit with completionLabel.
- * @param completionLabel Selected member or variable completion string.
- */
+/// @brief Appends or replaces the trailing member/identifier token in m_conditionEdit with completionLabel.
 void ConditionalBreakpointDialog::applyCompletionItem(const QString& completionLabel) {
     if (!m_conditionEdit || completionLabel.trimmed().isEmpty()) return;
-
     const QString current = m_conditionEdit->text();
     int replaceStart = current.size();
-    while (replaceStart > 0 &&
-           (current.at(replaceStart - 1).isLetterOrNumber() ||
-            current.at(replaceStart - 1) == QLatin1Char('_'))) {
+    while (replaceStart > 0 && (current.at(replaceStart - 1).isLetterOrNumber() ||
+                                current.at(replaceStart - 1) == QLatin1Char('_'))) {
         --replaceStart;
     }
-
     const QString updated = current.left(replaceStart) + completionLabel.trimmed();
     m_conditionEdit->setText(updated);
     m_conditionEdit->setCursorPosition(updated.size());
     m_conditionEdit->setFocus();
-    if (m_completionPopup) {
-        m_completionPopup->hide();
-    }
+    if (m_completionPopup) m_completionPopup->hide();
 }
 
-/**
- * @brief Returns the active title banner text displayed at the top of the popover.
- * @return Summary banner string.
- */
+/// @brief Returns the active title banner text displayed at the top of the popover.
 QString ConditionalBreakpointDialog::targetLineSummaryText() const {
     return m_titleLabel ? m_titleLabel->text() : QString();
 }
 
-/**
- * @brief Checks whether the breakpoint remains enabled (not unchecked and not removed).
- * @return True if breakpoint is enabled.
- */
+/// @brief Checks whether the breakpoint remains enabled (not unchecked and not removed).
 bool ConditionalBreakpointDialog::isBreakpointEnabled() const {
     return !m_removeRequested && m_enabledCheck && m_enabledCheck->isChecked();
 }
 
-/**
- * @brief Updates the Enabled checkbox state.
- * @param enabled True to mark enabled; false to uncheck.
- */
+/// @brief Updates the Enabled checkbox state.
 void ConditionalBreakpointDialog::setBreakpointEnabled(bool enabled) {
     m_initialEnabled = enabled;
-    if (m_enabledCheck) {
-        m_enabledCheck->setChecked(enabled);
-    }
-    if (enabled) {
-        m_removeRequested = false;
-    }
+    if (m_enabledCheck) m_enabledCheck->setChecked(enabled);
+    if (enabled) m_removeRequested = false;
 }
 
 void ConditionalBreakpointDialog::accept() {
     if (m_saveDefaultScopeOnAccept) {
         QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-        settings.setValue(QStringLiteral("debugger/default_bp_suspend_scope"),
-                          m_pendingDefaultSuspendScope);
+        settings.setValue(QStringLiteral("debugger/default_bp_suspend_scope"), m_pendingDefaultSuspendScope);
         m_saveDefaultScopeOnAccept = false;
     }
     const bool currentEnabled = isBreakpointEnabled();
@@ -585,24 +574,14 @@ void ConditionalBreakpointDialog::accept() {
     QDialog::accept();
 }
 
-/**
- * @brief Resolves the selected execution suspension scope ("All", "Rank", or "None").
- * @return Scope identifier string.
- */
+/// @brief Resolves the selected execution suspension scope ("All", "Rank", or "None").
 QString ConditionalBreakpointDialog::suspendScope() const {
-    if (m_suspendCheck && !m_suspendCheck->isChecked()) {
-        return QStringLiteral("None");
-    }
-    if (m_suspendRankRadio && m_suspendRankRadio->isChecked()) {
-        return QStringLiteral("Rank");
-    }
+    if (m_suspendCheck && !m_suspendCheck->isChecked()) return QStringLiteral("None");
+    if (m_suspendRankRadio && m_suspendRankRadio->isChecked()) return QStringLiteral("Rank");
     return QStringLiteral("All");
 }
 
-/**
- * @brief Applies a previously stored suspension scope ("All", "Rank", or "None") to the controls.
- * @param scope Scope identifier string.
- */
+/// @brief Applies a previously stored suspension scope ("All", "Rank", or "None") to the controls.
 void ConditionalBreakpointDialog::setSuspendScope(const QString& scope) {
     if (scope.compare(QStringLiteral("None"), Qt::CaseInsensitive) == 0) {
         if (m_suspendCheck) m_suspendCheck->setChecked(false);
@@ -611,15 +590,12 @@ void ConditionalBreakpointDialog::setSuspendScope(const QString& scope) {
     if (m_suspendCheck) m_suspendCheck->setChecked(true);
     if (scope.compare(QStringLiteral("Rank"), Qt::CaseInsensitive) == 0) {
         if (m_suspendRankRadio) m_suspendRankRadio->setChecked(true);
-    } else {
-        if (m_suspendAllRadio) m_suspendAllRadio->setChecked(true);
+    } else if (m_suspendAllRadio) {
+        m_suspendAllRadio->setChecked(true);
     }
 }
 
-/**
- * @brief Inserts a preset expression into the condition input field and focuses it for editing.
- * @param expr Boolean predicate expression string.
- */
+/// @brief Inserts a preset expression into the condition input field and focuses it for editing.
 void ConditionalBreakpointDialog::applyQuickPreset(const QString& expr) {
     if (!m_conditionEdit) return;
     m_conditionEdit->setText(expr.trimmed());
@@ -811,7 +787,7 @@ bool ConditionalBreakpointDialog::hasFocusInsideDialogOrOwnedPopup() const {
 
 void ConditionalBreakpointDialog::keyPressEvent(QKeyEvent* event) {
     if (!event) { QDialog::keyPressEvent(event); return; }
-    if (event->key() == Qt::Key_F9 && event->modifiers() == Qt::NoModifier) {
+    if (isRemoveShortcutKeyEvent(event)) {
         event->accept();
         triggerRemoveBreakpoint();
         return;
@@ -828,7 +804,7 @@ void ConditionalBreakpointDialog::keyPressEvent(QKeyEvent* event) {
 bool ConditionalBreakpointDialog::event(QEvent* event) {
     if (event && event->type() == QEvent::ShortcutOverride) {
         auto* keyEvent = static_cast<QKeyEvent*>(event);
-        if (keyEvent->key() == Qt::Key_F9 && keyEvent->modifiers() == Qt::NoModifier) { keyEvent->accept(); return true; }
+        if (isRemoveShortcutKeyEvent(keyEvent)) { keyEvent->accept(); return true; }
     }
     if (event && event->type() == QEvent::WindowDeactivate && !isModal() && isVisible()) {
         const QPointer<ConditionalBreakpointDialog> selfGuard(this);
@@ -843,11 +819,25 @@ bool ConditionalBreakpointDialog::event(QEvent* event) {
 
 void ConditionalBreakpointDialog::showEvent(QShowEvent* event) {
     QDialog::showEvent(event);
+    if (qApp && !m_appFilterInstalled) {
+        qApp->installEventFilter(this);
+        m_appFilterInstalled = true;
+    }
     if (event && !event->spontaneous()) {
         m_removeRequested = false;
+        if (QGuiApplication::platformName() != QLatin1String("offscreen")) raise();
+        activateWindow();
         if (m_conditionEdit) m_conditionEdit->setFocus();
     }
     if (m_hasExplicitAnchor) move(m_anchoredGlobalPos);
+}
+
+void ConditionalBreakpointDialog::hideEvent(QHideEvent* event) {
+    if (qApp && m_appFilterInstalled) {
+        qApp->removeEventFilter(this);
+        m_appFilterInstalled = false;
+    }
+    QDialog::hideEvent(event);
 }
 
 /**

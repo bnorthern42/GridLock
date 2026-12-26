@@ -299,6 +299,7 @@ protected:
      * @param event Show event descriptor.
      */
     void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
     /**
      * @brief Handles F9 remove-breakpoint and Escape cancellation regardless of focused child control.
@@ -361,6 +362,7 @@ private:
     bool m_saveDefaultScopeOnAccept = false; ///< True when "Make Default" was clicked and awaits accept().
     QString m_pendingDefaultSuspendScope;    ///< Staged suspend scope persisted to QSettings on accept().
     bool m_hasExplicitAnchor = false;        ///< True once positionNearAnchor() has computed screen coords.
+    bool m_appFilterInstalled = false;       ///< True while qApp event filter is active during visible lifetime.
     QPoint m_anchoredGlobalPos;              ///< Cached global top-left coordinate for anchored display.
 };
 
