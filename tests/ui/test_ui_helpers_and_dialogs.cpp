@@ -5,6 +5,7 @@
  */
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QColor>
 #include <QComboBox>
@@ -18,16 +19,21 @@
 #include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QScopeGuard>
 #include <QScreen>
 #include <QScrollArea>
 #include <QSettings>
+#include <QSignalSpy>
+#include <QSpinBox>
 #include <QStackedWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QTreeView>
 #include <QUrl>
 #include <QtTest/QtTest>
@@ -36,6 +42,7 @@
 #include "core/binary/ElfBinaryInspector.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
+#include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "ui/dialogs/project/AboutDialog.hpp"
 #include "ui/dialogs/project/MakeAutotoolsDialog.hpp"
 #include "ui/dialogs/project/PolyglotBuildDialog.hpp"
@@ -612,6 +619,99 @@ class TestUiHelpersAndDialogs : public QObject {
     QVERIFY(zigBuildBtn->isEnabled());
     QVERIFY(rustBuildBtn->isEnabled());
     QVERIFY(odinBuildBtn->isEnabled());
+  }
+
+  void testConditionalBreakpointDialogFlagsA11yF9EscapeAndFocus() {
+    QWidget parentWin;
+    parentWin.resize(640, 480);
+    parentWin.show();
+    QApplication::processEvents();
+
+    // 1. Must use Qt::Dialog (never Qt::Popup) so Qt6 AT-SPI2 exposes child widgets.
+    gridlock::ui::ConditionalBreakpointDialog dlg(QStringLiteral("i == 0"), &parentWin);
+    QVERIFY2((dlg.windowFlags() & Qt::WindowType_Mask) != Qt::Popup,
+             "ConditionalBreakpointDialog must not use Qt::Popup");
+    QCOMPARE(dlg.windowFlags() & Qt::WindowType_Mask, Qt::Dialog);
+
+    // 2. Dialog and every interactive child control carry non-empty objectName and accessibleName.
+    QVERIFY(!dlg.objectName().isEmpty());
+    QVERIFY(!dlg.accessibleName().isEmpty());
+    const QStringList requiredControls = {
+        QStringLiteral("bpEnabledCheck"),
+        QStringLiteral("bpTemporaryCheck"),
+        QStringLiteral("bpSuspendCheck"),
+        QStringLiteral("bpSuspendAllRadio"),
+        QStringLiteral("bpSuspendRankRadio"),
+        QStringLiteral("makeDefaultScopeBtn"),
+        QStringLiteral("breakpointConditionEdit"),
+        QStringLiteral("breakpointPresetCombo"),
+        QStringLiteral("bpOmpTidCheck"),
+        QStringLiteral("bpOmpTidSpin"),
+        QStringLiteral("bpIgnoreCountSpin"),
+        QStringLiteral("bpLogpointCheck"),
+        QStringLiteral("bpLogMessageEdit"),
+        QStringLiteral("bpCommandsEdit"),
+        QStringLiteral("removeBreakpointBtn"),
+        QStringLiteral("cancelBreakpointBtn"),
+        QStringLiteral("doneBreakpointBtn"),
+        QStringLiteral("openExecutionControlCenterBtn"),
+    };
+    for (const QString& objName : requiredControls) {
+      QWidget* child = dlg.findChild<QWidget*>(objName);
+      QVERIFY2(child != nullptr, qPrintable(QStringLiteral("Missing child control: %1").arg(objName)));
+      QVERIFY2(!child->accessibleName().isEmpty(),
+               qPrintable(QStringLiteral("Missing accessibleName on %1").arg(objName)));
+    }
+
+    // 3. Moving focus from m_conditionEdit to sibling controls keeps the dialog open.
+    auto* condEdit = dlg.findChild<QLineEdit*>(QStringLiteral("breakpointConditionEdit"));
+    auto* ignoreSpin = dlg.findChild<QSpinBox*>(QStringLiteral("bpIgnoreCountSpin"));
+    auto* presetCombo = dlg.findChild<QComboBox*>(QStringLiteral("breakpointPresetCombo"));
+    QVERIFY(condEdit && ignoreSpin && presetCombo);
+
+    dlg.show();
+    QApplication::processEvents();
+    condEdit->setFocus();
+    QApplication::processEvents();
+    QVERIFY(dlg.isVisible());
+    ignoreSpin->setFocus();
+    QApplication::processEvents();
+    QVERIFY2(dlg.isVisible(), "Moving focus to sibling spinbox must not dismiss dialog");
+    presetCombo->setFocus();
+    QApplication::processEvents();
+    QVERIFY2(dlg.isVisible(), "Moving focus to sibling combo must not dismiss dialog");
+
+    // 4. Escape while m_conditionEdit has focus closes cleanly with zero mutations.
+    QSignalSpy acceptSpy(&dlg, &QDialog::accepted);
+    QSignalSpy removeEscSpy(&dlg, &gridlock::ui::ConditionalBreakpointDialog::removeBreakpointRequested);
+    QSignalSpy enabledSpy(&dlg, &gridlock::ui::ConditionalBreakpointDialog::breakpointEnabledToggled);
+    condEdit->setFocus();
+    QApplication::processEvents();
+    QTest::keyClick(condEdit, Qt::Key_Escape);
+    QApplication::processEvents();
+    QVERIFY(!dlg.isVisible());
+    QCOMPARE(dlg.result(), static_cast<int>(QDialog::Rejected));
+    QVERIFY(!dlg.isRemoveRequested());
+    QCOMPARE(acceptSpy.count(), 0);
+    QCOMPARE(removeEscSpy.count(), 0);
+    QCOMPARE(enabledSpy.count(), 0);
+
+    // 5. F9 while m_conditionEdit has focus triggers Remove Breakpoint and closes the dialog.
+    gridlock::ui::ConditionalBreakpointDialog dlgF9(QStringLiteral("i == 5"), &parentWin);
+    auto* condEditF9 = dlgF9.findChild<QLineEdit*>(QStringLiteral("breakpointConditionEdit"));
+    QVERIFY(condEditF9 != nullptr);
+    QSignalSpy f9AcceptSpy(&dlgF9, &QDialog::accepted);
+    QSignalSpy f9RemoveSpy(&dlgF9, &gridlock::ui::ConditionalBreakpointDialog::removeBreakpointRequested);
+    dlgF9.show();
+    QApplication::processEvents();
+    condEditF9->setFocus();
+    QApplication::processEvents();
+    QTest::keyClick(condEditF9, Qt::Key_F9);
+    QApplication::processEvents();
+    QVERIFY2(dlgF9.isRemoveRequested(), "F9 inside m_conditionEdit must set isRemoveRequested()");
+    QVERIFY2(!dlgF9.isVisible(), "F9 inside m_conditionEdit must close the dialog");
+    QCOMPARE(f9RemoveSpy.count(), 1);
+    QCOMPARE(f9AcceptSpy.count(), 1);
   }
 };
 

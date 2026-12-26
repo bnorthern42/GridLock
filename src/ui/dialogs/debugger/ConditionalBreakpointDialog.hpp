@@ -23,6 +23,7 @@ class QCheckBox;
 class QComboBox;
 class QContextMenuEvent;
 class QFrame;
+class QKeyEvent;
 class QLabel;
 class QLineEdit;
 class QPaintEvent;
@@ -281,6 +282,8 @@ public:
 signals:
     /** @brief Emitted on dialog acceptance when the Enabled checkbox changed non-destructively. */
     void breakpointEnabledToggled(const QString& filePath, int lineOneBased, bool enabled);
+    /** @brief Emitted when the user triggers Remove Breakpoint (button click or F9). */
+    void removeBreakpointRequested();
     /** @brief Emitted when the user clicks "Execution Control Center..." inside the popover. */
     void openExecutionControlRequested();
 
@@ -298,17 +301,31 @@ protected:
     void showEvent(QShowEvent* event) override;
 
     /**
+     * @brief Handles F9 remove-breakpoint and Escape cancellation regardless of focused child control.
+     * @param event Key event descriptor.
+     */
+    void keyPressEvent(QKeyEvent* event) override;
+
+    /**
+     * @brief Claims F9 ShortcutOverride before parent window shortcuts and dismisses modeless popover on outside deactivation.
+     * @param event Incoming Qt event.
+     */
+    bool event(QEvent* event) override;
+
+    /**
      * @brief Consumes context menu events inside the popup so right-clicks never bubble to parent views.
      * @param event Context menu event descriptor.
      */
     void contextMenuEvent(QContextMenuEvent* event) override;
 
     /**
-     * @brief Intercepts arrow keys and enter/tab from condition editor to navigate LSP popup.
+     * @brief Intercepts F9 and arrow/enter/tab keys from child editors to navigate LSP popup or trigger removal.
      */
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    void triggerRemoveBreakpoint();
+    [[nodiscard]] bool hasFocusInsideDialogOrOwnedPopup() const;
     QLabel* m_titleLabel = nullptr;          ///< Header label displaying "Line <N> breakpoint".
     QFrame* m_divider = nullptr;             ///< Horizontal divider beneath popover title.
     QCheckBox* m_enabledCheck = nullptr;     ///< Toggle checkbox enabling or non-destructively disabling the breakpoint.

@@ -5,8 +5,10 @@
  *        with zero `QPlainTextEdit` inheritance (Milestone 3B-1).
  */
 
+#include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/lsp/ClangdLspClient.hpp"
 #include "core/lsp/WorkspaceEditApplier.hpp"
+#include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "ui/views/CodeDiagnosticsPanel.hpp"
 #include "ui/views/editor/LspCodeActionPopup.hpp"
 #include "ui/views/editor/LspDiagnosticHoverCard.hpp"
@@ -24,6 +26,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTextDocument>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QtTest/QtTest>
@@ -595,6 +598,205 @@ class SourceCodeViewCutoverTests : public QObject {
     QCOMPARE(cppLangId, QStringLiteral("cpp"));
     clangd.closeDocument(cPath);
     clangd.closeDocument(cppPath);
+  }
+
+  void testConditionalBreakpointDialogNoDuplicateInsertAndSignals() {
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    const QString srcPath = tmpDir.filePath(QStringLiteral("bp_edge.cpp"));
+    const QString code = QStringLiteral(
+        "int main() {\n"
+        "  int sum = 0;\n"
+        "  for (int i = 0; i < 10; ++i) {\n"
+        "    sum += i;\n"
+        "  }\n"
+        "  int done = sum;\n"
+        "  return done;\n"
+        "}\n");
+    {
+      QFile f(srcPath);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      f.write(code.toUtf8());
+    }
+
+    SourceCodeView view;
+    view.resize(760, 320);
+    view.setCurrentFile(srcPath);
+    view.setSourceCode(code);
+    view.show();
+    QApplication::processEvents();
+
+    // Wire a mock GdbRankCoordinator identically to MainWindowWorkspace/MainWindowRankSync.
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(1);
+    coord.processGdbOutput(
+        0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={func=\"main\",file=\"bp_edge.cpp\",line=\"2\"}\n"));
+    QStringList sentCmds;
+    QObject::connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, &coord,
+                     [&](int, const QString& cmd) { sentCmds.append(cmd); });
+    QObject::connect(&view, &SourceCodeView::rankBreakpointChanged, &coord,
+                     [&](const QString& f, int ln, bool, int rf, const QString&) {
+                       coord.setProperty("gl_pending_bp_rank_key",
+                                         QStringLiteral("%1:%2").arg(QFileInfo(f).absoluteFilePath()).arg(ln));
+                       coord.setProperty("gl_pending_bp_rank_val", rf < 0 ? -1 : rf);
+                     });
+    QObject::connect(&view, &SourceCodeView::breakpointToggled, &coord,
+                     [&](const QString& f, int ln, bool isSet, const QString& cond) {
+                       coord.broadcastBreakpoint(QFileInfo(f).absoluteFilePath(), ln, isSet, cond);
+                     });
+
+    auto findOpenBpDialog = []() -> gridlock::ui::ConditionalBreakpointDialog* {
+      for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (auto* d = qobject_cast<gridlock::ui::ConditionalBreakpointDialog*>(w); d && d->isVisible()) {
+          return d;
+        }
+      }
+      return nullptr;
+    };
+
+    auto countBreakInserts = [&sentCmds]() {
+      int n = 0;
+      for (const QString& cmd : sentCmds) {
+        if (cmd.contains(QLatin1String("-break-insert"))) ++n;
+      }
+      return n;
+    };
+
+    QSignalSpy bpSpy(&view, &SourceCodeView::breakpointToggled);
+    QSignalSpy rankSpy(&view, &SourceCodeView::rankBreakpointChanged);
+
+    // Case A: No existing BP on line 4, accept with condition "i == 5" -> 0 unconditional, 1 conditional BP.
+    QTimer::singleShot(0, &view, [&]() {
+      auto* dlg = findOpenBpDialog();
+      if (!dlg) return;
+      if (auto* edit = dlg->findChild<QLineEdit*>(QStringLiteral("breakpointConditionEdit"))) {
+        edit->setText(QStringLiteral("i == 5"));
+      }
+      if (auto* doneBtn = dlg->findChild<QPushButton*>(QStringLiteral("doneBreakpointBtn"))) {
+        doneBtn->click();
+      }
+    });
+    view.openConditionalBreakpointDialogAtLine(4);
+    QCOMPARE(bpSpy.count(), 1);
+    QCOMPARE(bpSpy.first().at(0).toString(), srcPath);
+    QCOMPARE(bpSpy.first().at(1).toInt(), 4);
+    QCOMPARE(bpSpy.first().at(2).toBool(), true);
+    QCOMPARE(bpSpy.first().at(3).toString(), QStringLiteral("i == 5"));
+    QCOMPARE(rankSpy.count(), 1);
+    QVERIFY(view.hasBreakpoint(4));
+    QCOMPARE(view.breakpointCondition(4), QStringLiteral("i == 5"));
+    QCOMPARE(countBreakInserts(), 1);
+    QVERIFY(sentCmds.join(QLatin1Char('\n')).contains(QStringLiteral("-c \"i == 5\"")));
+
+    // Case B: Existing BP on line 4, update condition to "i == 9" -> 1 update emission, no extra insert.
+    bpSpy.clear();
+    rankSpy.clear();
+    sentCmds.clear();
+    QTimer::singleShot(0, &view, [&]() {
+      auto* dlg = findOpenBpDialog();
+      if (!dlg) return;
+      if (auto* edit = dlg->findChild<QLineEdit*>(QStringLiteral("breakpointConditionEdit"))) {
+        edit->setText(QStringLiteral("i == 9"));
+      }
+      if (auto* doneBtn = dlg->findChild<QPushButton*>(QStringLiteral("doneBreakpointBtn"))) {
+        doneBtn->click();
+      }
+    });
+    view.openConditionalBreakpointDialogAtLine(4);
+    QCOMPARE(bpSpy.count(), 1);
+    QCOMPARE(bpSpy.first().at(2).toBool(), true);
+    QCOMPARE(bpSpy.first().at(3).toString(), QStringLiteral("i == 9"));
+    QCOMPARE(rankSpy.count(), 1);
+    QCOMPARE(view.breakpointCondition(4), QStringLiteral("i == 9"));
+    QCOMPARE(countBreakInserts(), 1);
+
+    // Case C: No existing BP on line 6, cancel via Escape -> 0 emissions, no BP added.
+    bpSpy.clear();
+    rankSpy.clear();
+    sentCmds.clear();
+    bool closedByEsc = false;
+    QTimer::singleShot(0, &view, [&]() {
+      auto* dlg = findOpenBpDialog();
+      if (!dlg) return;
+      if (auto* edit = dlg->findChild<QLineEdit*>(QStringLiteral("breakpointConditionEdit"))) {
+        edit->setFocus();
+        QApplication::processEvents();
+        QTest::keyClick(edit, Qt::Key_Escape);
+        QApplication::processEvents();
+      }
+      closedByEsc = !dlg->isVisible();
+      if (!closedByEsc) dlg->reject();
+    });
+    view.openConditionalBreakpointDialogAtLine(6);
+    QVERIFY(closedByEsc);
+    QCOMPARE(bpSpy.count(), 0);
+    QCOMPARE(rankSpy.count(), 0);
+    QVERIFY(!view.hasBreakpoint(6));
+    QCOMPARE(countBreakInserts(), 0);
+
+    // Case D: No existing BP on line 6, press F9 inside m_conditionEdit -> closes cleanly, 0 emissions.
+    bpSpy.clear();
+    rankSpy.clear();
+    sentCmds.clear();
+    bool closedByF9Empty = false;
+    QTimer::singleShot(0, &view, [&]() {
+      auto* dlg = findOpenBpDialog();
+      if (!dlg) return;
+      if (auto* edit = dlg->findChild<QLineEdit*>(QStringLiteral("breakpointConditionEdit"))) {
+        edit->setFocus();
+        QApplication::processEvents();
+        QTest::keyClick(edit, Qt::Key_F9);
+        QApplication::processEvents();
+      }
+      closedByF9Empty = !dlg->isVisible();
+      if (!closedByF9Empty) dlg->reject();
+    });
+    view.openConditionalBreakpointDialogAtLine(6);
+    QVERIFY(closedByF9Empty);
+    QCOMPARE(bpSpy.count(), 0);
+    QCOMPARE(rankSpy.count(), 0);
+    QVERIFY(!view.hasBreakpoint(6));
+
+    // Case E: Existing BP on line 4, press F9 inside m_conditionEdit -> removes BP and closes dialog.
+    bpSpy.clear();
+    rankSpy.clear();
+    sentCmds.clear();
+    bool closedByF9Existing = false;
+    QTimer::singleShot(0, &view, [&]() {
+      auto* dlg = findOpenBpDialog();
+      if (!dlg) return;
+      if (auto* edit = dlg->findChild<QLineEdit*>(QStringLiteral("breakpointConditionEdit"))) {
+        edit->setFocus();
+        QApplication::processEvents();
+        QTest::keyClick(edit, Qt::Key_F9);
+        QApplication::processEvents();
+      }
+      closedByF9Existing = !dlg->isVisible();
+      if (!closedByF9Existing) dlg->reject();
+    });
+    view.openConditionalBreakpointDialogAtLine(4);
+    QVERIFY(closedByF9Existing);
+    QCOMPARE(bpSpy.count(), 1);
+    QCOMPARE(bpSpy.first().at(2).toBool(), false);
+    QVERIFY(!view.hasBreakpoint(4));
+
+    // Case F: Sibling openLogpointEditorAtLine on line 7 with no existing BP -> 1 insert, no duplicate.
+    bpSpy.clear();
+    rankSpy.clear();
+    sentCmds.clear();
+    QTimer::singleShot(0, &view, [&]() {
+      auto* dlg = findOpenBpDialog();
+      if (!dlg) return;
+      if (auto* doneBtn = dlg->findChild<QPushButton*>(QStringLiteral("doneBreakpointBtn"))) {
+        doneBtn->click();
+      }
+    });
+    view.openLogpointEditorAtLine(7);
+    QCOMPARE(bpSpy.count(), 1);
+    QCOMPARE(bpSpy.first().at(1).toInt(), 7);
+    QCOMPARE(bpSpy.first().at(2).toBool(), true);
+    QCOMPARE(countBreakInserts(), 1);
+    QVERIFY(view.hasBreakpoint(7));
   }
 };
 

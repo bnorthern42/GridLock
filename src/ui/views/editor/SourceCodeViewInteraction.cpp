@@ -385,17 +385,31 @@ void SourceCodeView::openConditionalBreakpointDialogAtLine(int lineOneBased) {
         if (m_lineNumberArea) m_lineNumberArea->update();
         return;
     }
-    if (!wasPreviouslySet) toggleBreakpoint(lineOneBased);
-    handleBreakpointPopoverResult(BreakpointPopoverResult{
-        .condition = dlg.condition(),
-        .suspendScope = dlg.suspendScope(),
-        .lineOneBased = lineOneBased,
-        .wasPreviouslySet = true,
-        .accepted = true,
-        .enabledChecked = dlg.isBreakpointEnabled(),
-        .removeRequested = false});
-    setBreakpointOptions(lineOneBased, dlg.condition(), dlg.ignoreCount(), dlg.logMessage());
-    if (dlg.isTemporary() != curMeta.temporary) setBreakpointTemporary(lineOneBased, dlg.isTemporary());
+    const QString effectiveCond = dlg.effectiveCondition();
+    if (!wasPreviouslySet && dlg.isTemporary()) {
+        const QString cleanScope = dlg.suspendScope().trimmed();
+        int resolvedRank = -1;
+        if (cleanScope.compare(QStringLiteral("Rank"), Qt::CaseInsensitive) == 0) {
+            resolvedRank = (std::max)(0, m_activeFocusRank);
+        } else if (cleanScope.startsWith(QStringLiteral("Rank "), Qt::CaseInsensitive)) {
+            bool ok = false;
+            const int parsed = cleanScope.mid(5).trimmed().toInt(&ok);
+            resolvedRank = ok ? (std::max)(0, parsed) : (std::max)(0, m_activeFocusRank);
+        }
+        setTemporaryBreakpoint(lineOneBased, resolvedRank, effectiveCond);
+        if (!dlg.isBreakpointEnabled()) setBreakpointEnabled(lineOneBased, false);
+    } else {
+        handleBreakpointPopoverResult(BreakpointPopoverResult{
+            .condition = effectiveCond,
+            .suspendScope = dlg.suspendScope(),
+            .lineOneBased = lineOneBased,
+            .wasPreviouslySet = wasPreviouslySet,
+            .accepted = true,
+            .enabledChecked = dlg.isBreakpointEnabled(),
+            .removeRequested = false});
+        if (dlg.isTemporary() != curMeta.temporary) setBreakpointTemporary(lineOneBased, dlg.isTemporary());
+    }
+    setBreakpointOptions(lineOneBased, effectiveCond, dlg.ignoreCount(), dlg.logMessage());
     setBreakpointCommands(lineOneBased, dlg.commands());
     if (dlg.isOpenExecutionControlRequested()) openExecutionControlForLine(lineOneBased);
     if (m_lineNumberArea) m_lineNumberArea->update();

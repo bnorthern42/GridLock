@@ -352,16 +352,16 @@ void SourceCodeView::openLogpointEditorAtLine(int lineOneBased) {
     if (wasPreviouslySet) toggleBreakpoint(lineOneBased);
     return;
   }
-  if (!wasPreviouslySet) toggleBreakpoint(lineOneBased);
+  const QString effectiveCond = dlg.effectiveCondition();
   handleBreakpointPopoverResult(BreakpointPopoverResult{
-      .condition = dlg.condition(),
+      .condition = effectiveCond,
       .suspendScope = dlg.suspendScope(),
       .lineOneBased = lineOneBased,
-      .wasPreviouslySet = true,
+      .wasPreviouslySet = wasPreviouslySet,
       .accepted = true,
       .enabledChecked = dlg.isBreakpointEnabled(),
       .removeRequested = false});
-  setBreakpointOptions(lineOneBased, dlg.condition(), dlg.ignoreCount(), dlg.logMessage());
+  setBreakpointOptions(lineOneBased, effectiveCond, dlg.ignoreCount(), dlg.logMessage());
   setBreakpointCommands(lineOneBased, dlg.commands());
   if (dlg.isOpenExecutionControlRequested()) openExecutionControlForLine(lineOneBased);
   if (m_lineNumberArea) m_lineNumberArea->update();

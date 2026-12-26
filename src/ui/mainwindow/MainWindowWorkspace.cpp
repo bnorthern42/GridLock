@@ -196,7 +196,8 @@ void MainWindow::setupDocks() {
             if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
               gdbCoord->broadcastBreakpoint(absoluteFilePath, line, isSet, condition);
             } else if (auto* dapCoord = dynamic_cast<DapCoordinator*>(m_state->debug.coordinator)) {
-              dapCoord->toggleBreakpoint(absoluteFilePath, line);
+              if (isSet) dapCoord->setBreakpoint(absoluteFilePath, line, condition);
+              else dapCoord->removeBreakpoint(absoluteFilePath, line);
             }
           });
   connect(m_state->chrome.editorTabManager, &EditorTabManager::openExecutionControlRequested, this,

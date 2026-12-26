@@ -7,9 +7,6 @@
  * radio controls, MPI condition presets, and screen-clamped global anchor positioning.
  */
 
-#include <QDialogButtonBox>
-#include <QScreen>
-#include <QScrollArea>
 #include "ConditionalBreakpointDialog.hpp"
 #include "core/lsp/ClangdLspClient.hpp"
 #include "core/managers/ConfigManager.hpp"
@@ -18,9 +15,11 @@
 #include <algorithm>
 
 #include <QAbstractItemView>
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QDialogButtonBox>
 #include <QFontMetrics>
 #include <QFrame>
 #include <QGuiApplication>
@@ -36,13 +35,13 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
-#include <QSpinBox>
 #include <QRadioButton>
-#include <QDialogButtonBox>
 #include <QScreen>
+#include <QScrollArea>
 #include <QSettings>
 #include <QShortcut>
 #include <QShowEvent>
+#include <QSpinBox>
 #include <QStringListModel>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -62,7 +61,19 @@ constexpr int kScreenEdgeMarginPx = 8;
  * @brief Intercepts arrow keys and enter/tab from condition editor to navigate LSP popup.
  */
 bool ConditionalBreakpointDialog::eventFilter(QObject* watched, QEvent* event) {
-    if (watched == m_conditionEdit && event->type() == QEvent::KeyPress && m_completionPopup && m_completionPopup->isVisible()) {
+    if (event && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        auto* keyEvent = static_cast<QKeyEvent*>(event);
+        if (keyEvent->key() == Qt::Key_F9 && keyEvent->modifiers() == Qt::NoModifier) {
+            if (event->type() == QEvent::ShortcutOverride) {
+                keyEvent->accept();
+                return true;
+            }
+            keyEvent->accept();
+            triggerRemoveBreakpoint();
+            return true;
+        }
+    }
+    if (watched == m_conditionEdit && event && event->type() == QEvent::KeyPress && m_completionPopup && m_completionPopup->isVisible()) {
         auto* keyEvent = static_cast<QKeyEvent*>(event);
         if (keyEvent->key() == Qt::Key_Down) {
             m_completionPopup->selectNext();
@@ -101,10 +112,11 @@ ConditionalBreakpointDialog::~ConditionalBreakpointDialog() {
 ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentCondition,
                                                          QWidget* parent)
     : QDialog(parent) {
-    // Configure frameless popup window flags and translucent outer margin for the top callout caret.
+    // Configure frameless Qt::Dialog flags (never Qt::Popup) so AT-SPI2 exposes child controls cleanly.
     setObjectName(QStringLiteral("ConditionalBreakpointDialog"));
     setWindowTitle(tr("Line Breakpoint"));
-    setWindowFlags(Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    setAccessibleName(tr("Line Breakpoint"));
+    setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     setAttribute(Qt::WA_TranslucentBackground, true);
     setMinimumWidth(kPopoverWidthPx);
     int minH = kPopoverMinHeightPx;
@@ -126,6 +138,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     // Header Row: Bold "Line <N> breakpoint" banner with subtle horizontal divider.
     m_titleLabel = new QLabel(tr("Line breakpoint"), this);
     m_titleLabel->setObjectName(QStringLiteral("breakpointPopoverTitle"));
+    m_titleLabel->setAccessibleName(tr("Breakpoint Target Line"));
     outerLayout->addWidget(m_titleLabel);
 
     m_divider = new QFrame(this);
@@ -153,9 +166,11 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     stateRow->setSpacing(14);
     m_enabledCheck = new QCheckBox(tr("Enabled"), this);
     m_enabledCheck->setObjectName(QStringLiteral("bpEnabledCheck"));
+    m_enabledCheck->setAccessibleName(tr("Enabled"));
     m_enabledCheck->setChecked(true);
     m_temporaryCheck = new QCheckBox(tr("Temporary (one-shot tbreak)"), this);
     m_temporaryCheck->setObjectName(QStringLiteral("bpTemporaryCheck"));
+    m_temporaryCheck->setAccessibleName(tr("Temporary (one-shot tbreak)"));
     m_temporaryCheck->setChecked(false);
     stateRow->addWidget(m_enabledCheck);
     stateRow->addWidget(m_temporaryCheck);
@@ -168,14 +183,21 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     suspendRow->setSpacing(8);
 
     m_suspendCheck = new QCheckBox(tr("Suspend:"), this);
+    m_suspendCheck->setObjectName(QStringLiteral("bpSuspendCheck"));
+    m_suspendCheck->setAccessibleName(tr("Suspend"));
     m_suspendCheck->setChecked(true);
     m_suspendAllRadio = new QRadioButton(tr("All"), this);
+    m_suspendAllRadio->setObjectName(QStringLiteral("bpSuspendAllRadio"));
+    m_suspendAllRadio->setAccessibleName(tr("Suspend All"));
     m_suspendAllRadio->setChecked(true);
     m_suspendRankRadio = new QRadioButton(tr("Rank / Thread"), this);
+    m_suspendRankRadio->setObjectName(QStringLiteral("bpSuspendRankRadio"));
+    m_suspendRankRadio->setAccessibleName(tr("Suspend Rank / Thread"));
 
     const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
     m_makeDefaultBtn = new QPushButton(tr("Make Default"), this);
     m_makeDefaultBtn->setObjectName(QStringLiteral("makeDefaultScopeBtn"));
+    m_makeDefaultBtn->setAccessibleName(tr("Make Default"));
     m_makeDefaultBtn->setMinimumHeight(ctrlMinH);
 
     suspendRow->addWidget(m_suspendCheck);
@@ -217,6 +239,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
 
     m_conditionEdit = new QLineEdit(this);
     m_conditionEdit->setObjectName(QStringLiteral("breakpointConditionEdit"));
+    m_conditionEdit->setAccessibleName(tr("Breakpoint Condition"));
     m_conditionEdit->setMinimumHeight(ctrlMinH);
     m_conditionEdit->setPlaceholderText(tr("e.g. rank == 0 && data[i].coords.x > 1.0"));
     m_conditionEdit->setText(currentCondition);
@@ -289,6 +312,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
 
     m_presetCombo = new QComboBox(this);
     m_presetCombo->setObjectName(QStringLiteral("breakpointPresetCombo"));
+    m_presetCombo->setAccessibleName(tr("Condition Presets"));
     m_presetCombo->setMinimumHeight(ctrlMinH);
     m_presetCombo->setMinimumWidth((std::max)(122, m_presetCombo->sizeHint().width() + 16));
     m_presetCombo->addItems({
@@ -312,8 +336,10 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     ompRow->setSpacing(6);
     m_ompTidCheck = new QCheckBox(tr("OpenMP Thread (tid ==):"), this);
     m_ompTidCheck->setObjectName(QStringLiteral("bpOmpTidCheck"));
+    m_ompTidCheck->setAccessibleName(tr("OpenMP Thread Filter"));
     m_ompTidSpin = new QSpinBox(this);
     m_ompTidSpin->setObjectName(QStringLiteral("bpOmpTidSpin"));
+    m_ompTidSpin->setAccessibleName(tr("OpenMP Thread ID"));
     m_ompTidSpin->setRange(0, 255);
     m_ompTidSpin->setValue(0);
     m_ompTidSpin->setMinimumHeight(ctrlMinH);
@@ -331,6 +357,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     ignoreRow->addWidget(new QLabel(tr("Ignore:"), this));
     m_ignoreCountSpin = new QSpinBox(this);
     m_ignoreCountSpin->setObjectName(QStringLiteral("bpIgnoreCountSpin"));
+    m_ignoreCountSpin->setAccessibleName(tr("Ignore Hit Count"));
     m_ignoreCountSpin->setRange(0, 10000000);
     m_ignoreCountSpin->setSuffix(QStringLiteral(" hits (0 = stop immediately)"));
     m_ignoreCountSpin->setMinimumHeight(ctrlMinH);
@@ -343,11 +370,14 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     logRow->setSpacing(6);
     m_logpointCheck = new QCheckBox(tr("Logpoint:"), this);
     m_logpointCheck->setObjectName(QStringLiteral("bpLogpointCheck"));
+    m_logpointCheck->setAccessibleName(tr("Logpoint"));
     m_logMessageEdit = new QLineEdit(this);
     m_logMessageEdit->setObjectName(QStringLiteral("bpLogMessageEdit"));
+    m_logMessageEdit->setAccessibleName(tr("Logpoint Message"));
     m_logMessageEdit->setMinimumHeight(ctrlMinH);
     m_logMessageEdit->setPlaceholderText(tr("e.g., solver iter={iter}, norm={x_norm} (prints without pausing rank)"));
     m_logMessageEdit->setEnabled(false);
+    m_logMessageEdit->installEventFilter(this);
     connect(m_logpointCheck, &QCheckBox::toggled, this, [this](bool on) {
         if (m_logMessageEdit) m_logMessageEdit->setEnabled(on);
         if (m_suspendCheck) m_suspendCheck->setChecked(!on);
@@ -360,9 +390,11 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     rootLayout->addWidget(new QLabel(tr("GDB Commands on Hit (commands ... end):"), this));
     m_commandsEdit = new QPlainTextEdit(this);
     m_commandsEdit->setObjectName(QStringLiteral("bpCommandsEdit"));
+    m_commandsEdit->setAccessibleName(tr("GDB Commands on Hit"));
     m_commandsEdit->setMinimumHeight((std::max)(58, fontMetrics().height() * 3 + 12));
     m_commandsEdit->setMaximumHeight((std::max)(76, fontMetrics().height() * 4 + 14));
     m_commandsEdit->setPlaceholderText(QStringLiteral("silent\nprintf \"rank=%d iter=%d\\n\", rank, i\nbt 3\ncontinue"));
+    m_commandsEdit->installEventFilter(this);
     rootLayout->addWidget(m_commandsEdit);
 
     // Populate condition field immediately when an MPI preset item is selected.
@@ -384,6 +416,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
 
     m_removeBtn = new QPushButton(tr("Remove Breakpoint (F9)"), this);
     m_removeBtn->setObjectName(QStringLiteral("removeBreakpointBtn"));
+    m_removeBtn->setAccessibleName(tr("Remove Breakpoint (F9)"));
     m_removeBtn->setMinimumHeight(ctrlMinH);
 
     auto* buttonBox = new QDialogButtonBox(QDialogButtonBox::Cancel | QDialogButtonBox::Ok, this);
@@ -391,12 +424,14 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
     m_cancelBtn = buttonBox->button(QDialogButtonBox::Cancel);
     if (m_cancelBtn) {
         m_cancelBtn->setObjectName(QStringLiteral("cancelBreakpointBtn"));
+        m_cancelBtn->setAccessibleName(tr("Cancel"));
         m_cancelBtn->setMinimumHeight(ctrlMinH);
     }
     m_doneBtn = buttonBox->button(QDialogButtonBox::Ok);
     if (m_doneBtn) {
         m_doneBtn->setText(tr("Done"));
         m_doneBtn->setObjectName(QStringLiteral("doneBreakpointBtn"));
+        m_doneBtn->setAccessibleName(tr("Done"));
         m_doneBtn->setMinimumHeight(ctrlMinH);
         m_doneBtn->setDefault(true);
     }
@@ -408,6 +443,7 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
 
     m_openExecCenterBtn = new QPushButton(tr("Execution Control Center..."), this);
     m_openExecCenterBtn->setObjectName(QStringLiteral("openExecutionControlCenterBtn"));
+    m_openExecCenterBtn->setAccessibleName(tr("Execution Control Center"));
     m_openExecCenterBtn->setMinimumHeight(ctrlMinH);
     m_openExecCenterBtn->setCursor(Qt::PointingHandCursor);
     outerLayout->addWidget(m_openExecCenterBtn);
@@ -422,17 +458,11 @@ ConditionalBreakpointDialog::ConditionalBreakpointDialog(const QString& currentC
             this, [this](bool) { reloadStyle(); });
     adjustSize();
 
-    // Wire Remove Breakpoint button and F9 shortcut to mark breakpoint removed and close.
-    auto triggerRemove = [this]() {
-        m_removeRequested = true;
-        if (m_enabledCheck) {
-            m_enabledCheck->setChecked(false);
-        }
-        accept();
-    };
-    connect(m_removeBtn, &QPushButton::clicked, this, triggerRemove);
+    // Wire Remove Breakpoint button and child-scoped F9 shortcut to mark breakpoint removed and close.
+    connect(m_removeBtn, &QPushButton::clicked, this, &ConditionalBreakpointDialog::triggerRemoveBreakpoint);
     auto* f9Shortcut = new QShortcut(QKeySequence(Qt::Key_F9), this);
-    connect(f9Shortcut, &QShortcut::activated, this, triggerRemove);
+    f9Shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(f9Shortcut, &QShortcut::activated, this, &ConditionalBreakpointDialog::triggerRemoveBreakpoint);
 
     // Wire Cancel to reject cleanly and primary Done button to accept changes and close popover.
     connect(m_cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
@@ -763,11 +793,61 @@ void ConditionalBreakpointDialog::showAtGlobalPos(const QPoint& globalAnchorPos)
  * @brief Re-enforces cursor-anchored global position on showEvent so parent-centering never overrides it.
  * @param event Qt show event.
  */
+void ConditionalBreakpointDialog::triggerRemoveBreakpoint() {
+    if (m_removeRequested) return;
+    m_removeRequested = true;
+    if (m_enabledCheck) m_enabledCheck->setChecked(false);
+    emit removeBreakpointRequested();
+    accept();
+}
+
+bool ConditionalBreakpointDialog::hasFocusInsideDialogOrOwnedPopup() const {
+    if (m_completionPopup && m_completionPopup->isVisible()) return true;
+    if (QWidget* popup = QApplication::activePopupWidget(); popup && (popup == this || isAncestorOf(popup))) return true;
+    if (QWidget* activeWin = QApplication::activeWindow(); activeWin && (activeWin == this || isAncestorOf(activeWin))) return true;
+    if (QWidget* focusW = QApplication::focusWidget(); focusW && (focusW == this || isAncestorOf(focusW))) return true;
+    return false;
+}
+
+void ConditionalBreakpointDialog::keyPressEvent(QKeyEvent* event) {
+    if (!event) { QDialog::keyPressEvent(event); return; }
+    if (event->key() == Qt::Key_F9 && event->modifiers() == Qt::NoModifier) {
+        event->accept();
+        triggerRemoveBreakpoint();
+        return;
+    }
+    if (event->key() == Qt::Key_Escape) {
+        if (m_completionPopup && m_completionPopup->isVisible()) { m_completionPopup->hide(); event->accept(); return; }
+        event->accept();
+        reject();
+        return;
+    }
+    QDialog::keyPressEvent(event);
+}
+
+bool ConditionalBreakpointDialog::event(QEvent* event) {
+    if (event && event->type() == QEvent::ShortcutOverride) {
+        auto* keyEvent = static_cast<QKeyEvent*>(event);
+        if (keyEvent->key() == Qt::Key_F9 && keyEvent->modifiers() == Qt::NoModifier) { keyEvent->accept(); return true; }
+    }
+    if (event && event->type() == QEvent::WindowDeactivate && !isModal() && isVisible()) {
+        const QPointer<ConditionalBreakpointDialog> selfGuard(this);
+        QTimer::singleShot(0, this, [selfGuard]() {
+            if (selfGuard && selfGuard->isVisible() && !selfGuard->isModal() && !selfGuard->hasFocusInsideDialogOrOwnedPopup()) {
+                selfGuard->reject();
+            }
+        });
+    }
+    return QDialog::event(event);
+}
+
 void ConditionalBreakpointDialog::showEvent(QShowEvent* event) {
     QDialog::showEvent(event);
-    if (m_hasExplicitAnchor) {
-        move(m_anchoredGlobalPos);
+    if (event && !event->spontaneous()) {
+        m_removeRequested = false;
+        if (m_conditionEdit) m_conditionEdit->setFocus();
     }
+    if (m_hasExplicitAnchor) move(m_anchoredGlobalPos);
 }
 
 /**
