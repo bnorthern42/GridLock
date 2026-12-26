@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Hardened the untrusted-workspace Lua plugin sandbox (`libgridlock_lua.so`) with a strict deny-by-default `gl.*` allowlist (blocking mutating and privileged APIs such as `gl.git.*`, `gl.dbg.send_mi_async`, and `gl.mcp.register_tool`) and restricted `BatchLuaRunner` to a safe Lua stdlib allowlist by default.
+- Enforced pre-load SHA-256 verification of `UserGlobal` plugin binaries against `plugins-lock.toml` (`binary_sha256`) in `PluginManager`, blocking modified or mismatched global plugin payloads before `dlopen()` or script execution.
 
 ### Changed
 - Migrated global `config.toml` cleanly to `schema_version = 1` without automatic `v0 -> v1` migration (legacy renamed keys fall back to `v1` defaults while preserving `trusted_workspaces`, `[plugins.trusted_workspace_binaries]`, unknown tables such as `[treesitter]` and `[caliper]`, and companion files like `plugins.toml`, `snippets.toml`, `themes/`, and `init.lua`).
@@ -43,11 +44,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed Linux `lldb-dap` debugging in `DapCoordinator` by mapping OS thread IDs to dense logical rank IDs, sending DAP `setFunctionBreakpoints` for symbolic breakpoints, fetching initial frame scopes/variables on stop, and aligning `debugger_engine` preference loading.
 - Fixed WCAG 2.1 AA contrast (`>= 4.5:1`) for `QComboBox::item:selected`, `QComboBox QAbstractItemView`, and menu/combo hover rules across all 28 built-in themes (raising `solarized_dark` selected combo text from `3.58:1` to `4.69:1` without altering unselected chrome).
 - Fixed missing AT-SPI2 accessible names on icon-only `Step Into` (and `Continue`) execution toolbar buttons, updated `isBottomTabCurrentlyShown` to check the active bottom tool group and selected tab (preserving floating/popped-out panes) so Command Palette `View:` toggles open inactive panels instead of hiding them, and fixed bottom-group tab selection drift.
+- Fixed **Preferences -> Plugins** overwriting the **Clone & Install** button label with `Cancel` when synchronous local `file:///` plugin installations complete immediately.
+- Wired deterministic replay-mode state and `.gridlock/settings.toml` persistence when **MPI Diagnostics** is lazily constructed, and sorted **Server Rack View** rank cards deterministically by rank ID.
+- Preserved Linux LWP OS thread IDs parsed from GDB/MI `target-id` fields on `ThreadEntry` so **OpenMP Inspector -> CPU & NUMA** probes `/proc/<pid>/task/<lwp>` accurately and **OS Threads & Locks** deduplicates live threads without duplicate rows.
+- Switched `ConditionalBreakpointDialog` from `Qt::Popup` to `Qt::Dialog` for AT-SPI2 child exposure, routed `F9` breakpoint removal cleanly from focused condition inputs on X11/XWayland, and eliminated duplicate GDB `-break-insert` commands when adding a conditional breakpoint on a fresh line.
+- Connected `DisassemblyView::addressBreakpointToggled` (and seeded pre-existing resolved breakpoint addresses) during lazy disassembly view construction so toggling `*0x...` address breakpoints reaches the debugger backend.
+- Fixed `SymbolicBreakpoint` (as well as closed-tab source/tracepoint and MPI event) `Enabled` toggles in **Execution Control Center** and **Breakpoints** so GDB receives `-break-disable` / `-break-enable` across ranks, `[fn]` display prefixes are normalized, and pre-launch disabled symbolic breakpoints insert disabled (`-d`).
 
 ### Testing & Reliability
 - Fixed `QSettings` leaks into `~/.config/` during `config_tests` and UI test runs, and added headless Qt tests covering `schema_version = 1` clean-break loading, XDG/`--config-dir` isolation, `[treesitter]` configuration and Preferences rollback, debounced TOML autoreload, fallback terminal prompts, docked Caliper canvas height, and chrome/dock accessible names.
 - Added headless regression tests for Emacs shortcut routing, editor jump history navigation, language-aware Project Explorer creation, GNU Make/Autotools VPATH and `bear` workflows, `GitStagingTab::refreshStatus()` selection/scroll preservation, and `1920x1080` / `1280x720` docked Git tab layout invariants.
 - Added unit, UI, security, and conditional live-toolchain tests covering GDB 16+ checkpoint parsing, polyglot LSP/DAP/env-var fixes, live `ActionPipeline` and ECC presets, untrusted Lua `gl.*` and `BatchLuaRunner` sandboxing, optional Tree-sitter/decompiler lifting, Cargo/Rust, Odin, and Zig workflows, Linux `lldb-dap` lifecycle/scopes, all-theme combo QSS contrast, Step Into accessible names / bottom-tab visibility toggles, and ABI v2.2 language provider highlighting, nested injections, folding, outline validation, v2.1 compatibility, and unload safety.
+- Added headless regression tests covering `UserGlobal` `binary_sha256` lockfile verification, synchronous plugin installer button state, lazy MPI replay-mode persistence and rank-card ordering, GDB LWP `osTid` affinity/deduplication, single-insert conditional breakpoints and `F9` removal, lazy `DisassemblyView` address breakpoints, and `SymbolicBreakpoint` GDB `-break-disable` / `-break-enable` toggles.
 
 ## [0.18.1] - 2026-12-22
 
