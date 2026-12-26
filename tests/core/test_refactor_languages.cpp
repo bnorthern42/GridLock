@@ -10,6 +10,7 @@
 #include <QtTest/QtTest>
 
 #include <concepts>
+#include <stop_token>
 
 #include "core/refactor/RefactorRegistry.hpp"
 #include "core/refactor/RefactorService.hpp"
@@ -20,6 +21,10 @@
 #include "core/refactor/languages/CppRefactorProvider.hpp"
 #include "core/refactor/languages/FortranRefactorProvider.hpp"
 #include "core/refactor/languages/LineCommentAction.hpp"
+#include "core/refactor/languages/ScopedRefactorAction.hpp"
+#include "core/refactor/odin/OdinRefactorProvider.hpp"
+#include "core/refactor/rust/RustRefactorProvider.hpp"
+#include "core/refactor/zig/ZigRefactorProvider.hpp"
 
 using namespace gridlock::core::refactor;
 
@@ -725,6 +730,181 @@ class TestRefactorLanguages final : public QObject {
              AvailabilityState::Ambiguous);
     QCOMPARE(svc.checkAvailability(ambigCtx, u"refactor.toggle_block_comment").state,
              AvailabilityState::Ambiguous);
+  }
+
+  void testScopedRefactorActionGuardsAndErrorCodeParity() {
+    auto rangeOf = [](const QByteArray& src, const QByteArray& needle) -> ByteRange {
+      const qsizetype pos = src.indexOf(needle);
+      return ByteRange{ByteOffset{static_cast<std::uint64_t>(pos)},
+                       ByteOffset{static_cast<std::uint64_t>(pos + needle.size())}};
+    };
+    Availability forcedAvail{AvailabilityState::Available, {}};
+    int planCalls = 0;
+    ActionDescriptor desc{QStringLiteral("demo.replace"), QStringLiteral("Demo Replace"),
+                          QStringLiteral("Convert"), AnalysisRequirement::SyntaxTree, false};
+    ScopedRefactorAction action(
+        desc, QStringLiteral("demo"),
+        [&](const RefactorContext& ctx) {
+          if (!forcedAvail.isAvailable()) return forcedAvail;
+          return ScopedRefactorAction::requireNonEmptySelection(ctx);
+        },
+        [&](std::string_view, const RefactorContext& ctx, const ActionArguments&,
+            std::stop_token) -> PlanResult {
+          ++planCalls;
+          DocumentEdit de{ctx.document.id, ctx.document.revision,
+                          {TextEdit{ctx.selection, QByteArrayLiteral("OK")}}};
+          RefactorPlan plan;
+          plan.title = QStringLiteral("Demo");
+          plan.description = QStringLiteral("Demo");
+          plan.documents.push_back(std::move(de));
+          return plan;
+        });
+
+    const QByteArray src = QByteArrayLiteral("hello world\n");
+    const ByteRange word = rangeOf(src, QByteArrayLiteral("hello"));
+
+    // Read-only context -> ReadOnly availability & Unsupported error code.
+    const RefactorContext roCtx = makeContext(QStringLiteral("/tmp/a.demo"), src,
+                                              makeLang(QStringLiteral("demo")), word, true);
+    QCOMPARE(action.availability(roCtx).state, AvailabilityState::ReadOnly);
+    const auto roPlan = action.plan(roCtx, NoArgs{}, {});
+    QVERIFY(!roPlan.has_value());
+    QCOMPARE(roPlan.error().code, availabilityToErrorCode(AvailabilityState::ReadOnly));
+
+    // Wrong language -> Unsupported.
+    const RefactorContext otherCtx =
+        makeContext(QStringLiteral("/tmp/a.cpp"), src, makeLang(QStringLiteral("cpp")), word);
+    QCOMPARE(action.availability(otherCtx).state, AvailabilityState::Unsupported);
+    const auto otherPlan = action.plan(otherCtx, NoArgs{}, {});
+    QVERIFY(!otherPlan.has_value());
+    QCOMPARE(otherPlan.error().code, RefactorErrorCode::Unsupported);
+
+    // Empty selection when non-empty selection is required -> InvalidSelection.
+    const RefactorContext emptySelCtx = makeContext(
+        QStringLiteral("/tmp/a.demo"), src, makeLang(QStringLiteral("demo")),
+        ByteRange{ByteOffset{0}, ByteOffset{0}});
+    QCOMPARE(action.availability(emptySelCtx).state, AvailabilityState::InvalidSelection);
+    const auto emptyPlan = action.plan(emptySelCtx, NoArgs{}, {});
+    QVERIFY(!emptyPlan.has_value());
+    QCOMPARE(emptyPlan.error().code, RefactorErrorCode::InvalidSelection);
+
+    // Pre-cancelled stop_token -> Cancelled without invoking planFn.
+    const RefactorContext okCtx =
+        makeContext(QStringLiteral("/tmp/a.demo"), src, makeLang(QStringLiteral("demo")), word);
+    std::stop_source stopSrc;
+    stopSrc.request_stop();
+    const auto cancelPlan = action.plan(okCtx, NoArgs{}, stopSrc.get_token());
+    QVERIFY(!cancelPlan.has_value());
+    QCOMPARE(cancelPlan.error().code, RefactorErrorCode::Cancelled);
+    QCOMPARE(planCalls, 0);
+
+    // Error-code mapping parity across all non-available AvailabilityState values.
+    const Availability states[] = {
+        Availability{AvailabilityState::Ambiguous, QStringLiteral("ambig")},
+        Availability{AvailabilityState::Unsafe, QStringLiteral("unsafe")},
+        Availability{AvailabilityState::MissingBackend, QStringLiteral("missing")},
+        Availability{AvailabilityState::Indexing, QStringLiteral("indexing")},
+        Availability{AvailabilityState::InvalidSelection, QStringLiteral("sel")},
+    };
+    for (const auto& av : states) {
+      forcedAvail = av;
+      const auto res = action.plan(okCtx, NoArgs{}, {});
+      QVERIFY(!res.has_value());
+      QCOMPARE(res.error().code, availabilityToErrorCode(av.state));
+    }
+
+    forcedAvail = Availability{AvailabilityState::Available, {}};
+    const auto okPlan = action.plan(okCtx, NoArgs{}, {});
+    QVERIFY(okPlan.has_value());
+    QCOMPARE(planCalls, 1);
+  }
+
+  void testChangeSignatureRegistrationAndPlanEndToEnd() {
+    auto rangeOf = [](const QByteArray& src, const QByteArray& needle) -> ByteRange {
+      const qsizetype pos = src.indexOf(needle);
+      return ByteRange{ByteOffset{static_cast<std::uint64_t>(pos)},
+                       ByteOffset{static_cast<std::uint64_t>(pos + needle.size())}};
+    };
+    RefactorRegistry reg;
+    registerBuiltinRefactorProviders(reg);
+    RefactorService svc(reg);
+
+    auto assertRegistered = [&](const RefactorContext& ctx, QStringView actionId) {
+      const auto list = svc.listActions(ctx);
+      bool found = false;
+      for (const auto& st : list) {
+        if (st.descriptor.id == actionId) {
+          found = true;
+          QCOMPARE(st.descriptor.inputSpec.kind, ActionInputKind::ChangeSignature);
+          QVERIFY(st.descriptor.inputSpec.requiresPrompt());
+        }
+      }
+      QVERIFY2(found, qPrintable(QString(actionId)));
+    };
+
+    // 1. Rust Change Signature via RefactorService.
+    const QByteArray rsSrc = QByteArrayLiteral(
+        "fn scale(a: i32, b: i32) -> i32 { a + b }\n"
+        "fn caller() -> i32 { scale(1, 2) }\n");
+    const RefactorContext rsCtx = makeContext(QStringLiteral("/tmp/sig.rs"), rsSrc,
+                                              makeLang(QStringLiteral("rust")),
+                                              rangeOf(rsSrc, QByteArrayLiteral("scale")));
+    assertRegistered(rsCtx, rust::RustRefactorProvider::kChangeSignatureActionId);
+    ChangeSignatureArgs rsArgs;
+    rsArgs.newParams = {
+        ChangeSignatureParamSpec{1, QStringLiteral("b"), QStringLiteral("i32"), {}, {}},
+        ChangeSignatureParamSpec{0, QStringLiteral("a"), QStringLiteral("i32"), {}, {}},
+        ChangeSignatureParamSpec{-1, QStringLiteral("c"), QStringLiteral("i32"), {}, QStringLiteral("0")},
+    };
+    const auto rsPlan =
+        svc.planAction(rsCtx, rust::RustRefactorProvider::kChangeSignatureActionId, rsArgs);
+    QVERIFY2(rsPlan.has_value(), qPrintable(rsPlan.has_value() ? QString() : rsPlan.error().message));
+    const auto rsOut = RefactorValidator::applyDocumentEdit(rsPlan->documents.front(), rsCtx.document);
+    QVERIFY(rsOut.has_value());
+    QVERIFY2(rsOut->contains("fn scale(b: i32, a: i32, c: i32)"), rsOut->constData());
+    QVERIFY2(rsOut->contains("scale(2, 1, 0)"), rsOut->constData());
+
+    // 2. Zig Change Signature via RefactorService.
+    const QByteArray zigSrc = QByteArrayLiteral(
+        "fn scale(a: i32, b: i32) i32 { return a + b; }\n"
+        "fn caller() i32 { return scale(1, 2); }\n");
+    const RefactorContext zigCtx = makeContext(QStringLiteral("/tmp/sig.zig"), zigSrc,
+                                               makeLang(QStringLiteral("zig")),
+                                               rangeOf(zigSrc, QByteArrayLiteral("scale")));
+    assertRegistered(zigCtx, zig::ZigRefactorProvider::kChangeSignatureActionId);
+    const auto zigPlan =
+        svc.planAction(zigCtx, zig::ZigRefactorProvider::kChangeSignatureActionId, rsArgs);
+    QVERIFY2(zigPlan.has_value(),
+             qPrintable(zigPlan.has_value() ? QString() : zigPlan.error().message));
+    const auto zigOut = RefactorValidator::applyDocumentEdit(zigPlan->documents.front(), zigCtx.document);
+    QVERIFY(zigOut.has_value());
+    QVERIFY2(zigOut->contains("fn scale(b: i32, a: i32, c: i32)"), zigOut->constData());
+    QVERIFY2(zigOut->contains("scale(2, 1, 0)"), zigOut->constData());
+
+    // 3. Odin Change Signature via RefactorService.
+    const QByteArray odinSrc = QByteArrayLiteral(
+        "package demo\n"
+        "scale :: proc(a: int, b: int) -> int { return a + b }\n"
+        "caller :: proc() -> int { return scale(1, 2) }\n");
+    const RefactorContext odinCtx = makeContext(QStringLiteral("/tmp/sig.odin"), odinSrc,
+                                                makeLang(QStringLiteral("odin")),
+                                                rangeOf(odinSrc, QByteArrayLiteral("scale")));
+    assertRegistered(odinCtx, odin::OdinRefactorProvider::kChangeSignatureActionId);
+    ChangeSignatureArgs odinArgs;
+    odinArgs.newParams = {
+        ChangeSignatureParamSpec{-2, QStringLiteral("b"), QStringLiteral("int"), {}, {}},
+        ChangeSignatureParamSpec{-2, QStringLiteral("a"), QStringLiteral("int"), {}, {}},
+        ChangeSignatureParamSpec{-1, QStringLiteral("c"), QStringLiteral("int"), {}, QStringLiteral("0")},
+    };
+    const auto odinPlan =
+        svc.planAction(odinCtx, odin::OdinRefactorProvider::kChangeSignatureActionId, odinArgs);
+    QVERIFY2(odinPlan.has_value(),
+             qPrintable(odinPlan.has_value() ? QString() : odinPlan.error().message));
+    const auto odinOut =
+        RefactorValidator::applyDocumentEdit(odinPlan->documents.front(), odinCtx.document);
+    QVERIFY(odinOut.has_value());
+    QVERIFY2(odinOut->contains("scale :: proc(b: int, a: int, c: int)"), odinOut->constData());
+    QVERIFY2(odinOut->contains("scale(2, 1, 0)"), odinOut->constData());
   }
 };
 

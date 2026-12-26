@@ -17,7 +17,6 @@
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/refactor/ExtractRefactorEngine.hpp"
 #include "../../../core/refactor/ast/PatchSet.hpp"
-#include "../../../core/refactor/languages/AsmRefactorActions.hpp"
 #include "../../../core/refactor/languages/BuiltinRefactorProviders.hpp"
 #include "../../../core/refactor/languages/LineCommentAction.hpp"
 
@@ -504,83 +503,11 @@ void EditorRefactorController::populateRefactorMenu(
     act->setEnabled(status.availability.isAvailable());
     if (!status.availability.reason.isEmpty()) act->setToolTip(status.availability.reason);
     const QString actionId = status.descriptor.id;
-    const QString actionTitle = status.descriptor.title;
     QObject::connect(act, &QAction::triggered, targetMenu,
-                     [guardedView, guardedParent, actionId, actionTitle]() {
+                     [guardedView, guardedParent, actionId]() {
       if (!guardedView) return;
       QWidget* host = guardedParent ? guardedParent.data() : static_cast<QWidget*>(guardedView.data());
-      auto promptIdentifier = [&](const QString& dlgObjName, const QString& label,
-                                  const QString& initial) -> std::optional<QString> {
-        QInputDialog dlg(host);
-        dlg.setObjectName(dlgObjName);
-        dlg.setAccessibleName(actionTitle);
-        dlg.setWindowTitle(actionTitle);
-        dlg.setLabelText(label);
-        dlg.setTextValue(initial);
-        if (dlg.exec() != QDialog::Accepted) return std::nullopt;
-        const QString val = dlg.textValue().trimmed();
-        return val.isEmpty() ? std::nullopt : std::optional<QString>(val);
-      };
-
-      ActionArguments args = NoArgs{};
-      if (actionId == StandardActionIds::kRenameLocalActionId ||
-          actionId == kAsmRenameLabelActionId) {
-        const auto name = promptIdentifier(QStringLiteral("refactorRenamePromptDialog"),
-                                           QObject::tr("New symbol name:"),
-                                           guardedView->selectedText().trimmed());
-        if (!name.has_value()) return;
-        args = RenameArgs{*name};
-      } else if (actionId == StandardActionIds::kExtractVariableActionId ||
-                 actionId == kAsmExtractEquateActionId ||
-                 actionId == QStringLiteral("rust.extract_constant") ||
-                 actionId == QStringLiteral("zig.extract_var") ||
-                 actionId == QStringLiteral("zig.extract_constant") ||
-                 actionId == QStringLiteral("odin.extract_constant")) {
-        const QString defName = (actionId == kAsmExtractEquateActionId ||
-                                 actionId == QStringLiteral("rust.extract_constant") ||
-                                 actionId == QStringLiteral("odin.extract_constant"))
-                                    ? QStringLiteral("CONST_VAL")
-                                    : (actionId == QStringLiteral("zig.extract_constant")
-                                           ? QStringLiteral("const_val")
-                                           : QStringLiteral("extracted"));
-        const auto name = promptIdentifier(QStringLiteral("refactorExtractVarPromptDialog"),
-                                           QObject::tr("New constant / variable name:"), defName);
-        if (!name.has_value()) return;
-        args = ExtractVariableArgs{*name};
-      } else if (actionId == StandardActionIds::kExtractFunctionActionId ||
-                 actionId == QStringLiteral("asm.extract_subroutine")) {
-        const auto name = promptIdentifier(QStringLiteral("refactorExtractFnPromptDialog"),
-                                           QObject::tr("New function / subroutine name:"),
-                                           QStringLiteral("extracted"));
-        if (!name.has_value()) return;
-        args = ExtractFunctionArgs{*name};
-      } else if (actionId == QStringLiteral("rust.move_item_to_module") ||
-                 actionId == QStringLiteral("zig.move_decl_to_file") ||
-                 actionId == QStringLiteral("odin.move_decl_to_file") ||
-                 actionId == QStringLiteral("asm.move_routine_to_file")) {
-        const auto modName = promptIdentifier(QStringLiteral("refactorMoveModulePromptDialog"),
-                                              QObject::tr("Target sibling module / file stem:"),
-                                              QStringLiteral("helpers"));
-        if (!modName.has_value()) return;
-        args = CustomActionArgs{*modName};
-      } else if (actionId == QStringLiteral("asm.rename_register")) {
-        const auto regName = promptIdentifier(QStringLiteral("refactorAsmRenameRegDialog"),
-                                              QObject::tr("Target register name:"),
-                                              QStringLiteral("r9"));
-        if (!regName.has_value()) return;
-        args = RenameArgs{*regName};
-      } else if (actionId == QStringLiteral("asm.extract_stack_slot_alias") ||
-                 actionId == QStringLiteral("asm.extract_macro") ||
-                 actionId == QStringLiteral("asm.extract_rodata")) {
-        const QString def = (actionId == QStringLiteral("asm.extract_macro"))
-                                ? QStringLiteral("HELPER_MACRO")
-                                : QStringLiteral("SLOT_ALIAS");
-        const auto sym = promptIdentifier(QStringLiteral("refactorAsmSymbolDialog"),
-                                          QObject::tr("New assembly symbol name:"), def);
-        if (!sym.has_value()) return;
-        args = CustomActionArgs{*sym};
-      }
-      (void)EditorRefactorController::executeServiceAction(guardedView, actionId, args, host);
+      (void)EditorRefactorController::runServiceActionWithPrompt(guardedView, actionId, host);
     });
     addedServiceAction = true;
   }
@@ -746,13 +673,147 @@ QVector<RefactorCommandEntry> EditorRefactorController::commandPaletteEntries(
   };
 }
 
+std::optional<ActionArguments> EditorRefactorController::buildArgumentsFromInput(
+    const ActionInputSpec& spec,
+    const QString& rawInput) {
+  if (!spec.requiresPrompt()) {
+    return ActionArguments{NoArgs{}};
+  }
+  const QString val = rawInput.trimmed();
+  if (val.isEmpty() && !spec.allowEmpty) {
+    return std::nullopt;
+  }
+  switch (spec.kind) {
+    case ActionInputKind::None:
+      return ActionArguments{NoArgs{}};
+    case ActionInputKind::RenameSymbol:
+      return ActionArguments{RenameArgs{val}};
+    case ActionInputKind::ExtractVariable:
+      return ActionArguments{ExtractVariableArgs{val}};
+    case ActionInputKind::ExtractFunction:
+      return ActionArguments{ExtractFunctionArgs{val}};
+    case ActionInputKind::CustomIdentifier:
+    case ActionInputKind::TargetFilePath:
+      return ActionArguments{CustomActionArgs{val}};
+    case ActionInputKind::ChangeSignature: {
+      ChangeSignatureArgs sigArgs;
+      if (!val.isEmpty()) {
+        for (const QString& rawPart : val.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+          const QString chunk = rawPart.trimmed();
+          if (chunk.isEmpty()) continue;
+          const qsizetype colon = chunk.indexOf(QLatin1Char(':'));
+          if (colon <= 0) return std::nullopt;
+          ChangeSignatureParamSpec param;
+          param.originalIndex = -2;
+          param.name = chunk.left(colon).trimmed();
+          QString rhs = chunk.mid(colon + 1).trimmed();
+          if (const qsizetype eq = rhs.indexOf(QLatin1Char('=')); eq >= 0) {
+            param.defaultCallArg = rhs.mid(eq + 1).trimmed();
+            param.defaultValueText = param.defaultCallArg;
+            rhs = rhs.left(eq).trimmed();
+          }
+          param.typeText = rhs;
+          if (param.name.isEmpty() || param.typeText.isEmpty()) return std::nullopt;
+          sigArgs.newParams.push_back(std::move(param));
+        }
+      }
+      return ActionArguments{std::move(sigArgs)};
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<ActionArguments> EditorRefactorController::promptArgumentsForDescriptor(
+    const ActionDescriptor& desc,
+    const SourceCodeView* view,
+    QWidget* dialogParent) {
+  if (!desc.inputSpec.requiresPrompt()) {
+    return ActionArguments{NoArgs{}};
+  }
+  QWidget* host = dialogParent ? dialogParent : const_cast<SourceCodeView*>(view);
+  const ActionInputSpec& spec = desc.inputSpec;
+  const QString title = spec.promptTitle.trimmed().isEmpty() ? desc.title : spec.promptTitle;
+  const QString label = spec.promptLabel.trimmed().isEmpty()
+                            ? QObject::tr("Value:")
+                            : spec.promptLabel;
+  const QString objName = spec.dialogObjectName.trimmed().isEmpty()
+                              ? QStringLiteral("refactorInputPromptDialog")
+                              : spec.dialogObjectName;
+  QString initial = spec.defaultValue;
+  if (spec.seedFromSelection && view) {
+    const QString sel = view->selectedText().trimmed();
+    if (!sel.isEmpty()) initial = sel;
+  }
+
+  QInputDialog dlg(host);
+  dlg.setObjectName(objName);
+  dlg.setAccessibleName(title);
+  dlg.setWindowTitle(title);
+  dlg.setLabelText(label);
+  dlg.setTextValue(initial);
+  if (dlg.exec() != QDialog::Accepted) {
+    return std::nullopt;
+  }
+  return buildArgumentsFromInput(spec, dlg.textValue());
+}
+
+bool EditorRefactorController::runServiceActionWithPrompt(
+    SourceCodeView* view,
+    QStringView actionId,
+    QWidget* dialogParent,
+    QString* outStatusMessage,
+    const RefactorRegistry* registryOverride) {
+  if (!view) return false;
+  const RefactorRegistry& reg = registryOverride ? *registryOverride : sharedRegistry();
+  const RefactorService service(reg);
+  const RefactorContext ctx = buildContext(view);
+  const std::vector<ActionStatus> statuses = service.listActions(ctx);
+  for (const ActionStatus& st : statuses) {
+    if (st.descriptor.id != actionId) continue;
+    const auto args = promptArgumentsForDescriptor(st.descriptor, view, dialogParent);
+    if (!args.has_value()) {
+      editor_refactor_detail::reportStatus(view, QObject::tr("Refactoring cancelled."),
+                                           outStatusMessage);
+      return false;
+    }
+    return executeServiceAction(view, actionId, *args, dialogParent, outStatusMessage, &reg);
+  }
+  return executeServiceAction(view, actionId, NoArgs{}, dialogParent, outStatusMessage, &reg);
+}
+
+QVector<core::LspCodeActionItem> EditorRefactorController::mergeLiveLspAndAstActions(
+    const SourceCodeView* view,
+    const QVector<core::LspCodeActionItem>& lspActions,
+    const RefactorRegistry* registryOverride) {
+  if (!view) {
+    return LspRefactorAdapter::mergeProviderActions(lspActions, {}, nullptr);
+  }
+  const RefactorRegistry& reg = registryOverride ? *registryOverride : sharedRegistry();
+  const RefactorContext ctx = buildContext(view);
+  const ILanguageRefactorProvider* provider =
+      reg.providerForContext(ctx.language, ctx.document.id.filePath);
+  std::vector<ActionDescriptor> astDescs;
+  if (provider != nullptr) {
+    const RefactorService service(reg);
+    for (const ActionStatus& st : service.listActions(ctx)) {
+      if (!st.availability.isAvailable()) continue;
+      if (st.descriptor.requirement != AnalysisRequirement::SyntaxTree) continue;
+      if (!core::refactor::ast::isStructuredActionCategory(st.descriptor.category)) continue;
+      astDescs.push_back(st.descriptor);
+    }
+  }
+  return LspRefactorAdapter::mergeProviderActions(lspActions, astDescs, provider);
+}
+
 bool EditorRefactorController::executeServiceAction(SourceCodeView* view,
                                                     QStringView actionId,
                                                     const ActionArguments& args,
                                                     QWidget* dialogParent,
-                                                    QString* outStatusMessage) {
+                                                    QString* outStatusMessage,
+                                                    const RefactorRegistry* registryOverride) {
   if (!view) return false;
-  const RefactorService service(sharedRegistry());
+  const RefactorRegistry& reg = registryOverride ? *registryOverride : sharedRegistry();
+  const RefactorService service(reg);
   const RefactorContext ctx = buildContext(view);
   const PlanResult planned = service.planAction(ctx, actionId, args);
   if (!planned.has_value()) {

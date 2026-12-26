@@ -613,6 +613,12 @@ ActionDescriptor ExtractFunctionAction::descriptor() const {
       .category = QStringLiteral("Refactor"),
       .requirement = AnalysisRequirement::SyntaxTree,
       .supportsMultiFile = false,
+      .inputSpec = ActionInputSpec{ActionInputKind::ExtractFunction,
+                                   m_isCpp ? QStringLiteral("Extract Function / Method...")
+                                           : QStringLiteral("Extract Function..."),
+                                   QStringLiteral("New function / subroutine name:"),
+                                   QStringLiteral("extracted"),
+                                   QStringLiteral("refactorExtractFnPromptDialog")},
   };
 }
 

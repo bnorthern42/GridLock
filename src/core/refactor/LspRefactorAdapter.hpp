@@ -7,6 +7,7 @@
 #pragma once
 
 #include "../lsp/WorkspaceEditApplier.hpp"
+#include "ILanguageRefactorProvider.hpp"
 #include "RefactorAction.hpp"
 #include "RefactorTypes.hpp"
 #include "RefactorValidator.hpp"
@@ -18,12 +19,14 @@
 #include <QJsonValue>
 #include <QObject>
 #include <QString>
+#include <QVector>
 
 #include <cstdint>
 #include <expected>
 #include <functional>
 #include <optional>
 #include <stop_token>
+#include <vector>
 
 namespace gridlock::core {
 class ClangdLspClient;
@@ -170,6 +173,16 @@ class LspRefactorAdapter final : public QObject {
       LspPositionEncoding encoding,
       const QString& title = QStringLiteral("Format Range"),
       const QString& description = {});
+
+  /**
+   * @brief Merges live LSP code actions with offline provider AST descriptors, keeping `[LSP]`
+   *        authoritative for overlapping intents resolved via `provider->canonicalActionIntent()`
+   *        while retaining unique AST actions tagged `[AST]` with `commandId = desc.id`.
+   */
+  [[nodiscard]] static QVector<LspCodeActionItem> mergeProviderActions(
+      const QVector<LspCodeActionItem>& lspActions,
+      const std::vector<ActionDescriptor>& astActions,
+      const ILanguageRefactorProvider* provider = nullptr);
 
   /**
    * @brief Dispatches an asynchronous `textDocument/rename` request without blocking.

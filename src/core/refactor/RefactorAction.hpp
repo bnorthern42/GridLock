@@ -11,8 +11,10 @@
 #include <QStringView>
 
 #include <cstdint>
+#include <optional>
 #include <stop_token>
 #include <variant>
+#include <vector>
 
 namespace gridlock::core::refactor {
 
@@ -32,6 +34,34 @@ enum class AnalysisRequirement : std::uint8_t {
   LanguageServer,
 };
 
+/** @brief Declarative UI input prompt category attached to an `ActionDescriptor`. */
+enum class ActionInputKind : std::uint8_t {
+  None,
+  RenameSymbol,
+  ExtractVariable,
+  ExtractFunction,
+  CustomIdentifier,
+  TargetFilePath,
+  ChangeSignature,
+};
+
+/** @brief Declarative prompt metadata allowing UI controllers to prompt without action-ID switches. */
+struct ActionInputSpec {
+  ActionInputKind kind = ActionInputKind::None;
+  QString promptTitle;
+  QString promptLabel;
+  QString defaultValue;
+  QString dialogObjectName;
+  bool allowEmpty = false;
+  bool seedFromSelection = false;
+
+  [[nodiscard]] constexpr bool requiresPrompt() const noexcept {
+    return kind != ActionInputKind::None;
+  }
+
+  bool operator==(const ActionInputSpec&) const noexcept = default;
+};
+
 /** @brief Static metadata describing a single polymorphic refactoring operation. */
 struct ActionDescriptor {
   QString id;
@@ -39,6 +69,7 @@ struct ActionDescriptor {
   QString category;
   AnalysisRequirement requirement = AnalysisRequirement::Text;
   bool supportsMultiFile = false;
+  ActionInputSpec inputSpec = {};
 
   bool operator==(const ActionDescriptor&) const noexcept = default;
 };
@@ -89,13 +120,37 @@ struct CustomActionArgs {
   bool operator==(const CustomActionArgs&) const noexcept = default;
 };
 
+/** @brief Single parameter entry in a language-agnostic `ChangeSignatureArgs` payload. */
+struct ChangeSignatureParamSpec {
+  int originalIndex = -1;     ///< `>= 0` reuses/reorders/renames existing param; `-1` adds new; `-2` auto-matches by name.
+  QString name;
+  QString typeText;
+  QString defaultValueText;   ///< Optional signature default value (e.g., Odin `scale: int = 1`).
+  QString defaultCallArg;     ///< Argument inserted at call sites for newly added parameters.
+
+  bool operator==(const ChangeSignatureParamSpec&) const noexcept = default;
+};
+
+/** @brief Structured payload for language-agnostic Change Signature refactorings. */
+struct ChangeSignatureArgs {
+  std::optional<QString> newName;
+  std::optional<bool> makePublic;
+  std::optional<bool> wrapErrorUnion;
+  std::optional<QString> visibility;     ///< Optional language-specific visibility token (e.g., `"private_file"`).
+  std::optional<QString> newReturnType;
+  std::vector<ChangeSignatureParamSpec> newParams;
+
+  bool operator==(const ChangeSignatureArgs&) const noexcept = default;
+};
+
 /** @brief Strongly typed variant carrying operation-specific arguments without editor coupling. */
 using ActionArguments = std::variant<NoArgs,
                                      ToggleCommentArgs,
                                      RenameArgs,
                                      ExtractFunctionArgs,
                                      ExtractVariableArgs,
-                                     CustomActionArgs>;
+                                     CustomActionArgs,
+                                     ChangeSignatureArgs>;
 
 /**
  * @class IRefactorAction

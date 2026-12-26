@@ -1,16 +1,13 @@
 /**
  * @file OdinRefactorProvider.hpp
  * @brief Full AST-backed Odin (`ILanguageRefactorProvider`) delivering offline & `ols`-synergized
- *        code manipulation with line (`//`) and nested block comment toggles.
+ *        code manipulation with line (`//`) and nested block comment toggles (zero LSP header coupling).
  */
 
 #pragma once
 
-#include "../../lsp/WorkspaceEditApplier.hpp"
 #include "../ILanguageRefactorProvider.hpp"
 #include "../RefactorAction.hpp"
-
-#include <QVector>
 
 #include <memory>
 #include <string_view>
@@ -26,6 +23,7 @@ class OdinRefactorProvider final : public ILanguageRefactorProvider {
   static constexpr std::u16string_view kExtractConstantActionId = u"odin.extract_constant";
   static constexpr std::u16string_view kInlineVariableActionId = u"odin.inline_variable";
   static constexpr std::u16string_view kInlineProcActionId = u"odin.inline_proc";
+  static constexpr std::u16string_view kChangeSignatureActionId = u"odin.change_signature";
   static constexpr std::u16string_view kMoveDeclUpActionId = u"odin.move_decl_up";
   static constexpr std::u16string_view kMoveDeclDownActionId = u"odin.move_decl_down";
   static constexpr std::u16string_view kMoveDeclToFileActionId = u"odin.move_decl_to_file";
@@ -43,22 +41,16 @@ class OdinRefactorProvider final : public ILanguageRefactorProvider {
   static constexpr std::u16string_view kToggleMultilineListActionId = u"odin.toggle_multiline_list";
 
   OdinRefactorProvider();
+  ~OdinRefactorProvider() override = default;
 
   [[nodiscard]] QString languageId() const override;
   [[nodiscard]] QStringList supportedExtensions() const override;
   [[nodiscard]] std::span<const std::shared_ptr<const IRefactorAction>> actions() const override;
+  [[nodiscard]] QString canonicalActionIntent(QStringView idOrTitle,
+                                              QStringView lspKind = {}) const override;
 
  private:
   std::vector<std::shared_ptr<const IRefactorAction>> m_actions;
 };
-
-/**
- * @brief Merges live `ols` LSP code actions with GridLock's AST Odin actions,
- *        keeping `[LSP]` authoritative for `ols`-covered intents (e.g. `invert_if`, `rename`)
- *        while exposing all unique AST extractions/inlines/rewrites tagged `[AST]`.
- */
-[[nodiscard]] QVector<core::LspCodeActionItem> mergeAndDeduplicateOdinActions(
-    const QVector<core::LspCodeActionItem>& lspActions,
-    const std::vector<ActionDescriptor>& astActions);
 
 }  // namespace gridlock::core::refactor::odin

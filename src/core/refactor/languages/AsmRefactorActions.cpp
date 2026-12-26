@@ -72,12 +72,7 @@ class AsmToggleBlockCommentAction final : public IRefactorAction {
                                 std::stop_token stop = {}) const override {
     const Availability avail = availability(ctx);
     if (!avail.isAvailable()) {
-      const RefactorErrorCode code =
-          (avail.state == AvailabilityState::Ambiguous)
-              ? RefactorErrorCode::SemanticConflict
-              : (avail.state == AvailabilityState::InvalidSelection ? RefactorErrorCode::InvalidSelection
-                                                                    : RefactorErrorCode::Unsupported);
-      return std::unexpected(RefactorError{code, avail.reason});
+      return std::unexpected(RefactorError{availabilityToErrorCode(avail.state), avail.reason});
     }
     return m_gasBlock->plan(ctx, args, stop);
   }
@@ -95,6 +90,10 @@ class AsmRenameLabelAction final : public IRefactorAction {
         .category = ast::actionKindCategoryName(ast::ActionKind::Rename),
         .requirement = AnalysisRequirement::SyntaxTree,
         .supportsMultiFile = true,
+        .inputSpec = ActionInputSpec{ActionInputKind::RenameSymbol,
+                                     QStringLiteral("Rename Label / Symbol..."),
+                                     QStringLiteral("New symbol name:"), {},
+                                     QStringLiteral("refactorRenamePromptDialog"), false, true},
     };
   }
 
@@ -142,10 +141,7 @@ class AsmRenameLabelAction final : public IRefactorAction {
     }
     const Availability avail = availability(ctx);
     if (!avail.isAvailable()) {
-      const RefactorErrorCode code =
-          (avail.state == AvailabilityState::Ambiguous) ? RefactorErrorCode::SemanticConflict
-                                                        : RefactorErrorCode::InvalidSelection;
-      return std::unexpected(RefactorError{code, avail.reason});
+      return std::unexpected(RefactorError{availabilityToErrorCode(avail.state), avail.reason});
     }
     const LanguageContext lang = effectiveAsmLanguage(ctx);
     const AsmDialect dialect = AsmRefactorProvider::resolveDialect(lang, ctx.document.id.filePath);
@@ -168,6 +164,11 @@ class AsmExtractEquateAction final : public IRefactorAction {
         .category = ast::actionKindCategoryName(ast::ActionKind::Extract),
         .requirement = AnalysisRequirement::SyntaxTree,
         .supportsMultiFile = false,
+        .inputSpec = ActionInputSpec{ActionInputKind::ExtractVariable,
+                                     QStringLiteral("Extract Constant / Equate..."),
+                                     QStringLiteral("New constant / variable name:"),
+                                     QStringLiteral("CONST_VAL"),
+                                     QStringLiteral("refactorExtractVarPromptDialog")},
     };
   }
 
@@ -210,10 +211,7 @@ class AsmExtractEquateAction final : public IRefactorAction {
     }
     const Availability avail = availability(ctx);
     if (!avail.isAvailable()) {
-      const RefactorErrorCode code =
-          (avail.state == AvailabilityState::Ambiguous) ? RefactorErrorCode::SemanticConflict
-                                                        : RefactorErrorCode::InvalidSelection;
-      return std::unexpected(RefactorError{code, avail.reason});
+      return std::unexpected(RefactorError{availabilityToErrorCode(avail.state), avail.reason});
     }
     const LanguageContext lang = effectiveAsmLanguage(ctx);
     const AsmDialect dialect = AsmRefactorProvider::resolveDialect(lang, ctx.document.id.filePath);

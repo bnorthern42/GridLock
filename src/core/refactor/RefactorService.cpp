@@ -14,24 +14,6 @@ namespace gridlock::core::refactor {
 
 namespace {
 
-RefactorErrorCode mapAvailabilityError(AvailabilityState state) noexcept {
-  switch (state) {
-    case AvailabilityState::InvalidSelection:
-      return RefactorErrorCode::InvalidSelection;
-    case AvailabilityState::MissingBackend:
-    case AvailabilityState::Indexing:
-      return RefactorErrorCode::BackendUnavailable;
-    case AvailabilityState::Unsafe:
-    case AvailabilityState::Ambiguous:
-      return RefactorErrorCode::SemanticConflict;
-    case AvailabilityState::ReadOnly:
-    case AvailabilityState::Unsupported:
-    case AvailabilityState::Available:
-      return RefactorErrorCode::Unsupported;
-  }
-  return RefactorErrorCode::Unsupported;
-}
-
 Availability evaluateWithReadOnlyGuard(const IRefactorAction& action, const RefactorContext& ctx) {
   if (ctx.readOnly) {
     return Availability{AvailabilityState::ReadOnly,
@@ -111,7 +93,7 @@ PlanResult RefactorService::planAction(
   const IRefactorAction* action = findAction(ctx, actionId);
   if (!action) {
     const Availability avail = checkAvailability(ctx, actionId);
-    return std::unexpected(RefactorError{mapAvailabilityError(avail.state), avail.reason});
+    return std::unexpected(RefactorError{availabilityToErrorCode(avail.state), avail.reason});
   }
 
   const Availability avail = evaluateWithReadOnlyGuard(*action, ctx);
@@ -119,7 +101,7 @@ PlanResult RefactorService::planAction(
     const QString reason =
         avail.reason.isEmpty() ? QStringLiteral("Refactoring action is currently unavailable.")
                                : avail.reason;
-    return std::unexpected(RefactorError{mapAvailabilityError(avail.state), reason});
+    return std::unexpected(RefactorError{availabilityToErrorCode(avail.state), reason});
   }
 
   PlanResult planned = action->plan(ctx, args, stop);

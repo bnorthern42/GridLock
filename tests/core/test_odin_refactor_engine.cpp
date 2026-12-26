@@ -22,6 +22,7 @@
 #include <unordered_map>
 
 #include "core/lsp/WorkspaceEditApplier.hpp"
+#include "core/refactor/LspRefactorAdapter.hpp"
 #include "core/refactor/RefactorService.hpp"
 #include "core/refactor/RefactorValidator.hpp"
 #include "core/refactor/languages/BuiltinRefactorProviders.hpp"
@@ -595,7 +596,7 @@ void TestOdinRefactorEngine::testOlsSynergyDedupAndProviderRegistry() {
       ActionDescriptor{QStringLiteral("odin.expand_using"),
                        QStringLiteral("Expand / Remove `using`"), QStringLiteral("Convert")},
   };
-  const auto merged = mergeAndDeduplicateOdinActions({olsInvert}, astActions);
+  const auto merged = LspRefactorAdapter::mergeProviderActions({olsInvert}, astActions, odinProv);
   QCOMPARE(merged.size(), 3);
   QCOMPARE(merged[0].title, QStringLiteral("[LSP] Invert if"));
   QCOMPARE(merged[1].title, QStringLiteral("[AST] Extract Procedure (`proc`)..."));

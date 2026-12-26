@@ -18,6 +18,7 @@
 #include <unordered_map>
 
 #include "core/lsp/WorkspaceEditApplier.hpp"
+#include "core/refactor/LspRefactorAdapter.hpp"
 #include "core/refactor/RefactorService.hpp"
 #include "core/refactor/RefactorValidator.hpp"
 #include "core/refactor/languages/BuiltinRefactorProviders.hpp"
@@ -626,7 +627,8 @@ void TestRustRefactorEngine::testLspSynergyDeduplicationAndProviderRegistry() {
       ActionDescriptor{QStringLiteral("rust.cycle_visibility"),
                        QStringLiteral("Cycle Visibility"), QStringLiteral("Convert")},
   };
-  const auto merged = mergeAndDeduplicateRustActions({raExtract, raInvert}, astActions);
+  const auto merged =
+      LspRefactorAdapter::mergeProviderActions({raExtract, raInvert}, astActions, rustProv);
   // Both LSP items kept tagged `[LSP]`; overlapping AST Extract & Invert If dropped; unique Cycle Visibility kept `[AST]`!
   QCOMPARE(merged.size(), 3);
   QVERIFY(merged[0].title.startsWith(QStringLiteral("[LSP] ")));

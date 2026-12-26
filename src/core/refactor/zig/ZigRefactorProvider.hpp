@@ -1,16 +1,13 @@
 /**
  * @file ZigRefactorProvider.hpp
  * @brief Full AST-backed Zig (`ILanguageRefactorProvider`) delivering offline & `zls`-synergized
- *        code manipulation (strictly `//` line comments only, zero block comments).
+ *        code manipulation (strictly `//` line comments only, zero block comments, zero LSP header coupling).
  */
 
 #pragma once
 
-#include "../../lsp/WorkspaceEditApplier.hpp"
 #include "../ILanguageRefactorProvider.hpp"
 #include "../RefactorAction.hpp"
-
-#include <QVector>
 
 #include <memory>
 #include <string_view>
@@ -27,6 +24,7 @@ class ZigRefactorProvider final : public ILanguageRefactorProvider {
   static constexpr std::u16string_view kExtractConstantActionId = u"zig.extract_constant";
   static constexpr std::u16string_view kInlineVariableActionId = u"zig.inline_variable";
   static constexpr std::u16string_view kInlineFunctionActionId = u"zig.inline_function";
+  static constexpr std::u16string_view kChangeSignatureActionId = u"zig.change_signature";
   static constexpr std::u16string_view kMoveDeclUpActionId = u"zig.move_decl_up";
   static constexpr std::u16string_view kMoveDeclDownActionId = u"zig.move_decl_down";
   static constexpr std::u16string_view kMoveDeclToFileActionId = u"zig.move_decl_to_file";
@@ -43,23 +41,16 @@ class ZigRefactorProvider final : public ILanguageRefactorProvider {
   static constexpr std::u16string_view kToggleMultilineListActionId = u"zig.toggle_multiline_list";
 
   ZigRefactorProvider();
+  ~ZigRefactorProvider() override = default;
 
   [[nodiscard]] QString languageId() const override;
   [[nodiscard]] QStringList supportedExtensions() const override;
   [[nodiscard]] std::span<const std::shared_ptr<const IRefactorAction>> actions() const override;
+  [[nodiscard]] QString canonicalActionIntent(QStringView idOrTitle,
+                                              QStringView lspKind = {}) const override;
 
  private:
   std::vector<std::shared_ptr<const IRefactorAction>> m_actions;
 };
-
-/**
- * @brief Merges live `zls` LSP code actions with GridLock's AST Zig actions,
- *        keeping `[LSP]` authoritative for `zls`-covered intents (`source.organizeImports`,
- *        `source.fixAll`, `rename`) while exposing all unique AST extractions/inlines/rewrites
- *        tagged `[AST]`.
- */
-[[nodiscard]] QVector<core::LspCodeActionItem> mergeAndDeduplicateZigActions(
-    const QVector<core::LspCodeActionItem>& lspActions,
-    const std::vector<ActionDescriptor>& astActions);
 
 }  // namespace gridlock::core::refactor::zig

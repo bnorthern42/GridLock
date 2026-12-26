@@ -103,6 +103,43 @@ class EditorRefactorController final {
                                   QString* outStatusMessage = nullptr);
 
   /**
+   * @brief Converts a raw user prompt string into typed `ActionArguments` according to @p spec.
+   *        Returns `std::nullopt` when the input is empty and `spec.allowEmpty` is false.
+   */
+  [[nodiscard]] static std::optional<core::refactor::ActionArguments> buildArgumentsFromInput(
+      const core::refactor::ActionInputSpec& spec,
+      const QString& rawInput);
+
+  /**
+   * @brief Prompts the user declaratively using `desc.inputSpec` (or returns `NoArgs{}` when
+   *        `!desc.inputSpec.requiresPrompt()`). Returns `std::nullopt` if cancelled or invalid.
+   */
+  [[nodiscard]] static std::optional<core::refactor::ActionArguments> promptArgumentsForDescriptor(
+      const core::refactor::ActionDescriptor& desc,
+      const SourceCodeView* view,
+      QWidget* dialogParent = nullptr);
+
+  /**
+   * @brief Resolves @p actionId from the active registry, prompts declaratively if required by its
+   *        `ActionInputSpec`, and executes the planned edits against @p view.
+   */
+  static bool runServiceActionWithPrompt(
+      SourceCodeView* view,
+      QStringView actionId,
+      QWidget* dialogParent = nullptr,
+      QString* outStatusMessage = nullptr,
+      const core::refactor::RefactorRegistry* registryOverride = nullptr);
+
+  /**
+   * @brief Merges live LSP code actions for @p view with available structured AST provider actions
+   *        via `LspRefactorAdapter::mergeProviderActions(...)`.
+   */
+  [[nodiscard]] static QVector<core::LspCodeActionItem> mergeLiveLspAndAstActions(
+      const SourceCodeView* view,
+      const QVector<core::LspCodeActionItem>& lspActions,
+      const core::refactor::RefactorRegistry* registryOverride = nullptr);
+
+  /**
    * @brief Plans and executes a registered RefactorService action (for example Toggle Line Comment)
    *        against @p view, showing RefactorPreviewDialog only when required.
    */
@@ -110,7 +147,8 @@ class EditorRefactorController final {
                                    QStringView actionId,
                                    const core::refactor::ActionArguments& args = core::refactor::NoArgs{},
                                    QWidget* dialogParent = nullptr,
-                                   QString* outStatusMessage = nullptr);
+                                   QString* outStatusMessage = nullptr,
+                                   const core::refactor::RefactorRegistry* registryOverride = nullptr);
 
   /** @brief Convenience entry point for `SourceCodeView::toggleLineComment()`. */
   static bool toggleLineComment(SourceCodeView* view, QString* outStatusMessage = nullptr);

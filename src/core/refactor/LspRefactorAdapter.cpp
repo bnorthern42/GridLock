@@ -14,6 +14,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QSet>
 
 #include <algorithm>
 #include <cstdint>
@@ -29,22 +30,15 @@ bool isProviderEnabled(const QJsonValue& val) noexcept {
   return val.isObject();
 }
 
-RefactorErrorCode mapAvailabilityToError(AvailabilityState state) noexcept {
-  switch (state) {
-    case AvailabilityState::InvalidSelection:
-      return RefactorErrorCode::InvalidSelection;
-    case AvailabilityState::MissingBackend:
-    case AvailabilityState::Indexing:
-      return RefactorErrorCode::BackendUnavailable;
-    case AvailabilityState::Unsafe:
-    case AvailabilityState::Ambiguous:
-      return RefactorErrorCode::SemanticConflict;
-    case AvailabilityState::ReadOnly:
-    case AvailabilityState::Unsupported:
-    case AvailabilityState::Available:
-      return RefactorErrorCode::Unsupported;
+QString defaultCanonicalIntent(QStringView idOrTitle) {
+  QString out;
+  out.reserve(idOrTitle.size());
+  for (const QChar ch : idOrTitle) {
+    if (ch.isLetterOrNumber()) {
+      out.append(ch.toLower());
+    }
   }
-  return RefactorErrorCode::Unsupported;
+  return out;
 }
 
 QString capabilityNameForOperation(LspRefactorOperation op) {
@@ -563,6 +557,75 @@ PlanResult LspRefactorAdapter::translateTextEdits(const QJsonArray& textEditsJso
   return plan;
 }
 
+QVector<LspCodeActionItem> LspRefactorAdapter::mergeProviderActions(
+    const QVector<LspCodeActionItem>& lspActions,
+    const std::vector<ActionDescriptor>& astActions,
+    const ILanguageRefactorProvider* provider) {
+  auto resolveIntent = [provider](QStringView text, QStringView kind = {}) -> QString {
+    if (provider != nullptr) {
+      return provider->canonicalActionIntent(text, kind);
+    }
+    return defaultCanonicalIntent(text);
+  };
+
+  QVector<LspCodeActionItem> out;
+  out.reserve(lspActions.size() + static_cast<qsizetype>(astActions.size()));
+  QSet<QString> claimedIntents;
+  QSet<QString> seenLspTitles;
+
+  for (const auto& item : lspActions) {
+    const QString trimmed = item.title.trimmed();
+    if (trimmed.isEmpty()) {
+      continue;
+    }
+    QString rawTitle = trimmed;
+    if (rawTitle.startsWith(QStringLiteral("[LSP] "))) {
+      rawTitle = rawTitle.mid(6).trimmed();
+    } else if (rawTitle.startsWith(QStringLiteral("[AST] "))) {
+      rawTitle = rawTitle.mid(6).trimmed();
+    }
+    const QString titleKey = rawTitle.toLower();
+    if (seenLspTitles.contains(titleKey)) {
+      continue;
+    }
+    seenLspTitles.insert(titleKey);
+
+    const QString intent = resolveIntent(rawTitle, item.kind);
+    if (!intent.isEmpty()) {
+      claimedIntents.insert(intent);
+    }
+
+    LspCodeActionItem tagged = item;
+    if (!trimmed.startsWith(QStringLiteral("[LSP] ")) &&
+        !trimmed.startsWith(QStringLiteral("[AST] "))) {
+      tagged.title = QStringLiteral("[LSP] ") + trimmed;
+    }
+    out.push_back(std::move(tagged));
+  }
+
+  for (const auto& desc : astActions) {
+    const QString intentById = resolveIntent(desc.id);
+    const QString intentByTitle = resolveIntent(desc.title);
+    if ((!intentById.isEmpty() && claimedIntents.contains(intentById)) ||
+        (!intentByTitle.isEmpty() && claimedIntents.contains(intentByTitle))) {
+      continue;
+    }
+    if (!intentById.isEmpty()) {
+      claimedIntents.insert(intentById);
+    }
+    if (!intentByTitle.isEmpty()) {
+      claimedIntents.insert(intentByTitle);
+    }
+    LspCodeActionItem astItem;
+    astItem.title = QStringLiteral("[AST] ") + desc.title;
+    astItem.kind = QStringLiteral("refactor");
+    astItem.category = LspCodeActionCategory::Refactor;
+    astItem.commandId = desc.id;
+    out.push_back(std::move(astItem));
+  }
+  return out;
+}
+
 std::expected<std::uint64_t, RefactorError> LspRefactorAdapter::requestRenameAsync(
     const RefactorContext& ctx,
     const RenameArgs& args,
@@ -606,7 +669,7 @@ std::expected<std::uint64_t, RefactorError> LspRefactorAdapter::requestRangeForm
   }
   const Availability avail = checkAvailability(LspRefactorOperation::RangeFormatting, ctx);
   if (!avail.isAvailable()) {
-    return std::unexpected(RefactorError{mapAvailabilityToError(avail.state), avail.reason});
+    return std::unexpected(RefactorError{availabilityToErrorCode(avail.state), avail.reason});
   }
   if (!m_dispatchFn) {
     return std::unexpected(RefactorError{
@@ -667,7 +730,7 @@ std::expected<std::uint64_t, RefactorError> LspRefactorAdapter::requestWorkspace
   }
   const Availability avail = checkAvailability(op, ctx);
   if (!avail.isAvailable()) {
-    return std::unexpected(RefactorError{mapAvailabilityToError(avail.state), avail.reason});
+    return std::unexpected(RefactorError{availabilityToErrorCode(avail.state), avail.reason});
   }
   if (!m_dispatchFn) {
     return std::unexpected(RefactorError{

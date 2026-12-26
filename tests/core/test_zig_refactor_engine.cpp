@@ -23,6 +23,7 @@
 #include <unordered_map>
 
 #include "core/lsp/WorkspaceEditApplier.hpp"
+#include "core/refactor/LspRefactorAdapter.hpp"
 #include "core/refactor/RefactorService.hpp"
 #include "core/refactor/RefactorValidator.hpp"
 #include "core/refactor/languages/BuiltinRefactorProviders.hpp"
@@ -774,7 +775,8 @@ void TestZigRefactorEngine::testZeroBlockCommentsZlsDedupAndProviderRegistry() {
       ActionDescriptor{QStringLiteral("zig.invert_if"),
                        QStringLiteral("Invert `if` Condition"), QStringLiteral("Convert")},
   };
-  const auto merged = mergeAndDeduplicateZigActions({zlsOrg, zlsFix}, astActions);
+  const auto merged =
+      LspRefactorAdapter::mergeProviderActions({zlsOrg, zlsFix}, astActions, zigProv);
   QCOMPARE(merged.size(), 4);
   QVERIFY(merged[0].title.startsWith(QStringLiteral("[LSP] ")));
   QVERIFY(merged[1].title.startsWith(QStringLiteral("[LSP] ")));

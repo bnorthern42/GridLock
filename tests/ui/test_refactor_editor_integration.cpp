@@ -26,6 +26,8 @@
 #include "core/refactor/SpecialMembersGenerator.hpp"
 #include "core/refactor/WorkspaceEditTransaction.hpp"
 #include "core/refactor/languages/LineCommentAction.hpp"
+#include "core/refactor/languages/ScopedRefactorAction.hpp"
+#include "core/refactor/rust/RustRefactorProvider.hpp"
 #include "ui/dialogs/RefactorPreviewDialog.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/views/editor/EditorRefactorController.hpp"
@@ -48,6 +50,7 @@ class TestRefactorEditorIntegration : public QObject {
   void testPolyglotAndAssemblyToggleCommentEndToEnd();
   void testPolyglotAndAsmRefactorsUndoAndCParityEndToEnd();
   void testRefactorGenerateSubmenuAtomicUndoAndCommandPalette();
+  void testDeclarativeActionInputSpecAndLiveLspAstMerge();
 };
 
 void TestRefactorEditorIntegration::testTransactionAppliesMultiEditAsSingleUndoStep() {
@@ -796,6 +799,128 @@ void TestRefactorEditorIntegration::testRefactorGenerateSubmenuAtomicUndoAndComm
     QVERIFY(static_cast<bool>(entry.callback));
     entry.callback();
   }
+}
+
+void TestRefactorEditorIntegration::testDeclarativeActionInputSpecAndLiveLspAstMerge() {
+  // 1. Synthetic language provider with declarative ActionInputSpec works without touching EditorRefactorController.
+  class FakeToyLanguageProvider final : public ILanguageRefactorProvider {
+   public:
+    FakeToyLanguageProvider() {
+      ActionDescriptor desc;
+      desc.id = QStringLiteral("toy.custom_op");
+      desc.title = QStringLiteral("Toy Custom Replace...");
+      desc.category = QStringLiteral("Convert");
+      desc.requirement = AnalysisRequirement::SyntaxTree;
+      desc.inputSpec = ActionInputSpec{ActionInputKind::CustomIdentifier,
+                                       QStringLiteral("Toy Custom Replace"),
+                                       QStringLiteral("Replacement token:"),
+                                       QStringLiteral("toy_val"),
+                                       QStringLiteral("toyCustomPrompt")};
+      m_actions.push_back(std::make_shared<ScopedRefactorAction>(
+          desc, QStringLiteral("toy"),
+          [](const RefactorContext& ctx) {
+            return ScopedRefactorAction::requireNonEmptySelection(ctx);
+          },
+          [](std::string_view, const RefactorContext& ctx, const ActionArguments& args,
+             std::stop_token) -> PlanResult {
+            const auto* c = std::get_if<CustomActionArgs>(&args);
+            if (!c || c->payload.isEmpty()) {
+              return std::unexpected(
+                  RefactorError{RefactorErrorCode::InvalidArguments, QStringLiteral("Missing payload")});
+            }
+            DocumentEdit de{ctx.document.id, ctx.document.revision,
+                            {TextEdit{ctx.selection, c->payload.toUtf8()}}};
+            RefactorPlan plan;
+            plan.title = QStringLiteral("Toy Replace");
+            plan.description = QStringLiteral("Toy");
+            plan.requiresPreview = false;
+            plan.documents.push_back(std::move(de));
+            return plan;
+          }));
+    }
+    [[nodiscard]] QString languageId() const override { return QStringLiteral("toy"); }
+    [[nodiscard]] QStringList supportedExtensions() const override {
+      return {QStringLiteral("toy")};
+    }
+    [[nodiscard]] std::span<const std::shared_ptr<const IRefactorAction>> actions() const override {
+      return m_actions;
+    }
+
+   private:
+    std::vector<std::shared_ptr<const IRefactorAction>> m_actions;
+  };
+
+  RefactorRegistry toyReg;
+  QVERIFY(toyReg.registerProvider(std::make_unique<FakeToyLanguageProvider>()));
+  const ILanguageRefactorProvider* toyProv = toyReg.providerForLanguage(u"toy");
+  QVERIFY(toyProv != nullptr && !toyProv->actions().empty());
+  const ActionDescriptor toyDesc = toyProv->actions().front()->descriptor();
+
+  // Verify declarative input -> ActionArguments conversion (CustomIdentifier, empty reject, ChangeSignature).
+  const auto builtArgs =
+      EditorRefactorController::buildArgumentsFromInput(toyDesc.inputSpec, QStringLiteral("  custom_val  "));
+  QVERIFY(builtArgs.has_value());
+  QCOMPARE(std::get<CustomActionArgs>(*builtArgs).payload, QStringLiteral("custom_val"));
+  QVERIFY(!EditorRefactorController::buildArgumentsFromInput(toyDesc.inputSpec, QStringLiteral("   ")).has_value());
+
+  ActionInputSpec sigSpec{ActionInputKind::ChangeSignature, QStringLiteral("Change Sig"),
+                          QStringLiteral("Params:"), {}, QStringLiteral("sigDlg"), true};
+  const auto sigBuilt = EditorRefactorController::buildArgumentsFromInput(
+      sigSpec, QStringLiteral("b: i32, a: i32, c: i32 = 0"));
+  QVERIFY(sigBuilt.has_value());
+  const auto& sigArgs = std::get<ChangeSignatureArgs>(*sigBuilt);
+  QCOMPARE(sigArgs.newParams.size(), 3u);
+  QCOMPARE(sigArgs.newParams[0].originalIndex, -2);
+  QCOMPARE(sigArgs.newParams[0].name, QStringLiteral("b"));
+  QCOMPARE(sigArgs.newParams[2].defaultCallArg, QStringLiteral("0"));
+
+  // Execute synthetic toy action via EditorRefactorController with zero controller special-casing.
+  SourceCodeView toyView;
+  toyView.setCurrentFile(QStringLiteral("/tmp/demo.toy"));
+  toyView.setSourceCode(QStringLiteral("let x = OLD;\n"));
+  toyView.setSelectionRange(1, 8, 1, 11);
+  QVERIFY(EditorRefactorController::executeServiceAction(&toyView, u"toy.custom_op", *builtArgs,
+                                                         nullptr, nullptr, &toyReg));
+  QCOMPARE(toyView.toPlainText(), QStringLiteral("let x = custom_val;\n"));
+  toyView.undo();
+  QCOMPARE(toyView.toPlainText(), QStringLiteral("let x = OLD;\n"));
+
+  // 2. Live [LSP] + [AST] merge on a Rust view drops overlapping Invert If and executes [AST] action.
+  SourceCodeView rsView;
+  rsView.setCurrentFile(QStringLiteral("/tmp/live_merge.rs"));
+  const QString rsOrig = QStringLiteral("fn helper(ok: bool) -> i32 {\n    if ok { 1 } else { 2 }\n}\n");
+  rsView.setSourceCode(rsOrig);
+  rsView.setCursorPosition(2, 5);
+
+  gridlock::core::LspCodeActionItem raInvert;
+  raInvert.title = QStringLiteral("Invert if expression");
+  raInvert.kind = QStringLiteral("refactor.rewrite");
+  const auto merged = EditorRefactorController::mergeLiveLspAndAstActions(&rsView, {raInvert});
+  bool hasLspInvert = false;
+  bool hasAstInvert = false;
+  std::optional<gridlock::core::LspCodeActionItem> cycleItem;
+  for (const auto& item : merged) {
+    if (item.title == QStringLiteral("[LSP] Invert if expression")) hasLspInvert = true;
+    if (item.title.startsWith(QStringLiteral("[AST] ")) &&
+        item.commandId == QStringLiteral("rust.invert_if")) {
+      hasAstInvert = true;
+    }
+    if (item.commandId == rust::RustRefactorProvider::kCycleVisibilityActionId) {
+      cycleItem = item;
+    }
+  }
+  QVERIFY(hasLspInvert);
+  QVERIFY(!hasAstInvert);
+  QVERIFY(cycleItem.has_value());
+  QVERIFY(cycleItem->title.startsWith(QStringLiteral("[AST] ")));
+
+  // Clicking the merged [AST] item executes through SourceCodeView::applyCodeAction with 1-step undo.
+  rsView.setCursorPosition(1, 3);
+  QVERIFY(rsView.applyCodeAction(*cycleItem));
+  QVERIFY2(rsView.toPlainText().startsWith(QStringLiteral("pub(crate) fn helper")),
+           qPrintable(rsView.toPlainText()));
+  rsView.undo();
+  QCOMPARE(rsView.toPlainText(), rsOrig);
 }
 
 QTEST_MAIN(TestRefactorEditorIntegration)

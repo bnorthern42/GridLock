@@ -1,7 +1,7 @@
 /**
  * @file OdinRefactorProvider.cpp
- * @brief Full AST-backed Odin `ILanguageRefactorProvider` implementation and `ols`
- *        action deduplication bridge.
+ * @brief Full AST-backed Odin `ILanguageRefactorProvider` using shared `ScopedRefactorAction`
+ *        and canonical LSP/AST intent normalization.
  */
 
 #include "OdinRefactorProvider.hpp"
@@ -9,12 +9,13 @@
 #include "../ast/PatchSet.hpp"
 #include "../languages/BlockCommentAction.hpp"
 #include "../languages/LineCommentAction.hpp"
+#include "../languages/ScopedRefactorAction.hpp"
 #include "OdinCoreRefactors.hpp"
 #include "OdinStructuralRefactors.hpp"
 
-#include <QSet>
-
-#include <functional>
+#include <string>
+#include <string_view>
+#include <utility>
 
 namespace gridlock::core::refactor::odin {
 
@@ -26,328 +27,332 @@ namespace {
   return SyntaxSpan::fromByteRange(r);
 }
 
-[[nodiscard]] PlanResult patchToPlanResult(std::expected<PatchSet, RefactorError>&& res) {
-  if (!res.has_value()) return std::unexpected(res.error());
-  return res->toRefactorPlan();
+[[nodiscard]] Availability requireOdinSelection(const RefactorContext& ctx) {
+  return ScopedRefactorAction::requireNonEmptySelection(
+      ctx, QStringLiteral("Select an Odin expression or block first."));
 }
 
-class OdinLambdaAction final : public IRefactorAction {
- public:
-  using AvailFn = std::function<Availability(const RefactorContext&)>;
-  using PlanFn = std::function<PlanResult(const RefactorContext&, const ActionArguments&)>;
-
-  OdinLambdaAction(ActionDescriptor desc, AvailFn availFn, PlanFn planFn)
-      : m_desc(std::move(desc)), m_avail(std::move(availFn)), m_plan(std::move(planFn)) {}
-
-  [[nodiscard]] ActionDescriptor descriptor() const override { return m_desc; }
-
-  [[nodiscard]] Availability availability(const RefactorContext& ctx) const override {
-    if (ctx.readOnly) {
-      return Availability{AvailabilityState::ReadOnly,
-                          QStringLiteral("Document is read-only.")};
+[[nodiscard]] OdinSignatureChange toOdinSignatureChange(std::string_view src,
+                                                        const SyntaxSpan& sel,
+                                                        const ChangeSignatureArgs& args) {
+  OdinSignatureChange out;
+  if (args.newName.has_value()) out.newName = args.newName->toStdString();
+  if (args.visibility.has_value()) {
+    const QString v = args.visibility->trimmed().toLower();
+    if (v == QLatin1String("private_file") || v == QLatin1String("file")) {
+      out.visibility = OdinVisibility::PrivateFile;
+    } else if (v == QLatin1String("private")) {
+      out.visibility = OdinVisibility::Private;
+    } else {
+      out.visibility = OdinVisibility::Exported;
     }
-    if (ctx.language.languageId != QLatin1String("odin")) {
-      return Availability{AvailabilityState::Unsupported,
-                          QStringLiteral("Action applies to Odin (.odin) files.")};
+  } else if (args.makePublic.has_value()) {
+    out.visibility = *args.makePublic ? OdinVisibility::Exported : OdinVisibility::Private;
+  }
+  if (args.newReturnType.has_value()) {
+    std::vector<std::string> rets;
+    for (const QString& part : args.newReturnType->split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+      const QString tr = part.trimmed();
+      if (!tr.isEmpty()) rets.push_back(tr.toStdString());
     }
-    return m_avail ? m_avail(ctx) : Availability{AvailabilityState::Available, {}};
+    out.newReturns = std::move(rets);
   }
-
-  [[nodiscard]] PlanResult plan(const RefactorContext& ctx,
-                                const ActionArguments& args,
-                                std::stop_token stop) const override {
-    if (stop.stop_requested()) {
-      return std::unexpected(
-          RefactorError{RefactorErrorCode::Cancelled, QStringLiteral("Cancelled.")});
+  const OdinParsedFile parsed = parseOdinFile(src);
+  const auto procIdx = parsed.enclosingProcIndex(sel.start);
+  out.newParams.reserve(args.newParams.size());
+  for (const ChangeSignatureParamSpec& p : args.newParams) {
+    OdinParamSpec spec;
+    spec.originalIndex = p.originalIndex;
+    spec.name = p.name.trimmed().toStdString();
+    spec.typeText = p.typeText.trimmed().toStdString();
+    spec.defaultValueText = p.defaultValueText.trimmed().toStdString();
+    spec.defaultCallArg = p.defaultCallArg.trimmed().toStdString();
+    if (spec.originalIndex == -2 && procIdx.has_value()) {
+      spec.originalIndex = -1;
+      const auto& origParams = parsed.procs[*procIdx].params;
+      for (std::size_t idx = 0; idx < origParams.size(); ++idx) {
+        if (origParams[idx].name == spec.name) {
+          spec.originalIndex = static_cast<int>(idx);
+          break;
+        }
+      }
     }
-    const Availability av = availability(ctx);
-    if (!av.isAvailable()) {
-      const RefactorErrorCode code =
-          (av.state == AvailabilityState::InvalidSelection) ? RefactorErrorCode::InvalidSelection
-          : (av.state == AvailabilityState::Ambiguous || av.state == AvailabilityState::Unsafe)
-              ? RefactorErrorCode::SemanticConflict
-              : RefactorErrorCode::Unsupported;
-      return std::unexpected(RefactorError{code, av.reason});
-    }
-    return m_plan(ctx, args);
+    out.newParams.push_back(std::move(spec));
   }
-
- private:
-  ActionDescriptor m_desc;
-  AvailFn m_avail;
-  PlanFn m_plan;
-};
-
-[[nodiscard]] QString canonicalOdinActionIntent(const QString& idOrTitle) {
-  QString s = idOrTitle.toLower().trimmed();
-  if (s.startsWith(QStringLiteral("[lsp] "))) s = s.mid(6);
-  if (s.startsWith(QStringLiteral("[ast] "))) s = s.mid(6);
-  if (s.contains(QStringLiteral("invert_if")) || s.contains(QStringLiteral("invert if")) ||
-      s.contains(QStringLiteral("invert `if`"))) {
-    return QStringLiteral("invert_if");
-  }
-  if (s.contains(QStringLiteral("rename"))) return QStringLiteral("rename");
-  if (s.contains(QStringLiteral("extract_function")) || s.contains(QStringLiteral("extract proc"))) {
-    return QStringLiteral("extract_proc");
-  }
-  if (s.contains(QStringLiteral("extract_constant"))) return QStringLiteral("extract_constant");
-  if (s.contains(QStringLiteral("extract_variable"))) return QStringLiteral("extract_variable");
-  if (s.contains(QStringLiteral("organize")) && s.contains(QStringLiteral("import"))) {
-    return QStringLiteral("organize_imports");
-  }
-  return s;
+  return out;
 }
 
 }  // namespace
 
 OdinRefactorProvider::OdinRefactorProvider() {
-  // Preserve Prompt 654 line (`//`) and nested block (`/* */`) comment toggles.
+  // Preserve line (`//`) and nested block (`/* */`) comment toggles.
   m_actions.push_back(std::make_shared<LineCommentAction>(QByteArrayLiteral("//")));
   m_actions.push_back(std::make_shared<BlockCommentAction>(
       QByteArrayLiteral("/*"), QByteArrayLiteral("*/"), /*allowNested=*/true));
 
-  auto requireNonEmptySelection = [](const RefactorContext& ctx) -> Availability {
-    if (ctx.selection.isEmpty()) {
-      return Availability{AvailabilityState::InvalidSelection,
-                          QStringLiteral("Select an Odin expression or block first.")};
-    }
-    return Availability{AvailabilityState::Available, {}};
-  };
-
   auto add = [&](QString id, QString title, QString category, bool multiFile,
-                 OdinLambdaAction::AvailFn avail, OdinLambdaAction::PlanFn planner) {
-    m_actions.push_back(std::make_shared<OdinLambdaAction>(
+                 ActionInputSpec inputSpec, ScopedRefactorAction::AvailFn avail,
+                 ScopedRefactorAction::PlanFn planner) {
+    m_actions.push_back(std::make_shared<ScopedRefactorAction>(
         ActionDescriptor{std::move(id), std::move(title), std::move(category),
-                         AnalysisRequirement::SyntaxTree, multiFile},
-        std::move(avail), std::move(planner)));
+                         AnalysisRequirement::SyntaxTree, multiFile, std::move(inputSpec)},
+        QStringLiteral("odin"), std::move(avail), std::move(planner)));
   };
 
   // Rename (preserving `refactor.rename_local` backward-compatible ID).
   add(QString(StandardActionIds::kRenameLocalActionId),
       QStringLiteral("Rename Symbol (AST)..."), actionKindCategoryName(ActionKind::Rename), true,
-      nullptr, [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {
+      ActionInputSpec{ActionInputKind::RenameSymbol, QStringLiteral("Rename Symbol (AST)..."),
+                      QStringLiteral("New symbol name:"), {},
+                      QStringLiteral("refactorRenamePromptDialog"), false, true},
+      nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments& args,
+         std::stop_token) -> PlanResult {
         const auto* r = std::get_if<RenameArgs>(&args);
         if (!r || r->newName.trimmed().isEmpty()) {
           return std::unexpected(RefactorError{RefactorErrorCode::InvalidArguments,
                                                QStringLiteral("Rename requires a new Odin identifier.")});
         }
-        const QByteArray bytes = ctx.document.materializeUtf8();
         const QByteArray newUtf8 = r->newName.trimmed().toUtf8();
-        return patchToPlanResult(planOdinRename(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection),
+        return ScopedRefactorAction::patchToPlanResult(planOdinRename(
+            src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection),
             std::string_view(newUtf8.constData(), static_cast<std::size_t>(newUtf8.size()))));
       });
 
   // Extract Variable (`:=`), Extract Package Constant (`::`), Extract Procedure (`proc`).
   add(QString(StandardActionIds::kExtractVariableActionId),
       QStringLiteral("Extract Variable (`:=`)..."), actionKindCategoryName(ActionKind::Extract),
-      false, requireNonEmptySelection,
-      [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {
+      false,
+      ActionInputSpec{ActionInputKind::ExtractVariable,
+                      QStringLiteral("Extract Variable (`:=`)..."),
+                      QStringLiteral("New constant / variable name:"), QStringLiteral("extracted"),
+                      QStringLiteral("refactorExtractVarPromptDialog")},
+      requireOdinSelection,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments& args,
+         std::stop_token) -> PlanResult {
         const auto* e = std::get_if<ExtractVariableArgs>(&args);
-        const QString name =
-            (e && !e->variableName.trimmed().isEmpty()) ? e->variableName.trimmed() : QStringLiteral("extracted");
-        const QByteArray bytes = ctx.document.materializeUtf8();
+        const QString name = (e && !e->variableName.trimmed().isEmpty())
+                                 ? e->variableName.trimmed()
+                                 : QStringLiteral("extracted");
         const QByteArray nameUtf8 = name.toUtf8();
-        return patchToPlanResult(planOdinExtractVariable(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection),
+        return ScopedRefactorAction::patchToPlanResult(planOdinExtractVariable(
+            src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection),
             std::string_view(nameUtf8.constData(), static_cast<std::size_t>(nameUtf8.size())), false));
       });
 
   add(QString(kExtractConstantActionId), QStringLiteral("Extract Package Constant (`::`)..."),
-      actionKindCategoryName(ActionKind::Extract), false, requireNonEmptySelection,
-      [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {
+      actionKindCategoryName(ActionKind::Extract), false,
+      ActionInputSpec{ActionInputKind::ExtractVariable,
+                      QStringLiteral("Extract Package Constant (`::`)..."),
+                      QStringLiteral("New constant / variable name:"), QStringLiteral("CONST_VAL"),
+                      QStringLiteral("refactorExtractVarPromptDialog")},
+      requireOdinSelection,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments& args,
+         std::stop_token) -> PlanResult {
         const auto* e = std::get_if<ExtractVariableArgs>(&args);
-        const QString name =
-            (e && !e->variableName.trimmed().isEmpty()) ? e->variableName.trimmed() : QStringLiteral("CONST_VAL");
-        const QByteArray bytes = ctx.document.materializeUtf8();
+        const QString name = (e && !e->variableName.trimmed().isEmpty())
+                                 ? e->variableName.trimmed()
+                                 : QStringLiteral("CONST_VAL");
         const QByteArray nameUtf8 = name.toUtf8();
-        return patchToPlanResult(planOdinExtractConstant(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection),
+        return ScopedRefactorAction::patchToPlanResult(planOdinExtractConstant(
+            src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection),
             std::string_view(nameUtf8.constData(), static_cast<std::size_t>(nameUtf8.size()))));
       });
 
   add(QString(StandardActionIds::kExtractFunctionActionId),
       QStringLiteral("Extract Procedure (`proc`)..."), actionKindCategoryName(ActionKind::Extract),
-      false, requireNonEmptySelection,
-      [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {
+      false,
+      ActionInputSpec{ActionInputKind::ExtractFunction,
+                      QStringLiteral("Extract Procedure (`proc`)..."),
+                      QStringLiteral("New function / subroutine name:"), QStringLiteral("extracted"),
+                      QStringLiteral("refactorExtractFnPromptDialog")},
+      requireOdinSelection,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments& args,
+         std::stop_token) -> PlanResult {
         const auto* e = std::get_if<ExtractFunctionArgs>(&args);
-        const QString name =
-            (e && !e->functionName.trimmed().isEmpty()) ? e->functionName.trimmed() : QStringLiteral("extracted");
-        const QByteArray bytes = ctx.document.materializeUtf8();
+        const QString name = (e && !e->functionName.trimmed().isEmpty())
+                                 ? e->functionName.trimmed()
+                                 : QStringLiteral("extracted");
         const QByteArray nameUtf8 = name.toUtf8();
-        return patchToPlanResult(planOdinExtractProc(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection),
+        return ScopedRefactorAction::patchToPlanResult(planOdinExtractProc(
+            src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection),
             std::string_view(nameUtf8.constData(), static_cast<std::size_t>(nameUtf8.size()))));
       });
 
   // Inline Variable & Inline Procedure.
   add(QString(kInlineVariableActionId), QStringLiteral("Inline Local Variable"),
-      actionKindCategoryName(ActionKind::Inline), false, nullptr,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinInlineVariable(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
+      actionKindCategoryName(ActionKind::Inline), false, {}, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(
+            planOdinInlineVariable(src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
       });
 
   add(QString(kInlineProcActionId), QStringLiteral("Inline Procedure Call"),
-      actionKindCategoryName(ActionKind::Inline), false, nullptr,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinInlineProc(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
+      actionKindCategoryName(ActionKind::Inline), false, {}, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(
+            planOdinInlineProc(src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
+      });
+
+  // Change Signature.
+  add(QString(kChangeSignatureActionId), QStringLiteral("Change Procedure Signature..."),
+      actionKindCategoryName(ActionKind::Signature), false,
+      ActionInputSpec{ActionInputKind::ChangeSignature,
+                      QStringLiteral("Change Procedure Signature..."),
+                      QStringLiteral("Parameters (name: type [= default], comma-separated):"), {},
+                      QStringLiteral("refactorChangeSignaturePromptDialog"), true, false},
+      nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments& args,
+         std::stop_token) -> PlanResult {
+        const auto* sigArgs = std::get_if<ChangeSignatureArgs>(&args);
+        if (!sigArgs) {
+          return std::unexpected(RefactorError{
+              RefactorErrorCode::InvalidArguments,
+              QStringLiteral("Change Signature requires ChangeSignatureArgs.")});
+        }
+        const SyntaxSpan sel = toSpan(ctx.selection);
+        return ScopedRefactorAction::patchToPlanResult(planOdinChangeSignature(
+            src, ctx.document.id, ctx.document.revision, sel,
+            toOdinSignatureChange(src, sel, *sigArgs)));
       });
 
   // Move declarations.
   add(QString(kMoveDeclUpActionId), QStringLiteral("Move Declaration Up"),
-      actionKindCategoryName(ActionKind::Move), false, nullptr,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinMoveDeclUpDown(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection), true));
+      actionKindCategoryName(ActionKind::Move), false, {}, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(planOdinMoveDeclUpDown(
+            src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection), true));
       });
 
   add(QString(kMoveDeclDownActionId), QStringLiteral("Move Declaration Down"),
-      actionKindCategoryName(ActionKind::Move), false, nullptr,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinMoveDeclUpDown(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection), false));
+      actionKindCategoryName(ActionKind::Move), false, {}, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(planOdinMoveDeclUpDown(
+            src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection), false));
       });
 
   add(QString(kMoveDeclToFileActionId), QStringLiteral("Move Declaration to Package `.odin` File..."),
-      actionKindCategoryName(ActionKind::Move), true, nullptr,
-      [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
+      actionKindCategoryName(ActionKind::Move), true,
+      ActionInputSpec{ActionInputKind::TargetFilePath,
+                      QStringLiteral("Move Declaration to Package `.odin` File..."),
+                      QStringLiteral("Target sibling module / file stem:"),
+                      QStringLiteral("helpers"), QStringLiteral("refactorMoveModulePromptDialog")},
+      nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments& args,
+         std::stop_token) -> PlanResult {
         QString stem = QStringLiteral("helpers");
         if (const auto* c = std::get_if<CustomActionArgs>(&args); c && !c->payload.trimmed().isEmpty()) {
           stem = c->payload.trimmed();
         }
-        return patchToPlanResult(planOdinMoveDeclToFile(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection), stem));
+        return ScopedRefactorAction::patchToPlanResult(planOdinMoveDeclToFile(
+            src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection), stem));
       });
 
   // Organize `import`s.
   add(QString(kOrganizeImportsActionId), QStringLiteral("Organize & Prune `import`s"),
-      actionKindCategoryName(ActionKind::Organize), false, nullptr,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinOrganizeImports(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision));
+      actionKindCategoryName(ActionKind::Organize), false, {}, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(
+            planOdinOrganizeImports(src, ctx.document.id, ctx.document.revision));
       });
 
   // Convert & control-flow actions.
   add(QString(kInvertIfActionId), QStringLiteral("Invert `if` Condition"),
-      actionKindCategoryName(ActionKind::Convert), false, nullptr,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinInvertIf(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
+      actionKindCategoryName(ActionKind::Convert), false, {}, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(
+            planOdinInvertIf(src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
       });
 
   add(QString(kConvertIfSwitchActionId), QStringLiteral("Convert `if`/`else if` <-> `switch`"),
-      actionKindCategoryName(ActionKind::Convert), false, nullptr,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinConvertIfSwitch(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
+      actionKindCategoryName(ActionKind::Convert), false, {}, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(
+            planOdinConvertIfSwitch(src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
       });
 
   add(QString(kTogglePartialSwitchActionId), QStringLiteral("Toggle `#partial switch`"),
-      actionKindCategoryName(ActionKind::Convert), false, nullptr,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinTogglePartialSwitch(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
+      actionKindCategoryName(ActionKind::Convert), false, {}, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(planOdinTogglePartialSwitch(
+            src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
       });
 
   add(QString(kExpandUsingActionId), QStringLiteral("Expand / Remove `using`"),
-      actionKindCategoryName(ActionKind::Convert), false, nullptr,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinExpandUsing(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
+      actionKindCategoryName(ActionKind::Convert), false, {}, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(
+            planOdinExpandUsing(src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
       });
 
   add(QString(kToggleNamedArgsActionId), QStringLiteral("Toggle Positional <-> Named Arguments"),
-      actionKindCategoryName(ActionKind::Convert), false, nullptr,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinToggleNamedArgs(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
+      actionKindCategoryName(ActionKind::Convert), false, {}, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(
+            planOdinToggleNamedArgs(src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
       });
 
   add(QString(kIfNotOkToOrReturnActionId), QStringLiteral("Convert `if !ok` to `or_return`"),
-      actionKindCategoryName(ActionKind::Convert), false, requireNonEmptySelection,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinConvertIfNotOkToOrReturn(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
+      actionKindCategoryName(ActionKind::Convert), false, {}, requireOdinSelection,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(planOdinConvertIfNotOkToOrReturn(
+            src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
       });
 
   add(QString(kWrapSelectionActionId), QStringLiteral("Wrap Selection in `defer` / Control Block"),
-      actionKindCategoryName(ActionKind::Convert), false, requireNonEmptySelection,
-      [](const RefactorContext& ctx, const ActionArguments& args) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
+      actionKindCategoryName(ActionKind::Convert), false, {}, requireOdinSelection,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments& args,
+         std::stop_token) -> PlanResult {
         std::string kind = "defer";
         if (const auto* c = std::get_if<CustomActionArgs>(&args); c && !c->payload.trimmed().isEmpty()) {
           kind = c->payload.trimmed().toStdString();
         }
-        return patchToPlanResult(planOdinWrapSelection(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection), kind));
+        return ScopedRefactorAction::patchToPlanResult(planOdinWrapSelection(
+            src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection), kind));
       });
 
   add(QString(kUnwrapSelectionActionId), QStringLiteral("Unwrap Odin Expression"),
-      actionKindCategoryName(ActionKind::Convert), false, requireNonEmptySelection,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinUnwrapSelection(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
+      actionKindCategoryName(ActionKind::Convert), false, {}, requireOdinSelection,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(
+            planOdinUnwrapSelection(src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
       });
 
   add(QString(kToggleMultilineListActionId), QStringLiteral("Toggle Multi-Line / Single-Line List"),
-      actionKindCategoryName(ActionKind::Convert), false, nullptr,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinToggleMultilineList(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
+      actionKindCategoryName(ActionKind::Convert), false, {}, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(planOdinToggleMultilineList(
+            src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
       });
 
   // Generate actions.
   add(QString(kFillMissingActionId), QStringLiteral("Fill Missing `switch` Cases / Struct Fields"),
-      actionKindCategoryName(ActionKind::Generate), false, nullptr,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinFillMissingCasesOrFields(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
+      actionKindCategoryName(ActionKind::Generate), false, {}, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(planOdinFillMissingCasesOrFields(
+            src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
       });
 
   add(QString(kGenerateTestStubActionId), QStringLiteral("Generate `@(test)` Procedure Stub"),
-      actionKindCategoryName(ActionKind::Generate), false, nullptr,
-      [](const RefactorContext& ctx, const ActionArguments&) -> PlanResult {
-        const QByteArray bytes = ctx.document.materializeUtf8();
-        return patchToPlanResult(planOdinGenerateTestStub(
-            std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
-            ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
+      actionKindCategoryName(ActionKind::Generate), false, {}, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, const ActionArguments&,
+         std::stop_token) -> PlanResult {
+        return ScopedRefactorAction::patchToPlanResult(planOdinGenerateTestStub(
+            src, ctx.document.id, ctx.document.revision, toSpan(ctx.selection)));
       });
 }
 
@@ -359,37 +364,31 @@ std::span<const std::shared_ptr<const IRefactorAction>> OdinRefactorProvider::ac
   return m_actions;
 }
 
-QVector<core::LspCodeActionItem> mergeAndDeduplicateOdinActions(
-    const QVector<core::LspCodeActionItem>& lspActions,
-    const std::vector<ActionDescriptor>& astActions) {
-  QVector<core::LspCodeActionItem> out;
-  QSet<QString> claimedIntents;
-
-  for (core::LspCodeActionItem item : lspActions) {
-    const QString intent = canonicalOdinActionIntent(item.title);
-    claimedIntents.insert(intent);
-    if (!item.title.startsWith(QStringLiteral("[LSP] ")) &&
-        !item.title.startsWith(QStringLiteral("[AST] "))) {
-      item.title = QStringLiteral("[LSP] ") + item.title;
-    }
-    out.append(std::move(item));
+QString OdinRefactorProvider::canonicalActionIntent(QStringView idOrTitle,
+                                                    QStringView lspKind) const {
+  (void)lspKind;
+  QString s = idOrTitle.toString().toLower().trimmed();
+  if (s.startsWith(QLatin1String("[lsp] ")) || s.startsWith(QLatin1String("[ast] "))) {
+    s.remove(0, 6);
   }
-
-  for (const ActionDescriptor& desc : astActions) {
-    const QString intentById = canonicalOdinActionIntent(desc.id);
-    const QString intentByTitle = canonicalOdinActionIntent(desc.title);
-    if (claimedIntents.contains(intentById) || claimedIntents.contains(intentByTitle)) {
-      continue;
-    }
-    claimedIntents.insert(intentById);
-    core::LspCodeActionItem astItem;
-    astItem.title = QStringLiteral("[AST] ") + desc.title;
-    astItem.kind = QStringLiteral("refactor");
-    astItem.category = core::LspCodeActionCategory::Refactor;
-    astItem.commandId = desc.id;
-    out.append(std::move(astItem));
+  if (s.contains(QLatin1String("invert_if")) || s.contains(QLatin1String("invert if")) ||
+      s.contains(QLatin1String("invert `if`"))) {
+    return QStringLiteral("invert_if");
   }
-  return out;
+  if (s.contains(QLatin1String("rename"))) return QStringLiteral("rename");
+  if (s.contains(QLatin1String("change_signature")) ||
+      s.contains(QLatin1String("change signature"))) {
+    return QStringLiteral("change_signature");
+  }
+  if (s.contains(QLatin1String("extract_function")) || s.contains(QLatin1String("extract proc"))) {
+    return QStringLiteral("extract_proc");
+  }
+  if (s.contains(QLatin1String("extract_constant"))) return QStringLiteral("extract_constant");
+  if (s.contains(QLatin1String("extract_variable"))) return QStringLiteral("extract_variable");
+  if (s.contains(QLatin1String("organize")) && s.contains(QLatin1String("import"))) {
+    return QStringLiteral("organize_imports");
+  }
+  return s;
 }
 
 }  // namespace gridlock::core::refactor::odin

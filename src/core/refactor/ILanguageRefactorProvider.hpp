@@ -9,6 +9,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <QStringView>
 
 #include <memory>
 #include <span>
@@ -38,6 +39,20 @@ class ILanguageRefactorProvider {
 
   /** @brief Non-owning view of the polymorphic actions supplied by this language provider. */
   [[nodiscard]] virtual std::span<const std::shared_ptr<const IRefactorAction>> actions() const = 0;
+
+  /**
+   * @brief Normalizes an action ID, title, or LSP code-action kind into a canonical intent key
+   *        for deduplicating overlapping live LSP actions against local AST actions.
+   */
+  [[nodiscard]] virtual QString canonicalActionIntent(QStringView idOrTitle,
+                                                      QStringView lspKind = {}) const {
+    (void)lspKind;
+    QString s = idOrTitle.toString().trimmed().toLower();
+    if (s.startsWith(QLatin1String("[lsp] ")) || s.startsWith(QLatin1String("[ast] "))) {
+      s.remove(0, 6);
+    }
+    return s;
+  }
 
  protected:
   ILanguageRefactorProvider() = default;

@@ -17,6 +17,7 @@
 #include "../../EditorTabManager.hpp"
 #include "../../dialogs/RefactorPreviewDialog.hpp"
 #include "../../dialogs/debugger/ConditionalBreakpointDialog.hpp"
+#include "EditorRefactorController.hpp"
 #include "LspCodeActionPopup.hpp"
 #include "LspDiagnosticHoverCard.hpp"
 #include "LspSignaturePopup.hpp"
@@ -94,24 +95,6 @@ namespace {
     return QFileInfo(filePath).absolutePath();
   }
   return cfgRoot;
-}
-
-[[nodiscard]] QVector<core::LspCodeActionItem> tagAndDeduplicateLspActions(
-    const QVector<core::LspCodeActionItem>& raw) {
-  QVector<core::LspCodeActionItem> out;
-  out.reserve(raw.size());
-  QSet<QString> seenTitles;
-  for (core::LspCodeActionItem item : raw) {
-    const QString baseKey = item.title.trimmed().toLower();
-    if (baseKey.isEmpty() || seenTitles.contains(baseKey)) continue;
-    seenTitles.insert(baseKey);
-    if (!item.title.startsWith(QStringLiteral("[LSP] ")) &&
-        !item.title.startsWith(QStringLiteral("[AST] "))) {
-      item.title = QStringLiteral("[LSP] ") + item.title;
-    }
-    out.append(std::move(item));
-  }
-  return out;
 }
 
 [[nodiscard]] core::LspRange diagnosticRangeForLine(
@@ -546,7 +529,9 @@ void SourceCodeView::handleCodeActionsReady(quint64 seq,
         refactors.append(a);
       }
     }
-    if (refactors.isEmpty()) {
+    const QVector<core::LspCodeActionItem> merged =
+        EditorRefactorController::mergeLiveLspAndAstActions(this, refactors);
+    if (merged.isEmpty()) {
       const bool serverActive = lspServerReadyForProbing(filePath);
       const QString msg =
           serverActive ? tr("No refactorings available for the selected range.")
@@ -560,18 +545,19 @@ void SourceCodeView::handleCodeActionsReady(quint64 seq,
       showEmptyActionFeedbackTooltip(this, globalPos, msg);
       return;
     }
-    if (refactors.size() == 1 && refactors.first().isPreferred) {
+    if (refactors.size() == 1 && refactors.first().isPreferred && merged.size() == 1) {
       (void)applyCodeAction(refactors.first());
       return;
     }
     ensureCodeActionPopup();
-    m_codeActionPopup->setActions(tagAndDeduplicateLspActions(refactors),
-                                  core::LspCodeActionCategory::Refactor);
+    m_codeActionPopup->setActions(merged, core::LspCodeActionCategory::Refactor);
     m_codeActionPopup->popupAt(globalPos);
     return;
   }
 
-  if (actions.isEmpty()) {
+  const QVector<core::LspCodeActionItem> merged =
+      EditorRefactorController::mergeLiveLspAndAstActions(this, actions);
+  if (merged.isEmpty()) {
     glLogTrace("ui", QStringLiteral("No code actions returned for location"),
                QStringLiteral("file=%1 seq=%2 refactorOnly=%3")
                   .arg(filePath)
@@ -583,7 +569,7 @@ void SourceCodeView::handleCodeActionsReady(quint64 seq,
     return;
   }
   ensureCodeActionPopup();
-  m_codeActionPopup->setActions(tagAndDeduplicateLspActions(actions), std::nullopt);
+  m_codeActionPopup->setActions(merged, std::nullopt);
   m_codeActionPopup->popupAt(globalPos);
 }
 
@@ -688,6 +674,9 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
   }
 
   if (!action.commandId.isEmpty()) {
+    if (action.title.startsWith(QStringLiteral("[AST] ")) && !action.hasEdit) {
+      return EditorRefactorController::runServiceActionWithPrompt(this, action.commandId, this);
+    }
     bool handledByPlugin = false;
     if (m_pluginBridge != nullptr && m_pluginBridge->commandRegistry() != nullptr &&
         m_pluginBridge->commandRegistry()->hasCommand(action.commandId)) {

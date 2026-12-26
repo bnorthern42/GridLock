@@ -18,7 +18,9 @@
 #include "core/lsp/ClangdLspClient.hpp"
 #include "core/lsp/WorkspaceEditApplier.hpp"
 #include "core/refactor/LspRefactorAdapter.hpp"
+#include "core/refactor/RefactorRegistry.hpp"
 #include "core/refactor/RefactorValidator.hpp"
+#include "core/refactor/languages/BuiltinRefactorProviders.hpp"
 
 using namespace gridlock::core;
 using namespace gridlock::core::refactor;
@@ -383,6 +385,89 @@ class TestLspRefactorAdapter final : public QObject {
     QVERIFY(secondaryStaleResult.has_value());
     QVERIFY(!secondaryStaleResult->has_value());
     QCOMPARE(secondaryStaleResult->error().code, RefactorErrorCode::StaleSnapshot);
+  }
+
+  void testMergeProviderActionsDeduplicationAcrossLanguages() {
+    RefactorRegistry reg;
+    registerBuiltinRefactorProviders(reg);
+
+    // 1. Rust: overlapping LSP Extract + duplicate LSP title + Invert If drop matching AST items.
+    const ILanguageRefactorProvider* rustProv = reg.providerForLanguage(u"rust");
+    QVERIFY(rustProv != nullptr);
+    LspCodeActionItem raExtract;
+    raExtract.title = QStringLiteral("Extract into function");
+    raExtract.kind = QStringLiteral("refactor.extract");
+    LspCodeActionItem raExtractDup;
+    raExtractDup.title = QStringLiteral("[LSP] Extract into function");
+    raExtractDup.kind = QStringLiteral("refactor.extract");
+    LspCodeActionItem raInvert;
+    raInvert.title = QStringLiteral("Invert if expression");
+    raInvert.kind = QStringLiteral("refactor.rewrite");
+
+    const std::vector<ActionDescriptor> rustAst = {
+        ActionDescriptor{QString(StandardActionIds::kExtractFunctionActionId),
+                         QStringLiteral("Extract Function / Method..."), QStringLiteral("Extract")},
+        ActionDescriptor{QStringLiteral("rust.invert_if"),
+                         QStringLiteral("Invert `if` Condition"), QStringLiteral("Convert")},
+        ActionDescriptor{QStringLiteral("rust.cycle_visibility"),
+                         QStringLiteral("Cycle Visibility"), QStringLiteral("Convert")},
+    };
+    const auto rustMerged = LspRefactorAdapter::mergeProviderActions(
+        {raExtract, raExtractDup, raInvert}, rustAst, rustProv);
+    QCOMPARE(rustMerged.size(), 3);
+    QCOMPARE(rustMerged[0].title, QStringLiteral("[LSP] Extract into function"));
+    QCOMPARE(rustMerged[1].title, QStringLiteral("[LSP] Invert if expression"));
+    QCOMPARE(rustMerged[2].title, QStringLiteral("[AST] Cycle Visibility"));
+    QCOMPARE(rustMerged[2].commandId, QStringLiteral("rust.cycle_visibility"));
+
+    // 2. Zig: zls organizeImports supersedes zig.organize_imports while AST Extract Function stays.
+    const ILanguageRefactorProvider* zigProv = reg.providerForLanguage(u"zig");
+    QVERIFY(zigProv != nullptr);
+    LspCodeActionItem zlsOrg;
+    zlsOrg.title = QStringLiteral("Organize imports");
+    zlsOrg.kind = QStringLiteral("source.organizeImports");
+    const std::vector<ActionDescriptor> zigAst = {
+        ActionDescriptor{QStringLiteral("zig.organize_imports"),
+                         QStringLiteral("Organize & Prune `@import`s"), QStringLiteral("Organize")},
+        ActionDescriptor{QString(StandardActionIds::kExtractFunctionActionId),
+                         QStringLiteral("Extract Function / Method..."), QStringLiteral("Extract")},
+    };
+    const auto zigMerged = LspRefactorAdapter::mergeProviderActions({zlsOrg}, zigAst, zigProv);
+    QCOMPARE(zigMerged.size(), 2);
+    QCOMPARE(zigMerged[0].title, QStringLiteral("[LSP] Organize imports"));
+    QCOMPARE(zigMerged[1].title, QStringLiteral("[AST] Extract Function / Method..."));
+
+    // 3. Odin: ols Invert if supersedes odin.invert_if while AST Extract Procedure stays.
+    const ILanguageRefactorProvider* odinProv = reg.providerForLanguage(u"odin");
+    QVERIFY(odinProv != nullptr);
+    LspCodeActionItem olsInvert;
+    olsInvert.title = QStringLiteral("Invert if");
+    olsInvert.kind = QStringLiteral("refactor.rewrite");
+    const std::vector<ActionDescriptor> odinAst = {
+        ActionDescriptor{QStringLiteral("odin.invert_if"),
+                         QStringLiteral("Invert `if` Condition"), QStringLiteral("Convert")},
+        ActionDescriptor{QString(StandardActionIds::kExtractFunctionActionId),
+                         QStringLiteral("Extract Procedure (`proc`)..."), QStringLiteral("Extract")},
+    };
+    const auto odinMerged = LspRefactorAdapter::mergeProviderActions({olsInvert}, odinAst, odinProv);
+    QCOMPARE(odinMerged.size(), 2);
+    QCOMPARE(odinMerged[0].title, QStringLiteral("[LSP] Invert if"));
+    QCOMPARE(odinMerged[1].title, QStringLiteral("[AST] Extract Procedure (`proc`)..."));
+
+    // 4. Null provider fallback deduplicates by normalized title.
+    LspCodeActionItem genericLsp;
+    genericLsp.title = QStringLiteral("Custom Rename");
+    const std::vector<ActionDescriptor> genericAst = {
+        ActionDescriptor{QStringLiteral("toy.rename"), QStringLiteral("Custom Rename"),
+                         QStringLiteral("Rename")},
+        ActionDescriptor{QStringLiteral("toy.unique"), QStringLiteral("Unique Ast Action"),
+                         QStringLiteral("Convert")},
+    };
+    const auto genericMerged =
+        LspRefactorAdapter::mergeProviderActions({genericLsp}, genericAst, nullptr);
+    QCOMPARE(genericMerged.size(), 2);
+    QCOMPARE(genericMerged[0].title, QStringLiteral("[LSP] Custom Rename"));
+    QCOMPARE(genericMerged[1].title, QStringLiteral("[AST] Unique Ast Action"));
   }
 };
 

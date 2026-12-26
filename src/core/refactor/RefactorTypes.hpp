@@ -294,4 +294,23 @@ struct Availability {
   bool operator==(const Availability&) const noexcept = default;
 };
 
+/** @brief Canonical mapping from non-available AvailabilityState to RefactorErrorCode. */
+[[nodiscard]] constexpr RefactorErrorCode availabilityToErrorCode(AvailabilityState state) noexcept {
+  switch (state) {
+    case AvailabilityState::InvalidSelection:
+      return RefactorErrorCode::InvalidSelection;
+    case AvailabilityState::MissingBackend:
+    case AvailabilityState::Indexing:
+      return RefactorErrorCode::BackendUnavailable;
+    case AvailabilityState::Unsafe:
+    case AvailabilityState::Ambiguous:
+      return RefactorErrorCode::SemanticConflict;
+    case AvailabilityState::ReadOnly:
+    case AvailabilityState::Unsupported:
+    case AvailabilityState::Available:
+      return RefactorErrorCode::Unsupported;
+  }
+  return RefactorErrorCode::Unsupported;
+}
+
 }  // namespace gridlock::core::refactor

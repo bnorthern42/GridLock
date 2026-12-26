@@ -1,18 +1,16 @@
 /**
  * @file RustRefactorProvider.hpp
- * @brief Full AST-backed `ILanguageRefactorProvider` for Rust (`.rs`) plus `rust-analyzer`
- *        LSP action deduplication / synergy helper.
+ * @brief Full AST-backed `ILanguageRefactorProvider` for Rust (`.rs`) with canonical
+ *        LSP/AST action-intent normalization (zero LSP header coupling).
  */
 
 #pragma once
 
-#include "../../lsp/WorkspaceEditApplier.hpp"
 #include "../ILanguageRefactorProvider.hpp"
 
 #include <QString>
 #include <QStringList>
 #include <QStringView>
-#include <QVector>
 
 #include <memory>
 #include <span>
@@ -58,18 +56,11 @@ class RustRefactorProvider final : public ILanguageRefactorProvider {
   [[nodiscard]] QString languageId() const override;
   [[nodiscard]] QStringList supportedExtensions() const override;
   [[nodiscard]] std::span<const std::shared_ptr<const IRefactorAction>> actions() const override;
+  [[nodiscard]] QString canonicalActionIntent(QStringView idOrTitle,
+                                              QStringView lspKind = {}) const override;
 
  private:
   std::vector<std::shared_ptr<const IRefactorAction>> m_actions;
 };
-
-/**
- * @brief Merges live `rust-analyzer` `[LSP]` actions with offline `[AST]` Rust action descriptors,
- *        deduplicating overlapping intents in favor of higher-fidelity `rust-analyzer` actions while
- *        retaining unique AST actions clearly tagged `[AST]`.
- */
-[[nodiscard]] QVector<core::LspCodeActionItem> mergeAndDeduplicateRustActions(
-    const QVector<core::LspCodeActionItem>& lspActions,
-    const std::vector<ActionDescriptor>& astActions);
 
 }  // namespace gridlock::core::refactor::rust
