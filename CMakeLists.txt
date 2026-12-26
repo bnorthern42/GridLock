@@ -481,6 +481,14 @@ add_library(gridlock_core STATIC
   src/core/refactor/zig/ZigImportsAndControlFlow.cpp
   src/core/refactor/zig/ZigIdiomsAndGenerators.cpp
   src/core/refactor/zig/ZigRefactorProvider.cpp
+  src/core/refactor/odin/OdinParser.cpp
+  src/core/refactor/odin/OdinParserBodies.cpp
+  src/core/refactor/odin/OdinRenameAndVarRefactors.cpp
+  src/core/refactor/odin/OdinExtractAndInlineRefactors.cpp
+  src/core/refactor/odin/OdinSignatureAndMove.cpp
+  src/core/refactor/odin/OdinImportsAndControlFlow.cpp
+  src/core/refactor/odin/OdinIdiomsAndGenerators.cpp
+  src/core/refactor/odin/OdinRefactorProvider.cpp
   src/core/refactor/languages/LineCommentAction.cpp
   src/core/refactor/languages/BlockCommentAction.cpp
   src/core/refactor/languages/PolyglotLexicalUtils.cpp
@@ -2014,6 +2022,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_zig_refactor_engine tests/core/test_zig_refactor_engine.cpp)
   target_link_libraries(test_zig_refactor_engine PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_zig_refactor_engine test_zig_refactor_engine)
+
+  add_executable(test_odin_refactor_engine tests/core/test_odin_refactor_engine.cpp)
+  target_link_libraries(test_odin_refactor_engine PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_odin_refactor_engine test_odin_refactor_engine)
 
   add_executable(test_refactor_registry tests/core/test_refactor_registry.cpp)
   target_link_libraries(test_refactor_registry PRIVATE gridlock_core Qt6::Test)

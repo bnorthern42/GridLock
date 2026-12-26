@@ -535,9 +535,11 @@ void EditorRefactorController::populateRefactorMenu(
                  actionId == kAsmExtractEquateActionId ||
                  actionId == QStringLiteral("rust.extract_constant") ||
                  actionId == QStringLiteral("zig.extract_var") ||
-                 actionId == QStringLiteral("zig.extract_constant")) {
+                 actionId == QStringLiteral("zig.extract_constant") ||
+                 actionId == QStringLiteral("odin.extract_constant")) {
         const QString defName = (actionId == kAsmExtractEquateActionId ||
-                                 actionId == QStringLiteral("rust.extract_constant"))
+                                 actionId == QStringLiteral("rust.extract_constant") ||
+                                 actionId == QStringLiteral("odin.extract_constant"))
                                     ? QStringLiteral("CONST_VAL")
                                     : (actionId == QStringLiteral("zig.extract_constant")
                                            ? QStringLiteral("const_val")
@@ -553,9 +555,10 @@ void EditorRefactorController::populateRefactorMenu(
         if (!name.has_value()) return;
         args = ExtractFunctionArgs{*name};
       } else if (actionId == QStringLiteral("rust.move_item_to_module") ||
-                 actionId == QStringLiteral("zig.move_decl_to_file")) {
+                 actionId == QStringLiteral("zig.move_decl_to_file") ||
+                 actionId == QStringLiteral("odin.move_decl_to_file")) {
         const auto modName = promptIdentifier(QStringLiteral("refactorMoveModulePromptDialog"),
-                                              QObject::tr("Target sibling module name:"),
+                                              QObject::tr("Target sibling module / file stem:"),
                                               QStringLiteral("helpers"));
         if (!modName.has_value()) return;
         args = CustomActionArgs{*modName};

@@ -329,6 +329,19 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "test_odin_refactor_engine_moc",
+        src = "tests/core/test_odin_refactor_engine.cpp",
+    )
+
+    cc_test(
+        name = "test_odin_refactor_engine",
+        srcs = ["tests/core/test_odin_refactor_engine.cpp"],
+        copts = HOST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_odin_refactor_engine_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_refactor_registry_moc",
         src = "tests/core/test_refactor_registry.cpp",
     )

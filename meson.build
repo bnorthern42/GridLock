@@ -329,6 +329,14 @@ core_src_files = [
   'src/core/refactor/zig/ZigImportsAndControlFlow.cpp',
   'src/core/refactor/zig/ZigIdiomsAndGenerators.cpp',
   'src/core/refactor/zig/ZigRefactorProvider.cpp',
+  'src/core/refactor/odin/OdinParser.cpp',
+  'src/core/refactor/odin/OdinParserBodies.cpp',
+  'src/core/refactor/odin/OdinRenameAndVarRefactors.cpp',
+  'src/core/refactor/odin/OdinExtractAndInlineRefactors.cpp',
+  'src/core/refactor/odin/OdinSignatureAndMove.cpp',
+  'src/core/refactor/odin/OdinImportsAndControlFlow.cpp',
+  'src/core/refactor/odin/OdinIdiomsAndGenerators.cpp',
+  'src/core/refactor/odin/OdinRefactorProvider.cpp',
   'src/core/refactor/languages/LineCommentAction.cpp',
   'src/core/refactor/languages/BlockCommentAction.cpp',
   'src/core/refactor/languages/PolyglotLexicalUtils.cpp',
@@ -2221,6 +2229,17 @@ test_zig_refactor_engine = executable('test_zig_refactor_engine',
   build_by_default : false,
 )
 test('test_zig_refactor_engine', test_zig_refactor_engine,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_odin_refactor_engine = executable('test_odin_refactor_engine',
+  ['tests/core/test_odin_refactor_engine.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_odin_refactor_engine.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_odin_refactor_engine', test_odin_refactor_engine,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 
