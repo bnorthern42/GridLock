@@ -504,6 +504,8 @@ add_library(gridlock_core STATIC
   src/core/lsp/FortlsLspClient.cpp
   src/core/lsp/FortlsLspRequests.cpp
   src/core/lsp/FortlsLspCodeActions.cpp
+  src/core/lsp/PolyglotLspClient.cpp
+  src/core/lsp/PolyglotLspRequests.cpp
   src/core/lsp/ClangdLspNavigation.cpp
   src/core/lsp/ClangdLspWorkspaceSync.cpp
   src/core/lsp/LspInlayHintTypes.cpp
@@ -535,6 +537,7 @@ add_library(gridlock_core STATIC
   src/core/managers/SessionManager.hpp
   src/core/lsp/ClangdLspClient.hpp
   src/core/lsp/FortlsLspClient.hpp
+  src/core/lsp/PolyglotLspClient.hpp
   src/core/utils/WorkspaceGitBranchProbe.hpp
   src/core/FileColorHighlightService.hpp
   src/core/git/GitNotesService.hpp
@@ -1537,6 +1540,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_lsp_code_actions_tests tests/core/test_lsp_code_actions.cpp)
   target_link_libraries(gridlock_lsp_code_actions_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(lsp_code_actions_tests gridlock_lsp_code_actions_tests)
+
+  add_executable(gridlock_polyglot_lsp_client_tests tests/core/test_polyglot_lsp_client.cpp)
+  target_link_libraries(gridlock_polyglot_lsp_client_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_polyglot_lsp_client gridlock_polyglot_lsp_client_tests)
 
   add_executable(gridlock_lsp_code_actions_ui_tests tests/core/test_lsp_code_actions_ui.cpp)
   target_link_libraries(gridlock_lsp_code_actions_ui_tests PRIVATE gridlock_ui Qt6::Test)

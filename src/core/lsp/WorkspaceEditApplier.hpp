@@ -69,18 +69,64 @@ struct LspTextEdit {
 struct LspTextDocumentEdit {
   QString uri;
   QString filePath;
+  QString rawFilePath;
   QVector<LspTextEdit> edits;
   std::optional<int> expectedVersion{};
 };
 
 /**
+ * @enum LspResourceOpKind
+ * @brief LSP 3.17 `CreateFile` / `RenameFile` / `DeleteFile` resource operation kind.
+ */
+enum class LspResourceOpKind : uint8_t {
+  Create = 0,
+  Rename = 1,
+  Delete = 2,
+};
+
+/**
+ * @struct LspResourceOperation
+ * @brief Parsed LSP `CreateFile`, `RenameFile`, or `DeleteFile` entry inside `documentChanges`.
+ */
+struct LspResourceOperation {
+  LspResourceOpKind kind = LspResourceOpKind::Create;
+  QString uri;
+  QString newUri;
+  QString filePath;
+  QString newFilePath;
+  QString rawFilePath;
+  QString rawNewFilePath;
+  bool overwrite = false;
+  bool ignoreIfExists = false;
+  bool recursive = false;
+  bool ignoreIfNotExists = false;
+};
+
+/**
+ * @struct LspDocumentChangeStep
+ * @brief Preserves exact LSP `documentChanges` execution order across text edits and resource ops.
+ */
+struct LspDocumentChangeStep {
+  bool isResourceOp = false;
+  int index = -1;
+};
+
+/**
  * @struct LspWorkspaceEdit
- * @brief Parsed LSP `WorkspaceEdit` normalizing both `documentChanges` and `changes`.
+ * @brief Parsed LSP `WorkspaceEdit` normalizing both `documentChanges` (incl. resource ops) and `changes`.
  */
 struct LspWorkspaceEdit {
   QVector<LspTextDocumentEdit> documentEdits;
+  QVector<LspResourceOperation> resourceOperations;
+  QVector<LspDocumentChangeStep> orderedSteps;
 
-  [[nodiscard]] bool isEmpty() const noexcept { return documentEdits.isEmpty(); }
+  [[nodiscard]] bool isEmpty() const noexcept {
+    return documentEdits.isEmpty() && resourceOperations.isEmpty();
+  }
+  [[nodiscard]] bool hasResourceOperations() const noexcept {
+    return !resourceOperations.isEmpty();
+  }
+  [[nodiscard]] bool isMultiFileOrDestructive() const noexcept;
   [[nodiscard]] int totalEditCount() const noexcept;
   [[nodiscard]] static LspWorkspaceEdit fromJson(const QJsonObject& obj);
   [[nodiscard]] QJsonObject toJson() const;
@@ -210,6 +256,15 @@ class WorkspaceEditApplier {
   using VersionProviderFn = std::function<std::optional<int>()>;
 
   /**
+   * @struct ApplyOptions
+   * @brief Security and confinement policy applied during `WorkspaceEditApplier::apply()`.
+   */
+  struct ApplyOptions {
+    QString workspaceRoot;              ///< When non-empty, confines all edits/resource ops inside this root.
+    bool allowOutsideWorkspace = false; ///< Explicit user-confirmed opt-out of workspace confinement.
+  };
+
+  /**
    * @struct ApplyResult
    * @brief Outcome report returned by `WorkspaceEditApplier::apply()`.
    */
@@ -217,6 +272,9 @@ class WorkspaceEditApplier {
     QString errorMessage;
     QStringList modifiedFiles;
     QStringList modifiedDiskFiles;
+    QStringList createdFiles;
+    QStringList renamedFiles;
+    QStringList deletedFiles;
     int appliedEditCount = 0;
     bool success = false;
   };
@@ -224,6 +282,15 @@ class WorkspaceEditApplier {
   /// @brief Converts an LSP 0-based `(line, UTF-16 character)` position to a `BufferEngine` UTF-8 byte offset.
   [[nodiscard]] static size_t lspPositionToByteOffset(const editor::BufferEngine& engine,
                                                       LspPosition pos);
+
+  /// @brief Converts a `BufferEngine` UTF-8 byte offset to an LSP 0-based `(line, UTF-16 character)` position.
+  [[nodiscard]] static LspPosition byteOffsetToLspPosition(const editor::BufferEngine& engine,
+                                                           size_t byteOffset);
+
+  /// @brief Returns true iff `targetPath` (resolving symlinks and `..`) lies within `workspaceRoot`.
+  [[nodiscard]] static bool isPathConfinedToWorkspace(const QString& targetPath,
+                                                      const QString& workspaceRoot,
+                                                      QString* outReason = nullptr);
 
   /// @brief Registers an open `BufferEngine` for `filePath` so server-initiated `workspace/applyEdit` mutates live buffers directly.
   static void registerOpenBuffer(const QString& filePath,
@@ -239,11 +306,25 @@ class WorkspaceEditApplier {
   /// @brief Applies `workspaceEdit` using any `extraResolver` plus registered open `BufferEngine`s and disk fallback.
   [[nodiscard]] static ApplyResult applyWithRegisteredBuffers(
       const LspWorkspaceEdit& workspaceEdit,
+      const BufferResolverFn& extraResolver,
+      const ApplyOptions& options);
+
+  /// @brief Overload applying `workspaceEdit` with registered open buffers and default `ApplyOptions{}`.
+  [[nodiscard]] static ApplyResult applyWithRegisteredBuffers(
+      const LspWorkspaceEdit& workspaceEdit,
       const BufferResolverFn& extraResolver = {});
 
   /// @brief Applies `workspaceEdit` transactionally across open buffers resolved by `resolver` and disk files.
   [[nodiscard]] static ApplyResult apply(const LspWorkspaceEdit& workspaceEdit,
+                                         const BufferResolverFn& resolver,
+                                         const ApplyOptions& options);
+
+  /// @brief Overload applying `workspaceEdit` with default `ApplyOptions{}`.
+  [[nodiscard]] static ApplyResult apply(const LspWorkspaceEdit& workspaceEdit,
                                          const BufferResolverFn& resolver);
 };
+
+/// @brief Alias matching LSP WorkspaceEdit applier terminology.
+using LspWorkspaceEditApplier = WorkspaceEditApplier;
 
 }  // namespace gridlock::core

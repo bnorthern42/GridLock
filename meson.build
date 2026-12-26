@@ -352,6 +352,8 @@ core_src_files = [
   'src/core/lsp/FortlsLspClient.cpp',
   'src/core/lsp/FortlsLspRequests.cpp',
   'src/core/lsp/FortlsLspCodeActions.cpp',
+  'src/core/lsp/PolyglotLspClient.cpp',
+  'src/core/lsp/PolyglotLspRequests.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
   'src/core/lsp/ClangdLspWorkspaceSync.cpp',
   'src/core/lsp/LspInlayHintTypes.cpp',
@@ -385,6 +387,7 @@ core_moc_headers = [
   'src/core/managers/SessionManager.hpp',
   'src/core/lsp/ClangdLspClient.hpp',
   'src/core/lsp/FortlsLspClient.hpp',
+  'src/core/lsp/PolyglotLspClient.hpp',
   'src/core/utils/WorkspaceGitBranchProbe.hpp',
   'src/core/FileColorHighlightService.hpp',
   'src/core/git/GitNotesService.hpp',
@@ -1379,6 +1382,11 @@ gridlock_lsp_code_actions_tests = executable('gridlock_lsp_code_actions_tests', 
   qt6.compile_moc(sources : 'tests/core/test_lsp_code_actions.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('lsp_code_actions_tests', gridlock_lsp_code_actions_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_polyglot_lsp_client_tests = executable('gridlock_polyglot_lsp_client_tests', ['tests/core/test_polyglot_lsp_client.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_polyglot_lsp_client.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('test_polyglot_lsp_client', gridlock_polyglot_lsp_client_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_lsp_code_actions_ui_tests = executable('gridlock_lsp_code_actions_ui_tests', ['tests/core/test_lsp_code_actions_ui.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_lsp_code_actions_ui.cpp', dependencies : qt6_dep),

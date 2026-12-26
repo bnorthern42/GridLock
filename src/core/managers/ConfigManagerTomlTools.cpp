@@ -432,4 +432,65 @@ void ConfigManager::setInlayHintTypeNameLimit(int limit) {
   QSettings s(debuggerSettingsPath(), QSettings::IniFormat); s.setValue(QStringLiteral("editor/inlay_hint_type_name_limit"), clamped); s.sync();
 }
 
+QString ConfigManager::globalRustAnalyzerPath() const {
+  return QString::fromStdString(
+      m_tomlState->config["lsp"]["rust_analyzer_path"].value_or("rust-analyzer"));
+}
+
+void ConfigManager::setGlobalRustAnalyzerPath(const QString& path) {
+  ensureChildTable(m_tomlState->config, "lsp")
+      .insert_or_assign("rust_analyzer_path", path.trimmed().toStdString());
+  saveGlobalConfig();
+}
+
+QString ConfigManager::globalZlsPath() const {
+  return QString::fromStdString(m_tomlState->config["lsp"]["zls_path"].value_or("zls"));
+}
+
+void ConfigManager::setGlobalZlsPath(const QString& path) {
+  ensureChildTable(m_tomlState->config, "lsp")
+      .insert_or_assign("zls_path", path.trimmed().toStdString());
+  saveGlobalConfig();
+}
+
+QString ConfigManager::globalOlsPath() const {
+  return QString::fromStdString(m_tomlState->config["lsp"]["ols_path"].value_or("ols"));
+}
+
+void ConfigManager::setGlobalOlsPath(const QString& path) {
+  ensureChildTable(m_tomlState->config, "lsp")
+      .insert_or_assign("ols_path", path.trimmed().toStdString());
+  saveGlobalConfig();
+}
+
+bool ConfigManager::rustAnalyzerSafeMode() const {
+  return m_tomlState->config["lsp"]["rust_analyzer_safe_mode"].value_or(false);
+}
+
+void ConfigManager::setRustAnalyzerSafeMode(bool enabled) {
+  ensureChildTable(m_tomlState->config, "lsp")
+      .insert_or_assign("rust_analyzer_safe_mode", enabled);
+  saveGlobalConfig();
+}
+
+QString ConfigManager::globalRustfmtPath() const {
+  return QString::fromStdString(m_tomlState->config["lsp"]["rustfmt_path"].value_or("rustfmt"));
+}
+
+void ConfigManager::setGlobalRustfmtPath(const QString& path) {
+  ensureChildTable(m_tomlState->config, "lsp")
+      .insert_or_assign("rustfmt_path", path.trimmed().toStdString());
+  saveGlobalConfig();
+}
+
+QString ConfigManager::globalOdinfmtPath() const {
+  return QString::fromStdString(m_tomlState->config["lsp"]["odinfmt_path"].value_or("odinfmt"));
+}
+
+void ConfigManager::setGlobalOdinfmtPath(const QString& path) {
+  ensureChildTable(m_tomlState->config, "lsp")
+      .insert_or_assign("odinfmt_path", path.trimmed().toStdString());
+  saveGlobalConfig();
+}
+
 }  // namespace gridlock::core

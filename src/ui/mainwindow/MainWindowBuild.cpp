@@ -26,6 +26,7 @@
 #include "../../core/plugins/loader/PluginManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
 #include "../../core/lsp/FortlsLspClient.hpp"
+#include "../../core/lsp/PolyglotLspClient.hpp"
 #include "../EditorTabManager.hpp"
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../dialogs/debugger/AttachProcessDialog.hpp"
@@ -336,6 +337,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     refreshVcsMenuActionStates();
     gridlock::core::ClangdLspClient::instance().setWorkspaceRoot(resolvedDir);
     gridlock::core::FortlsLspClient::instance().setWorkspaceRoot(resolvedDir);
+    gridlock::core::PolyglotLspClient::instance().setWorkspaceRoot(resolvedDir);
     if (m_state->chrome.projectExplorerWidget && (m_state->chrome.projectExplorerWidget->rootPath() != resolvedDir || m_state->chrome.projectExplorerWidget->isSymbolsMode() || m_state->chrome.projectExplorerWidget->isStringsMode()))
         m_state->chrome.projectExplorerWidget->setRootPath(resolvedDir);
     auto& cfg = gridlock::core::ConfigManager::instance();

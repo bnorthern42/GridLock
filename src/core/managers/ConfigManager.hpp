@@ -320,6 +320,36 @@ class ConfigManager {
   /** @brief Updates and saves the global `clangd` executable path in `config.toml`. */
   void setGlobalClangdPath(const QString& path);
 
+  /** @brief Returns the global `rust-analyzer` executable path from `[lsp]` in `config.toml`. */
+  QString globalRustAnalyzerPath() const;
+  /** @brief Updates and saves `[lsp] rust_analyzer_path` in `config.toml`. */
+  void setGlobalRustAnalyzerPath(const QString& path);
+
+  /** @brief Returns the global `zls` executable path from `[lsp]` in `config.toml`. */
+  QString globalZlsPath() const;
+  /** @brief Updates and saves `[lsp] zls_path` in `config.toml`. */
+  void setGlobalZlsPath(const QString& path);
+
+  /** @brief Returns the global `ols` executable path from `[lsp]` in `config.toml`. */
+  QString globalOlsPath() const;
+  /** @brief Updates and saves `[lsp] ols_path` in `config.toml`. */
+  void setGlobalOlsPath(const QString& path);
+
+  /** @brief Returns whether explicit `rust-analyzer` check-off/proc-macro-off safe mode is enabled. */
+  bool rustAnalyzerSafeMode() const;
+  /** @brief Updates and saves `[lsp] rust_analyzer_safe_mode` in `config.toml`. */
+  void setRustAnalyzerSafeMode(bool enabled);
+
+  /** @brief Returns the global `rustfmt` executable path from `[lsp]` in `config.toml`. */
+  QString globalRustfmtPath() const;
+  /** @brief Updates and saves `[lsp] rustfmt_path` in `config.toml`. */
+  void setGlobalRustfmtPath(const QString& path);
+
+  /** @brief Returns the global `odinfmt` executable path from `[lsp]` in `config.toml`. */
+  QString globalOdinfmtPath() const;
+  /** @brief Updates and saves `[lsp] odinfmt_path` in `config.toml`. */
+  void setGlobalOdinfmtPath(const QString& path);
+
   /** @brief Returns the global `lldb-dap` adapter path from `config.toml`. */
   QString globalDapAdapterPath() const;
   /** @brief Updates and saves the global `lldb-dap` adapter path in `config.toml`. */

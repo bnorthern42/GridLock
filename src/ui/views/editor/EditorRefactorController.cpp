@@ -12,7 +12,9 @@
 #include "../../editor/EditorViewport.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
+#include "../../../core/lsp/PolyglotLspClient.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
+#include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/refactor/ExtractRefactorEngine.hpp"
 #include "../../../core/refactor/languages/AsmRefactorActions.hpp"
 #include "../../../core/refactor/languages/BuiltinRefactorProviders.hpp"
@@ -151,10 +153,14 @@ void syncLspAdapterForView(LspRefactorAdapter& adapter, const SourceCodeView* vi
     return;
   }
   const QString path = view->currentFile();
-  if (core::FortlsLspClient::isFortranFile(path)) {
+  if (core::PolyglotLspClient::isSupportedFile(path)) {
+    adapter.syncFromPolyglotClient(&core::PolyglotLspClient::instance(), path);
+  } else if (core::FortlsLspClient::isFortranFile(path)) {
     adapter.syncFromFortlsClient(&core::FortlsLspClient::instance());
-  } else {
+  } else if (core::ClangdLspClient::isSupportedFile(path)) {
     adapter.syncFromClangdClient(&core::ClangdLspClient::instance());
+  } else {
+    adapter.setBackendAttached(false);
   }
 }
 
@@ -192,18 +198,89 @@ RefactorValidator::SnapshotLookup buildSnapshotLookup(SourceCodeView* view) {
 void triggerRenameWithPreview(SourceCodeView* view, QWidget* dialogParent) {
   if (!view || view->isReadOnly()) return;
   QWidget* host = dialogParent ? dialogParent : static_cast<QWidget*>(view);
-  bool ok = false;
-  const QString newName = QInputDialog::getText(
-      host, QObject::tr("Rename Symbol"), QObject::tr("New symbol name:"), QLineEdit::Normal,
-      view->selectedText().trimmed(), &ok);
-  if (!ok || newName.trimmed().isEmpty()) return;
-
   const QString filePath = view->currentFile();
   const int line0 = view->cursorLineZeroBased();
   const int col0 = view->cursorColumnZeroBased();
+  const QString srcText = view->toPlainText();
+
+  QString initialName = view->selectedText().trimmed();
+  const bool isPolyglot = core::PolyglotLspClient::isSupportedFile(filePath);
+  if (isPolyglot) {
+    const auto prep = core::PolyglotLspClient::instance().prepareRenameSync(filePath, srcText, line0, col0);
+    if (!prep.canRename) {
+      editor_refactor_detail::reportStatus(
+          view,
+          prep.errorMessage.isEmpty()
+              ? QObject::tr("Symbol at cursor cannot be renamed.")
+              : QObject::tr("Cannot rename symbol: %1").arg(prep.errorMessage),
+          nullptr);
+      return;
+    }
+    if (!prep.placeholder.trimmed().isEmpty()) {
+      initialName = prep.placeholder.trimmed();
+    }
+  }
+
+  bool ok = false;
+  const QString newName = QInputDialog::getText(
+      host, QObject::tr("Rename Symbol"), QObject::tr("New symbol name:"), QLineEdit::Normal,
+      initialName, &ok);
+  if (!ok || newName.trimmed().isEmpty()) return;
+
+  if (isPolyglot) {
+    QString renameErr;
+    const core::LspWorkspaceEdit wsEdit = core::PolyglotLspClient::instance().renameSymbolSync(
+        filePath, srcText, line0, col0, newName.trimmed(), 5000, &renameErr);
+    if (!renameErr.isEmpty() || wsEdit.isEmpty()) {
+      editor_refactor_detail::reportStatus(
+          view,
+          renameErr.isEmpty() ? QObject::tr("Rename returned no workspace edits.") : renameErr,
+          nullptr);
+      return;
+    }
+    const auto planRes = LspRefactorAdapter::translateWorkspaceEdit(
+        wsEdit.toJson(), LspPositionEncoding::Utf16, buildSnapshotLookup(view),
+        QObject::tr("Rename Symbol to '%1'").arg(newName.trimmed()),
+        QObject::tr("Apply workspace-wide symbol rename across affected files."));
+    if (planRes.has_value()) {
+      RefactorPreviewDialog preview(*planRes, buildSnapshotLookup(view), host);
+      if (preview.exec() != QDialog::Accepted) {
+        editor_refactor_detail::reportStatus(view, QObject::tr("Rename cancelled."), nullptr);
+        return;
+      }
+    }
+    const auto kind = core::PolyglotLspClient::serverKindForFile(filePath);
+    QString wsRoot = core::PolyglotLspClient::instance().activeWorkspaceRoot(kind);
+    if (wsRoot.isEmpty()) wsRoot = core::ConfigManager::instance().workspacePath();
+    const QString selfNorm = core::lsp_code_action::normalizeUriOrPath(filePath);
+    const auto applyRes = core::WorkspaceEditApplier::applyWithRegisteredBuffers(
+        wsEdit,
+        [view, &selfNorm](const QString& targetNorm) -> core::WorkspaceEditApplier::OpenBufferTarget {
+          if (!selfNorm.isEmpty() && targetNorm == selfNorm) {
+            const int v = core::PolyglotLspClient::instance().documentVersion(targetNorm);
+            return {&view->bufferEngine(), (v > 0) ? std::optional<int>(v) : std::nullopt};
+          }
+          return {nullptr, std::nullopt};
+        },
+        core::WorkspaceEditApplier::ApplyOptions{wsRoot, false});
+    if (!applyRes.success) {
+      editor_refactor_detail::reportStatus(view, applyRes.errorMessage, nullptr);
+      return;
+    }
+    syncViewportAfterMutation(view);
+    editor_refactor_detail::reportStatus(
+        view,
+        QObject::tr("Renamed symbol to '%1' (%2 edit(s) across %3 file(s)).")
+            .arg(newName.trimmed())
+            .arg(applyRes.appliedEditCount)
+            .arg(applyRes.modifiedFiles.size()),
+        nullptr);
+    return;
+  }
+
   const QHash<QString, QString> updatedFiles =
       core::ClangdLspClient::instance().renameSymbol(
-          filePath, view->toPlainText(), line0, col0, newName.trimmed());
+          filePath, srcText, line0, col0, newName.trimmed());
   if (updatedFiles.isEmpty()) {
     editor_refactor_detail::reportStatus(view, QObject::tr("Rename returned no workspace edits."),
                                          nullptr);
@@ -479,7 +556,7 @@ void EditorRefactorController::populateRefactorMenu(
 
   const Availability renameAvail = adapter->checkAvailability(LspRefactorOperation::Rename, ctx);
   QAction* renameAct = addGatedAction(
-      QObject::tr("&Rename Symbol..."), QStringLiteral("refactorAction_lsp_rename"), renameAvail,
+      QObject::tr("[LSP] &Rename Symbol..."), QStringLiteral("refactorAction_lsp_rename"), renameAvail,
       [guardedView, guardedParent]() {
         if (guardedView) triggerRenameWithPreview(guardedView, guardedParent);
       });
@@ -487,16 +564,24 @@ void EditorRefactorController::populateRefactorMenu(
 
   const Availability fmtAvail =
       adapter->checkAvailability(LspRefactorOperation::RangeFormatting, ctx);
-  addGatedAction(QObject::tr("&Format Selection"),
+  addGatedAction(QObject::tr("[LSP] &Format Selection"),
                  QStringLiteral("refactorAction_lsp_format_selection"), fmtAvail, [guardedView]() {
                    if (guardedView) guardedView->formatSelection();
                  });
 
   const Availability codeActAvail =
       adapter->checkAvailability(LspRefactorOperation::CodeAction, ctx);
-  addGatedAction(QObject::tr("LSP Code &Actions..."),
+  addGatedAction(QObject::tr("[LSP] Code &Actions..."),
                  QStringLiteral("refactorAction_lsp_code_actions"), codeActAvail, [guardedView]() {
                    if (guardedView) (void)guardedView->triggerCodeActionsAtCursor();
+                 });
+  addGatedAction(QObject::tr("[LSP] Organize &Imports"),
+                 QStringLiteral("refactorAction_lsp_organize_imports"), codeActAvail, [guardedView]() {
+                   if (guardedView) (void)guardedView->triggerOrganizeImports();
+                 });
+  addGatedAction(QObject::tr("[LSP] Fix &All"),
+                 QStringLiteral("refactorAction_lsp_fix_all"), codeActAvail, [guardedView]() {
+                   if (guardedView) (void)guardedView->triggerFixAll();
                  });
 }
 
@@ -558,6 +643,56 @@ QVector<RefactorCommandEntry> EditorRefactorController::commandPaletteEntries(
           QObject::tr("Move a C/C++ function or method definition between paired .hpp and .cpp files"),
           {},
           wrap(&EditorRefactorController::runMoveHeaderSource),
+      },
+      RefactorCommandEntry{
+          QObject::tr("Refactor: Code Actions..."),
+          QObject::tr("Open LSP Code Actions & Quick Fixes at cursor or selection"),
+          QStringLiteral("Alt+Enter"),
+          [activeViewProvider]() {
+            if (SourceCodeView* sv = activeViewProvider ? activeViewProvider() : nullptr) {
+              (void)sv->triggerCodeActionsAtCursor();
+            }
+          },
+      },
+      RefactorCommandEntry{
+          QObject::tr("Refactor: Rename Symbol"),
+          QObject::tr("Rename symbol across workspace via active LSP server with diff preview"),
+          QStringLiteral("F2"),
+          [activeViewProvider, guardedParent]() {
+            if (SourceCodeView* sv = activeViewProvider ? activeViewProvider() : nullptr) {
+              triggerRenameWithPreview(sv, guardedParent ? guardedParent.data() : static_cast<QWidget*>(sv));
+            }
+          },
+      },
+      RefactorCommandEntry{
+          QObject::tr("Refactor: Organize Imports"),
+          QObject::tr("Run LSP source.organizeImports for the active document"),
+          {},
+          [activeViewProvider]() {
+            if (SourceCodeView* sv = activeViewProvider ? activeViewProvider() : nullptr) {
+              (void)sv->triggerOrganizeImports();
+            }
+          },
+      },
+      RefactorCommandEntry{
+          QObject::tr("Refactor: Fix All"),
+          QObject::tr("Run LSP source.fixAll code actions for the active document"),
+          {},
+          [activeViewProvider]() {
+            if (SourceCodeView* sv = activeViewProvider ? activeViewProvider() : nullptr) {
+              (void)sv->triggerFixAll();
+            }
+          },
+      },
+      RefactorCommandEntry{
+          QObject::tr("Format Document"),
+          QObject::tr("Format active document via trust-gated formatter (clang-format, fprettify, rustfmt, zig fmt, odinfmt)"),
+          QStringLiteral("Ctrl+Shift+I"),
+          [activeViewProvider]() {
+            if (SourceCodeView* sv = activeViewProvider ? activeViewProvider() : nullptr) {
+              sv->formatDocument();
+            }
+          },
       },
   };
 }

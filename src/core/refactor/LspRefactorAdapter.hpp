@@ -28,6 +28,7 @@
 namespace gridlock::core {
 class ClangdLspClient;
 class FortlsLspClient;
+class PolyglotLspClient;
 }  // namespace gridlock::core
 
 namespace gridlock::core::refactor {
@@ -61,6 +62,8 @@ struct LspServerCapabilities {
 
   [[nodiscard]] static LspServerCapabilities fromClangdClient(const ClangdLspClient* client);
   [[nodiscard]] static LspServerCapabilities fromFortlsClient(const FortlsLspClient* client);
+  [[nodiscard]] static LspServerCapabilities fromPolyglotClient(const PolyglotLspClient* client,
+                                                                const QString& filePath);
 
   bool operator==(const LspServerCapabilities&) const noexcept = default;
 };
@@ -98,6 +101,12 @@ class LspRefactorAdapter final : public QObject {
 
   /** @brief Synchronizes attached state and capabilities from a live FortlsLspClient. */
   void syncFromFortlsClient(const FortlsLspClient* client);
+
+  /** @brief Synchronizes attached state and capabilities from a live PolyglotLspClient for @p filePath. */
+  void syncFromPolyglotClient(const PolyglotLspClient* client, const QString& filePath);
+
+  /** @brief Convenience accessor returning the negotiated server capabilities snapshot. */
+  [[nodiscard]] const LspServerCapabilities& capabilities() const noexcept { return m_capabilities; }
 
   /** @brief Registers async transport dispatch and optional `$/cancelRequest` hook. */
   void setTransport(DispatchCallback dispatchFn, CancelCallback cancelFn = {});

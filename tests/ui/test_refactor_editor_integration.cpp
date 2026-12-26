@@ -770,7 +770,7 @@ void TestRefactorEditorIntegration::testRefactorGenerateSubmenuAtomicUndoAndComm
   // 3. Command Palette entries are registered, mount cleanly, and invoke safely offscreen.
   const QVector<RefactorCommandEntry> entries =
       EditorRefactorController::commandPaletteEntries([&zigView]() { return &zigView; }, &zigView);
-  QCOMPARE(entries.size(), 5);
+  QCOMPARE(entries.size(), 10);
   QStringList titles;
   QVector<PaletteItem> paletteItems;
   for (const auto& entry : entries) {
@@ -783,6 +783,11 @@ void TestRefactorEditorIntegration::testRefactorGenerateSubmenuAtomicUndoAndComm
   QVERIFY(titles.contains(QStringLiteral("Generate: Rule of 5 Special Members")));
   QVERIFY(titles.contains(QStringLiteral("Generate: Comparison Operators")));
   QVERIFY(titles.contains(QStringLiteral("Refactor: Move Definition Between Header and Source")));
+  QVERIFY(titles.contains(QStringLiteral("Refactor: Code Actions...")));
+  QVERIFY(titles.contains(QStringLiteral("Refactor: Rename Symbol")));
+  QVERIFY(titles.contains(QStringLiteral("Refactor: Organize Imports")));
+  QVERIFY(titles.contains(QStringLiteral("Refactor: Fix All")));
+  QVERIFY(titles.contains(QStringLiteral("Format Document")));
 
   CommandPaletteDialog palette;
   palette.setItems(paletteItems);

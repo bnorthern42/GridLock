@@ -183,6 +183,7 @@ RefactorPreviewDialog::RefactorPreviewDialog(
 
   int totalEdits = 0;
   for (const auto& p : m_previews) totalEdits += p.editCount;
+  const int totalFileOps = static_cast<int>(plan.fileOperations.size());
 
   auto* root = new QVBoxLayout(this);
   root->setContentsMargins(14, 12, 14, 12);
@@ -195,8 +196,14 @@ RefactorPreviewDialog::RefactorPreviewDialog(
   m_titleLabel->setWordWrap(true);
   headerRow->addWidget(m_titleLabel, 1);
 
-  m_summaryBadge = new QLabel(
-      tr("%1 file(s), %2 edit(s)").arg(m_previews.size()).arg(totalEdits), this);
+  const QString summaryText =
+      (totalFileOps > 0)
+          ? tr("%1 file(s), %2 edit(s), %3 file op(s)")
+                .arg(m_previews.size())
+                .arg(totalEdits)
+                .arg(totalFileOps)
+          : tr("%1 file(s), %2 edit(s)").arg(m_previews.size()).arg(totalEdits);
+  m_summaryBadge = new QLabel(summaryText, this);
   m_summaryBadge->setObjectName(QStringLiteral("refactorPreviewSummaryBadge"));
   headerRow->addWidget(m_summaryBadge, 0, Qt::AlignRight | Qt::AlignVCenter);
   root->addLayout(headerRow);
@@ -323,6 +330,33 @@ void RefactorPreviewDialog::buildDiffPreviews(
       }
     } else {
       preview.unifiedDiffText = tr("%1 pending edit(s) in %2.").arg(preview.editCount).arg(preview.fullPath);
+    }
+    m_previews.append(std::move(preview));
+  }
+
+  for (const auto& op : plan.fileOperations) {
+    FileDiffPreview preview;
+    preview.fullPath = op.path;
+    preview.editCount = 1;
+    const QString baseName = QFileInfo(op.path).fileName();
+    if (op.kind == core::refactor::FileOperationKind::Create) {
+      preview.displayPath = tr("[Create] %1").arg(baseName.isEmpty() ? op.path : baseName);
+      preview.unifiedDiffText =
+          tr("--- /dev/null\n+++ %1\n@@ File Operation: Create @@\n+ Create file: %1\n")
+              .arg(op.path);
+    } else if (op.kind == core::refactor::FileOperationKind::Rename) {
+      const QString dstBase = QFileInfo(op.newPath).fileName();
+      preview.displayPath = tr("[Rename] %1 -> %2")
+                                .arg(baseName.isEmpty() ? op.path : baseName,
+                                     dstBase.isEmpty() ? op.newPath : dstBase);
+      preview.unifiedDiffText =
+          tr("--- %1\n+++ %2\n@@ File Operation: Rename @@\n- %1\n+ %2\n")
+              .arg(op.path, op.newPath);
+    } else {
+      preview.displayPath = tr("[Delete] %1").arg(baseName.isEmpty() ? op.path : baseName);
+      preview.unifiedDiffText =
+          tr("--- %1\n+++ /dev/null\n@@ File Operation: Delete @@\n- Delete file: %1\n")
+              .arg(op.path);
     }
     m_previews.append(std::move(preview));
   }

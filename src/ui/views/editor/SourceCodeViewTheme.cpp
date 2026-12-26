@@ -7,6 +7,7 @@
 #include "SourceCodeView.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
+#include "../../../core/lsp/PolyglotLspClient.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeImporter.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -123,7 +124,9 @@ void SourceCodeView::syncLspDocument() {
     if (!m_hasServerInactiveRegions) refreshLocalIfZeroDimmingFallback();
     if (!m_largeFileMode && !m_currentFilePath.isEmpty() && !isPlainDataFile(m_currentFilePath)) {
         const QString src = toPlainText();
-        if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
+        if (core::PolyglotLspClient::isSupportedFile(m_currentFilePath)) {
+            core::PolyglotLspClient::instance().syncDocument(m_currentFilePath, src);
+        } else if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
             core::FortlsLspClient::instance().syncDocument(m_currentFilePath, src);
         } else if (core::ClangdLspClient::isSupportedFile(m_currentFilePath)) {
             core::ClangdLspClient::instance().syncDocument(m_currentFilePath, src);

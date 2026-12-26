@@ -13,6 +13,7 @@
 #include "../../../core/execution_control/TimepointTracker.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
+#include "../../../core/lsp/PolyglotLspClient.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeImporter.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -241,6 +242,33 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
                 m_pendingExecuteCommandReqId = 0;
                 if (!ok) {
                     glLogError("ui", QStringLiteral("Fortls commandExecuted failed"),
+                               QStringLiteral("cmd='%1' err='%2'").arg(cmd, err));
+                    emit timepointStatusMessage(
+                        tr("Refactor command '%1' failed: %2").arg(cmd, err.isEmpty() ? tr("unknown error") : err));
+                }
+            });
+    connect(&core::PolyglotLspClient::instance(), &core::PolyglotLspClient::codeActionsReady, this,
+            [this](quint64 seq, const QString& filePath,
+                   const QVector<core::LspCodeActionItem>& actions, const QPoint& globalPos) {
+                if (!core::PolyglotLspClient::isSupportedFile(filePath)) return;
+                handleCodeActionsReady(seq, filePath, actions, globalPos);
+            });
+    connect(&core::PolyglotLspClient::instance(), &core::PolyglotLspClient::codeActionResolved, this,
+            [this](int reqId, const core::LspCodeActionItem& resolved) {
+                if (reqId != m_pendingCodeResolveReqId) return;
+                m_pendingCodeResolveReqId = 0;
+                (void)applyCodeAction(resolved);
+            });
+    connect(&core::PolyglotLspClient::instance(), &core::PolyglotLspClient::workspaceEditApplied, this,
+            [this](const QString&, const QStringList& modFiles, const QStringList& modDisk, bool ok, const QString& err) {
+                handleServerWorkspaceEditApplied(modFiles, modDisk, ok, err);
+            });
+    connect(&core::PolyglotLspClient::instance(), &core::PolyglotLspClient::commandExecuted, this,
+            [this](int reqId, const QString& cmd, bool ok, const QString& err) {
+                if (reqId != m_pendingExecuteCommandReqId) return;
+                m_pendingExecuteCommandReqId = 0;
+                if (!ok) {
+                    glLogError("ui", QStringLiteral("Polyglot LSP commandExecuted failed"),
                                QStringLiteral("cmd='%1' err='%2'").arg(cmd, err));
                     emit timepointStatusMessage(
                         tr("Refactor command '%1' failed: %2").arg(cmd, err.isEmpty() ? tr("unknown error") : err));

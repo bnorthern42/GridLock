@@ -358,6 +358,10 @@ public:
     bool triggerRefactorAtRange(const core::LspRange& range,
                                 const QVector<core::utils::LspDiagnostic>& diagnostics = {},
                                 const QPoint& globalPos = QPoint());
+    /// @brief Requests LSP `source.organizeImports` code actions for the active buffer.
+    bool triggerOrganizeImports();
+    /// @brief Requests LSP `source.fixAll` code actions for the active buffer.
+    bool triggerFixAll();
     /// @brief Shows the interactive diagnostic hover card (`Quick Fix...` / `Refactor...`) for `lineOneBased`.
     void showDiagnosticHoverCardAtLine(int lineOneBased, const QPoint& globalPos = QPoint());
     /// @brief Hides the diagnostic hover card if currently visible.

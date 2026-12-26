@@ -35,6 +35,17 @@ namespace {
   return !posLess(b, a);
 }
 
+[[nodiscard]] QString rawLocalPathFromUriOrPath(const QString& uriOrPath) {
+  const QString trimmed = uriOrPath.trimmed();
+  if (trimmed.isEmpty()) return {};
+  if (trimmed.startsWith(QStringLiteral("file://"), Qt::CaseInsensitive)) {
+    QString local = QUrl(trimmed).toLocalFile();
+    if (local.isEmpty()) local = QUrl::fromPercentEncoding(trimmed.mid(7).toUtf8());
+    return local;
+  }
+  return trimmed;
+}
+
 [[nodiscard]] QVector<LspTextEdit> parseTextEditArray(const QJsonArray& arr) {
   QVector<LspTextEdit> edits;
   edits.reserve(arr.size());
@@ -107,6 +118,17 @@ QJsonObject LspTextEdit::toJson() const {
   };
 }
 
+bool LspWorkspaceEdit::isMultiFileOrDestructive() const noexcept {
+  if (!resourceOperations.isEmpty()) return true;
+  QSet<QString> distinct;
+  for (const auto& doc : documentEdits) {
+    const QString key = !doc.filePath.isEmpty() ? doc.filePath : doc.uri;
+    if (!key.isEmpty()) distinct.insert(key);
+    if (distinct.size() > 1) return true;
+  }
+  return false;
+}
+
 int LspWorkspaceEdit::totalEditCount() const noexcept {
   int total = 0;
   for (const auto& doc : documentEdits) total += static_cast<int>(doc.edits.size());
@@ -121,19 +143,59 @@ LspWorkspaceEdit LspWorkspaceEdit::fromJson(const QJsonObject& obj) {
     for (const QJsonValue& entryVal : docChanges) {
       if (!entryVal.isObject()) continue;
       const QJsonObject entryObj = entryVal.toObject();
-      // Ignore non-TextDocumentEdit resource ops (`kind: create/rename/delete`) safely if absent `textDocument`.
+      const QString kind = entryObj.value(QStringLiteral("kind")).toString().trimmed().toLower();
+      if (kind == QLatin1String("create") || kind == QLatin1String("rename") ||
+          kind == QLatin1String("delete")) {
+        LspResourceOperation op;
+        const QJsonObject opts = entryObj.value(QStringLiteral("options")).toObject();
+        if (kind == QLatin1String("create")) {
+          op.kind = LspResourceOpKind::Create;
+          op.uri = entryObj.value(QStringLiteral("uri")).toString();
+          op.rawFilePath = rawLocalPathFromUriOrPath(op.uri);
+          op.filePath = lsp_code_action::normalizeUriOrPath(op.uri);
+          op.overwrite = opts.value(QStringLiteral("overwrite")).toBool(false);
+          op.ignoreIfExists = opts.value(QStringLiteral("ignoreIfExists")).toBool(false);
+        } else if (kind == QLatin1String("rename")) {
+          op.kind = LspResourceOpKind::Rename;
+          op.uri = entryObj.value(QStringLiteral("oldUri")).toString();
+          op.newUri = entryObj.value(QStringLiteral("newUri")).toString();
+          op.rawFilePath = rawLocalPathFromUriOrPath(op.uri);
+          op.rawNewFilePath = rawLocalPathFromUriOrPath(op.newUri);
+          op.filePath = lsp_code_action::normalizeUriOrPath(op.uri);
+          op.newFilePath = lsp_code_action::normalizeUriOrPath(op.newUri);
+          op.overwrite = opts.value(QStringLiteral("overwrite")).toBool(false);
+          op.ignoreIfExists = opts.value(QStringLiteral("ignoreIfExists")).toBool(false);
+        } else {
+          op.kind = LspResourceOpKind::Delete;
+          op.uri = entryObj.value(QStringLiteral("uri")).toString();
+          op.rawFilePath = rawLocalPathFromUriOrPath(op.uri);
+          op.filePath = lsp_code_action::normalizeUriOrPath(op.uri);
+          op.recursive = opts.value(QStringLiteral("recursive")).toBool(false);
+          op.ignoreIfNotExists = opts.value(QStringLiteral("ignoreIfNotExists")).toBool(false);
+        }
+        const int opIdx = static_cast<int>(out.resourceOperations.size());
+        out.resourceOperations.append(std::move(op));
+        out.orderedSteps.append(LspDocumentChangeStep{true, opIdx});
+        continue;
+      }
+
       if (!entryObj.contains(QStringLiteral("textDocument"))) continue;
       const QJsonObject td = entryObj.value(QStringLiteral("textDocument")).toObject();
       const QString uri = td.value(QStringLiteral("uri")).toString();
       if (uri.isEmpty()) continue;
       LspTextDocumentEdit docEdit;
       docEdit.uri = uri;
+      docEdit.rawFilePath = rawLocalPathFromUriOrPath(uri);
       docEdit.filePath = lsp_code_action::normalizeUriOrPath(uri);
       if (td.contains(QStringLiteral("version")) && !td.value(QStringLiteral("version")).isNull()) {
         docEdit.expectedVersion = td.value(QStringLiteral("version")).toInt();
       }
       docEdit.edits = parseTextEditArray(entryObj.value(QStringLiteral("edits")).toArray());
-      if (!docEdit.edits.isEmpty()) out.documentEdits.append(std::move(docEdit));
+      if (!docEdit.edits.isEmpty()) {
+        const int docIdx = static_cast<int>(out.documentEdits.size());
+        out.documentEdits.append(std::move(docEdit));
+        out.orderedSteps.append(LspDocumentChangeStep{false, docIdx});
+      }
     }
     if (!out.isEmpty()) return out;
     if (!docChanges.isEmpty()) {
@@ -149,9 +211,14 @@ LspWorkspaceEdit LspWorkspaceEdit::fromJson(const QJsonObject& obj) {
     for (const QString& uri : uris) {
       LspTextDocumentEdit docEdit;
       docEdit.uri = uri;
+      docEdit.rawFilePath = rawLocalPathFromUriOrPath(uri);
       docEdit.filePath = lsp_code_action::normalizeUriOrPath(uri);
       docEdit.edits = parseTextEditArray(changesObj.value(uri).toArray());
-      if (!docEdit.edits.isEmpty()) out.documentEdits.append(std::move(docEdit));
+      if (!docEdit.edits.isEmpty()) {
+        const int docIdx = static_cast<int>(out.documentEdits.size());
+        out.documentEdits.append(std::move(docEdit));
+        out.orderedSteps.append(LspDocumentChangeStep{false, docIdx});
+      }
     }
     if (out.isEmpty() && !changesObj.isEmpty()) {
       glLogWarn("lsp", QStringLiteral("WorkspaceEdit changes map yielded 0 valid edits"),
@@ -163,7 +230,7 @@ LspWorkspaceEdit LspWorkspaceEdit::fromJson(const QJsonObject& obj) {
 
 QJsonObject LspWorkspaceEdit::toJson() const {
   QJsonArray docChanges;
-  for (const auto& doc : documentEdits) {
+  auto emitDocEdit = [&](const LspTextDocumentEdit& doc) {
     QJsonObject td{{QStringLiteral("uri"),
                     doc.uri.isEmpty() ? lsp_code_action::toFileUri(doc.filePath) : doc.uri}};
     if (doc.expectedVersion.has_value()) {
@@ -175,6 +242,48 @@ QJsonObject LspWorkspaceEdit::toJson() const {
     for (const auto& e : doc.edits) editsArr.append(e.toJson());
     docChanges.append(
         QJsonObject{{QStringLiteral("textDocument"), td}, {QStringLiteral("edits"), editsArr}});
+  };
+  auto emitResourceOp = [&](const LspResourceOperation& op) {
+    if (op.kind == LspResourceOpKind::Create) {
+      docChanges.append(QJsonObject{
+          {QStringLiteral("kind"), QStringLiteral("create")},
+          {QStringLiteral("uri"), op.uri.isEmpty() ? lsp_code_action::toFileUri(op.filePath) : op.uri},
+          {QStringLiteral("options"),
+           QJsonObject{{QStringLiteral("overwrite"), op.overwrite},
+                       {QStringLiteral("ignoreIfExists"), op.ignoreIfExists}}},
+      });
+    } else if (op.kind == LspResourceOpKind::Rename) {
+      docChanges.append(QJsonObject{
+          {QStringLiteral("kind"), QStringLiteral("rename")},
+          {QStringLiteral("oldUri"), op.uri.isEmpty() ? lsp_code_action::toFileUri(op.filePath) : op.uri},
+          {QStringLiteral("newUri"),
+           op.newUri.isEmpty() ? lsp_code_action::toFileUri(op.newFilePath) : op.newUri},
+          {QStringLiteral("options"),
+           QJsonObject{{QStringLiteral("overwrite"), op.overwrite},
+                       {QStringLiteral("ignoreIfExists"), op.ignoreIfExists}}},
+      });
+    } else {
+      docChanges.append(QJsonObject{
+          {QStringLiteral("kind"), QStringLiteral("delete")},
+          {QStringLiteral("uri"), op.uri.isEmpty() ? lsp_code_action::toFileUri(op.filePath) : op.uri},
+          {QStringLiteral("options"),
+           QJsonObject{{QStringLiteral("recursive"), op.recursive},
+                       {QStringLiteral("ignoreIfNotExists"), op.ignoreIfNotExists}}},
+      });
+    }
+  };
+
+  if (!orderedSteps.isEmpty()) {
+    for (const auto& step : orderedSteps) {
+      if (step.isResourceOp && step.index >= 0 && step.index < resourceOperations.size()) {
+        emitResourceOp(resourceOperations.at(step.index));
+      } else if (!step.isResourceOp && step.index >= 0 && step.index < documentEdits.size()) {
+        emitDocEdit(documentEdits.at(step.index));
+      }
+    }
+  } else {
+    for (const auto& op : resourceOperations) emitResourceOp(op);
+    for (const auto& doc : documentEdits) emitDocEdit(doc);
   }
   return QJsonObject{{QStringLiteral("documentChanges"), docChanges}};
 }

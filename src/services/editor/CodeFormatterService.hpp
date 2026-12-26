@@ -22,11 +22,15 @@ enum class FormatterLanguage : int {
   Unsupported = 0,
   Cpp = 1,
   Fortran = 2,
+  Rust = 3,
+  Zig = 4,
+  Odin = 5,
 };
 
 struct FormatOptions {
   QString filePath;
   QString sourceText;
+  QString workspaceRoot;   ///< Optional workspace root used for trust gating & tool lookup.
   QString binaryOverride;  ///< Optional explicit binary path override (primarily for tests).
   int startLineOneBased = 0;  ///< 1-based inclusive start line (0 = full document).
   int endLineOneBased = 0;    ///< 1-based inclusive end line (0 = full document).
@@ -39,6 +43,7 @@ struct FormatResult {
   QString errorMessage;
   bool ok = false;
   bool binaryMissing = false;
+  bool trustBlocked = false;
 };
 
 struct LineDiffHunk {
@@ -54,11 +59,14 @@ struct LineDiffHunk {
  */
 class CodeFormatterService {
  public:
-  /// @brief Detects whether `filePath` is formatted via `clang-format` (C/C++) or `fprettify` (Fortran).
+  /// @brief Detects whether `filePath` is formatted via C/C++, Fortran, Rust, Zig, or Odin tools.
   [[nodiscard]] static FormatterLanguage detectLanguage(const QString& filePath);
 
-  /// @brief Returns the expected external formatter executable name (`"clang-format"` or `"fprettify"`).
+  /// @brief Returns the expected external formatter executable name.
   [[nodiscard]] static QString formatterBinaryName(FormatterLanguage lang);
+
+  /// @brief Walks upward from `filePath` to nearest `Cargo.toml` to resolve the Rust edition (defaults to `"2021"`).
+  [[nodiscard]] static QString discoverRustEdition(const QString& filePath);
 
   /// @brief Computes minimal line-level diff hunks transforming `originalUtf8` into `formattedUtf8`.
   [[nodiscard]] static std::vector<LineDiffHunk> computeMinimalLineDiffEdits(
@@ -78,5 +86,8 @@ class CodeFormatterService {
                           const FormatOptions& options,
                           std::function<void(FormatResult)> callback);
 };
+
+/// @brief Alias matching external trust-gated CLI formatter architecture terminology.
+using ExternalFormatterRunner = CodeFormatterService;
 
 }  // namespace gridlock::services::editor

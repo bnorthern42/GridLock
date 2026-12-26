@@ -20,6 +20,7 @@
 
 #include "core/editor/AnchorStore.hpp"
 #include "core/editor/BufferEngine.hpp"
+#include "core/managers/ConfigManager.hpp"
 #include "services/editor/CodeFormatterService.hpp"
 #include "services/editor/MappedFileLoader.hpp"
 
@@ -355,6 +356,157 @@ class TestCodeFormatter : public QObject {
       QCOMPARE(moved.size, static_cast<size_t>(largePayload.size()));
       QCOMPARE(moved.data[0], 'G');
       QCOMPARE(moved.data[moved.size - 1], 'G');
+    }
+  }
+
+  void testPolyglotExternalFormattersAndTrustGate() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QTemporaryDir shimDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid() && shimDir.isValid());
+
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    const bool hadCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+    const auto restoreCfg = qScopeGuard([&]() {
+      if (hadCfg) qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+      else qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    });
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    const QString cfgPath = cfgDir.filePath(QStringLiteral("config.toml"));
+    {
+      QFile cf(cfgPath);
+      QVERIFY(cf.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      cf.write("schema_version = 1\n");
+    }
+    QVERIFY(gridlock::core::ConfigManager::instance().reloadGlobalConfigStaged(cfgPath).ok);
+
+    // 1. Language detection for Rust, Zig (.zig/.zon), and Odin.
+    QCOMPARE(CodeFormatterService::detectLanguage(QStringLiteral("/tmp/main.rs")),
+             FormatterLanguage::Rust);
+    QCOMPARE(CodeFormatterService::detectLanguage(QStringLiteral("/tmp/main.zig")),
+             FormatterLanguage::Zig);
+    QCOMPARE(CodeFormatterService::detectLanguage(QStringLiteral("/tmp/build.zig.zon")),
+             FormatterLanguage::Zig);
+    QCOMPARE(CodeFormatterService::detectLanguage(QStringLiteral("/tmp/main.odin")),
+             FormatterLanguage::Odin);
+
+    // Prepare Rust workspace with Cargo.toml edition = "2024".
+    const QString rsRoot = wsDir.filePath(QStringLiteral("rust_ws"));
+    QDir().mkpath(rsRoot + QStringLiteral("/src"));
+    {
+      QFile cargo(rsRoot + QStringLiteral("/Cargo.toml"));
+      QVERIFY(cargo.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      cargo.write("[package]\nname = \"demo\"\nedition = \"2024\"\n");
+    }
+    const QString mainRs = rsRoot + QStringLiteral("/src/main.rs");
+    QCOMPARE(CodeFormatterService::discoverRustEdition(mainRs), QStringLiteral("2024"));
+
+    // 2. Untrusted workspace MUST block external formatter invocation without running the shim.
+    const QString ranMarker = shimDir.filePath(QStringLiteral("should_not_exist.marker"));
+    const QString rustfmtShim = writeExecutableShim(
+        shimDir, QStringLiteral("rustfmt-shim.sh"),
+        QByteArray("#!/bin/sh\n"
+                   "echo \"$*\" > \"") + ranMarker.toUtf8() + QByteArray("\"\n"
+                   "sed 's/fn main(){}/fn main() {}/'\n"));
+    QVERIFY(!rustfmtShim.isEmpty());
+
+    {
+      FormatOptions untrustedOpts;
+      untrustedOpts.filePath = mainRs;
+      untrustedOpts.workspaceRoot = rsRoot;
+      untrustedOpts.sourceText = QStringLiteral("fn main(){}\n");
+      untrustedOpts.binaryOverride = rustfmtShim;
+      const FormatResult res = CodeFormatterService::formatSync(untrustedOpts);
+      QVERIFY(!res.ok);
+      QVERIFY(res.trustBlocked);
+      QVERIFY(!QFileInfo::exists(ranMarker));
+    }
+
+    // 3. Trust workspace -> rustfmt receives --emit=stdout --edition=2024.
+    gridlock::core::ConfigManager::instance().trustWorkspace(rsRoot);
+    {
+      FormatOptions trustedOpts;
+      trustedOpts.filePath = mainRs;
+      trustedOpts.workspaceRoot = rsRoot;
+      trustedOpts.sourceText = QStringLiteral("fn main(){}\n");
+      trustedOpts.binaryOverride = rustfmtShim;
+      const FormatResult res = CodeFormatterService::formatSync(trustedOpts);
+      QVERIFY2(res.ok, qPrintable(res.errorMessage));
+      QCOMPARE(res.formattedText, QStringLiteral("fn main() {}\n"));
+      QFile markerFile(ranMarker);
+      QVERIFY(markerFile.open(QIODevice::ReadOnly));
+      const QString capturedArgs = QString::fromUtf8(markerFile.readAll());
+      QVERIFY2(capturedArgs.contains(QStringLiteral("--emit=stdout")), qPrintable(capturedArgs));
+      QVERIFY2(capturedArgs.contains(QStringLiteral("--edition=2024")), qPrintable(capturedArgs));
+    }
+
+    // 4. Zig shim verifies `fmt --stdin` args and Odin shim verifies `-stdin` args.
+    const QString zigArgsFile = shimDir.filePath(QStringLiteral("zig.args"));
+    const QString zigShim = writeExecutableShim(
+        shimDir, QStringLiteral("zig-shim.sh"),
+        QByteArray("#!/bin/sh\n"
+                   "echo \"$*\" > \"") + zigArgsFile.toUtf8() + QByteArray("\"\n"
+                   "sed 's/pub fn main()void{}/pub fn main() void {}/'\n"));
+    QVERIFY(!zigShim.isEmpty());
+    {
+      FormatOptions zOpts;
+      zOpts.filePath = rsRoot + QStringLiteral("/src/main.zig");
+      zOpts.workspaceRoot = rsRoot;
+      zOpts.sourceText = QStringLiteral("pub fn main()void{}\n");
+      zOpts.binaryOverride = zigShim;
+      const FormatResult res = CodeFormatterService::formatSync(zOpts);
+      QVERIFY2(res.ok, qPrintable(res.errorMessage));
+      QCOMPARE(res.formattedText, QStringLiteral("pub fn main() void {}\n"));
+      QFile f(zigArgsFile);
+      QVERIFY(f.open(QIODevice::ReadOnly));
+      const QString args = QString::fromUtf8(f.readAll()).trimmed();
+      QVERIFY2(args.contains(QStringLiteral("fmt")) && args.contains(QStringLiteral("--stdin")),
+               qPrintable(args));
+    }
+
+    const QString odinArgsFile = shimDir.filePath(QStringLiteral("odin.args"));
+    const QString odinShim = writeExecutableShim(
+        shimDir, QStringLiteral("odinfmt-shim.sh"),
+        QByteArray("#!/bin/sh\n"
+                   "echo \"$*\" > \"") + odinArgsFile.toUtf8() + QByteArray("\"\n"
+                   "sed 's/main::proc(){}/main :: proc() {}/'\n"));
+    QVERIFY(!odinShim.isEmpty());
+    {
+      FormatOptions oOpts;
+      oOpts.filePath = rsRoot + QStringLiteral("/src/main.odin");
+      oOpts.workspaceRoot = rsRoot;
+      oOpts.sourceText = QStringLiteral("main::proc(){}\n");
+      oOpts.binaryOverride = odinShim;
+      const FormatResult res = CodeFormatterService::formatSync(oOpts);
+      QVERIFY2(res.ok, qPrintable(res.errorMessage));
+      QCOMPARE(res.formattedText, QStringLiteral("main :: proc() {}\n"));
+      QFile f(odinArgsFile);
+      QVERIFY(f.open(QIODevice::ReadOnly));
+      const QString args = QString::fromUtf8(f.readAll()).trimmed();
+      QVERIFY2(args.contains(QStringLiteral("-stdin")), qPrintable(args));
+    }
+
+    // 5. Non-zero exit from external formatter preserves original BufferEngine text verbatim.
+    const QString failShim = writeExecutableShim(
+        shimDir, QStringLiteral("zig-fail.sh"),
+        "#!/bin/sh\n"
+        "cat >/dev/null\n"
+        "echo 'syntax error at line 1' >&2\n"
+        "exit 1\n");
+    QVERIFY(!failShim.isEmpty());
+    {
+      const std::string orig = "pub fn broken( {\n";
+      BufferEngine eng(orig);
+      FormatOptions fOpts;
+      fOpts.filePath = rsRoot + QStringLiteral("/src/broken.zig");
+      fOpts.workspaceRoot = rsRoot;
+      fOpts.sourceText = QString::fromStdString(orig);
+      fOpts.binaryOverride = failShim;
+      const FormatResult res = CodeFormatterService::formatSync(fOpts);
+      QVERIFY(!res.ok);
+      QVERIFY(res.formattedText.isEmpty());
+      QVERIFY(res.errorMessage.contains(QStringLiteral("syntax error")));
+      QCOMPARE(eng.text(), orig);
     }
   }
 };

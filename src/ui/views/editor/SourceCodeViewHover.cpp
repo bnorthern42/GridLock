@@ -372,6 +372,7 @@ void SourceCodeView::formatDocument() {
   services::editor::FormatOptions opts;
   opts.filePath = m_currentFilePath;
   opts.sourceText = toPlainText();
+  opts.workspaceRoot = core::ConfigManager::instance().workspacePath();
   const QString expectedPath = m_currentFilePath;
   services::editor::CodeFormatterService::formatAsync(
       this, opts, [this, expectedPath](services::editor::FormatResult res) {
@@ -408,6 +409,7 @@ void SourceCodeView::formatSelection() {
   services::editor::FormatOptions opts;
   opts.filePath = m_currentFilePath;
   opts.sourceText = toPlainText();
+  opts.workspaceRoot = core::ConfigManager::instance().workspacePath();
   opts.startLineOneBased = static_cast<int>(startPt.line) + 1;
   opts.endLineOneBased = static_cast<int>(endPt.line) + 1;
   const QString expectedPath = m_currentFilePath;

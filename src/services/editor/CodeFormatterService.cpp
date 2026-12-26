@@ -5,11 +5,17 @@
 
 #include "CodeFormatterService.hpp"
 
+#include "../../core/managers/ConfigManager.hpp"
+#include "../../core/project/PolyglotBuildDetector.hpp"
+#include "../../core/utils/ErrorLog.hpp"
+
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QMetaObject>
 #include <QPointer>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -48,13 +54,90 @@ namespace {
   return out;
 }
 
-[[nodiscard]] QString resolveExecutable(const FormatOptions& options, const QString& defaultBin) {
-  if (!options.binaryOverride.isEmpty()) {
-    const QFileInfo fi(options.binaryOverride);
-    if (fi.exists() && fi.isExecutable()) return fi.absoluteFilePath();
-    return QStandardPaths::findExecutable(options.binaryOverride);
+[[nodiscard]] QString resolveExecutable(const FormatOptions& options,
+                                        const QString& defaultBin,
+                                        const QString& configuredBin,
+                                        bool searchUserToolDirs) {
+  const QString chosen = !options.binaryOverride.trimmed().isEmpty()
+                             ? options.binaryOverride.trimmed()
+                             : (!configuredBin.trimmed().isEmpty() ? configuredBin.trimmed() : defaultBin);
+  if (chosen.contains(QLatin1Char('/'))) {
+    const QFileInfo fi(chosen);
+    return (fi.exists() && fi.isFile() && fi.isExecutable()) ? fi.absoluteFilePath() : QString();
   }
-  return QStandardPaths::findExecutable(defaultBin);
+  QString resolved = QStandardPaths::findExecutable(chosen);
+  if (resolved.isEmpty() && searchUserToolDirs) {
+    const QStringList extraDirs = {
+        QDir::homePath() + QStringLiteral("/.cargo/bin"),
+        QDir::homePath() + QStringLiteral("/.local/bin"),
+        QStringLiteral("/usr/local/bin"),
+        QStringLiteral("/usr/bin"),
+    };
+    resolved = QStandardPaths::findExecutable(chosen, extraDirs);
+  }
+  return resolved;
+}
+
+[[nodiscard]] QString parseEditionFromCargoToml(const QString& cargoTomlPath, bool* outUsesWorkspace) {
+  QFile f(cargoTomlPath);
+  if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
+  const QStringList lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'));
+
+  static const QRegularExpression kEditionValRe(
+      QStringLiteral(R"(^\s*edition\s*=\s*["'](\d{4})["'])"));
+  static const QRegularExpression kEditionWsRe(
+      QStringLiteral(R"(^\s*edition\.workspace\s*=\s*true\b)"));
+  static const QRegularExpression kEditionInlineWsRe(
+      QStringLiteral(R"(^\s*edition\s*=\s*\{[^}]*\bworkspace\s*=\s*true\b)"));
+
+  QString section;
+  QString packageEdition;
+  QString workspaceEdition;
+  bool usesWs = false;
+  for (const QString& rawLine : lines) {
+    const QString line = rawLine.section(QLatin1Char('#'), 0, 0).trimmed();
+    if (line.isEmpty()) continue;
+    if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))) {
+      section = line.mid(1, line.size() - 2).trimmed();
+      continue;
+    }
+    if (section == QLatin1String("package")) {
+      if (const auto m = kEditionValRe.match(line); m.hasMatch()) {
+        packageEdition = m.captured(1);
+      } else if (kEditionWsRe.match(line).hasMatch() || kEditionInlineWsRe.match(line).hasMatch()) {
+        usesWs = true;
+      }
+    } else if (section == QLatin1String("workspace.package")) {
+      if (const auto m = kEditionValRe.match(line); m.hasMatch()) {
+        workspaceEdition = m.captured(1);
+      }
+    }
+  }
+  if (outUsesWorkspace) *outUsesWorkspace = usesWs;
+  if (!packageEdition.isEmpty()) return packageEdition;
+  if (!workspaceEdition.isEmpty()) return workspaceEdition;
+  return {};
+}
+
+[[nodiscard]] QString discoverProjectRootForFormatter(FormatterLanguage lang, const QString& filePath) {
+  if (filePath.trimmed().isEmpty()) return {};
+  const QFileInfo fi(filePath.trimmed());
+  QDir dir(fi.isDir() ? fi.absoluteFilePath() : fi.absolutePath());
+  QStringList markers;
+  if (lang == FormatterLanguage::Rust) {
+    markers = {QStringLiteral("Cargo.toml"), QStringLiteral("rust-toolchain.toml"), QStringLiteral(".git")};
+  } else if (lang == FormatterLanguage::Zig) {
+    markers = {QStringLiteral("build.zig"), QStringLiteral("build.zig.zon"), QStringLiteral(".git")};
+  } else if (lang == FormatterLanguage::Odin) {
+    markers = {QStringLiteral("ols.json"), QStringLiteral(".git")};
+  }
+  for (int depth = 0; depth < 12; ++depth) {
+    for (const QString& m : markers) {
+      if (QFileInfo::exists(dir.filePath(m))) return dir.absolutePath();
+    }
+    if (!dir.cdUp()) break;
+  }
+  return fi.isDir() ? fi.absoluteFilePath() : fi.absolutePath();
 }
 
 }  // namespace
@@ -77,6 +160,15 @@ FormatterLanguage CodeFormatterService::detectLanguage(const QString& filePath) 
       ext == QLatin1String("mm")) {
     return FormatterLanguage::Cpp;
   }
+  if (ext == QLatin1String("rs")) {
+    return FormatterLanguage::Rust;
+  }
+  if (ext == QLatin1String("zig") || ext == QLatin1String("zon")) {
+    return FormatterLanguage::Zig;
+  }
+  if (ext == QLatin1String("odin")) {
+    return FormatterLanguage::Odin;
+  }
   return FormatterLanguage::Unsupported;
 }
 
@@ -86,10 +178,35 @@ QString CodeFormatterService::formatterBinaryName(FormatterLanguage lang) {
       return QStringLiteral("clang-format");
     case FormatterLanguage::Fortran:
       return QStringLiteral("fprettify");
+    case FormatterLanguage::Rust:
+      return QStringLiteral("rustfmt");
+    case FormatterLanguage::Zig:
+      return QStringLiteral("zig");
+    case FormatterLanguage::Odin:
+      return QStringLiteral("odinfmt");
     case FormatterLanguage::Unsupported:
       break;
   }
   return {};
+}
+
+QString CodeFormatterService::discoverRustEdition(const QString& filePath) {
+  if (filePath.trimmed().isEmpty()) return QStringLiteral("2021");
+  const QFileInfo fi(filePath.trimmed());
+  QDir dir(fi.isDir() ? fi.absoluteFilePath() : fi.absolutePath());
+  bool pendingWorkspaceInheritance = false;
+  for (int depth = 0; depth < 12; ++depth) {
+    const QString cargoPath = dir.filePath(QStringLiteral("Cargo.toml"));
+    if (QFileInfo::exists(cargoPath) && QFileInfo(cargoPath).isFile()) {
+      bool usesWs = false;
+      const QString found = parseEditionFromCargoToml(cargoPath, &usesWs);
+      if (!found.isEmpty()) return found;
+      if (usesWs) pendingWorkspaceInheritance = true;
+      else if (!pendingWorkspaceInheritance) break;
+    }
+    if (!dir.cdUp()) break;
+  }
+  return QStringLiteral("2021");
 }
 
 std::vector<LineDiffHunk> CodeFormatterService::computeMinimalLineDiffEdits(
@@ -197,13 +314,43 @@ FormatResult CodeFormatterService::formatSync(const FormatOptions& options) {
   FormatResult res;
   const FormatterLanguage lang = detectLanguage(options.filePath);
   if (lang == FormatterLanguage::Unsupported) {
-    res.errorMessage =
-        QObject::tr("Formatting is supported for C/C++ (clang-format) and Fortran (fprettify) files.");
+    res.errorMessage = QObject::tr(
+        "Formatting is supported for C/C++ (clang-format), Fortran (fprettify), "
+        "Rust (rustfmt), Zig (zig fmt), and Odin (odinfmt) files.");
     return res;
   }
 
+  const bool isPolyglot = (lang == FormatterLanguage::Rust || lang == FormatterLanguage::Zig ||
+                           lang == FormatterLanguage::Odin);
   const QString binName = formatterBinaryName(lang);
-  const QString exe = resolveExecutable(options, binName);
+  const QString effectiveRoot = !options.workspaceRoot.trimmed().isEmpty()
+                                    ? options.workspaceRoot.trimmed()
+                                    : discoverProjectRootForFormatter(lang, options.filePath);
+
+  // Enforce workspace trust for external polyglot formatters (and whenever workspaceRoot is supplied).
+  if (isPolyglot || !options.workspaceRoot.trimmed().isEmpty()) {
+    if (effectiveRoot.isEmpty() || !core::ConfigManager::instance().isWorkspaceTrusted(effectiveRoot)) {
+      res.trustBlocked = true;
+      res.errorMessage = QObject::tr(
+          "Workspace is untrusted; trust '%1' before running external formatter '%2'.")
+          .arg(effectiveRoot.isEmpty() ? options.filePath : effectiveRoot, binName);
+      glLogWarn("formatter", QStringLiteral("Blocked external formatter in untrusted workspace"),
+                QStringLiteral("tool=%1 root=%2").arg(binName, effectiveRoot));
+      return res;
+    }
+  }
+
+  QString configuredBin;
+  if (lang == FormatterLanguage::Rust) {
+    configuredBin = core::ConfigManager::instance().globalRustfmtPath();
+  } else if (lang == FormatterLanguage::Zig && !effectiveRoot.isEmpty()) {
+    const auto wsCfg = core::PolyglotBuildDetector::loadWorkspaceSettings(effectiveRoot);
+    if (!wsCfg.zigPath.trimmed().isEmpty()) configuredBin = wsCfg.zigPath.trimmed();
+  } else if (lang == FormatterLanguage::Odin) {
+    configuredBin = core::ConfigManager::instance().globalOdinfmtPath();
+  }
+
+  const QString exe = resolveExecutable(options, binName, configuredBin, isPolyglot);
   if (exe.isEmpty()) {
     res.binaryMissing = true;
     res.missingBinaryName = binName;
@@ -230,7 +377,7 @@ FormatResult CodeFormatterService::formatSync(const FormatOptions& options) {
                   .arg(options.startLineOneBased)
                   .arg(options.endLineOneBased);
     }
-  } else {
+  } else if (lang == FormatterLanguage::Fortran) {
     args << QStringLiteral("--silent");
     if (hasRange) {
       // fprettify formats stdin->stdout cleanly; format only the selected line slice and splice back.
@@ -241,6 +388,13 @@ FormatResult CodeFormatterService::formatSync(const FormatOptions& options) {
       for (int i = sIdx; i <= eIdx; ++i) slice.append(allLines.at(i));
       stdinBytes = slice.join(QLatin1Char('\n')).toUtf8();
     }
+  } else if (lang == FormatterLanguage::Rust) {
+    args << QStringLiteral("--emit=stdout")
+         << QStringLiteral("--edition=%1").arg(discoverRustEdition(options.filePath));
+  } else if (lang == FormatterLanguage::Zig) {
+    args << QStringLiteral("fmt") << QStringLiteral("--stdin");
+  } else if (lang == FormatterLanguage::Odin) {
+    args << QStringLiteral("-stdin");
   }
 
   proc.start(exe, args, QIODevice::ReadWrite);
@@ -267,6 +421,11 @@ FormatResult CodeFormatterService::formatSync(const FormatOptions& options) {
     res.errorMessage = stderrText.isEmpty()
                            ? QObject::tr("Formatter '%1' exited with code %2.").arg(binName).arg(proc.exitCode())
                            : QObject::tr("Formatter '%1' failed: %2").arg(binName, stderrText);
+    glLogWarn("formatter", QStringLiteral("External formatter exited with error"),
+              QStringLiteral("tool=%1 code=%2 err=%3")
+                  .arg(binName)
+                  .arg(proc.exitCode())
+                  .arg(stderrText.left(240)));
     return res;
   }
 
