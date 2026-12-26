@@ -67,7 +67,19 @@ QTemporaryDir& sharedZigCacheDir() {
   return sCache;
 }
 
+bool externalToolchainTestsEnabled() {
+  return qEnvironmentVariable("GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS") == QLatin1String("1");
+}
+
 bool verifyZigAstCheck(const std::string& zigCode, QString* outDiag = nullptr) {
+  if (!externalToolchainTestsEnabled()) {
+    static bool sLogged = false;
+    if (!sLogged) {
+      sLogged = true;
+      qInfo("[EXTERNAL TOOLCHAIN] Skipping live zig checks (set GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 to enable).");
+    }
+    return true;
+  }
   const QString zig = QStandardPaths::findExecutable(QStringLiteral("zig"));
   if (zig.isEmpty()) return true;  // Skip cleanly if zig absent.
   QTemporaryDir td;
@@ -94,6 +106,7 @@ bool verifyZigAstCheck(const std::string& zigCode, QString* outDiag = nullptr) {
 }
 
 bool verifyZigTestPasses(const std::string& zigCode, QString* outDiag = nullptr) {
+  if (!externalToolchainTestsEnabled()) return true;
   const QString zig = QStandardPaths::findExecutable(QStringLiteral("zig"));
   if (zig.isEmpty()) return true;
   QTemporaryDir td;

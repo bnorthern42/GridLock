@@ -209,6 +209,14 @@ For complete usage of every script under `scripts/`, see [`scripts/README.md`](.
   ```bash
   ./scripts/e2e_cli_suite.mjs
   ```
+* **Manual Opt-In External Polyglot Toolchain Checks (`GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1`)**:
+  CI runs all pure C++ lexer/parser/AST/mock-LSP tests with `--test_tag_filters=-external_toolchain` and `GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS` unset. Opt into live `rustc`/`cargo`/`odin`/`zig` subprocess checks locally (see [Secondary Language Toolchains](Build-and-Find-in-Files#secondary-language-toolchains-rust-odin-zig)):
+  ```bash
+  LC_ALL=C.UTF-8 QT_QPA_PLATFORM=offscreen bazel test --test_output=errors \
+    --test_env=GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 \
+    //:test_rust_refactor_engine //:test_zig_refactor_engine \
+    //:test_odin_refactor_engine //:polyglot_builds_tests
+  ```
 * **Manual Opt-In ROCm / `rocgdb` Live GPU Kernel Probe (`GRIDLOCK_ENABLE_GPU_TESTS=1`)**:
   ```bash
   ninja -C builddir gridlock_tests

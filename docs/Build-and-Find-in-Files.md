@@ -84,6 +84,39 @@ GridLock recognizes legacy fixed-form (`.f`, `.for`, `.f77`) and modern free-for
 
 `CompilerDiagnosticParser` (`src/core/project/CompilerDiagnosticParser.cpp`) strips ANSI CSI/SGR color codes, supports `flush()` for unterminated trailing output lines, parses GNU/Clang/LLD linker errors with O(1) deduplication, and parses multi-line `gfortran` diagnostics (`file.f90:42:15:` + caret ruler), Intel `ifx`/`ifort` (`file.f90(42): error #6404:`), and NVIDIA `nvfortran` (`NVFORTRAN-S-0038-... (file.f90: 42)`) into clickable squiggles. When **`fortls`** is installed on `PATH`, GridLock automatically spawns it for Fortran workspaces (honoring `.fortls` / `.fortls.json`) to provide diagnostics, Go to Definition (`F12`), Hover, Document Symbols, and Autocomplete, falling back gracefully to local symbol/definition analysis when `fortls` is absent.
 
+---
+
+## Secondary Language Toolchains (Rust, Odin, Zig)
+
+GridLock's primary development and CI focus remains C, C++, Fortran, and Assembly for HPC workloads. Rust, Odin, and Zig are supported as secondary compiled languages with pure-C++ AST refactorings, project detection, and optional trust-gated LSP integration (`rust-analyzer`, `ols`, `zls`).
+
+| Language | Support Tier | Verified Compiler / CLI | Verified LSP / Formatter | Stability & CI Note | Verified Date (UTC) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Rust** | Secondary (Assumed working) | `rustc 1.100.1 (20ddd0171 2026-11-25)`, `cargo 1.100.1 (3acc79c0c 2026-11-05)` | `rust-analyzer 1.100.1`; `rustfmt`: not tested (not installed) | Stable 1.x toolchain (`rustfmt --edition` matters when formatting). Live `rustc`/`cargo`/`rustfmt`/`rust-analyzer` subprocess checks are opt-in locally (`GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1`) rather than gating CI to avoid runner-image drift. | `2026-12-26` |
+| **Odin** | Secondary (Pre-1.0, assumed working) | `odin version dev-2026-12` | `ols` `dev-2026-12-25-78304a15`; `odinfmt` (installed alongside `ols`, no `--version` CLI flag) | Pre-1.0 language: breaking syntax, stdlib, CLI flag, or LSP changes can occur across minor/dev releases. Only the recorded baseline versions are verified; live compiler/LSP smoke checks are intentionally excluded from GitHub Actions CI. | `2026-12-26` |
+| **Zig** | Secondary (Pre-1.0, assumed working) | `zig 0.16.0` | `zls 0.16.1` (`zig fmt` bundled with `zig 0.16.0`) | Pre-1.0 language: breaking syntax, stdlib, CLI flag, or LSP changes can occur across minor/dev releases. Only the recorded baseline versions are verified; live compiler/LSP smoke checks are intentionally excluded from GitHub Actions CI. | `2026-12-26` |
+
+> [!NOTE]
+> **Debian/Ubuntu `odin` package caveat:** Debian's `odin` `apt` package is unrelated medical imaging software (Object-Oriented Development Interface for NMR), not the Odin programming language. Install the Odin compiler from its official upstream release channel if you want to run local Odin checks.
+
+### Running Opt-In Local External-Toolchain Tests
+
+Pure C++ lexer, parser, AST refactoring, build-detector, and mock-LSP unit tests always run in GitHub Actions CI without external compilers. Live subprocess checks against installed `rustc`, `cargo`, `odin`, and `zig` binaries are disabled by default and enabled locally with `GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1`:
+
+```bash
+# Bazel: run live Rust/Odin/Zig compiler verification locally
+LC_ALL=C.UTF-8 QT_QPA_PLATFORM=offscreen bazel test --test_output=errors \
+  --test_env=GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 \
+  //:test_rust_refactor_engine //:test_zig_refactor_engine \
+  //:test_odin_refactor_engine //:polyglot_builds_tests
+
+# CMake / CTest: run live Rust/Odin/Zig compiler verification locally
+GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 QT_QPA_PLATFORM=offscreen \
+  ctest --test-dir build-cmake \
+  -R '^(test_rust_refactor_engine|test_zig_refactor_engine|test_odin_refactor_engine|polyglot_builds_tests)$' \
+  --output-on-failure
+```
+
 ## See Also
 
 * [User Manual: UI and Debugging](User-Manual-UI-and-Debugging)

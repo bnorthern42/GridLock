@@ -401,7 +401,14 @@ void TestPolyglotBuilds::testTrustGateSettingsPersistenceAndShadowDetection() {
   QVERIFY(zigSpec.arguments.contains(QStringLiteral("run")));
 }
 
+bool externalToolchainTestsEnabled() {
+  return qEnvironmentVariable("GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS") == QLatin1String("1");
+}
+
 void TestPolyglotBuilds::testLiveCargoAndRustcSmoke() {
+  if (!externalToolchainTestsEnabled()) {
+    QSKIP("Live external toolchain checks disabled by default (set GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 to enable).");
+  }
   const auto tools = PolyglotBuildRunner::detectTools();
   if (!tools.hasCargo || !tools.hasRustc) {
     QSKIP("cargo/rustc not installed locally; skipping live Rust smoke test.");
@@ -451,6 +458,9 @@ void TestPolyglotBuilds::testLiveCargoAndRustcSmoke() {
 }
 
 void TestPolyglotBuilds::testLiveOdinSmoke() {
+  if (!externalToolchainTestsEnabled()) {
+    QSKIP("Live external toolchain checks disabled by default (set GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 to enable).");
+  }
   const auto tools = PolyglotBuildRunner::detectTools();
   if (!tools.hasOdin) {
     QSKIP("odin not installed locally; skipping live Odin smoke test.");
@@ -495,6 +505,9 @@ void TestPolyglotBuilds::testLiveOdinSmoke() {
 }
 
 void TestPolyglotBuilds::testLiveZigSmoke() {
+  if (!externalToolchainTestsEnabled()) {
+    QSKIP("Live external toolchain checks disabled by default (set GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 to enable).");
+  }
   const auto tools = PolyglotBuildRunner::detectTools();
   if (!tools.hasZig) {
     QSKIP("zig not installed locally; skipping live Zig smoke test.");

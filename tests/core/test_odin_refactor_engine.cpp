@@ -61,8 +61,20 @@ std::string applyOrFail(const std::expected<PatchSet, RefactorError>& res,
   return *applied;
 }
 
+bool externalToolchainTestsEnabled() {
+  return qEnvironmentVariable("GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS") == QLatin1String("1");
+}
+
 bool verifyOdinCheckPackage(const std::unordered_map<std::string, std::string>& files,
                             QString* outDiag = nullptr) {
+  if (!externalToolchainTestsEnabled()) {
+    static bool sLogged = false;
+    if (!sLogged) {
+      sLogged = true;
+      qInfo("[EXTERNAL TOOLCHAIN] Skipping live odin checks (set GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 to enable).");
+    }
+    return true;
+  }
   const QString odin = QStandardPaths::findExecutable(QStringLiteral("odin"));
   if (odin.isEmpty()) return true;  // Skip cleanly if odin absent.
   QTemporaryDir td;

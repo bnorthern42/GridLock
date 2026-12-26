@@ -57,7 +57,19 @@ std::string applyOrFail(const std::expected<PatchSet, RefactorError>& res,
   return *applied;
 }
 
+bool externalToolchainTestsEnabled() {
+  return qEnvironmentVariable("GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS") == QLatin1String("1");
+}
+
 bool verifyCompilesWithRustc(const std::string& rustCode, QString* outDiag = nullptr) {
+  if (!externalToolchainTestsEnabled()) {
+    static bool sLogged = false;
+    if (!sLogged) {
+      sLogged = true;
+      qInfo("[EXTERNAL TOOLCHAIN] Skipping live rustc checks (set GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 to enable).");
+    }
+    return true;
+  }
   const QString rustc = QStandardPaths::findExecutable(QStringLiteral("rustc"));
   if (rustc.isEmpty()) return true;  // Skip cleanly if rustc absent.
   QTemporaryDir td;

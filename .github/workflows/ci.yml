@@ -104,7 +104,7 @@ jobs:
 
       - name: Run headless Bazel test suite
         run: |
-          bazel test --config=ci --disk_cache="${BAZEL_DISK_CACHE}" //...
+          bazel test --config=ci --disk_cache="${BAZEL_DISK_CACHE}" --test_tag_filters=-external_toolchain //...
 
       - name: Save Bazel disk cache
         if: always() && !cancelled() && steps.bazel_build.outcome == 'success' && steps.bazel_cache.outputs.cache-hit != 'true'
