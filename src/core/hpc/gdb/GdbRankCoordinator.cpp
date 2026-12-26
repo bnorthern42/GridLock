@@ -4,7 +4,10 @@
  */
 
 #include "GdbRankCoordinator.hpp"
+#include "../../Version.hpp"
+#include "../../analyzers/FloatingPointDiagnostics.hpp"
 #include "../../utils/ErrorLog.hpp"
+#include "../analysis/RegisterCatalog.hpp"
 #include "../analysis/MpiQueueAnalyzer.hpp"
 #include "../system/HpcIpcCleaner.hpp"
 
@@ -23,8 +26,41 @@ namespace gridlock {
 
 GdbRankCoordinator::GdbRankCoordinator(QObject* parent) : IBackendCoordinator(parent) {
   (void)core::HpcIpcCleaner::sweepDefaultStaleSessionDirectories();
+  m_miTranscript.setGridLockVersion(core::Version::string());
+  connect(this, &GdbRankCoordinator::gdbOutputReceived, this, &IBackendCoordinator::consoleOutputReceived);
+  connect(this, &GdbRankCoordinator::commandSentToGdb, this, &IBackendCoordinator::consoleCommandSent);
 }
 GdbRankCoordinator::~GdbRankCoordinator() { m_inDestructor = true; m_shuttingDown = true; QSignalBlocker b(this); stopAll(true); }
+
+bool GdbRankCoordinator::applyFloatingPointTrapMask(int rankId,
+                                                    uint32_t trapMask,
+                                                    int cpuArchHint,
+                                                    QString* outStatusMessage) {
+  const int targetRank = (std::max)(0, rankId);
+  if (trapMask != core::analyzers::kFpTrapNone) {
+    setSignalDisposition(QStringLiteral("SIGFPE"), SignalDispositionFlag::StopAndPrint);
+  }
+  const auto arch = static_cast<core::hpc::CpuArch>(cpuArchHint);
+  const QStringList cmds =
+      core::analyzers::FloatingPointDiagnostics::buildGdbTrapCommands(trapMask, arch);
+  if (cmds.isEmpty()) {
+    if (outStatusMessage) {
+      *outStatusMessage = QStringLiteral("FP Traps (Rank %1): unsupported architecture (%2)")
+                              .arg(targetRank)
+                              .arg(core::hpc::RegisterCatalog::architectureLabel(arch));
+    }
+    return false;
+  }
+  for (const QString& cmd : cmds) {
+    sendDebuggerCommand(targetRank, cmd);
+  }
+  if (outStatusMessage) {
+    *outStatusMessage = QStringLiteral("FP Traps (Rank %1): %2")
+                            .arg(targetRank)
+                            .arg(core::analyzers::FloatingPointDiagnostics::formatTrapMaskSummary(trapMask));
+  }
+  return true;
+}
 
 QStringList GdbRankCoordinator::buildGdbBaseArgs(bool loadUserGdbInit) {
   QStringList args = {QStringLiteral("--quiet")};
@@ -135,8 +171,7 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
   };
   QVector<pid_t> spawnedPids;
   if (m_mpirunProcess) m_mpirunProcess->disconnect();
-  const bool killRemoteStub = property("gl_terminate_remote_gdbserver").toBool();
-  if (killRemoteStub) setProperty("gl_terminate_remote_gdbserver", false);
+  const bool killRemoteStub = consumeTerminateRemoteTargetOnStop();
   for (const auto& rp : m_processes) {
     if (!rp) continue;
     const bool wasFifo = (rp->fifoInFd >= 0 || rp->fifoOutFd >= 0), wasAttached = rp->isAttached || rp->pendingAttach;

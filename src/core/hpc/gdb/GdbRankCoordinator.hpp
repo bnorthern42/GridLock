@@ -63,16 +63,8 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void launchParallelSession(const QString& executable, int rankCount) override;
   /// @brief Launches `executable` across `rankCount` ranks with explicit `mpiArgs`.
   void launchParallelSession(const QString& executable, int rankCount, const QString& mpiArgs) override;
-  /// @brief Optional pre-launch callback invoked before spawning MPI/local GDB processes.
-  using LaunchHookCallback = std::function<void(const QString& targetPath,
-                                                const QString& workingDir,
-                                                int32_t rankCount,
-                                                uint32_t launchFlags,
-                                                QProcessEnvironment& env,
-                                                QStringList& wrapperArgs,
-                                                QStringList& targetArgs)>;
   /// @brief Installs a pre-launch hook callback used by Plugin ABI v2.1 `register_launch_hook`.
-  void setLaunchHookCallback(LaunchHookCallback cb) { m_launchHookCallback = std::move(cb); }
+  void setLaunchHookCallback(LaunchHookCallback cb) override { m_launchHookCallback = std::move(cb); }
   /// @brief Returns the target inferior OS PID for `rank`, or `0` if unavailable.
   qint64 pidForRank(int rank) const override;
   /// @brief Returns the `gdb` worker OS PID for `rank` (reading `r<N>.pid` for FIFO launches), or `0` if unavailable.
@@ -84,9 +76,9 @@ class GdbRankCoordinator : public IBackendCoordinator {
   /// @brief Attaches parallel GDB/MI3 sessions to multiple local OS `pids`.
   bool attachToPids(const QList<qint64>& pids);
   /// @brief Attaches parallel GDB/MI3 sessions to discovered `ProcessEntry` targets.
-  bool attachToProcesses(const QList<ProcessEntry>& targets);
+  bool attachToProcesses(const QList<ProcessEntry>& targets) override;
   /// @brief Connects parallel GDB/MI3 sessions to remote `gdbserver` `targets`.
-  bool attachToRemoteTargets(const QList<RemoteTargetSpec>& targets);
+  bool attachToRemoteTargets(const QList<RemoteTargetSpec>& targets) override;
   /// @brief Loads a post-mortem core dump via GDB/MI3 `-target-select core`.
   bool loadCoreDump(const QString& coreFilePath,
                     const QString& executablePath = QString(),
@@ -97,6 +89,25 @@ class GdbRankCoordinator : public IBackendCoordinator {
   QString schedulerLockingMode() const { return m_schedulerLockingMode; }
   /// @brief Returns `"gdb"`.
   QString activeEngineName() const override { return QStringLiteral("gdb"); }
+  [[nodiscard]] gridlock::core::execution::DebuggerBackendKind backendKind() const override {
+    return gridlock::core::execution::DebuggerBackendKind::GdbMi3;
+  }
+  [[nodiscard]] bool isSingleAdapterBackend() const override { return false; }
+  [[nodiscard]] bool supportsHoverEvaluation() const override { return true; }
+  [[nodiscard]] bool supportsNativeTimepoints() const override { return true; }
+  [[nodiscard]] bool supportsRawMiProtocol() const override { return true; }
+  void sendRawMiCommand(int rankId, const QString& cmd) override { sendCommand(rankId, cmd); }
+  void requestHoverEvaluation(int rankId,
+                              const QString& expression,
+                              QPoint globalPos,
+                              int frameLevel = -1) override {
+    Q_UNUSED(frameLevel);
+    evaluateHoverVariable(rankId, expression, globalPos);
+  }
+  bool applyFloatingPointTrapMask(int rankId,
+                                  uint32_t trapMask,
+                                  int cpuArchHint = 0,
+                                  QString* outStatusMessage = nullptr) override;
   /// @brief Pre-validates `gdb` and MPI launcher availability prior to spawning ranks.
   bool validateLaunchEnvironment(int ranks, QString* outError = nullptr) const override;
   /// @brief Computes a sanitized `LD_LIBRARY_PATH` prepending the MPI library directory sibling to `mpiBinPath` so `libmpi.so` resolves reliably.
@@ -136,7 +147,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   /// @brief Exports the session's path- and credential-sanitized GDB/MI transcript.
   QString exportSanitizedMiTrace() const { return m_miTranscript.exportSanitizedTranscript(); }
   /// @brief Writes the sanitized GDB/MI transcript to `filePath`.
-  bool exportSanitizedMiTraceToFile(const QString& filePath, QString* outError = nullptr) const {
+  bool exportSanitizedMiTraceToFile(const QString& filePath, QString* outError = nullptr) const override {
     return m_miTranscript.exportToFile(filePath, outError);
   }
 
@@ -147,9 +158,9 @@ class GdbRankCoordinator : public IBackendCoordinator {
   }
 
   /// @brief Allocates a monotonic MI token in the plugin reservation range (`>= 500000`).
-  int allocatePluginMiToken() noexcept { return m_nextPluginMiToken++; }
+  int allocatePluginMiToken() noexcept override { return m_nextPluginMiToken++; }
   /// @brief Dispatches a tokenized plugin expression evaluation on `rank`.
-  int requestPluginExpressionEval(int rank, const QString& expr, int* outToken = nullptr);
+  int requestPluginExpressionEval(int rank, const QString& expr, int* outToken = nullptr) override;
   /// @brief Cancels a pending plugin expression evaluation token.
   void cancelPluginEvalRequest(int token) { m_pendingPluginEvals.remove(token); }
   /// @brief Dispatches a tokenized plugin `whatis`/`-var-create` type query on `rank`.
@@ -236,18 +247,18 @@ class GdbRankCoordinator : public IBackendCoordinator {
   /// @brief Returns the formatted command summary of the most recent launch.
   QString lastLaunchCommandSummary() const override { return m_lastLaunchCommandSummary; }
   /// @brief Returns the active `/dev/shm` prefix created for PMPI telemetry injection.
-  QString activePmpiShmPrefix() const { return m_pmpiShmPrefix; }
-  QString activePthreadTraceFile() const { return m_pthreadTraceFile; }
+  QString activePmpiShmPrefix() const override { return m_pmpiShmPrefix; }
+  QString activePthreadTraceFile() const override { return m_pthreadTraceFile; }
   /// @brief Inserts a raw location breakpoint across all active ranks.
-  void insertBreakpoint(const QString& location);
+  void insertBreakpoint(const QString& location) override;
   /// @brief Sets or removes `file:line` across every rank (with optional `condition`).
-  void broadcastBreakpoint(const QString& file, int line, bool isSet, const QString& condition = QString());
+  void broadcastBreakpoint(const QString& file, int line, bool isSet, const QString& condition = QString()) override;
   /// @brief Sends raw MI command `cmd` to every active rank.
   void broadcastCommand(const QString& cmd);
   /// @brief Tears down all rank processes, FIFOs, and MPI launcher subprocesses.
   void terminateAllSessions();
   /// @brief Requests `-data-disassemble` around `$pc` when a rank pauses sourceless.
-  void requestDisassemblyFallback(int rankId);
+  void requestDisassemblyFallback(int rankId) override;
   /// @brief Flushes cached `m_pendingBreakpoints` onto newly connected `rankId`.
   void flushCachedBreakpoints(int rankId);
   /// @brief Pushes configured DWARF `substitute-path` rules to all active ranks.
@@ -314,7 +325,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   /// @brief Queries GDB `complete <prefix>` tab completions.
   void requestConsoleCompletions(const QString& prefix) override;
   /// @brief Returns all currently tracked catchpoint specifications.
-  QVector<CatchpointSpec> activeCatchpoints() const;
+  QVector<CatchpointSpec> activeCatchpoints() const override;
   /// @brief Returns the per-rank GDB breakpoint number bound to `catchpointId` on `rankId`, or `-1` if unbound.
   int catchpointGdbIdForRank(int catchpointId, int rankId) const;
 
@@ -359,10 +370,10 @@ class GdbRankCoordinator : public IBackendCoordinator {
     queueOrWriteCmd(r, QStringLiteral("213-interpreter-exec console \"info checkpoints\"\n"));
   }
   /// @brief Returns the cached `ProcessCheckpoint` list for `rank`.
-  QVector<ProcessCheckpoint> checkpointsForRank(int rank) const { return m_rankCheckpoints.value((std::max)(0, rank)); }
+  QVector<ProcessCheckpoint> checkpointsForRank(int rank) const override { return m_rankCheckpoints.value((std::max)(0, rank)); }
 
   /// @brief Returns a snapshot of `RankState` for `rankId` (`Offline` when out of range).
-  RankState getRankState(int rankId) const {
+  RankState getRankState(int rankId) const override {
     if (rankId >= 0 && rankId < static_cast<int>(m_processes.size()) && m_processes[rankId]) return m_processes[rankId]->state;
     RankState st{}; st.currentState = RankExecutionState::Offline; return st;
   }
@@ -383,30 +394,16 @@ class GdbRankCoordinator : public IBackendCoordinator {
   }
 
  signals:
-  /// @brief Emitted whenever `rankId`'s `RankState` changes.
-  void rankStateChanged(int rankId, const RankState& state);
-  /// @brief Emitted when `-stack-list-variables --all-values` updates locals for `rankId`.
-  void localsUpdated(int rankId, const QJsonArray& locals);
   /// @brief Emitted for every parsed GDB/MI output line on `rankId`.
   void gdbOutputReceived(int rankId, const QString& output);
   /// @brief Emitted whenever an MI command is written to `rankId` (used by tests and diagnostics).
   void commandSentToGdb(int rankId, const QString& cmd);
-  /// @brief Emitted when an editor hover expression finishes evaluating.
-  void hoverEvaluationComplete(const QString& varName, const QString& result, QPoint globalPos);
-  /// @brief Emitted when GDB returns an evaluation error for a hover token so LSP hover may fall back.
-  void hoverEvaluationUnavailable(const QString& varName, const QString& errorMsg, QPoint globalPos);
-  /// @brief Emitted when `-data-read-memory-bytes` returns raw hex contents.
-  void memoryDataReady(int rankId, qint64 beginAddress, const QString& hexContents);
   /// @brief Emitted when a tokenized plugin memory read finishes.
   void pluginMemoryChunkReady(int rank, int token, const QByteArray& bytes, const QString& error);
   /// @brief Emitted when a tokenized plugin memory write finishes.
   void pluginMemoryWriteDone(int rank, int token, const QString& error);
-  /// @brief Emitted when a tokenized plugin expression evaluation finishes.
-  void pluginExpressionReady(int rank, int token, bool ok, const QString& resultOrError);
   /// @brief Emitted when a tokenized plugin type query finishes.
   void pluginTypeReady(int rank, int token, bool ok, const QString& typeOrError);
-  /// @brief Emitted when a rank's GDB worker exits unexpectedly or crashes.
-  void rankProcessCrashed(int rankId, const QString& reason);
 
  public slots:
   /// @brief Steps over one source line across all stopped ranks.
@@ -422,7 +419,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   /// @brief Terminates the active session.
   void terminateSession() override;
   /// @brief Stops all ranks and launchers, suppressing error signals when `silentShutdown` is true.
-  void stopAll(bool silentShutdown = false);
+  void stopAll(bool silentShutdown = false) override;
   /// @brief Steps over one line on 1-based `threadId` (`<= 0` calls `stepAll()`).
   void stepOver(int threadId) override {
     if (threadId <= 0 || m_processes.empty()) stepAll();

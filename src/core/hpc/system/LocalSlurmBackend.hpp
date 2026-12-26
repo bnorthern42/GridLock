@@ -54,13 +54,15 @@ class LocalSlurmBackend : public HpcBackend {
   /// @param targetBinary Target executable path launched under `gdbserver`.
   /// @param targetArgs Space-separated or raw inferior arguments.
   /// @param workingDir Shared working directory for job execution.
+  [[nodiscard]] bool supportsDebugJobSubmission() const override { return true; }
+
   void submitDebugJob(const QString& scriptTemplate,
                       const QString& targetBinary,
                       const QString& targetArgs = QString(),
-                      const QString& workingDir = QString());
+                      const QString& workingDir = QString()) override;
 
   /// @brief Cancels the currently tracked active or pending Slurm job and tears down any associated SSH port-forwarding tunnel.
-  void cancelActiveJob();
+  void cancelActiveJob() override;
 
   /// @brief Overrides the `IProcessRunner` used for `sbatch`/`squeue`/`scontrol`/`scancel`/`spack` (pass nullptr to restore default).
   void setProcessRunner(process::IProcessRunner* runner);
@@ -84,7 +86,7 @@ class LocalSlurmBackend : public HpcBackend {
   int activeJobId() const { return m_activeJobId; }
 
   /// @brief Returns true when a submitted Slurm job is currently active or pending.
-  bool isJobActive() const { return m_activeJobId > 0; }
+  [[nodiscard]] bool isJobActive() const override { return m_activeJobId > 0; }
 
   /// @brief Returns the effective base TCP port for per-rank `gdbserver` listeners.
   int basePort() const;

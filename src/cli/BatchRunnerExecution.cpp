@@ -424,7 +424,12 @@ BatchReport BatchRunner::run(const BatchRunConfig& config) {
     return out;
   };
   hooks.runDebuggerCommands = [&](int rank, const QStringList& cmds) {
-    for (const QString& cmd : cmds) coordinator.sendCommand(rank, cmd);
+    QStringList rejected;
+    (void)dispatchSanitizedActionCommands(&coordinator, rank, cmds, &rejected);
+    for (const QString& bad : rejected) {
+      report.stderrText.append(
+          QStringLiteral("[PIPELINE Rank %1] Blocked unsafe debugger command: %2\n").arg(rank).arg(bad));
+    }
   };
   pipeline.setHooks(std::move(hooks));
 

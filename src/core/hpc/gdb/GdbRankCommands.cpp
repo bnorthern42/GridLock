@@ -136,8 +136,7 @@ void GdbRankCoordinator::continueAll() {
 }
 
 void GdbRankCoordinator::continueExecution(int threadId) {
-  const QVariant scoped = property("gl_scoped_continue_rank");
-  const int targetRank = (threadId > 0) ? (threadId - 1) : (scoped.isValid() ? scoped.toInt() : -1);
+  const int targetRank = (threadId > 0) ? (threadId - 1) : scopedContinueRank();
   if (targetRank < 0 || m_processes.empty()) { continueAll(); return; }
   if (targetRank < static_cast<int>(m_processes.size()) && m_processes[targetRank]) {
     auto& rp = m_processes[targetRank];

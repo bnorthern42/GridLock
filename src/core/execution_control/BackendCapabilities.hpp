@@ -4,6 +4,7 @@
 #pragma once
 
 #include "EventPointTypes.hpp"
+#include "../hpc/BackendCoordinatorTypes.hpp"
 
 #include <QString>
 #include <QStringList>
@@ -11,14 +12,6 @@
 #include <cstdint>
 
 namespace gridlock::core::execution {
-
-/// @brief Active debugger engine family.
-enum class DebuggerBackendKind : uint8_t {
-  /// @brief GNU Debugger driven over MI3 (`GdbRankCoordinator`).
-  GdbMi3 = 0,
-  /// @brief LLDB driven over Debug Adapter Protocol (`DapCoordinator`).
-  LldbDap = 1,
-};
 
 /// @brief Live session environment properties affecting capability availability.
 struct SessionRuntimeContext {

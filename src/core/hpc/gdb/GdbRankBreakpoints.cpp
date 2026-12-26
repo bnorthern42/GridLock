@@ -343,12 +343,8 @@ void GdbRankCoordinator::insertBreakpoint(const QString& location) {
 }
 
 void GdbRankCoordinator::broadcastBreakpoint(const QString& file, int line, bool isSet, const QString& condition) {
-  int resolvedRank = -1;
+  const int resolvedRank = consumePendingBreakpointRankFilter(file, line);
   const QString locStr = QString("%1:%2").arg(file).arg(line);
-  if (property("gl_pending_bp_rank_key").toString() == locStr) {
-    resolvedRank = property("gl_pending_bp_rank_val").toInt();
-    setProperty("gl_pending_bp_rank_key", QString());
-  }
   if (isSet) { setBreakpoint(file, line, condition, resolvedRank); return; }
   m_breakpointExtras.remove(locStr);
   const QString normLocStr = QStringLiteral("%1:%2").arg(detail::normalizeBreakpointPathKey(file)).arg(line);

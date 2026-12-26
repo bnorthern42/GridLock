@@ -1,6 +1,6 @@
 """Core, build, HPC, binary, CLI, MCP, and plugin unit test targets."""
 
-load("@rules_cc//cc:defs.bzl", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load(
     "//bazel:common.bzl",
     "HOST_COPTS",
@@ -13,6 +13,24 @@ load(
 
 def define_core_tests():
     """Registers core, build, HPC, binary, CLI, MCP, and plugin test targets."""
+    qt_moc_group(
+        name = "fake_backend_coordinator_moc",
+        headers = ["tests/support/FakeBackendCoordinator.hpp"],
+    )
+
+    cc_library(
+        name = "fake_backend_coordinator_support",
+        testonly = True,
+        srcs = [
+            "tests/support/FakeBackendCoordinator.cpp",
+            ":fake_backend_coordinator_moc",
+        ],
+        hdrs = ["tests/support/FakeBackendCoordinator.hpp"],
+        copts = HOST_COPTS,
+        includes = ["tests"],
+        deps = [":gridlock_hpc"],
+    )
+
     cc_test(
         name = "test_editor_core",
         srcs = ["tests/core/test_editor_core.cpp"],

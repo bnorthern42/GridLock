@@ -110,6 +110,8 @@ class DapCoordinator : public IBackendCoordinator {
 
   /// @brief Cancels any active Slurm job, sends `disconnect`, and stops the adapter.
   void terminateSession() override;
+  /// @brief Stops the adapter session via the polymorphic `stopAll()` contract.
+  void stopAll(bool silentShutdown = false) override { stopSession(silentShutdown); }
 
   /// @brief Stops the adapter session, suppressing UI reset emissions when `silentShutdown` is true.
   void stopSession(bool silentShutdown = false);
@@ -229,7 +231,7 @@ class DapCoordinator : public IBackendCoordinator {
     sendDebuggerCommand((std::max)(0, rank), expr.isEmpty() ? QStringLiteral("thread return") : QStringLiteral("thread return %1").arg(expr));
   }
 
-  /// @brief Sends DAP `continue` for `threadId` (`<= 0` honors `gl_scoped_continue_rank` or resumes all threads).
+  /// @brief Sends DAP `continue` for `threadId` (`<= 0` honors `scopedContinueRank()` or resumes all threads).
   void continueExecution(int threadId) override;
   /// @brief Sends DAP `pause` for `threadId` (`<= 0` pauses all threads).
   void pauseExecution(int threadId) override;
@@ -360,6 +362,19 @@ class DapCoordinator : public IBackendCoordinator {
   QString activeEngineName() const override {
     return QStringLiteral("lldb-dap");
   }
+  [[nodiscard]] gridlock::core::execution::DebuggerBackendKind backendKind() const override {
+    return gridlock::core::execution::DebuggerBackendKind::LldbDap;
+  }
+  [[nodiscard]] bool isSingleAdapterBackend() const override { return true; }
+  [[nodiscard]] gridlock::RankState getRankState(int rankId) const override {
+    if (m_rankStates.contains(rankId)) return m_rankStates.value(rankId);
+    gridlock::RankState st{};
+    st.rankId = rankId;
+    st.currentState = (m_state == SessionState::Running) ? gridlock::RankExecutionState::Running
+                      : (m_state == SessionState::Paused) ? gridlock::RankExecutionState::Stopped
+                                                          : gridlock::RankExecutionState::Offline;
+    return st;
+  }
   /// @brief Pre-validates `lldb-dap`/`lldb-vscode` (and MPI launcher when `ranks > 1`).
   bool validateLaunchEnvironment(int ranks, QString* outError = nullptr) const override;
   /// @brief Parses newline-delimited `KEY=VALUE` environment settings into the sorted `["KEY=VALUE", ...]` JSON array expected by `lldb-dap`.
@@ -389,7 +404,7 @@ class DapCoordinator : public IBackendCoordinator {
   /// @brief Attaches an `lldb-dap` session to running local OS process `pid`.
   bool attachToProcess(qint64 pid) override;
   /// @brief Attaches an `lldb-dap` session to discovered `ProcessEntry` targets.
-  bool attachToProcesses(const QList<gridlock::ProcessEntry>& targets);
+  bool attachToProcesses(const QList<gridlock::ProcessEntry>& targets) override;
   /// @brief Returns the target binary path for the active session.
   QString currentBinaryPath() const override { return m_currentBinaryPath; }
   /// @brief Returns the configured MPI rank count.
@@ -539,6 +554,7 @@ class DapCoordinator : public IBackendCoordinator {
   QHash<int, int> m_pendingFrameSelect;               ///< Maps `rankId` to pending frame level after thread switch.
   QHash<int, QVector<StackFrameEntry>> m_rankFrames;  ///< Cached 64-frame call stack per rank.
   QHash<int, QVector<ThreadEntry>> m_rankThreads;     ///< Cached thread descriptors per rank.
+  QHash<int, gridlock::RankState> m_rankStates;       ///< Cached per-rank execution state snapshots.
   QHash<int, std::pair<int, QString>> m_evaluateRequests; ///< Maps `request_seq` to `(rankId, expr)`.
   QHash<int, std::pair<int, QString>> m_sizeFallbackRequests; ///< Maps `.size()` fallback `evaluate` seq to `(rankId, origExpr)`.
   QSet<QString> m_watchVariables; ///< Registered Watch dock expressions refreshed on stop.

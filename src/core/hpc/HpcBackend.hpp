@@ -45,6 +45,26 @@ class HpcBackend : public QObject {
   /// @param jobId SLURM job identifier.
   virtual void cancelSlurmJob(int jobId) = 0;
 
+  /// @brief Returns true when a submitted cluster job is currently active or pending.
+  [[nodiscard]] virtual bool isJobActive() const { return false; }
+
+  /// @brief Cancels the currently active/pending cluster job and cleans up associated tunnels.
+  virtual void cancelActiveJob() {}
+
+  /// @brief Returns true when this backend supports staging and submitting an interactive debug job.
+  [[nodiscard]] virtual bool supportsDebugJobSubmission() const { return false; }
+
+  /// @brief Stages and submits an interactive cluster debug job (default delegates to `submitSlurmJob`).
+  virtual void submitDebugJob(const QString& scriptTemplate,
+                              const QString& targetBinary,
+                              const QString& targetArgs = QString(),
+                              const QString& workingDir = QString()) {
+    Q_UNUSED(targetBinary);
+    Q_UNUSED(targetArgs);
+    Q_UNUSED(workingDir);
+    submitSlurmJob(scriptTemplate);
+  }
+
  signals:
   /// @brief Emitted when `fetchPackages()` completes.
   void packagesReady(const HpcResult& result);

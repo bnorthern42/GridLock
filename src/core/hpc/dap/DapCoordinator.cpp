@@ -37,6 +37,51 @@ DapCoordinator::DapCoordinator(QObject* parent)
   connect(m_requestTimeoutTimer, &QTimer::timeout, this, &DapCoordinator::sweepExpiredRequests);
   connect(this, &DapCoordinator::localsUpdated, this, &IBackendCoordinator::dapLocalsUpdated);
   connect(this, &DapCoordinator::scopesUpdated, this, &IBackendCoordinator::dapScopesUpdated);
+  connect(this, &DapCoordinator::stateChanged, this, [this](SessionState s) {
+    BackendSessionState unified = BackendSessionState::Disconnected;
+    switch (s) {
+      case SessionState::Disconnected: unified = BackendSessionState::Disconnected; break;
+      case SessionState::Launching: unified = BackendSessionState::Launching; break;
+      case SessionState::Queued: unified = BackendSessionState::Queued; break;
+      case SessionState::Running: unified = BackendSessionState::Running; break;
+      case SessionState::Paused: unified = BackendSessionState::Paused; break;
+      case SessionState::Terminating: unified = BackendSessionState::Terminating; break;
+    }
+    emit sessionStateChanged(unified);
+    if (s == SessionState::Running || s == SessionState::Disconnected) {
+      const auto execState = (s == SessionState::Running) ? gridlock::RankExecutionState::Running
+                                                          : gridlock::RankExecutionState::Offline;
+      const int ranks = (std::max)(1, m_processCount);
+      for (int r = 0; r < ranks; ++r) {
+        auto& st = m_rankStates[r];
+        st.rankId = r;
+        st.currentState = execState;
+        emit rankStateChanged(r, st);
+      }
+    }
+  });
+  connect(this, &DapCoordinator::executionStopped, this, [this](int rankId, const QString& /*reason*/) {
+    auto& st = m_rankStates[rankId];
+    st.rankId = rankId;
+    st.currentState = gridlock::RankExecutionState::Stopped;
+    emit rankStateChanged(rankId, st);
+  });
+  connect(this, &IBackendCoordinator::locationChanged, this, [this](int rankId, const QString& file, int line) {
+    auto& st = m_rankStates[rankId];
+    st.rankId = rankId;
+    st.currentFile = file;
+    st.currentLine = line;
+  });
+  connect(this, &IBackendCoordinator::rankStopped, this,
+          [this](int rank, int /*threadId*/, const QString& /*reason*/, const QString& file, int line, const QString& func, uint64_t /*pc*/) {
+            auto& st = m_rankStates[rank];
+            st.rankId = rank;
+            st.currentState = gridlock::RankExecutionState::Stopped;
+            if (!file.isEmpty()) st.currentFile = file;
+            if (line > 0) st.currentLine = line;
+            if (!func.isEmpty()) st.currentFunction = func;
+            emit rankStateChanged(rank, st);
+          });
   bindProcessSignals();
 }
 
@@ -424,6 +469,7 @@ void DapCoordinator::resetSessionState() {
   m_activeThreadIds.clear();
   m_pendingFrameSelect.clear();
   m_rankThreads.clear();
+  m_rankStates.clear();
   m_reverseRecordingRanks.clear();
   m_activeDataBreakpoints.clear();
   m_dataBpIdToExpr.clear();

@@ -113,18 +113,17 @@ void DapCoordinator::stepInstruction(int threadId) {
   if (sentAny) transitionToRunningState(-1);
 }
 
-/** @brief Resumes execution (`threadId > 0` = single rank/thread, `<= 0` honors `gl_scoped_continue_rank` or resumes all). */
+/** @brief Resumes execution (`threadId > 0` = single rank/thread, `<= 0` honors `scopedContinueRank()` or resumes all). */
 void DapCoordinator::continueExecution(int threadId) {
-  const QVariant scoped = property("gl_scoped_continue_rank");
   int targetRank = -1;
   int dapTid = resolveDapThreadIdForRank(0);
   if (threadId > 0) {
     const auto resolved = resolveTargetRankAndThread(threadId);
     targetRank = resolved.first;
     dapTid = resolved.second;
-  } else if (scoped.isValid()) {
-    targetRank = scoped.toInt();
-    dapTid = resolveDapThreadIdForRank((std::max)(0, targetRank));
+  } else if (scopedContinueRank() >= 0) {
+    targetRank = scopedContinueRank();
+    dapTid = resolveDapThreadIdForRank(targetRank);
   }
   QJsonObject args = {{"threadId", dapTid}};
   if (m_processCount > 1) args["singleThread"] = (targetRank >= 0);

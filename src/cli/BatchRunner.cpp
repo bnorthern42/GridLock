@@ -15,8 +15,10 @@
 #include "core/hpc/analysis/MpiCollectiveAnalyzer.hpp"
 #include "core/hpc/analysis/MpiQueueAnalyzer.hpp"
 #include "core/hpc/analysis/ProcSmapsCollector.hpp"
+#include "core/hpc/IBackendCoordinator.hpp"
 #include "core/hpc/gdb/GdbMiParser.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "core/hpc/gdb/MiSanitizer.hpp"
 #include "core/hpc/openmp/OmpConcurrencyAnalyzer.hpp"
 #include "core/mpi/MpiLimits.hpp"
 
@@ -167,6 +169,27 @@ int BatchRunner::computeExitCode(const BatchReport& report) {
   }
   if (!report.targetExitedCleanly) return 1;
   return 0;
+}
+
+int BatchRunner::dispatchSanitizedActionCommands(IBackendCoordinator* coordinator,
+                                                 int rank,
+                                                 const QStringList& commands,
+                                                 QStringList* outRejected) {
+  if (!coordinator) return 0;
+  int dispatched = 0;
+  for (const QString& raw : commands) {
+    const QString trimmed = raw.trimmed();
+    if (trimmed.isEmpty()) continue;
+    const std::string utf8 = trimmed.toStdString();
+    const auto san = core::MiSanitizer::sanitize(utf8);
+    if (!core::MiSanitizer::isSafeUserInput(utf8) || san.dropped || san.sanitizedPayload.empty()) {
+      if (outRejected) outRejected->append(trimmed);
+      continue;
+    }
+    coordinator->sendDebuggerCommand(rank, QString::fromStdString(san.sanitizedPayload));
+    ++dispatched;
+  }
+  return dispatched;
 }
 
 
