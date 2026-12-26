@@ -87,12 +87,16 @@ class TestRefactorLanguages final : public QObject {
 
     QCOMPARE(registry.registeredLanguages(),
              QStringList({QStringLiteral("c"), QStringLiteral("cpp"), QStringLiteral("fortran"),
-                          QStringLiteral("asm")}));
+                          QStringLiteral("asm"), QStringLiteral("odin"), QStringLiteral("rust"),
+                          QStringLiteral("zig")}));
 
     QVERIFY(registry.providerForLanguage(u"c") != nullptr);
     QVERIFY(registry.providerForLanguage(u"cpp") != nullptr);
     QVERIFY(registry.providerForLanguage(u"fortran") != nullptr);
     QVERIFY(registry.providerForLanguage(u"asm") != nullptr);
+    QVERIFY(registry.providerForLanguage(u"odin") != nullptr);
+    QVERIFY(registry.providerForLanguage(u"rust") != nullptr);
+    QVERIFY(registry.providerForLanguage(u"zig") != nullptr);
 
     QCOMPARE(registry.providerForExtension(u".c")->languageId(), QStringLiteral("c"));
     QCOMPARE(registry.providerForExtension(u".h")->languageId(), QStringLiteral("c"));
@@ -106,15 +110,84 @@ class TestRefactorLanguages final : public QObject {
     QCOMPARE(registry.providerForExtension(u".S")->languageId(), QStringLiteral("asm"));
     QCOMPARE(registry.providerForExtension(u".asm")->languageId(), QStringLiteral("asm"));
     QCOMPARE(registry.providerForExtension(u".nasm")->languageId(), QStringLiteral("asm"));
+    QCOMPARE(registry.providerForExtension(u".odin")->languageId(), QStringLiteral("odin"));
+    QCOMPARE(registry.providerForExtension(u".rs")->languageId(), QStringLiteral("rust"));
+    QCOMPARE(registry.providerForExtension(u".zig")->languageId(), QStringLiteral("zig"));
+    QCOMPARE(registry.providerForExtension(u".zon")->languageId(), QStringLiteral("zig"));
 
-    // Future languages must remain unregistered with zero core switch statements.
-    QCOMPARE(registry.providerForLanguage(u"zig"), nullptr);
-    QCOMPARE(registry.providerForLanguage(u"odin"), nullptr);
-    QCOMPARE(registry.providerForLanguage(u"rust"), nullptr);
-    QCOMPARE(registry.providerForExtension(u".zig"), nullptr);
-    QCOMPARE(registry.providerForExtension(u".odin"), nullptr);
-    QCOMPARE(registry.providerForExtension(u".rs"), nullptr);
+    // Zig exposes line comments only (no block comment action).
+    const auto zigActions = registry.providerForLanguage(u"zig")->actions();
+    QCOMPARE(zigActions.size(), std::size_t{1});
+    QCOMPARE(zigActions[0]->descriptor().id, LineCommentAction::kActionId.toString());
+
+    // Unregistered languages must still return nullptr with zero core switch statements.
+    QCOMPARE(registry.providerForLanguage(u"python"), nullptr);
+    QCOMPARE(registry.providerForLanguage(u"toml"), nullptr);
+    QCOMPARE(registry.providerForExtension(u".py"), nullptr);
+    QCOMPARE(registry.providerForExtension(u".toml"), nullptr);
     QVERIFY((!std::derived_from<CppRefactorProvider, CRefactorProvider>));
+  }
+
+  void testOdinRustZigToggleCommentAndDocComments() {
+    RefactorRegistry registry;
+    registerBuiltinRefactorProviders(registry);
+    RefactorService svc(registry);
+
+    struct PolyCase {
+      const char* langId;
+      const char* path;
+      QByteArray body;
+      QByteArray expectedCommented;
+    };
+    const PolyCase cases[] = {
+        {
+            "odin",
+            "/tmp/kernel.odin",
+            QByteArrayLiteral("main :: proc() {\n  x := 1\n\n    y := x + 2\n}\n"),
+            QByteArrayLiteral("main :: proc() {\n  // x := 1\n\n  //   y := x + 2\n}\n"),
+        },
+        {
+            "rust",
+            "/tmp/main.rs",
+            QByteArrayLiteral("fn main() {\n  let x = 1;\n\n    let y = x + 2;\n}\n"),
+            QByteArrayLiteral("fn main() {\n  // let x = 1;\n\n  //   let y = x + 2;\n}\n"),
+        },
+        {
+            "zig",
+            "/tmp/main.zig",
+            QByteArrayLiteral("pub fn main() void {\n  const x = 1;\n\n    const y = x + 2;\n}\n"),
+            QByteArrayLiteral("pub fn main() void {\n  // const x = 1;\n\n  //   const y = x + 2;\n}\n"),
+        },
+    };
+
+    for (const PolyCase& tc : cases) {
+      const LanguageContext lang = makeLang(QString::fromLatin1(tc.langId));
+      const std::uint64_t selStart = static_cast<std::uint64_t>(tc.body.indexOf("  "));
+      const std::uint64_t selEnd = static_cast<std::uint64_t>(tc.body.lastIndexOf('\n') - 1);
+      const QByteArray commented =
+          applyToggle(svc, QString::fromLatin1(tc.path), tc.body, lang,
+                      ByteRange{ByteOffset{selStart}, ByteOffset{selEnd}});
+      QCOMPARE(commented, tc.expectedCommented);
+
+      const std::uint64_t uncommentEnd = static_cast<std::uint64_t>(commented.lastIndexOf('\n') - 1);
+      const QByteArray roundTrip =
+          applyToggle(svc, QString::fromLatin1(tc.path), commented, lang,
+                      ByteRange{ByteOffset{selStart}, ByteOffset{uncommentEnd}});
+      QCOMPARE(roundTrip, tc.body);
+    }
+
+    // Doc comments (`///`, `//!`) in mixed selection and toggled lines must never eat extra slashes.
+    const LanguageContext rustLang = makeLang(QStringLiteral("rust"));
+    const QByteArray docSrc = QByteArrayLiteral("//! module doc\n/// fn doc\nfn solve() {}\n");
+    const QByteArray docCommented = applyToggle(
+        svc, QStringLiteral("/tmp/doc.rs"), docSrc, rustLang,
+        ByteRange{ByteOffset{0}, ByteOffset{static_cast<std::uint64_t>(docSrc.size())}});
+    QCOMPARE(docCommented,
+             QByteArrayLiteral("// //! module doc\n// /// fn doc\n// fn solve() {}\n"));
+    const QByteArray docRoundTrip = applyToggle(
+        svc, QStringLiteral("/tmp/doc.rs"), docCommented, rustLang,
+        ByteRange{ByteOffset{0}, ByteOffset{static_cast<std::uint64_t>(docCommented.size())}});
+    QCOMPARE(docRoundTrip, docSrc);
   }
 
   void testCAndCppToggleCommentAndIndentAlignment() {

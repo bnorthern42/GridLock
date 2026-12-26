@@ -66,6 +66,10 @@ core::refactor::Availability checkHeaderSourceMoveAvailability(
     const core::refactor::RefactorContext& ctx,
     const QString& currentFile,
     QString* outLabel);
+void resolveAssemblyDialectAndTriple(const SourceCodeView* view,
+                                     const QString& path,
+                                     const QString& rawSuffix,
+                                     core::refactor::LanguageContext& lang);
 }  // namespace editor_refactor_detail
 
 namespace {
@@ -88,7 +92,8 @@ LanguageContext resolveLanguageContext(const SourceCodeView* view,
   if (!view) return lang;
   const QString path = view->currentFile().trimmed();
   if (!path.isEmpty()) {
-    const QString ext = QFileInfo(path).suffix().trimmed().toLower();
+    const QString rawSuffix = QFileInfo(path).suffix().trimmed();
+    const QString ext = rawSuffix.toLower();
     if (!ext.isEmpty()) {
       if (const ILanguageRefactorProvider* provider = registry.providerForExtension(ext)) {
         lang.languageId = provider->languageId();
@@ -97,6 +102,8 @@ LanguageContext resolveLanguageContext(const SourceCodeView* view,
       }
       if (lang.languageId == QLatin1String("cpp")) {
         lang.standard = QStringLiteral("c++23");
+      } else if (lang.languageId == QLatin1String("asm")) {
+        editor_refactor_detail::resolveAssemblyDialectAndTriple(view, path, rawSuffix, lang);
       }
       return lang;
     }
@@ -115,6 +122,20 @@ LanguageContext resolveLanguageContext(const SourceCodeView* view,
       break;
     case SourceCodeView::LanguageMode::Assembly:
       lang.languageId = QStringLiteral("asm");
+      editor_refactor_detail::resolveAssemblyDialectAndTriple(view, path, QString(), lang);
+      break;
+    case SourceCodeView::LanguageMode::Nasm:
+      lang.languageId = QStringLiteral("asm");
+      lang.dialect = QStringLiteral("nasm");
+      break;
+    case SourceCodeView::LanguageMode::Odin:
+      lang.languageId = QStringLiteral("odin");
+      break;
+    case SourceCodeView::LanguageMode::Rust:
+      lang.languageId = QStringLiteral("rust");
+      break;
+    case SourceCodeView::LanguageMode::Zig:
+      lang.languageId = QStringLiteral("zig");
       break;
     default:
       break;

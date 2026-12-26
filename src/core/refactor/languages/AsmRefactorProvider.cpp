@@ -163,6 +163,7 @@ QStringList AsmRefactorProvider::supportedExtensions() const {
       QStringLiteral(".S"),
       QStringLiteral(".asm"),
       QStringLiteral(".nasm"),
+      QStringLiteral(".inc"),
   };
 }
 

@@ -14,7 +14,9 @@
 
 #include "core/editor/BufferEngine.hpp"
 #include "core/lsp/WorkspaceEditApplier.hpp"
+#include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
+#include "core/project/PolyglotBuildDetector.hpp"
 #include "core/refactor/ComparisonOperatorGenerator.hpp"
 #include "core/refactor/ConstructorGenerator.hpp"
 #include "core/refactor/ExtractRefactorEngine.hpp"
@@ -43,6 +45,7 @@ class TestRefactorEditorIntegration : public QObject {
   void testTransactionRejectsDuplicateTargetsAndRollsBackDiskFiles();
   void testRefactorPreviewDialogThemeRefreshAndDiagnosticsFocus();
   void testDynamicEditorRefactorMenusAndAvailability();
+  void testPolyglotAndAssemblyToggleCommentEndToEnd();
   void testRefactorGenerateSubmenuAtomicUndoAndCommandPalette();
 };
 
@@ -262,16 +265,24 @@ void TestRefactorEditorIntegration::testDynamicEditorRefactorMenusAndAvailabilit
   QVERIFY(roAct->toolTip().contains(QStringLiteral("read-only"), Qt::CaseInsensitive));
   view.setReadOnly(false);
 
-  // 4. Unregistered languages (.zig, .odin, .rs): disabled with exact Unsupported reason tooltip.
+  // 4. Polyglot languages (.zig, .odin, .rs): Toggle Line Comment enabled; unregistered (.py) disabled.
   for (const QString& ext : {QStringLiteral("zig"), QStringLiteral("odin"), QStringLiteral("rs")}) {
     view.setCurrentFile(QStringLiteral("/tmp/demo.") + ext);
     view.setSourceCode(QStringLiteral("fn main() {}\n"));
     QMenu menu;
     EditorRefactorController::populateRefactorMenu(&menu, &view);
+    QAction* act = findAction(menu, QStringLiteral("refactorAction_refactor.toggle_line_comment"));
+    QVERIFY2(act != nullptr && act->isEnabled(), qPrintable(ext));
+  }
+  {
+    view.setCurrentFile(QStringLiteral("/tmp/script.py"));
+    view.setSourceCode(QStringLiteral("print('hi')\n"));
+    QMenu menu;
+    EditorRefactorController::populateRefactorMenu(&menu, &view);
     QAction* act = findAction(menu, QStringLiteral("refactorAction_toggle_line_comment"));
     QVERIFY(act != nullptr);
     QVERIFY(!act->isEnabled());
-    QVERIFY(act->toolTip().contains(ext, Qt::CaseInsensitive));
+    QVERIFY(act->toolTip().contains(QStringLiteral("py"), Qt::CaseInsensitive));
   }
 
   // 5. Ambiguous assembly (.s without dialect): disabled with Ambiguous reason tooltip.
@@ -317,6 +328,193 @@ void TestRefactorEditorIntegration::testDynamicEditorRefactorMenusAndAvailabilit
   QVERIFY(sub != nullptr);
   emit sub->aboutToShow();
   QVERIFY(!sub->actions().isEmpty());
+}
+
+void TestRefactorEditorIntegration::testPolyglotAndAssemblyToggleCommentEndToEnd() {
+  QTemporaryDir cfgDir;
+  QTemporaryDir wsDir;
+  QVERIFY(cfgDir.isValid() && wsDir.isValid());
+  const bool hadPrevCfg = qEnvironmentVariableIsSet("GRIDLOCK_TEST_CONFIG_DIR");
+  const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+  qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+  auto& cfg = gridlock::core::ConfigManager::instance();
+  const QString prevWs = cfg.workspacePath();
+  auto restoreEnv = qScopeGuard([&]() {
+    cfg.setWorkspace(prevWs);
+    if (hadPrevCfg) {
+      qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+    } else {
+      qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    }
+    cfg.loadConfig();
+  });
+  cfg.loadConfig();
+
+  SourceCodeView view;
+  view.resize(720, 320);
+
+  // 1. Odin, Rust, and Zig: comment -> uncomment round-trip + single-step undo via EditorRefactorController.
+  struct PolyglotSpec {
+    QString filename;
+    QString code;
+    QString commented;
+  };
+  const std::vector<PolyglotSpec> polySpecs = {
+      {
+          QStringLiteral("kernel.odin"),
+          QStringLiteral("  a := 1\n\n    b := 2\n"),
+          QStringLiteral("  // a := 1\n\n  //   b := 2\n"),
+      },
+      {
+          QStringLiteral("main.rs"),
+          QStringLiteral("  let a = 1;\n\n    let b = 2;\n"),
+          QStringLiteral("  // let a = 1;\n\n  //   let b = 2;\n"),
+      },
+      {
+          QStringLiteral("main.zig"),
+          QStringLiteral("  const a = 1;\n\n    const b = 2;\n"),
+          QStringLiteral("  // const a = 1;\n\n  //   const b = 2;\n"),
+      },
+  };
+  for (const auto& spec : polySpecs) {
+    view.setCurrentFile(wsDir.filePath(spec.filename));
+    view.setSourceCode(spec.code);
+    view.setSelectionRange(1, 0, 3, 12);
+    QVERIFY2(EditorRefactorController::toggleLineComment(&view), qPrintable(spec.filename));
+    QCOMPARE(view.toPlainText(), spec.commented);
+
+    // Single undo step restores original lines verbatim.
+    view.undo();
+    QCOMPARE(view.toPlainText(), spec.code);
+
+    // Re-comment then toggle again to verify clean uncomment round-trip.
+    view.setSelectionRange(1, 0, 3, 12);
+    QVERIFY(EditorRefactorController::toggleLineComment(&view));
+    QCOMPARE(view.toPlainText(), spec.commented);
+    view.setSelectionRange(1, 0, 3, 15);
+    QVERIFY(EditorRefactorController::toggleLineComment(&view));
+    QCOMPARE(view.toPlainText(), spec.code);
+  }
+
+  // 2. x86_64 GAS `.s` (AT&T syntax): toggles `# `, uncomments `#foo` without space, single-step undo.
+  {
+    const QString x86Gas = QStringLiteral(".globl main\nmain:\n  movq %rdi, %rax\n  retq\n");
+    view.setCurrentFile(wsDir.filePath(QStringLiteral("x86_kernel.s")));
+    view.setSourceCode(x86Gas);
+    view.setCursorPosition(3, 2);
+    QVERIFY(EditorRefactorController::toggleLineComment(&view));
+    QCOMPARE(view.toPlainText(), QStringLiteral(".globl main\nmain:\n  # movq %rdi, %rax\n  retq\n"));
+    view.undo();
+    QCOMPARE(view.toPlainText(), x86Gas);
+
+    // Uncomment both `# foo` and `#foo` cleanly.
+    view.setSourceCode(QStringLiteral(".globl main\n  #movq %rdi, %rax\n"));
+    view.setCursorPosition(2, 2);
+    QVERIFY(EditorRefactorController::toggleLineComment(&view));
+    QCOMPARE(view.toPlainText(), QStringLiteral(".globl main\n  movq %rdi, %rax\n"));
+  }
+
+  // 3. AArch64 GAS `.s`: toggles `// ` and uncomments even on a 1-line buffer on x86_64 hosts.
+  {
+    const QString arm64Single = QStringLiteral("  stp x29, x30, [sp, #-16]!\n");
+    view.setCurrentFile(wsDir.filePath(QStringLiteral("arm64_entry.s")));
+    view.setSourceCode(arm64Single);
+    view.setCursorPosition(1, 2);
+    QVERIFY(EditorRefactorController::toggleLineComment(&view));
+    QCOMPARE(view.toPlainText(), QStringLiteral("  // stp x29, x30, [sp, #-16]!\n"));
+    // Second toggle must still recognize AArch64 inside the commented line and uncomment `// `.
+    view.setCursorPosition(1, 2);
+    QVERIFY(EditorRefactorController::toggleLineComment(&view));
+    QCOMPARE(view.toPlainText(), arm64Single);
+  }
+
+  // 4. ARM32 GAS `.s`: toggles `@ ` and uncomments cleanly.
+  {
+    const QString arm32Code = QStringLiteral(".syntax unified\n.thumb\n  add r0, r0, #1\n  bx lr\n");
+    view.setCurrentFile(wsDir.filePath(QStringLiteral("arm32_entry.s")));
+    view.setSourceCode(arm32Code);
+    view.setCursorPosition(3, 2);
+    QVERIFY(EditorRefactorController::toggleLineComment(&view));
+    QCOMPARE(view.toPlainText(), QStringLiteral(".syntax unified\n.thumb\n  @ add r0, r0, #1\n  bx lr\n"));
+    view.setCursorPosition(3, 2);
+    QVERIFY(EditorRefactorController::toggleLineComment(&view));
+    QCOMPARE(view.toPlainText(), arm32Code);
+  }
+
+  // 5. Uppercase preprocessed `.S` resolves dialect-matching prefix (`#` x86_64, `//` AArch64).
+  {
+    const QString ppX86 = QStringLiteral("#include <asm/unistd.h>\n.globl f\nf:\n  movl $0, %eax\n");
+    view.setCurrentFile(wsDir.filePath(QStringLiteral("syscall.S")));
+    view.setSourceCode(ppX86);
+    const RefactorContext ctx = EditorRefactorController::buildContext(&view);
+    QVERIFY(ctx.language.preprocessed);
+    view.setCursorPosition(4, 2);
+    QVERIFY(EditorRefactorController::toggleLineComment(&view));
+    QCOMPARE(view.toPlainText(),
+             QStringLiteral("#include <asm/unistd.h>\n.globl f\nf:\n  # movl $0, %eax\n"));
+
+    const QString ppArm64 = QStringLiteral("#define INC 1\n.globl f\nf:\n  add x0, x0, #INC\n");
+    view.setCurrentFile(wsDir.filePath(QStringLiteral("syscall_arm64.S")));
+    view.setSourceCode(ppArm64);
+    view.setCursorPosition(4, 2);
+    QVERIFY(EditorRefactorController::toggleLineComment(&view));
+    QCOMPARE(view.toPlainText(),
+             QStringLiteral("#define INC 1\n.globl f\nf:\n  // add x0, x0, #INC\n"));
+  }
+
+  // 6. `.nasm` continues toggling `; `.
+  {
+    const QString nasmCode = QStringLiteral("section .text\nglobal _start\n  mov rax, 0x10\n");
+    view.setCurrentFile(wsDir.filePath(QStringLiteral("kernel.nasm")));
+    view.setSourceCode(nasmCode);
+    view.setCursorPosition(3, 2);
+    QVERIFY(EditorRefactorController::toggleLineComment(&view));
+    QCOMPARE(view.toPlainText(),
+             QStringLiteral("section .text\nglobal _start\n  ; mov rax, 0x10\n"));
+    view.setCursorPosition(3, 2);
+    QVERIFY(EditorRefactorController::toggleLineComment(&view));
+    QCOMPARE(view.toPlainText(), nasmCode);
+  }
+
+  // 7. Conflicting / ambiguous `.s` (mixing x86 AT&T `%rax` and AArch64 `stp x29, x30`) refuses mutation.
+  {
+    const QString conflict = QStringLiteral("  movq %rax, %rbx\n  stp x29, x30, [sp, #-16]!\n");
+    view.setCurrentFile(wsDir.filePath(QStringLiteral("conflict.s")));
+    view.setSourceCode(conflict);
+    view.setCursorPosition(1, 2);
+    QString status;
+    QVERIFY(!EditorRefactorController::toggleLineComment(&view, &status));
+    QVERIFY(!status.isEmpty());
+    QCOMPARE(view.toPlainText(), conflict);
+
+    QMenu menu;
+    EditorRefactorController::populateRefactorMenu(&menu, &view);
+    QAction* act = nullptr;
+    for (QAction* a : menu.actions()) {
+      if (a && a->objectName() == QLatin1String("refactorAction_refactor.toggle_line_comment")) {
+        act = a;
+        break;
+      }
+    }
+    QVERIFY(act != nullptr);
+    QVERIFY(!act->isEnabled());
+    QVERIFY(!act->toolTip().isEmpty());
+  }
+
+  // 8. Priority 2 workspace target triple resolves arch-neutral GAS `.s` without host assumptions.
+  {
+    cfg.setWorkspace(wsDir.path());
+    gridlock::core::PolyglotWorkspaceSettings wsSettings;
+    wsSettings.zigTargetTriple = QStringLiteral("aarch64-linux-gnu");
+    QVERIFY(gridlock::core::PolyglotBuildDetector::saveWorkspaceSettings(wsDir.path(), wsSettings));
+
+    const QString neutralGas = QStringLiteral(".text\n.globl boot\nboot:\n  nop\n");
+    view.setCurrentFile(wsDir.filePath(QStringLiteral("boot.s")));
+    view.setSourceCode(neutralGas);
+    view.setCursorPosition(4, 2);
+    QVERIFY(EditorRefactorController::toggleLineComment(&view));
+    QCOMPARE(view.toPlainText(), QStringLiteral(".text\n.globl boot\nboot:\n  // nop\n"));
+  }
 }
 
 void TestRefactorEditorIntegration::testRefactorGenerateSubmenuAtomicUndoAndCommandPalette() {
