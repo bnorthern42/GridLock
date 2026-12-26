@@ -159,12 +159,16 @@ FileIconProvider::FileIconProvider() : QAbstractFileIconProvider() {
             QStringLiteral("cpp"),       QStringLiteral("hpp"),        QStringLiteral("c"),
             QStringLiteral("sh"),        QStringLiteral("build"),      QStringLiteral("py"),
             QStringLiteral("fortran"),   QStringLiteral("cuda"),       QStringLiteral("asm"),
-            QStringLiteral("config"),    QStringLiteral("md"),         QStringLiteral("doc"),
-            QStringLiteral("artifact"),  QStringLiteral("file"),
+            QStringLiteral("nasm"),      QStringLiteral("rust"),       QStringLiteral("zig"),
+            QStringLiteral("odin"),      QStringLiteral("lua"),        QStringLiteral("config"),
+            QStringLiteral("md"),        QStringLiteral("doc"),        QStringLiteral("artifact"),
+            QStringLiteral("file"),
         };
         for (const QString &k : kKeys) {
-            (void)renderIconForKey(k, true);
-            (void)renderIconForKey(k, false);
+            (void)renderIconForKeyWithPolarity(k, true, true);
+            (void)renderIconForKeyWithPolarity(k, false, true);
+            (void)renderIconForKeyWithPolarity(k, true, false);
+            (void)renderIconForKeyWithPolarity(k, false, false);
         }
     }
 }
@@ -230,10 +234,17 @@ QString FileIconProvider::iconKeyForName(QStringView fileName, bool isDir) {
         return QStringLiteral("sh");
     if (ext == QLatin1String("py") || ext == QLatin1String("pyi")) return QStringLiteral("py");
     if (ext == QLatin1String("f90") || ext == QLatin1String("f95") || ext == QLatin1String("f03") ||
+        ext == QLatin1String("f08") || ext == QLatin1String("f77") ||
         ext == QLatin1String("f") || ext == QLatin1String("for"))
         return QStringLiteral("fortran");
     if (ext == QLatin1String("cu") || ext == QLatin1String("cuh")) return QStringLiteral("cuda");
-    if (ext == QLatin1String("s") || ext == QLatin1String("asm")) return QStringLiteral("asm");
+    if (ext == QLatin1String("nasm")) return QStringLiteral("nasm");
+    if (ext == QLatin1String("s") || ext == QLatin1String("asm") || ext == QLatin1String("inc"))
+        return QStringLiteral("asm");
+    if (ext == QLatin1String("rs")) return QStringLiteral("rust");
+    if (ext == QLatin1String("zig") || ext == QLatin1String("zon")) return QStringLiteral("zig");
+    if (ext == QLatin1String("odin")) return QStringLiteral("odin");
+    if (ext == QLatin1String("lua")) return QStringLiteral("lua");
     if (ext == QLatin1String("json") || ext == QLatin1String("toml") || ext == QLatin1String("yaml") ||
         ext == QLatin1String("yml") || ext == QLatin1String("xml") || ext == QLatin1String("ini") ||
         ext == QLatin1String("conf") || ext == QLatin1String("cfg"))
@@ -254,7 +265,10 @@ QString FileIconProvider::iconKeyForFile(const QFileInfo &info) {
 }
 
 QIcon FileIconProvider::renderIconForKey(const QString &key, bool colorize) const {
-    const bool isDark = m_isDark.load(std::memory_order_relaxed);
+    return renderIconForKeyWithPolarity(key, colorize, m_isDark.load(std::memory_order_relaxed));
+}
+
+QIcon FileIconProvider::renderIconForKeyWithPolarity(const QString &key, bool colorize, bool isDark) const {
     QString cacheKey;
     cacheKey.reserve(4 + key.size());
     cacheKey.append(colorize ? QLatin1String("c:") : QLatin1String("m:"));
@@ -311,6 +325,9 @@ QIcon FileIconProvider::renderIconForKey(const QString &key, bool colorize) cons
     const QColor monoBg(QStringLiteral("#64748b"));
     const QColor monoDir(QStringLiteral("#7c8aa0"));
     auto col = [&](const char *hex) { return colorize ? QColor(QString::fromLatin1(hex)) : monoBg; };
+    auto pcol = [&](const char *darkHex, const char *lightHex) {
+        return colorize ? QColor(QString::fromLatin1(isDark ? darkHex : lightHex)) : monoBg;
+    };
     auto dcol = [&](const char *hex) { return colorize ? QColor(QString::fromLatin1(hex)) : monoDir; };
 
     if (key == QLatin1String("dir_src")) drawFolderVector(p, dcol("#38bdf8"), col("#0369a1"), QStringLiteral("S"));
@@ -326,8 +343,13 @@ QIcon FileIconProvider::renderIconForKey(const QString &key, bool colorize) cons
     else if (key == QLatin1String("build")) drawBuildVector(p, col("#b45309"), Qt::white);
     else if (key == QLatin1String("py")) drawBadgeVector(p, col("#eab308"), colorize ? QColor(QStringLiteral("#0f172a")) : Qt::white, QStringLiteral("PY"), 7);
     else if (key == QLatin1String("fortran")) drawBadgeVector(p, col("#db2777"), Qt::white, QStringLiteral("F90"), 5);
-    else if (key == QLatin1String("cuda")) drawBadgeVector(p, col("#84cc16"), colorize ? QColor(QStringLiteral("#0f172a")) : Qt::white, QStringLiteral("CU"), 7);
-    else if (key == QLatin1String("asm")) drawBadgeVector(p, col("#dc2626"), Qt::white, QStringLiteral("ASM"), 5);
+    else if (key == QLatin1String("cuda")) drawBadgeVector(p, pcol("#84cc16", "#65a30d"), colorize ? QColor(QStringLiteral("#0f172a")) : Qt::white, QStringLiteral("CU"), 7);
+    else if (key == QLatin1String("asm")) drawBadgeVector(p, pcol("#dc2626", "#b91c1c"), Qt::white, QStringLiteral("ASM"), 5);
+    else if (key == QLatin1String("nasm")) drawBadgeVector(p, pcol("#e11d48", "#9f1239"), Qt::white, QStringLiteral("NSM"), 5);
+    else if (key == QLatin1String("rust")) drawBadgeVector(p, pcol("#ea580c", "#c2410c"), Qt::white, QStringLiteral("RS"), 7);
+    else if (key == QLatin1String("zig")) drawBadgeVector(p, pcol("#f59e0b", "#d97706"), colorize ? QColor(QStringLiteral("#0f172a")) : Qt::white, QStringLiteral("ZIG"), 5);
+    else if (key == QLatin1String("odin")) drawBadgeVector(p, pcol("#3b82f6", "#1d4ed8"), Qt::white, QStringLiteral("ODN"), 5);
+    else if (key == QLatin1String("lua")) drawBadgeVector(p, pcol("#6366f1", "#4338ca"), Qt::white, QStringLiteral("LUA"), 5);
     else if (key == QLatin1String("config")) drawBadgeVector(p, col("#0d9488"), Qt::white, QStringLiteral("{}"), 7);
     else if (key == QLatin1String("md")) drawDocVector(p, col("#6366f1"), true);
     else if (key == QLatin1String("doc")) drawDocVector(p, col("#64748b"), false);

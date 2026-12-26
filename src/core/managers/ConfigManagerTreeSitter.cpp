@@ -51,6 +51,7 @@ QVector<TreeSitterLanguageConfig> TreeSitterConfig::builtInLanguages() {
       makeBuiltIn("fortran", {".f", ".for", ".f77", ".f90", ".f95", ".f03", ".f08"}),
       makeBuiltIn("lua", {".lua"}),
       makeBuiltIn("assembly", {".s", ".asm", ".inc"}),
+      makeBuiltIn("nasm", {".nasm"}),
       makeBuiltIn("markdown", {".md", ".markdown", ".mdx", ".mkd"}),
       makeBuiltIn("odin", {".odin"}),
       makeBuiltIn("zig", {".zig", ".zon"}),

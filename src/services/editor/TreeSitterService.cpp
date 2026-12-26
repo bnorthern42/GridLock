@@ -273,6 +273,7 @@ std::string_view TreeSitterService::language_id(EditorLanguage lang) noexcept {
     case EditorLanguage::Fortran: return "fortran";
     case EditorLanguage::Lua: return "lua";
     case EditorLanguage::Assembly: return "assembly";
+    case EditorLanguage::Nasm: return "nasm";
     case EditorLanguage::Markdown: return "markdown";
     case EditorLanguage::Odin: return "odin";
     case EditorLanguage::Zig: return "zig";
@@ -300,6 +301,7 @@ EditorLanguage TreeSitterService::language_from_id(std::string_view id) noexcept
   if (ieq("fortran")) return EditorLanguage::Fortran;
   if (ieq("lua")) return EditorLanguage::Lua;
   if (ieq("assembly") || ieq("asm")) return EditorLanguage::Assembly;
+  if (ieq("nasm")) return EditorLanguage::Nasm;
   if (ieq("markdown") || ieq("md")) return EditorLanguage::Markdown;
   if (ieq("odin")) return EditorLanguage::Odin;
   if (ieq("zig")) return EditorLanguage::Zig;
@@ -342,6 +344,7 @@ EditorLanguage TreeSitterService::detect_from_filename(std::string_view path,
     return EditorLanguage::Fortran;
   if (ieq(".lua")) return EditorLanguage::Lua;
   if (ieq(".s") || ieq(".asm") || ieq(".inc")) return EditorLanguage::Assembly;
+  if (ieq(".nasm")) return EditorLanguage::Nasm;
   if (ieq(".md") || ieq(".markdown") || ieq(".mdx") || ieq(".mkd")) return EditorLanguage::Markdown;
   if (ieq(".odin")) return EditorLanguage::Odin;
   if (ieq(".zig") || ieq(".zon")) return EditorLanguage::Zig;
@@ -359,6 +362,7 @@ std::string_view TreeSitterService::language_display_name(EditorLanguage lang) n
     case EditorLanguage::Fortran: return "Fortran";
     case EditorLanguage::Lua: return "Lua";
     case EditorLanguage::Assembly: return "Assembly";
+    case EditorLanguage::Nasm: return "NASM";
     case EditorLanguage::Markdown: return "Markdown";
     case EditorLanguage::Odin: return "Odin";
     case EditorLanguage::Zig: return "Zig";

@@ -55,6 +55,7 @@ enum class EditorLanguage : uint8_t {
   Toml = 10,
   Yaml = 11,
   Csv = 12,
+  Nasm = 13,
 };
 
 /** @brief Semantic/lexical highlight token categories. */

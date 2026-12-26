@@ -60,6 +60,7 @@ public:
 
 private:
     QIcon renderIconForKey(const QString &key, bool colorize) const;
+    QIcon renderIconForKeyWithPolarity(const QString &key, bool colorize, bool isDark) const;
     mutable std::mutex m_cacheMutex;
     mutable QHash<QString, QIcon> m_cache;
     std::atomic<bool> m_colorize{true};

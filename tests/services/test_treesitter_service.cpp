@@ -469,6 +469,139 @@ class TreeSitterServiceTests : public QObject {
       QVERIFY(!TreeSitterService::is_grammar_path_trusted(wsSymlinkPath, untrustedWs.path(), false));
     }
   }
+
+  void testNasmDetectionAndLexicalHighlighting() {
+    using gridlock::core::TreeSitterConfig;
+
+    // 1. Case-insensitive .nasm detection, language ID/name, and config built-in registration.
+    const EditorLanguage lowerLang = TreeSitterService::detect_from_filename("arch/kernel.nasm");
+    const EditorLanguage upperLang = TreeSitterService::detect_from_filename("ARCH/KERNEL.NASM");
+    QCOMPARE(lowerLang, EditorLanguage::Nasm);
+    QCOMPARE(TreeSitterService::language_id(lowerLang), std::string_view("nasm"));
+    QCOMPARE(lowerLang, upperLang);
+    QCOMPARE(TreeSitterService::language_from_id("nasm"), lowerLang);
+    QCOMPARE(TreeSitterService::language_display_name(lowerLang), std::string_view("NASM"));
+    QVERIFY(TreeSitterConfig::builtInLanguage(QStringLiteral("nasm")).has_value());
+    TreeSitterConfig defaultCfg;
+    QCOMPARE(defaultCfg.languageIdForPath(QStringLiteral("arch/kernel.nasm")), QStringLiteral("nasm"));
+
+    // Existing GAS / AT&T assembly files must keep EditorLanguage::Assembly.
+    QCOMPARE(TreeSitterService::detect_from_filename("arch/boot.s"), EditorLanguage::Assembly);
+    QCOMPARE(TreeSitterService::detect_from_filename("arch/entry.S"), EditorLanguage::Assembly);
+    QCOMPARE(TreeSitterService::detect_from_filename("arch/vec.asm"), EditorLanguage::Assembly);
+
+    // 2. Native NASM syntax highlighting under default GRIDLOCK_HAS_TREESITTER=0.
+    const char* nasm_src =
+        "; NASM x86-64 AVX2 kernel\n"
+        "%define COUNT 4\n"
+        "%include \"defs.inc\"\n"
+        "section .data\n"
+        "msg db \"a;b\", 0\n"
+        "esc db `hi\\n`, 0\n"
+        "section .text\n"
+        "global _start\n"
+        "_start:\n"
+        ".loop:\n"
+        "    mov rax, 0x10 ; inline comment\n"
+        "    add rbx, 10h\n"
+        "    xor r8d, 1010b\n"
+        "    mov qword [rbp - 8], r15\n"
+        "    vaddpd ymm0, ymm1, ymm2\n"
+        "    mov rcx, cr0\n"
+        "    fld st0\n"
+        "    syscall\n"
+        "    ret\n"
+        "# not a comment in nasm\n"
+        "unclosed db \"still open at eof";
+    BufferEngine engine(nasm_src);
+    EditorViewport viewport(&engine);
+    QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    font.setPointSize(11);
+    viewport.set_editor_font(font);
+    viewport.resize(640, 480);
+    viewport.show();
+
+    TreeSitterService service;
+    QSignalSpy spy(&service, &TreeSitterService::highlightBatchApplied);
+    service.set_language(lowerLang);
+    service.attach(&engine, &viewport);
+    QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 2000);
+    QCOMPARE(service.last_applied_revision(), engine.revision());
+
+    const auto has_tok = [&](size_t line, std::string_view expectedText, TokenKind kind) {
+      const std::string text = engine.line_text(line);
+      const auto spans = service.spans_for_line(line);
+      return std::any_of(spans.begin(), spans.end(), [&](const auto& sp) {
+        if (sp.kind != kind || sp.byte_start + sp.byte_len > text.size()) return false;
+        return std::string_view(text).substr(sp.byte_start, sp.byte_len) == expectedText;
+      });
+    };
+    const auto has_kind = [&](size_t line, TokenKind kind) {
+      const auto spans = service.spans_for_line(line);
+      return std::any_of(spans.begin(), spans.end(), [kind](const auto& sp) { return sp.kind == kind; });
+    };
+
+    QVERIFY(has_tok(0, "; NASM x86-64 AVX2 kernel", TokenKind::Comment));
+    QVERIFY(has_tok(1, "%define", TokenKind::Preprocessor));
+    QVERIFY(has_tok(1, "4", TokenKind::Number));
+    QVERIFY(has_tok(2, "%include", TokenKind::Preprocessor));
+    QVERIFY(has_tok(2, "\"defs.inc\"", TokenKind::String));
+    QVERIFY(has_tok(3, "section", TokenKind::Preprocessor));
+    QVERIFY(has_tok(4, "db", TokenKind::Type));
+    QVERIFY(has_tok(4, "\"a;b\"", TokenKind::String));
+    QVERIFY(!has_kind(4, TokenKind::Comment));
+    QVERIFY(has_tok(4, "0", TokenKind::Number));
+    QVERIFY(has_tok(5, "db", TokenKind::Type));
+    QVERIFY(has_tok(5, "`hi\\n`", TokenKind::String));
+    QVERIFY(has_tok(7, "global", TokenKind::Preprocessor));
+    QVERIFY(has_tok(8, "_start", TokenKind::Function));
+    QVERIFY(has_tok(9, ".loop", TokenKind::Function));
+    QVERIFY(has_tok(10, "mov", TokenKind::Keyword));
+    QVERIFY(has_tok(10, "rax", TokenKind::Register));
+    QVERIFY(has_tok(10, "0x10", TokenKind::Number));
+    QVERIFY(has_tok(10, "; inline comment", TokenKind::Comment));
+    QVERIFY(has_tok(11, "add", TokenKind::Keyword));
+    QVERIFY(has_tok(11, "rbx", TokenKind::Register));
+    QVERIFY(has_tok(11, "10h", TokenKind::Number));
+    QVERIFY(has_tok(12, "xor", TokenKind::Keyword));
+    QVERIFY(has_tok(12, "r8d", TokenKind::Register));
+    QVERIFY(has_tok(12, "1010b", TokenKind::Number));
+    QVERIFY(has_tok(13, "qword", TokenKind::Type));
+    QVERIFY(has_tok(13, "rbp", TokenKind::Register));
+    QVERIFY(has_tok(13, "r15", TokenKind::Register));
+    QVERIFY(has_tok(14, "vaddpd", TokenKind::Keyword));
+    QVERIFY(has_tok(14, "ymm0", TokenKind::Register));
+    QVERIFY(has_tok(14, "ymm1", TokenKind::Register));
+    QVERIFY(has_tok(14, "ymm2", TokenKind::Register));
+    QVERIFY(has_tok(15, "rcx", TokenKind::Register));
+    QVERIFY(has_tok(15, "cr0", TokenKind::Register));
+    QVERIFY(has_tok(16, "fld", TokenKind::Keyword));
+    QVERIFY(has_tok(16, "st0", TokenKind::Register));
+    QVERIFY(has_tok(17, "syscall", TokenKind::Keyword));
+    QVERIFY(has_tok(18, "ret", TokenKind::Keyword));
+    // '#' must NOT be treated as a comment in NASM.
+    QVERIFY(!has_kind(19, TokenKind::Comment));
+    // Unclosed string literal at EOF must terminate cleanly without hanging.
+    QVERIFY(has_tok(20, "db", TokenKind::Type));
+    QVERIFY(has_tok(20, "\"still open at eof", TokenKind::String));
+    // Verify TextLayoutCache received theme-mapped FormatRanges natively.
+    QVERIFY(!viewport.layout_cache().line_formats(10).isEmpty());
+    QVERIFY(!viewport.layout_cache().line_formats(14).isEmpty());
+
+    // 3. Regression check: GAS .s/.asm highlighting still handles # comments, .globl, and %rax.
+    BufferEngine gasEngine("# gas comment\n.globl main\nmovq $10, %rax\n");
+    EditorViewport gasVp(&gasEngine);
+    service.detach();
+    const int beforeGas = spy.count();
+    service.set_language(EditorLanguage::Assembly);
+    service.attach(&gasEngine, &gasVp);
+    QTRY_VERIFY_WITH_TIMEOUT(spy.count() > beforeGas, 2000);
+    QVERIFY(has_kind(0, TokenKind::Comment));
+    QVERIFY(has_kind(1, TokenKind::Preprocessor));
+    QVERIFY(has_kind(2, TokenKind::Keyword));
+    QVERIFY(has_kind(2, TokenKind::Number));
+    QVERIFY(has_kind(2, TokenKind::Register));
+  }
 };
 
 }  // namespace

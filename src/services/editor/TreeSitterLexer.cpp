@@ -822,6 +822,8 @@ void lex_csv_line(std::string_view line, size_t line_idx, std::vector<HighlightS
 
 namespace detail {
 
+void lex_nasm_line(std::string_view line, std::vector<HighlightSpan>& out);
+
 void lex_snapshot_range(const core::editor::PieceTable::Snapshot& snapshot,
                         EditorLanguage language,
                         size_t first_ln,
@@ -839,6 +841,8 @@ void lex_snapshot_range(const core::editor::PieceTable::Snapshot& snapshot,
       lex_yaml_line(snapshot.line_text(ln), line_spans[i]);
     } else if (language == EditorLanguage::Csv) {
       lex_csv_line(snapshot.line_text(ln), ln, line_spans[i]);
+    } else if (language == EditorLanguage::Nasm) {
+      lex_nasm_line(snapshot.line_text(ln), line_spans[i]);
     } else {
       lex_line(snapshot.line_text(ln), language, in_block, line_spans[i]);
     }
@@ -868,6 +872,8 @@ void lex_snippet_for_language(std::string_view snippet_utf8,
       lex_yaml_line(line, spans);
     } else if (language == EditorLanguage::Csv) {
       lex_csv_line(line, line_idx, spans);
+    } else if (language == EditorLanguage::Nasm) {
+      lex_nasm_line(line, spans);
     } else {
       lex_line(line, language, in_block, spans);
     }

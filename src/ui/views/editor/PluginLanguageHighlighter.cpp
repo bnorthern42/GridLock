@@ -73,6 +73,7 @@ template <size_t N>
   }
   if (lowerLang == "lua") return EditorLanguage::Lua;
   if (lowerLang == "asm" || lowerLang == "assembly" || lowerLang == "s") return EditorLanguage::Assembly;
+  if (lowerLang == "nasm") return EditorLanguage::Nasm;
   if (lowerLang == "markdown" || lowerLang == "md") return EditorLanguage::Markdown;
   if (lowerLang == "odin") return EditorLanguage::Odin;
   if (lowerLang == "zig" || lowerLang == "zon") return EditorLanguage::Zig;

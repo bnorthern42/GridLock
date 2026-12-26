@@ -542,7 +542,9 @@ class SourceCodeViewCutoverTests : public QObject {
         QStringLiteral("/tmp/tool.py"),   QStringLiteral("/tmp/init.lua"),
         QStringLiteral("/tmp/README.md"), QStringLiteral("/tmp/config.toml"),
         QStringLiteral("/tmp/boot.s"),    QStringLiteral("/tmp/boot.S"),
-        QStringLiteral("/tmp/boot.asm"),  QStringLiteral("/tmp/solver.f90"),
+        QStringLiteral("/tmp/boot.asm"),  QStringLiteral("/tmp/kernel.nasm"),
+        QStringLiteral("/tmp/KERNEL.NASM"), QStringLiteral("/tmp/macros.inc"),
+        QStringLiteral("/tmp/solver.f90"),
         QStringLiteral("/tmp/data.json"), QStringLiteral("/tmp/ci.yaml"),
     };
     for (const QString& p : unsupported) {
@@ -575,7 +577,8 @@ class SourceCodeViewCutoverTests : public QObject {
     SourceCodeView view;
     for (const QString& name : {QStringLiteral("main.odin"), QStringLiteral("main.zig"), QStringLiteral("lib.rs"),
                                 QStringLiteral("tool.py"), QStringLiteral("init.lua"), QStringLiteral("notes.md"),
-                                QStringLiteral("settings.toml"), QStringLiteral("kernel.s")}) {
+                                QStringLiteral("settings.toml"), QStringLiteral("kernel.s"),
+                                QStringLiteral("kernel.nasm"), QStringLiteral("macros.inc")}) {
       const QString p = writeTmp(name, "sample content\n");
       view.setCurrentFile(p);
       view.setSourceCode(QStringLiteral("sample content\n"));

@@ -748,6 +748,7 @@ target_link_libraries(gridlock_editor_ui PUBLIC
 add_library(gridlock_editor_services STATIC
   src/services/editor/TreeSitterService.cpp
   src/services/editor/TreeSitterLexer.cpp
+  src/services/editor/TreeSitterNasmLexer.cpp
   src/services/editor/InlineRankLensService.cpp
   src/services/editor/MappedFileLoader.cpp
   src/services/editor/CodeFormatterService.cpp

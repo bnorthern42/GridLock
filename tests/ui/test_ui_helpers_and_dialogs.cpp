@@ -318,6 +318,88 @@ class TestUiHelpersAndDialogs : public QObject {
     QVERIFY(!provider.icon(QFileInfo(wsDir.filePath(QStringLiteral("entry.s")))).isNull());
   }
 
+  void testPolyglotRustZigNasmOdinFileTreeIcons() {
+    using gridlock::ui::FileIconProvider;
+
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    ScopedEnvGuard cfgEnv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+
+    // 1. Semantic keys (case-insensitive) for Rust, Zig/ZON, NASM, Odin, ASM/INC, Lua, and Fortran 2008.
+    QCOMPARE(FileIconProvider::iconKeyForName(u"main.rs", false), QStringLiteral("rust"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"MAIN.RS", false), QStringLiteral("rust"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"main.zig", false), QStringLiteral("zig"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"MAIN.ZIG", false), QStringLiteral("zig"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"build.zig.zon", false), QStringLiteral("zig"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"BUILD.ZIG.ZON", false), QStringLiteral("zig"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"kernel.nasm", false), QStringLiteral("nasm"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"KERNEL.NASM", false), QStringLiteral("nasm"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"kernel.odin", false), QStringLiteral("odin"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"KERNEL.ODIN", false), QStringLiteral("odin"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"entry.s", false), QStringLiteral("asm"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"entry.S", false), QStringLiteral("asm"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"vec.asm", false), QStringLiteral("asm"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"macros.inc", false), QStringLiteral("asm"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"init.lua", false), QStringLiteral("lua"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"solver.f08", false), QStringLiteral("fortran"));
+    QCOMPARE(FileIconProvider::iconKeyForName(u"mystery.xyzunknown", false), QStringLiteral("file"));
+
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const QString prevTheme = tm.activeThemeId();
+    auto restoreTheme = qScopeGuard([&]() {
+      tm.setTheme(prevTheme,
+                  gridlock::core::ThemeManager::polarityForTheme(prevTheme),
+                  gridlock::core::managers::ThemeManager::ThemePersistence::Transient);
+    });
+    tm.initialize();
+
+    {
+      QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+      s.setValue(QStringLiteral("appearance/colorize_icons"), true);
+      s.sync();
+    }
+
+    FileIconProvider provider;
+    provider.refreshColorizeSetting();
+
+    const QStringList polyglotNames = {
+        QStringLiteral("main.rs"),      QStringLiteral("MAIN.RS"),
+        QStringLiteral("main.zig"),     QStringLiteral("build.zig.zon"),
+        QStringLiteral("kernel.nasm"),  QStringLiteral("KERNEL.NASM"),
+        QStringLiteral("kernel.odin"),  QStringLiteral("macros.inc"),
+        QStringLiteral("init.lua"),
+    };
+
+    // 2. Verify non-null, non-empty, and distinct-from-generic rendered pixmaps on dark and light themes.
+    const std::array<std::pair<QString, gridlock::core::managers::ThemePolarity>, 2> themes = {{
+        {QStringLiteral("solarized_dark"), gridlock::core::managers::ThemePolarity::Dark},
+        {QStringLiteral("daylight_light"), gridlock::core::managers::ThemePolarity::Light},
+    }};
+    for (const auto& [themeId, polarity] : themes) {
+      tm.setTheme(themeId, polarity, gridlock::core::managers::ThemeManager::ThemePersistence::Transient);
+      const QImage genericImg =
+          provider.iconForName(QStringLiteral("mystery.xyzunknown"), false).pixmap(QSize(16, 16), 2.0).toImage();
+      QVERIFY(!genericImg.isNull());
+      for (const QString& fname : polyglotNames) {
+        const QIcon ic = provider.iconForName(fname, false);
+        QVERIFY2(!ic.isNull(), qPrintable(QStringLiteral("Null icon for ") + fname));
+        const QImage img = ic.pixmap(QSize(16, 16), 2.0).toImage();
+        QVERIFY2(!img.isNull(), qPrintable(QStringLiteral("Null pixmap for ") + fname));
+        const QColor dom = dominantNonTransparentColor(img);
+        QVERIFY2(dom.isValid(), qPrintable(QStringLiteral("Empty transparent icon for ") + fname));
+        QVERIFY2(img != genericImg,
+                 qPrintable(QStringLiteral("Polyglot icon fell back to generic file icon for ") + fname));
+      }
+      // Rust, Zig, and NASM badges must also be visually distinct from one another.
+      const QImage rsImg = provider.iconForName(QStringLiteral("main.rs"), false).pixmap(QSize(16, 16), 2.0).toImage();
+      const QImage zigImg = provider.iconForName(QStringLiteral("main.zig"), false).pixmap(QSize(16, 16), 2.0).toImage();
+      const QImage nasmImg = provider.iconForName(QStringLiteral("kernel.nasm"), false).pixmap(QSize(16, 16), 2.0).toImage();
+      QVERIFY(rsImg != zigImg);
+      QVERIFY(rsImg != nasmImg);
+      QVERIFY(zigImg != nasmImg);
+    }
+  }
+
   void testTutorialAndAboutDialogBoundsPersistenceAndPaletteRefresh() {
     using gridlock::ui::AboutDialog;
     using gridlock::ui::TutorialDialog;
