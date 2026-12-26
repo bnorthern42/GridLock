@@ -81,6 +81,7 @@ bool MainWindowLazyRegistry::isBottomTabMaterialized(const QString& tabObjectNam
   if (tabObjectName == QLatin1String("GdbConsoleWidget")) return m_state.chrome.gdbConsoleWidget != nullptr;
   if (tabObjectName == QLatin1String("ExpressionEvaluatorDock")) return m_state.chrome.expressionEvaluatorWidget != nullptr;
   if (tabObjectName == QLatin1String("FindInFilesDock")) return m_state.chrome.findInFilesDock != nullptr;
+  if (tabObjectName == QLatin1String("ReferencesResultsWidget")) return m_state.chrome.referencesResultsWidget != nullptr;
   if (tabObjectName == QLatin1String("GitDockWidget")) return m_state.chrome.gitDockWidget != nullptr;
   if (!m_state.chrome.bottomTabs) return false;
   for (int i = 0; i < m_state.chrome.bottomTabs->count(); ++i) {

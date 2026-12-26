@@ -327,6 +327,17 @@ bool MainWindow::goToDefinitionAtCursor() {
     return false;
 }
 
+bool MainWindow::findReferencesAtCursor() {
+    if (SourceCodeView* view = getSourceCodeView()) {
+        return view->triggerFindReferencesAtCursor();
+    }
+    return false;
+}
+
+ReferencesResultsWidget* MainWindow::referencesResultsWidget() noexcept {
+    return m_state->chrome.referencesResultsWidget;
+}
+
 /**
  * @brief Synthesizes a deterministic memory window for preview/fallback targets.
  * @param addr 64-bit virtual memory address.

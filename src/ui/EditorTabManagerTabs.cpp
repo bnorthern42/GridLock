@@ -298,7 +298,7 @@ SourceCodeView* EditorTabManager::navigateToLocation(const QString& filePath, in
     const int targetLine = std::clamp(oneBasedLine, 1, (std::max)(1, view->blockCount()));
     view->setCursorPosition(targetLine, (std::max)(0, zeroBasedColumn));
     view->ensureCursorVisible();
-    view->highlightCurrentLine(targetLine);
+    view->centerCursor();
     view->setFocus();
     emit definitionJumpRequested(view->currentFile(), (std::max)(1, oneBasedLine), (std::max)(0, zeroBasedColumn));
     return view;

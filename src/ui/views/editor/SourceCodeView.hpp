@@ -349,6 +349,12 @@ public:
     QVector<core::utils::LspDiagnostic> diagnostics() const;
     /// @brief Requests go-to-definition at the primary cursor.
     bool triggerGoToDefinition();
+    /// @brief Requests LSP `textDocument/references` at the primary cursor (`Shift+F12`).
+    bool triggerFindReferencesAtCursor();
+    /// @brief Requests LSP `textDocument/references` at 1-based @p oneBasedLine and 0-based @p zeroBasedCol.
+    bool triggerFindReferencesAtPosition(int oneBasedLine,
+                                         int zeroBasedCol,
+                                         const QString& symbolHint = QString());
     /// @brief Requests LSP Call Hierarchy at the primary cursor (`Ctrl+Alt+H`).
     void triggerCallHierarchyAtCursor();
     /// @brief Requests LSP Type Hierarchy at the primary cursor (`Shift+Alt+H`).
@@ -600,6 +606,8 @@ signals:
     void sourceLineSelected(int lineOneBased);
     void modificationStateChanged(bool modified);
     void definitionJumpRequested(const QString& filePath, int oneBasedLine, int zeroBasedColumn);
+    void findReferencesRequested(const QString& filePath, const QString& sourceText, int zeroBasedLine,
+                                 int utf16Col, const QString& symbolName);
     void callHierarchyRequested(const QString& filePath, const QString& sourceText, int zeroBasedLine,
                                 int zeroBasedColumn);
     void typeHierarchyRequested(const QString& filePath, const QString& sourceText, int zeroBasedLine,

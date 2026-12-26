@@ -810,7 +810,7 @@ ui_src_files = [
   'src/ui/widgets/openmp/OpenMpTaskWidget.cpp',
   'src/ui/widgets/openmp/OpenMpTaskGraphView.cpp',
   'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/views/CodeDiagnosticsPanel.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/ExecutionControlDock.cpp', 'src/ui/docks/ExecutionControlDockPages.cpp', 'src/ui/docks/ExecutionControlDockPresets.cpp', 'src/ui/docks/ExecutionControlDockMenus.cpp', 'src/ui/docks/ExecutionControlDockCaliperPage.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalThemeBridge.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp', 'src/ui/docks/CallStackDockModel.cpp',
-  'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/HierarchyExplorerWidget.cpp', 'src/ui/docks/SymbolsDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
+  'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/HierarchyExplorerWidget.cpp', 'src/ui/docks/ReferencesResultsWidget.cpp', 'src/ui/docks/SymbolsDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
   'src/ui/widgets/console/GdbConsoleWidget.cpp',
   'src/ui/views/memory/MemView.cpp', 'src/ui/views/memory/MemViewRender.cpp', 'src/ui/views/memory/MemoryRankDiffCoordinator.cpp',
   'src/ui/views/memory/MemoryProfilerWidget.cpp', 'src/ui/views/memory/MemoryProfilerChart.cpp', 'src/ui/views/memory/RegisterView.cpp', 'src/ui/views/memory/RegisterViewSimdTree.cpp',
@@ -858,7 +858,7 @@ ui_moc_headers = [
   'src/ui/views/disassembly/DisassemblyView.hpp', 'src/ui/widgets/HtmlDocBrowser.hpp', 'src/ui/widgets/ReferenceManualWidget.hpp',
   'src/ui/widgets/mpi/DifferentialGrid.hpp', 'src/ui/widgets/mpi/MpiNetworkLogWidget.hpp',
   'src/ui/docks/BuildDiagnosticsDockWidget.hpp', 'src/ui/views/CodeDiagnosticsPanel.hpp', 'src/ui/docks/BreakpointsDockWidget.hpp', 'src/ui/docks/ExecutionControlDock.hpp', 'src/ui/docks/FindInFilesDockWidget.hpp', 'src/ui/docks/TerminalDockWidget.hpp', 'src/ui/docks/TerminalSessionContainer.hpp', 'src/ui/docks/CallStackDockWidget.hpp',
-  'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/HierarchyExplorerWidget.hpp', 'src/ui/docks/SymbolsDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
+  'src/ui/docks/PluginReportDockWidget.hpp', 'src/ui/docks/HierarchyExplorerWidget.hpp', 'src/ui/docks/ReferencesResultsWidget.hpp', 'src/ui/docks/SymbolsDockWidget.hpp', 'src/ui/docks/VariablesDockWidget.hpp',
   'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp', 'src/ui/widgets/mpi/MpiMessageQueueWidget.hpp', 'src/ui/widgets/mpi/MpiRmaAuditWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/CaliperReportWidget.hpp', 'src/ui/widgets/caliper/CaliperFlamegraphWidget.hpp', 'src/ui/widgets/caliper/CaliperTimelineWidget.hpp', 'src/ui/widgets/caliper/CaliperProfilerView.hpp', 'src/ui/widgets/openmp/OpenMpTaskWidget.hpp', 'src/ui/widgets/DocksAndPanelsGridWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
   'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryRankDiffCoordinator.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp', 'src/ui/views/threads/OsThreadsView.hpp', 'src/ui/docks/git/GitDockWidget.hpp', 'src/ui/widgets/DetachablePaneHost.hpp', 'src/ui/widgets/PaneLayoutController.hpp', 'src/ui/docks/git/GitAdminMaintenancePanel.hpp', 'src/ui/docks/git/GitBisectTab.hpp', 'src/ui/docks/git/GitBranchesTagsRemotesTab.hpp', 'src/ui/docks/git/GitCommitGraphDelegate.hpp', 'src/ui/docks/git/GitCommitInspectorWidget.hpp', 'src/ui/docks/git/GitCommitGraphView.hpp', 'src/ui/docks/git/GitConflictResolverDialog.hpp', 'src/ui/docks/git/GitDiffHighlighter.hpp', 'src/ui/docks/git/GitHistoryBisectTab.hpp', 'src/ui/docks/git/GitNotesTab.hpp', 'src/ui/docks/git/GitPatchEmailDialog.hpp', 'src/ui/docks/git/GitPlumbingInspectorDialog.hpp', 'src/ui/docks/git/GitSetupConfigDialog.hpp', 'src/ui/docks/git/GitStagingTab.hpp', 'src/ui/docks/git/GitStashesTab.hpp', 'src/ui/docks/git/GitWorktreesMaintenanceTab.hpp',
   'src/ui/dialogs/preferences/PreferencesDialog.hpp', 'src/ui/dialogs/preferences/AppearanceSettingsPage.hpp',
@@ -1443,6 +1443,11 @@ gridlock_lsp_symbol_hover_tests = executable('gridlock_lsp_symbol_hover_tests', 
   qt6.compile_moc(sources : 'tests/ui/test_lsp_symbol_hover.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
 test('test_lsp_symbol_hover', gridlock_lsp_symbol_hover_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_lsp_find_references_tests = executable('gridlock_lsp_find_references_tests', ['tests/ui/test_lsp_find_references.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_lsp_find_references.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('test_lsp_find_references', gridlock_lsp_find_references_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_lsp_code_actions_ui_tests = executable('gridlock_lsp_code_actions_ui_tests', ['tests/core/test_lsp_code_actions_ui.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_lsp_code_actions_ui.cpp', dependencies : qt6_dep),

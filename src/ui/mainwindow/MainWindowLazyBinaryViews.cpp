@@ -22,6 +22,7 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../EditorTabManager.hpp"
 #include "../docks/HierarchyExplorerWidget.hpp"
+#include "../docks/ReferencesResultsWidget.hpp"
 #include "../docks/SymbolsDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
@@ -275,6 +276,36 @@ HierarchyExplorerWidget* MainWindowLazyRegistry::ensureHierarchyExplorerWidget()
     m_state.chrome.hierarchyDock->raise();
   }
   return m_state.chrome.hierarchyExplorerWidget;
+}
+
+ReferencesResultsWidget* MainWindowLazyRegistry::ensureReferencesResultsWidget() {
+  if (!m_state.chrome.referencesResultsWidget) {
+    m_state.chrome.referencesResultsWidget =
+        new ReferencesResultsWidget(m_state.chrome.bottomTabs ? static_cast<QWidget*>(m_state.chrome.bottomTabs)
+                                                              : static_cast<QWidget*>(&m_mw));
+    if (m_state.chrome.bottomTabs) {
+      m_state.chrome.bottomTabs->addTab(m_state.chrome.referencesResultsWidget,
+                                        MainWindow::tr("References"));
+    }
+    QObject::connect(m_state.chrome.referencesResultsWidget,
+                     &ReferencesResultsWidget::referenceActivated, &m_mw,
+                     [this](const QString& filePath, int lineOneBased, int colZeroBased, int) {
+                       if (m_state.chrome.editorTabManager) {
+                         m_state.chrome.editorTabManager->navigateToLocation(
+                             filePath, lineOneBased, colZeroBased);
+                       }
+                     });
+    QObject::connect(m_state.chrome.referencesResultsWidget,
+                     &ReferencesResultsWidget::statusMessageRequested, &m_mw,
+                     [this](const QString& message, int timeoutMs) {
+                       if (m_mw.statusBar()) m_mw.statusBar()->showMessage(message, timeoutMs);
+                     });
+  }
+  if (m_state.chrome.bottomTabs &&
+      m_state.chrome.bottomTabs->indexOf(m_state.chrome.referencesResultsWidget) >= 0) {
+    m_mw.activateBottomTab(m_state.chrome.referencesResultsWidget);
+  }
+  return m_state.chrome.referencesResultsWidget;
 }
 
 // ---------------------------------------------------------------------------

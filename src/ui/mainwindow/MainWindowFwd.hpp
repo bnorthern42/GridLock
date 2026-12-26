@@ -139,6 +139,7 @@ class PointerGraphDialog;
 class ProgrammerCalculatorDialog;
 class ProjectExplorerWidget;
 class ReferenceManualWidget;
+class ReferencesResultsWidget;
 class RegisterView;
 class ServerRackView;
 class SignalCatchpointDialog;

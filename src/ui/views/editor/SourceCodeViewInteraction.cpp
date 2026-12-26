@@ -234,6 +234,18 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
     (void)populateGitContextSubmenu(menu, clickedLine, clickGlobalPos);
     menu->addSeparator();
     menu->addAction(tr("Go to Definition"), this, &SourceCodeView::triggerGoToDefinition)->setShortcut(QKeySequence(Qt::Key_F12));
+    QAction* findRefsAct = menu->addAction(
+        tr("Find References"), this, [this, clickedLine, clickedCol, wordAtPos]() {
+            if (!wordAtPos.isEmpty()) {
+                (void)triggerFindReferencesAtPosition(clickedLine, clickedCol, wordAtPos);
+            } else {
+                (void)triggerFindReferencesAtCursor();
+            }
+        });
+    findRefsAct->setObjectName(QStringLiteral("editorContextFindReferences"));
+    findRefsAct->setProperty("accessibleName", tr("Find References"));
+    findRefsAct->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F12));
+    findRefsAct->setShortcutContext(Qt::WidgetShortcut);
     menu->addAction(tr("Show Call Hierarchy"), this, &SourceCodeView::triggerCallHierarchyAtCursor)
         ->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_H));
     menu->addAction(tr("Show Type Hierarchy"), this, &SourceCodeView::triggerTypeHierarchyAtCursor)
@@ -595,6 +607,10 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
     if (!event) return false;
     if (event->key() == Qt::Key_F12 && !(event->modifiers() & Qt::ShiftModifier)) {
         triggerGoToDefinition(); event->accept(); return true;
+    }
+    if (event->key() == Qt::Key_F12 && (event->modifiers() & Qt::ShiftModifier) &&
+        !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+        (void)triggerFindReferencesAtCursor(); event->accept(); return true;
     }
     const Qt::KeyboardModifiers chordMods =
         event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier);

@@ -88,6 +88,7 @@ struct ChromeControls {
     BuildDiagnosticsDockWidget* buildDiagnosticsDock = nullptr;
     CodeDiagnosticsPanel* codeDiagnosticsPanel = nullptr;
     FindInFilesDockWidget* findInFilesDock = nullptr;
+    ReferencesResultsWidget* referencesResultsWidget = nullptr;
     GitDockWidget* gitDockWidget = nullptr;
     GitPaneLayoutController* gitPaneLayoutController = nullptr;
     GdbConsoleWidget* gdbConsoleWidget = nullptr;

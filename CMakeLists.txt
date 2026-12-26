@@ -1015,6 +1015,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/CallStackDockModel.cpp
   src/ui/docks/PluginReportDockWidget.cpp
   src/ui/docks/HierarchyExplorerWidget.cpp
+  src/ui/docks/ReferencesResultsWidget.cpp
   src/ui/docks/SymbolsDockWidget.cpp
   src/ui/docks/VariablesDockWidget.cpp
   src/ui/widgets/console/GdbConsoleWidget.cpp
@@ -1122,6 +1123,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/CallStackDockWidget.hpp
   src/ui/docks/PluginReportDockWidget.hpp
   src/ui/docks/HierarchyExplorerWidget.hpp
+  src/ui/docks/ReferencesResultsWidget.hpp
   src/ui/docks/SymbolsDockWidget.hpp
   src/ui/docks/VariablesDockWidget.hpp
   src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp
@@ -1600,6 +1602,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_lsp_symbol_hover_tests tests/ui/test_lsp_symbol_hover.cpp)
   target_link_libraries(gridlock_lsp_symbol_hover_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_lsp_symbol_hover gridlock_lsp_symbol_hover_tests)
+
+  add_executable(gridlock_lsp_find_references_tests tests/ui/test_lsp_find_references.cpp)
+  target_link_libraries(gridlock_lsp_find_references_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_lsp_find_references gridlock_lsp_find_references_tests)
 
   add_executable(gridlock_lsp_code_actions_ui_tests tests/core/test_lsp_code_actions_ui.cpp)
   target_link_libraries(gridlock_lsp_code_actions_ui_tests PRIVATE gridlock_ui Qt6::Test)

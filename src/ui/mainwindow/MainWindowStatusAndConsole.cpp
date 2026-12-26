@@ -13,6 +13,7 @@
 #include "../EditorTabManager.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
+#include "../docks/ReferencesResultsWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/git/GitDockWidget.hpp"
 #include "../views/CodeDiagnosticsPanel.hpp"
@@ -238,10 +239,12 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   }
   if (page == m_state->chrome.openMpInspectorWidget || page == m_state->chrome.osThreadsView) return QStringLiteral("Threading");
   if (page == m_state->chrome.mpiDiagnosticsWidget) return QStringLiteral("MPI");
-  if (page == m_state->chrome.buildDiagnosticsDock || page == m_state->chrome.codeDiagnosticsPanel || page == m_state->chrome.findInFilesDock ||
+  if (page == m_state->chrome.buildDiagnosticsDock || page == m_state->chrome.codeDiagnosticsPanel ||
+      page == m_state->chrome.findInFilesDock || page == m_state->chrome.referencesResultsWidget ||
       (page && (page->objectName() == QStringLiteral("BuildDiagnosticsDock") ||
                 page->objectName() == QStringLiteral("CodeDiagnosticsDock") ||
                 page->objectName() == QStringLiteral("FindInFilesDock") ||
+                page->objectName() == QStringLiteral("ReferencesResultsWidget") ||
                 page->objectName() == QStringLiteral("ProgramOutputDock")))) {
     return QStringLiteral("Build");
   }
@@ -265,6 +268,7 @@ QString MainWindow::bottomToolGroupForTabIndex(int tabIndex) const {
   if (title.contains(QStringLiteral("Build"), Qt::CaseInsensitive) ||
       title.contains(QStringLiteral("Code Diagnostics"), Qt::CaseInsensitive) ||
       title.contains(QStringLiteral("Find in Files"), Qt::CaseInsensitive) ||
+      title.compare(QStringLiteral("References"), Qt::CaseInsensitive) == 0 ||
       title.contains(QStringLiteral("Program Output"), Qt::CaseInsensitive)) {
     return QStringLiteral("Build");
   }

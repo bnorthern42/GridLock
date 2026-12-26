@@ -26,6 +26,7 @@ class MainWindowLazyRegistry {
   SymbolsDockWidget* ensureSymbolsDockWidget();
   QWidget* buildLazySymbolsDockWidget();
   HierarchyExplorerWidget* ensureHierarchyExplorerWidget();
+  ReferencesResultsWidget* ensureReferencesResultsWidget();
   ServerRackView* ensureServerRackView();
   QWidget* buildLazyServerRackContainer();
   OpenMpInspectorWidget* ensureOpenMpInspectorWidget();

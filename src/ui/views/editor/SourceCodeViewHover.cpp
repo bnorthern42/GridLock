@@ -506,6 +506,42 @@ void SourceCodeView::updateSignaturePopupForCursorMove() {
   }
 }
 
+bool SourceCodeView::triggerFindReferencesAtPosition(int oneBasedLine,
+                                                     int zeroBasedCol,
+                                                     const QString& symbolHint) {
+  if (m_currentFilePath.isEmpty()) {
+    emit timepointStatusMessage(
+        tr("Find References requires an open file with language server support."));
+    return false;
+  }
+  const int safeLine = std::clamp(oneBasedLine, 1, (std::max)(1, blockCount()));
+  const int safeCol = (std::max)(0, zeroBasedCol);
+  QString sym = symbolHint.trimmed();
+  if (sym.isEmpty()) {
+    const QString line = lineText(safeLine);
+    auto isWordChar = [](char16_t c) { return QChar::isLetterOrNumber(c) || c == u'_'; };
+    int idx = (std::min)(safeCol, static_cast<int>(line.size()));
+    if (idx == line.size() || !isWordChar(line[idx].unicode())) {
+      if (idx > 0 && isWordChar(line[idx - 1].unicode())) --idx;
+      else idx = -1;
+    }
+    if (idx >= 0) {
+      int start = idx;
+      while (start > 0 && isWordChar(line[start - 1].unicode())) --start;
+      int end = idx + 1;
+      while (end < line.size() && isWordChar(line[end].unicode())) ++end;
+      sym = line.mid(start, end - start);
+    }
+  }
+  flushPendingLspSync();
+  emit findReferencesRequested(m_currentFilePath, toPlainText(), safeLine - 1, safeCol, sym);
+  return true;
+}
+
+bool SourceCodeView::triggerFindReferencesAtCursor() {
+  return triggerFindReferencesAtPosition(currentLineNumber(), cursorColumnZeroBased());
+}
+
 void SourceCodeView::triggerCallHierarchyAtCursor() {
   if (m_currentFilePath.isEmpty()) return;
   emit callHierarchyRequested(m_currentFilePath, toPlainText(), cursorLineZeroBased(),

@@ -270,6 +270,7 @@ void EditorTabManager::wireEditorView(SourceCodeView* view) {
                 recordCurrentCursorJump();
                 navigateToLocation(f, line, col);
             });
+    connect(view, &SourceCodeView::findReferencesRequested, this, &EditorTabManager::findReferencesRequested);
     connect(view, &SourceCodeView::callHierarchyRequested, this, &EditorTabManager::callHierarchyRequested);
     connect(view, &SourceCodeView::typeHierarchyRequested, this, &EditorTabManager::typeHierarchyRequested);
     connect(view, &SourceCodeView::cursorPositionChanged, this, [this]() { refreshBreadcrumbBar(); });

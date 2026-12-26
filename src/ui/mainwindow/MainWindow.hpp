@@ -469,6 +469,10 @@ public:
     bool navigateForward();
     /** @brief Jumps the active source editor cursor to the clangd-resolved symbol definition (F12). */
     bool goToDefinitionAtCursor();
+    /** @brief Queries LSP references for the symbol at the active source editor cursor (Shift+F12). */
+    bool findReferencesAtCursor();
+    /** @brief Returns the lazily constructed ReferencesResultsWidget if materialized, else nullptr. */
+    ReferencesResultsWidget* referencesResultsWidget() noexcept;
     bool isShowingDecompilerFallback() const;
     void enableDecompilerFallback(bool enabled);
     QScreen* resolvePreferredScreen(const QString& monitorHint) const;

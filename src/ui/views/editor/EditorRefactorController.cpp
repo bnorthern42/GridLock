@@ -482,6 +482,27 @@ void EditorRefactorController::populateRefactorMenu(
       });
   renameAct->setShortcut(QKeySequence(Qt::Key_F2));
 
+  const core::ILspClient* refsClient =
+      view->effectiveLspRegistry() ? view->effectiveLspRegistry()->clientForFile(view->currentFile())
+                                   : nullptr;
+  const bool refsSupported =
+      (refsClient && refsClient->supportsReferencesForFile(view->currentFile())) ||
+      (adapterOverride && adapterOverride->isBackendAttached());
+  const Availability refsAvail =
+      refsSupported
+          ? Availability{AvailabilityState::Available, {}}
+          : Availability{
+                AvailabilityState::Unsupported,
+                QObject::tr("No language server supports Find References for this file.")};
+  QAction* findRefsAct = addGatedAction(
+      QObject::tr("[LSP] Find &References"), QStringLiteral("refactorAction_lsp_find_references"),
+      refsAvail, [guardedView]() {
+        if (guardedView) (void)guardedView->triggerFindReferencesAtCursor();
+      });
+  findRefsAct->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F12));
+  findRefsAct->setShortcutContext(Qt::WidgetShortcut);
+  findRefsAct->setProperty("accessibleName", QObject::tr("Find References"));
+
   const Availability fmtAvail =
       adapter->checkAvailability(LspRefactorOperation::RangeFormatting, ctx);
   addGatedAction(QObject::tr("[LSP] &Format Selection"),

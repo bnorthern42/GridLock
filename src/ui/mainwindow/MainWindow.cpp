@@ -55,6 +55,7 @@
 #include "../dialogs/project/AboutDialog.hpp"
 #include "../dialogs/project/ProjectSettingsDialog.hpp"
 #include "../docks/HierarchyExplorerWidget.hpp"
+#include "../docks/ReferencesResultsWidget.hpp"
 #include "../input/KeyChordDispatcher.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../docks/VariablesDockWidget.hpp"
@@ -214,6 +215,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make
                     m_state->debug.currentFile = filePath;
                     if (networkLog()) {
                         networkLog()->appendText(QStringLiteral("Navigated to definition: %1:%2\n").arg(filePath).arg(oneBasedLine));
+                    }
+                });
+        connect(m_state->chrome.editorTabManager, &EditorTabManager::findReferencesRequested, this,
+                [this](const QString& f, const QString& s, int l, int c, const QString& sym) {
+                    if (auto* rw = m_state->lazyRegistry->ensureReferencesResultsWidget()) {
+                        (void)rw->findReferences(f, s, l, c, sym);
                     }
                 });
         connect(m_state->chrome.editorTabManager, &EditorTabManager::callHierarchyRequested, this, [this](const QString& f, const QString& s, int l, int c) { if (auto* he = m_state->lazyRegistry->ensureHierarchyExplorerWidget()) he->showCallHierarchy(f, s, l, c); });
@@ -657,6 +664,12 @@ void MainWindow::setupMenu() {
     gotoDefAction->setObjectName(QStringLiteral("actionGoToDefinition"));
     gotoDefAction->setShortcut(QKeySequence(Qt::Key_F12));
     connect(gotoDefAction, &QAction::triggered, this, &MainWindow::goToDefinitionAtCursor);
+    QAction* findRefsAction = editMenu->addAction(tr("Find &References"));
+    findRefsAction->setObjectName(QStringLiteral("actionFindReferences"));
+    findRefsAction->setProperty("accessibleName", tr("Find References"));
+    findRefsAction->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F12));
+    findRefsAction->setToolTip(tr("Find all references to the symbol at cursor via LSP"));
+    connect(findRefsAction, &QAction::triggered, this, &MainWindow::findReferencesAtCursor);
     editMenu->addSeparator();
     QAction* fmtDocAct = editMenu->addAction(tr("Format &Document"));
     fmtDocAct->setObjectName(QStringLiteral("actionFormatDocument"));
