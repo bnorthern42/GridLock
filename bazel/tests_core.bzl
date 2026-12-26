@@ -625,6 +625,20 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "test_build_system_registry_moc",
+        src = "tests/core/test_build_system_registry.cpp",
+    )
+
+    cc_test(
+        name = "test_build_system_registry",
+        srcs = ["tests/core/test_build_system_registry.cpp"],
+        copts = HOST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_build_system_registry_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_register_simd_and_mpir_moc",
         src = "tests/core/test_register_simd_and_mpir.cpp",
     )

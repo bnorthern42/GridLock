@@ -411,6 +411,10 @@ core_src_files = [
   'src/core/lsp/WorkspaceEditApplier.cpp',
   'src/core/lsp/WorkspaceEditParser.cpp',
   'src/core/project/BuildProfileManager.cpp',
+  'src/core/project/providers/ProjectFileSnapshot.cpp',
+  'src/core/project/providers/NativeBuildProviders.cpp',
+  'src/core/project/providers/PolyglotBuildProviders.cpp',
+  'src/core/project/providers/BuildSystemRegistry.cpp',
   'src/core/project/MakeAutotoolsDetector.cpp',
   'src/core/project/MakeAutotoolsRunner.cpp',
   'src/core/project/PolyglotBuildDetector.cpp',
@@ -2533,6 +2537,18 @@ test_process_runner = executable('test_process_runner',
   build_by_default : false,
 )
 test('test_process_runner', test_process_runner,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_build_system_registry = executable('test_build_system_registry',
+  ['tests/core/test_build_system_registry.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_build_system_registry.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_build_system_registry', test_build_system_registry,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

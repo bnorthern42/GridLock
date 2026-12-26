@@ -565,6 +565,10 @@ add_library(gridlock_core STATIC
   src/core/lsp/WorkspaceEditApplier.cpp
   src/core/lsp/WorkspaceEditParser.cpp
   src/core/project/BuildProfileManager.cpp
+  src/core/project/providers/ProjectFileSnapshot.cpp
+  src/core/project/providers/NativeBuildProviders.cpp
+  src/core/project/providers/PolyglotBuildProviders.cpp
+  src/core/project/providers/BuildSystemRegistry.cpp
   src/core/project/MakeAutotoolsDetector.cpp
   src/core/project/MakeAutotoolsRunner.cpp
   src/core/project/PolyglotBuildDetector.cpp
@@ -2179,6 +2183,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_process_runner tests/core/test_process_runner.cpp)
   target_link_libraries(test_process_runner PRIVATE gridlock_core gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(test_process_runner test_process_runner)
+
+  add_executable(test_build_system_registry tests/core/test_build_system_registry.cpp)
+  target_link_libraries(test_build_system_registry PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_build_system_registry test_build_system_registry)
 
   add_executable(test_fp_diagnostics tests/core/test_fp_diagnostics.cpp)
   target_link_libraries(test_fp_diagnostics PRIVATE gridlock_ui gridlock_hpc Qt6::Test)

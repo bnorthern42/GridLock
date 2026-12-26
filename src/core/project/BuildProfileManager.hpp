@@ -39,8 +39,12 @@ enum class FortranToolchain : uint8_t {
 enum class BuildToolKind {
   /// @brief Meson + Ninja project (`meson.build`).
   Meson,
+  /// @brief Bazel workspace (`MODULE.bazel`, `WORKSPACE`, `BUILD.bazel`).
+  Bazel,
   /// @brief CMake project (`CMakeLists.txt`).
   CMake,
+  /// @brief GNU Autotools project (`configure.ac`, `configure.in`, `config.status`).
+  Autotools,
   /// @brief GNU Make project (`Makefile` / `GNUmakefile`).
   Make,
   /// @brief Rust Cargo workspace/crate (`Cargo.toml`) or standalone `rustc`.
@@ -51,6 +55,8 @@ enum class BuildToolKind {
   Zig,
   /// @brief Standalone single-file C, C++, Fortran, or Assembly compilation.
   SingleFileMPI,
+  /// @brief Extensible custom build provider registered with `BuildSystemRegistry`.
+  Custom,
 };
 
 /// @brief Severity tier parsed from compiler, assembler, CMake, or linker output.
@@ -81,6 +87,8 @@ struct CompilerDiagnostic {
 struct BuildCommandSpec {
   /// @brief Selected build backend for this command.
   BuildToolKind buildSystem = BuildToolKind::SingleFileMPI;
+  /// @brief Canonical `IBuildSystemProvider::id()` string (e.g. `"meson"`, `"bazel"`, `"just"`).
+  QString providerId;
   /// @brief Executable program name or path passed to `QProcess::start()`.
   QString program;
   /// @brief Explicit argument vector passed without shell interpolation.
