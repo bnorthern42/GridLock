@@ -206,34 +206,6 @@ void MainWindow::openFile() {
  * @param filePath Path to file on disk.
  */
 void MainWindow::loadSourceFile(const QString& filePath) {
-    // Ensure ProjectExplorerWidget CRUD signals (fileCreated, fileRenamed, fileDeleted) are connected once.
-    if (m_state->chrome.projectExplorerWidget && !m_state->chrome.projectExplorerWidget->property("crudWired").toBool()) {
-        m_state->chrome.projectExplorerWidget->setProperty("crudWired", true);
-        connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::fileCreated, this,
-                [this](const QString& path) { loadSourceFile(path); });
-        connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::fileRenamed, this,
-                [this](const QString& oldPath, const QString& newPath) {
-                    if (m_state->chrome.editorTabManager) {
-                        const auto views = m_state->chrome.editorTabManager->viewsForFile(oldPath);
-                        bool hadPrimary = false;
-                        bool hadSecondary = false;
-                        for (SourceCodeView* v : views) {
-                            if (m_state->chrome.editorTabManager->primaryTabWidget() && m_state->chrome.editorTabManager->primaryTabWidget()->indexOf(v) >= 0) hadPrimary = true;
-                            if (m_state->chrome.editorTabManager->secondaryTabWidget() && m_state->chrome.editorTabManager->secondaryTabWidget()->indexOf(v) >= 0) hadSecondary = true;
-                        }
-                        if (m_state->chrome.editorTabManager->closeTabsForFile(oldPath)) {
-                            if (hadPrimary || !hadSecondary) loadSourceFile(newPath);
-                            if (hadSecondary) m_state->chrome.editorTabManager->openFileInSplit(newPath, m_state->chrome.editorTabManager->splitOrientation());
-                        }
-                    }
-                });
-        connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::fileDeleted, this,
-                [this](const QString& path) {
-                    if (m_state->chrome.editorTabManager) {
-                        (void)m_state->chrome.editorTabManager->closeTabsForFile(path);
-                    }
-                });
-    }
     // Open the requested source file in EditorTabManager and synchronize live Clangd LSP state.
     if (m_state->chrome.editorTabManager) {
         QScopedValueRollback<bool> restoreGuard(m_state->debug.restoringEventPoints, true);

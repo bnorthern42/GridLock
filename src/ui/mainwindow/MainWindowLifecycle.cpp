@@ -11,6 +11,7 @@
 #include "MainWindowState.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/ExecutionControlDock.hpp"
+#include "../views/memory/MemoryRankDiffCoordinator.hpp"
 #include "../../core/analyzers/FloatingPointDiagnostics.hpp"
 #include "../../core/execution_control/CheckpointManager.hpp"
 #include "../../core/utils/BufferRecoveryJournal.hpp"
@@ -192,6 +193,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
             if (m_state->dialogs.pointerGraphDialog) m_state->dialogs.pointerGraphDialog->setCoordinator(m_state->debug.coordinator);
             if (m_state->dialogs.signalCatchpointDialog) m_state->dialogs.signalCatchpointDialog->setCoordinator(m_state->debug.coordinator);
             if (m_state->dialogs.checkpointDialog) m_state->dialogs.checkpointDialog->setCoordinator(m_state->debug.coordinator);
+            if (m_state->chrome.memDiffCoordinator) m_state->chrome.memDiffCoordinator->setBackendCoordinator(m_state->debug.coordinator);
         }
         return;
     }
@@ -200,6 +202,8 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
     teardownMpiQueueRoutes();
     if (m_state->debug.pluginManager && m_state->debug.pluginManager->hostBridge()) m_state->debug.pluginManager->hostBridge()->setCollectiveAnalyzer(nullptr);
     if (m_state->debug.coordinator) {
+        m_state->debug.coordinator->setProperty("gl_tbreak_hit_wired", false);
+        m_state->debug.coordinator->setProperty("gl_inline_eval_bound", false);
         for (QObject* child : {static_cast<QObject*>(this), static_cast<QObject*>(m_state->chrome.variablesDockWidget), static_cast<QObject*>(m_state->chrome.callStackDockWidget),
                                static_cast<QObject*>(m_state->chrome.disassemblyView), static_cast<QObject*>(m_state->chrome.memView), static_cast<QObject*>(m_state->chrome.registerView),
                                static_cast<QObject*>(m_state->chrome.differentialGrid), static_cast<QObject*>(m_state->dialogs.arrayPlotDialog), static_cast<QObject*>(m_state->dialogs.pointerGraphDialog),
@@ -214,10 +218,14 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
         }
     }
     m_state->debug.coordinator = coord;
+    if (m_state->chrome.memDiffCoordinator) m_state->chrome.memDiffCoordinator->setBackendCoordinator(m_state->debug.coordinator);
     gridlock::core::execution::CheckpointManager::instance().setCoordinator(m_state->debug.coordinator);
     if (m_state->debug.coordinator) {
         connect(m_state->debug.coordinator, &QObject::destroyed, this, [this, coord](QObject*) {
-            if (m_state->debug.coordinator == coord) m_state->debug.coordinator = nullptr;
+            if (m_state->debug.coordinator == coord) {
+                m_state->debug.coordinator = nullptr;
+                if (m_state->chrome.memDiffCoordinator) m_state->chrome.memDiffCoordinator->setBackendCoordinator(nullptr);
+            }
             if (gridlock::core::execution::CheckpointManager::instance().coordinator() == coord) {
                 gridlock::core::execution::CheckpointManager::instance().setCoordinator(nullptr);
             }
@@ -474,6 +482,22 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                 connect(m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::completionRequested, gdbCoord, &gridlock::GdbRankCoordinator::requestConsoleCompletions, Qt::UniqueConnection);
                 connect(gdbCoord, &IBackendCoordinator::consoleCompletionsReady, m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::onConsoleCompletionsReady, Qt::UniqueConnection);
             }
+            connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived, this, [self](int rankId, const QString& output) {
+                if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+                if (!self->m_state->chrome.gdbConsoleWidget) {
+                    auto& buf = self->m_state->debug.pendingGdbConsoleReplay;
+                    while (buf.size() >= 500) buf.removeFirst();
+                    buf.append({rankId, output, false, false, false});
+                }
+            });
+            connect(gdbCoord, &gridlock::GdbRankCoordinator::commandSentToGdb, this, [self](int rankId, const QString& cmd) {
+                if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+                if (!self->m_state->chrome.gdbConsoleWidget) {
+                    auto& buf = self->m_state->debug.pendingGdbConsoleReplay;
+                    while (buf.size() >= 500) buf.removeFirst();
+                    buf.append({rankId, cmd, true, false, false});
+                }
+            });
             connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived, this, [self](int rankId, const QString& output) {
                 if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
                 if (output.contains("reason=\"signal-received\"") && output.contains("signal-name=\"SIGFPE\"")) {

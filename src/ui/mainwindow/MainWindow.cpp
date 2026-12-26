@@ -280,6 +280,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make
             deferredSelf->initializePluginSubsystem();
         }
     });
+    bindVariablesDockMemoryReader();
     bindLiveMemViewHandlers();
 
     // Restore saved desktop geometry, dock configuration, and splitter layout after all docks (including PluginReportDock) exist.

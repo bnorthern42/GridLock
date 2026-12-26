@@ -18,6 +18,7 @@
 #include <QLayout>
 #include <QMenu>
 #include <QMenuBar>
+#include <QPointer>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QToolBar>
@@ -46,6 +47,10 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
   if (viewMenu) {
     m_state->chrome.viewMenu = viewMenu;
     m_state->chrome.viewMenuCheckBindings.clear();
+    if (m_state->chrome.viewMenuGitBlameConn) {
+      disconnect(m_state->chrome.viewMenuGitBlameConn);
+      m_state->chrome.viewMenuGitBlameConn = {};
+    }
     connect(viewMenu, &QMenu::aboutToShow, this, &MainWindow::syncViewMenuCheckStates, Qt::UniqueConnection);
     for (QAction* act : viewMenu->actions()) {
       if (act && act->objectName() != QLatin1String("actionCommandPalette")) {
@@ -204,13 +209,15 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     });
     QAction* gitBlameAct = viewMenu->addAction(tr("Show Git Blame"));
     gitBlameAct->setObjectName(QStringLiteral("actionToggleGitBlameGutter"));
-    auto syncViewGitBlameLabel = [this, gitBlameAct]() {
+    const QPointer<QAction> gitBlameGuard(gitBlameAct);
+    auto syncViewGitBlameLabel = [this, gitBlameGuard]() {
+      if (!gitBlameGuard) return;
       const SourceCodeView* sv = getSourceCodeView();
       const bool visible = sv && sv->isGitBlameGutterVisible();
-      gitBlameAct->setText(visible ? tr("Hide Git Blame") : tr("Show Git Blame"));
+      gitBlameGuard->setText(visible ? tr("Hide Git Blame") : tr("Show Git Blame"));
     };
     syncViewGitBlameLabel();
-    connect(viewMenu, &QMenu::aboutToShow, this, syncViewGitBlameLabel);
+    m_state->chrome.viewMenuGitBlameConn = connect(viewMenu, &QMenu::aboutToShow, this, syncViewGitBlameLabel);
     connect(gitBlameAct, &QAction::triggered, this, [this, syncViewGitBlameLabel]() {
       if (SourceCodeView* sv = getSourceCodeView()) {
         sv->toggleGitBlameGutter();

@@ -12,6 +12,7 @@
 #include "../../core/hpc/analysis/DeadlockAnalyzer.hpp"
 #include "../../core/hpc/gdb/GdbMiParser.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "../../core/hpc/openmp/OmpdInspector.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/mcp/McpServerHost.hpp"
 #include "../EditorTabManager.hpp"
@@ -31,6 +32,7 @@
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/mpi/MpiDiagnosticsWidget.hpp"
+#include "../widgets/OpenMpInspectorWidget.hpp"
 
 #include <algorithm>
 
@@ -300,6 +302,19 @@ void MainWindow::setFocusedRank(int rank) {
     if (m_state->chrome.callStackDockWidget) {
         m_state->chrome.callStackDockWidget->setThreads(m_state->debug.cachedThreads.value(target));
         m_state->chrome.callStackDockWidget->setStackFrames(m_state->debug.cachedStackFrames.value(target), m_state->debug.selectedFrameLevel.value(target, 0));
+    }
+    if (m_state->chrome.openMpInspectorWidget) {
+        const auto threads = m_state->debug.cachedThreads.value(target);
+        QHash<int, QVector<StackFrameEntry>> stacksByTid;
+        const auto& focusedFrames = m_state->debug.cachedStackFrames.value(target);
+        for (const auto& th : threads) {
+            if (th.isCurrent && !focusedFrames.isEmpty()) stacksByTid.insert(th.threadId, focusedFrames);
+        }
+        const qint64 livePid = m_state->debug.coordinator ? m_state->debug.coordinator->pidForRank(target) : 0;
+        const QString binPath = m_state->debug.coordinator ? m_state->debug.coordinator->currentBinaryPath() : QString();
+        const bool hasOmpRuntime = gridlock::core::hpc::OmpdInspector::detectOpenMpRuntimeForTarget(binPath, livePid);
+        m_state->chrome.openMpInspectorWidget->setTargetProcessId(hasOmpRuntime ? livePid : 0);
+        m_state->chrome.openMpInspectorWidget->updateFromDebuggerThreads(threads, stacksByTid, hasOmpRuntime);
     }
     if (m_state->debug.latestStates.count(target)) {
         const auto& state = m_state->debug.latestStates[target];

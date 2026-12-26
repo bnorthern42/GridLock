@@ -16,6 +16,7 @@
 #include "../views/CodeDiagnosticsPanel.hpp"
 #include "../widgets/LazyWidgetHost.hpp"
 #include "../docks/ExecutionControlDock.hpp"
+#include "../views/memory/MemoryRankDiffCoordinator.hpp"
 #include "../views/memory/RegisterView.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
 
@@ -648,6 +649,8 @@ void MainWindow::shutdownActiveSessionSync() {
         if (m_state->debug.pluginManager && m_state->debug.pluginManager->hostBridge()) m_state->debug.pluginManager->hostBridge()->setCollectiveAnalyzer(nullptr);
     }
     if (m_state->debug.coordinator) {
+        m_state->debug.coordinator->setProperty("gl_tbreak_hit_wired", false);
+        m_state->debug.coordinator->setProperty("gl_inline_eval_bound", false);
         for (QObject* child : {static_cast<QObject*>(this), static_cast<QObject*>(m_state->chrome.variablesDockWidget), static_cast<QObject*>(m_state->chrome.callStackDockWidget),
                                static_cast<QObject*>(m_state->chrome.disassemblyView), static_cast<QObject*>(m_state->chrome.memView), static_cast<QObject*>(m_state->chrome.registerView),
                                static_cast<QObject*>(m_state->chrome.differentialGrid), static_cast<QObject*>(m_state->dialogs.arrayPlotDialog), static_cast<QObject*>(m_state->dialogs.pointerGraphDialog),
@@ -658,6 +661,7 @@ void MainWindow::shutdownActiveSessionSync() {
             if (child) { QObject::disconnect(m_state->debug.coordinator, nullptr, child, nullptr); QObject::disconnect(child, nullptr, m_state->debug.coordinator, nullptr); }
         }
         if (m_state->chrome.variablesDockWidget) m_state->chrome.variablesDockWidget->setCoordinator(nullptr);
+        if (m_state->chrome.memDiffCoordinator) m_state->chrome.memDiffCoordinator->setBackendCoordinator(nullptr);
         if (m_state->dialogs.arrayPlotDialog) m_state->dialogs.arrayPlotDialog->setCoordinator(nullptr);
         if (m_state->dialogs.pointerGraphDialog) m_state->dialogs.pointerGraphDialog->setCoordinator(nullptr);
         if (m_state->dialogs.signalCatchpointDialog) m_state->dialogs.signalCatchpointDialog->setCoordinator(nullptr);

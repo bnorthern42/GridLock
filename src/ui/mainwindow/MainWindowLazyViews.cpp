@@ -47,6 +47,7 @@
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../widgets/mpi/CollectiveAlignmentWidget.hpp"
+#include "../widgets/mpi/MpiNetworkLogWidget.hpp"
 
 namespace gridlock::ui {
 
@@ -306,6 +307,17 @@ QWidget* MainWindowLazyRegistry::buildLazyOpenMpInspectorWidget() {
                            3500);
                      }
                    });
+  QObject::connect(m_state.chrome.openMpInspectorWidget, &OpenMpInspectorWidget::openMpDeadlockDetected, &m_mw,
+                   [this](const gridlock::core::hpc::OmpDeadlockFinding& finding) {
+                     const QString msg = QStringLiteral("[OpenMP Deadlock] %1 (threads=%2)")
+                                             .arg(finding.summary.isEmpty() ? QStringLiteral("Possible OpenMP deadlock detected")
+                                                                            : finding.summary)
+                                             .arg(finding.involvedThreadIds.size());
+                     if (auto* nl = m_mw.networkLog()) nl->appendError(msg + QLatin1Char('\n'));
+                     m_mw.appendProgramOutput(m_state.debug.focusedRank, msg, true);
+                     m_mw.flushProgramOutputBatch();
+                     if (m_mw.statusBar()) m_mw.statusBar()->showMessage(msg, 6000);
+                   });
   if (const auto thIt = m_state.debug.cachedThreads.constFind(m_state.debug.focusedRank);
       thIt != m_state.debug.cachedThreads.constEnd() && !thIt.value().isEmpty()) {
     QHash<int, QVector<StackFrameEntry>> stacksByTid;
@@ -346,6 +358,17 @@ QWidget* MainWindowLazyRegistry::buildLazyOsThreadsView() {
                        m_state.debug.coordinator->selectStackFrame(rank, debuggerThreadId, 0);
                      }
                    });
+  QObject::connect(m_state.chrome.osThreadsView, &OsThreadsView::refreshRequested, &m_mw, [this]() {
+    if (!m_state.chrome.osThreadsView) return;
+    if (m_state.debug.coordinator && m_state.debug.coordinator->processCount() > 0) {
+      m_state.debug.coordinator->requestStackAndThreads(m_state.debug.focusedRank);
+    }
+    QList<int> ranks = m_state.debug.cachedThreads.keys();
+    std::sort(ranks.begin(), ranks.end());
+    for (int rk : ranks) {
+      m_state.chrome.osThreadsView->updateFromDebuggerThreads(rk, m_state.debug.cachedThreads.value(rk));
+    }
+  });
   if (auto* gdbCoord = dynamic_cast<GdbRankCoordinator*>(m_state.debug.coordinator)) {
     if (!gdbCoord->activePthreadTraceFile().isEmpty()) {
       m_state.chrome.osThreadsView->setTraceFilePath(gdbCoord->activePthreadTraceFile());
@@ -403,10 +426,43 @@ QWidget* MainWindowLazyRegistry::buildLazyGdbConsoleWidget() {
     QObject::connect(m_state.debug.coordinator, &IBackendCoordinator::debuggerConsoleOutput,
                      m_state.chrome.gdbConsoleWidget, &GdbConsoleWidget::appendDebuggerConsoleOutput,
                      Qt::UniqueConnection);
+    if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state.debug.coordinator)) {
+      QObject::connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived,
+                       m_state.chrome.gdbConsoleWidget, &GdbConsoleWidget::appendGdbOutput,
+                       Qt::UniqueConnection);
+      QObject::connect(gdbCoord, &gridlock::GdbRankCoordinator::commandSentToGdb,
+                       m_state.chrome.gdbConsoleWidget, &GdbConsoleWidget::appendGdbInput,
+                       Qt::UniqueConnection);
+      QObject::connect(m_state.chrome.gdbConsoleWidget, &GdbConsoleWidget::completionRequested,
+                       gdbCoord, &gridlock::GdbRankCoordinator::requestConsoleCompletions,
+                       Qt::UniqueConnection);
+      QObject::connect(gdbCoord, &IBackendCoordinator::consoleCompletionsReady,
+                       m_state.chrome.gdbConsoleWidget, &GdbConsoleWidget::onConsoleCompletionsReady,
+                       Qt::UniqueConnection);
+    }
+    if (const int liveRanks = m_state.debug.coordinator->processCount(); liveRanks > 0) {
+      m_state.chrome.gdbConsoleWidget->ensureRankCount(liveRanks);
+    }
   }
-  const bool showMpi = m_mw.configuredRankCount() > 1 || m_state.debug.remoteAttachSession;
+  const int effRanks = (m_state.debug.coordinator && m_state.debug.coordinator->processCount() > 0)
+                           ? m_state.debug.coordinator->processCount()
+                           : m_mw.configuredRankCount();
+  const bool showMpi = effRanks > 1 || m_state.debug.remoteAttachSession;
   for (const QString& id : {QStringLiteral("gdbConsoleTargetLabel"), QStringLiteral("gdbConsoleRankCombo")}) {
     if (QWidget* w = m_state.chrome.gdbConsoleWidget->findChild<QWidget*>(id)) w->setVisible(showMpi);
+  }
+  if (!m_state.debug.pendingGdbConsoleReplay.isEmpty()) {
+    const auto replay = std::move(m_state.debug.pendingGdbConsoleReplay);
+    m_state.debug.pendingGdbConsoleReplay.clear();
+    for (const auto& entry : replay) {
+      if (entry.isConsoleOutput) {
+        m_state.chrome.gdbConsoleWidget->appendDebuggerConsoleOutput(entry.rank, entry.text, entry.isErr);
+      } else if (entry.isInput) {
+        m_state.chrome.gdbConsoleWidget->appendGdbInput(entry.rank, entry.text);
+      } else {
+        m_state.chrome.gdbConsoleWidget->appendGdbOutput(entry.rank, entry.text);
+      }
+    }
   }
   m_state.chrome.gdbConsoleWidget->reloadStyle();
   return m_state.chrome.gdbConsoleWidget;

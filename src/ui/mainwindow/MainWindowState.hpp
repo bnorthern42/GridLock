@@ -20,6 +20,7 @@
 #include "../../RankState.hpp"
 #include "../../core/hpc/DebugStepModeController.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
+#include "../../core/hpc/analysis/RegisterCatalog.hpp"
 #include "../../core/hpc/system/RemoteTargetConfig.hpp"
 #include "../../services/editor/InlineRankLensService.hpp"
 #include "MainWindowBuildLauncher.hpp"
@@ -181,6 +182,7 @@ struct ChromeControls {
     QAction* submitSlurmJobAction = nullptr;
     QMenu* stepIntoMenu = nullptr;
     QMenu* viewMenu = nullptr;
+    QMetaObject::Connection viewMenuGitBlameConn;
     QList<QAction*> perspActs;
     QList<QAction*> dynamicToolbarActions;
     QList<QPointer<QWidget>> dynamicToolbarWidgets;
@@ -270,6 +272,24 @@ struct DebugSessionState {
     QHash<int, qint64> autoContinueWindowStartMs;
     QString activeSchedulerLockingMode = QStringLiteral("off");
     QString lastCliAutomationError;
+    struct GdbConsoleReplayEntry {
+        int rank = 0;
+        QString text;
+        bool isInput = false;
+        bool isErr = false;
+        bool isConsoleOutput = false;
+    };
+    QVector<GdbConsoleReplayEntry> pendingGdbConsoleReplay;
+    QVector<std::pair<QString, bool>> pendingSpackConsoleReplay;
+    QString lastNonDebugPthreadTraceFile;
+    QHash<int, QJsonArray> cachedRegisterSnapshots;
+    QHash<int, std::pair<uint64_t, core::hpc::CpuArch>> cachedFtzDazSamples;
+    struct PendingSigfpeHighlight {
+        QString regName;
+        int laneIndex = -1;
+        QString summary;
+    };
+    QHash<int, PendingSigfpeHighlight> cachedSigfpeHighlights;
     QHash<uint64_t, QByteArray> savedInstBytes;
     QSet<int> patchedRanks;
 };

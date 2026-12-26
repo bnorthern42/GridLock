@@ -43,9 +43,16 @@
 
 #include <QDockWidget>
 #include <QFileInfo>
+#include <QFrame>
 #include <QLayout>
+#include <QListWidget>
+#include <QPlainTextEdit>
 #include <QPointer>
+#include <QTableView>
 #include <QTabWidget>
+#include <QTextBrowser>
+#include <QTextEdit>
+#include <QTreeView>
 #include <QVBoxLayout>
 #include <algorithm>
 
@@ -91,22 +98,49 @@ bool MainWindowLazyRegistry::isBottomTabMaterialized(const QString& tabObjectNam
   return false;
 }
 
+void MainWindowLazyRegistry::harmonizeMaterializedTabChrome(QWidget* page) {
+  if (!page) return;
+  page->setContentsMargins(0, 0, 0, 0);
+  if (QLayout* pl = page->layout()) {
+    pl->setContentsMargins(0, 0, 0, 0);
+    pl->setSpacing(0);
+  }
+  for (auto* f : page->findChildren<QFrame*>()) {
+    if (qobject_cast<QPlainTextEdit*>(f) || qobject_cast<QTextEdit*>(f) ||
+        qobject_cast<QTextBrowser*>(f) || qobject_cast<QListWidget*>(f) ||
+        qobject_cast<QTreeView*>(f) || qobject_cast<QTableView*>(f)) {
+      f->setFrameShape(QFrame::NoFrame);
+    }
+  }
+}
+
+void MainWindowLazyRegistry::bindMaterializedBottomTabHost(QWidget* created) {
+  if (!created) return;
+  harmonizeMaterializedTabChrome(created);
+  if (m_state.chrome.gitPaneLayoutController) {
+    const QList<DetachablePaneHost*> hosts =
+        m_mw.findChildren<DetachablePaneHost*>(QString(), Qt::FindDirectChildrenOnly);
+    for (DetachablePaneHost* h : hosts) {
+      if (h && !h->isManagedDock() && h->matchesTabWidgetPage(created)) {
+        h->bindMaterializedContent(created);
+      }
+    }
+  }
+  m_mw.syncBottomTabsCornerControls();
+}
+
+QWidget* MainWindowLazyRegistry::materializeAndBindBottomTab(LazyTabPlaceholder* ph) {
+  if (!ph) return nullptr;
+  QWidget* created = ph->ensureMaterialized();
+  bindMaterializedBottomTabHost(created);
+  return created;
+}
+
 QWidget* MainWindowLazyRegistry::materializeBottomTabAt(int index) {
   if (!m_state.chrome.bottomTabs || index < 0 || index >= m_state.chrome.bottomTabs->count()) return nullptr;
   QWidget* page = m_state.chrome.bottomTabs->widget(index);
   if (auto* ph = dynamic_cast<LazyTabPlaceholder*>(page)) {
-    QWidget* created = ph->ensureMaterialized();
-    if (created && m_state.chrome.gitPaneLayoutController) {
-      const QList<DetachablePaneHost*> hosts =
-          m_mw.findChildren<DetachablePaneHost*>(QString(), Qt::FindDirectChildrenOnly);
-      for (DetachablePaneHost* h : hosts) {
-        if (h && h->matchesTabWidgetPage(created)) {
-          h->bindMaterializedContent(created);
-        }
-      }
-    }
-    m_mw.syncBottomTabsCornerControls();
-    return created;
+    return materializeAndBindBottomTab(ph);
   }
   return page;
 }
@@ -114,7 +148,7 @@ QWidget* MainWindowLazyRegistry::materializeBottomTabAt(int index) {
 QWidget* MainWindowLazyRegistry::materializeBottomTabByName(const QString& targetObjectName) {
   if (targetObjectName.isEmpty() || !m_state.chrome.bottomTabs) return nullptr;
   if (auto ph = m_state.zen.lazyBottomTabs.value(targetObjectName)) {
-    return ph->ensureMaterialized();
+    return materializeAndBindBottomTab(ph.data());
   }
   for (int i = 0; i < m_state.chrome.bottomTabs->count(); ++i) {
     QWidget* w = m_state.chrome.bottomTabs->widget(i);
@@ -164,98 +198,73 @@ ServerRackView* MainWindowLazyRegistry::ensureServerRackView() {
 
 OpenMpInspectorWidget* MainWindowLazyRegistry::ensureOpenMpInspectorWidget() {
   if (m_state.chrome.openMpInspectorWidget) return m_state.chrome.openMpInspectorWidget;
-  if (auto ph = m_state.zen.lazyBottomTabs.value(QStringLiteral("OpenMpInspectorWidget"))) {
-    (void)ph->ensureMaterialized();
-  }
+  (void)materializeBottomTabByName(QStringLiteral("OpenMpInspectorWidget"));
   return m_state.chrome.openMpInspectorWidget;
 }
 
 CaliperReportWidget* MainWindowLazyRegistry::ensureCaliperReportWidget() {
   if (m_state.chrome.caliperReportWidget) return m_state.chrome.caliperReportWidget;
-  if (auto ph = m_state.zen.lazyBottomTabs.value(QStringLiteral("CaliperReportWidget"))) {
-    (void)ph->ensureMaterialized();
-  }
+  (void)materializeBottomTabByName(QStringLiteral("CaliperReportWidget"));
   return m_state.chrome.caliperReportWidget;
 }
 
 OsThreadsView* MainWindowLazyRegistry::ensureOsThreadsView() {
   if (m_state.chrome.osThreadsView) return m_state.chrome.osThreadsView;
-  if (auto ph = m_state.zen.lazyBottomTabs.value(QStringLiteral("OsThreadsView"))) {
-    (void)ph->ensureMaterialized();
-  }
+  (void)materializeBottomTabByName(QStringLiteral("OsThreadsView"));
   return m_state.chrome.osThreadsView;
 }
 
 FindInFilesDockWidget* MainWindowLazyRegistry::ensureFindInFilesDock() {
   if (m_state.chrome.findInFilesDock) return m_state.chrome.findInFilesDock;
-  if (auto ph = m_state.zen.lazyBottomTabs.value(QStringLiteral("FindInFilesDock"))) {
-    (void)ph->ensureMaterialized();
-  }
+  (void)materializeBottomTabByName(QStringLiteral("FindInFilesDock"));
   return m_state.chrome.findInFilesDock;
 }
 
 GdbConsoleWidget* MainWindowLazyRegistry::ensureGdbConsoleWidget() {
   if (m_state.chrome.gdbConsoleWidget) return m_state.chrome.gdbConsoleWidget;
-  if (auto ph = m_state.zen.lazyBottomTabs.value(QStringLiteral("GdbConsoleWidget"))) {
-    (void)ph->ensureMaterialized();
-  }
+  (void)materializeBottomTabByName(QStringLiteral("GdbConsoleWidget"));
   return m_state.chrome.gdbConsoleWidget;
 }
 
 ExpressionEvaluatorWidget* MainWindowLazyRegistry::ensureExpressionEvaluatorWidget() {
   if (m_state.chrome.expressionEvaluatorWidget) return m_state.chrome.expressionEvaluatorWidget;
-  if (auto ph = m_state.zen.lazyBottomTabs.value(QStringLiteral("ExpressionEvaluatorDock"))) {
-    (void)ph->ensureMaterialized();
-  }
+  (void)materializeBottomTabByName(QStringLiteral("ExpressionEvaluatorDock"));
   return m_state.chrome.expressionEvaluatorWidget;
 }
 
 MpiDiagnosticsWidget* MainWindowLazyRegistry::ensureMpiDiagnosticsWidget() {
   if (m_state.chrome.mpiDiagnosticsWidget) return m_state.chrome.mpiDiagnosticsWidget;
-  if (auto ph = m_state.zen.lazyBottomTabs.value(QStringLiteral("MpiDiagnosticsWidget"))) {
-    (void)ph->ensureMaterialized();
-  }
+  (void)materializeBottomTabByName(QStringLiteral("MpiDiagnosticsWidget"));
   return m_state.chrome.mpiDiagnosticsWidget;
 }
 
 SpackManager* MainWindowLazyRegistry::ensureHpcConsoleWidget() {
   if (m_state.chrome.spackManager) return m_state.chrome.spackManager;
-  if (auto ph = m_state.zen.lazyBottomTabs.value(QStringLiteral("HpcConsoleDock"))) {
-    (void)ph->ensureMaterialized();
-  }
+  (void)materializeBottomTabByName(QStringLiteral("HpcConsoleDock"));
   return m_state.chrome.spackManager;
 }
 
 TerminalDockWidget* MainWindowLazyRegistry::ensureTerminalDock() {
   if (m_state.chrome.terminalDock) return m_state.chrome.terminalDock;
-  if (auto ph = m_state.zen.lazyBottomTabs.value(QStringLiteral("TerminalDock"))) {
-    (void)ph->ensureMaterialized();
-  }
+  (void)materializeBottomTabByName(QStringLiteral("TerminalDock"));
   return m_state.chrome.terminalDock;
 }
 
 ReferenceManualWidget* MainWindowLazyRegistry::ensureReferenceManualWidget() {
   if (m_state.chrome.referenceManualWidget) return m_state.chrome.referenceManualWidget;
-  if (auto ph = m_state.zen.lazyBottomTabs.value(QStringLiteral("ReferenceManualWidget"))) {
-    (void)ph->ensureMaterialized();
-  }
+  (void)materializeBottomTabByName(QStringLiteral("ReferenceManualWidget"));
   return m_state.chrome.referenceManualWidget;
 }
 
 MemView* MainWindowLazyRegistry::ensureMemView() {
   if (m_state.chrome.memView) return m_state.chrome.memView;
-  if (auto ph = m_state.zen.lazyBottomTabs.value(QStringLiteral("MemViewDock"))) {
-    (void)ph->ensureMaterialized();
-  }
+  (void)materializeBottomTabByName(QStringLiteral("MemViewDock"));
   return m_state.chrome.memView;
 }
 
 GitDockWidget* MainWindowLazyRegistry::ensureGitDockWidget() {
   if (m_state.chrome.gitDockWidget) return m_state.chrome.gitDockWidget;
-  if (auto ph = m_state.zen.lazyBottomTabs.value(QStringLiteral("GitDockWidget"))) {
-    (void)materializeBottomTabByName(QStringLiteral("GitDockWidget"));
-    Q_UNUSED(ph);
-  }
+  (void)materializeBottomTabByName(QStringLiteral("GitDockWidget"));
   return m_state.chrome.gitDockWidget;
 }
 

@@ -686,6 +686,7 @@ private:
     void ensureDockTabBarContextMenus();
     void setupStatusBar();
     void setupPluginRestartBanner();
+    void bindVariablesDockMemoryReader();
     void bindLiveMemViewHandlers();
     void bindCallStackCoordinatorRoutes();
     void bindConsoleAndWatchpointRoutes();

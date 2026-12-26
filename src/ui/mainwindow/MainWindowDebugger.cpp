@@ -296,12 +296,6 @@ void MainWindow::rebuildDynamicSourceLineMap() {
         bindSourceCodeViewSignals(sourceCodeView());
     }
 
-    if (m_state->chrome.callStackDockWidget && !m_state->chrome.callStackDockWidget->property("gl_exec_wired").toBool()) {
-        m_state->chrome.callStackDockWidget->setProperty("gl_exec_wired", true);
-        connect(m_state->chrome.callStackDockWidget, &CallStackDockWidget::forceEarlyReturnRequested, this,
-                [this](int) { forceEarlyReturnWorkflow(QString(), true); });
-    }
-
     m_state->debug.dynamicLineToAddress.clear(); m_state->debug.dynamicAddressToLine.clear();
     if (m_state->debug.useRealBinaryTarget && !m_state->debug.dwarfLineToAddress.empty()) {
         m_state->debug.dynamicLineToAddress = m_state->debug.dwarfLineToAddress; m_state->debug.dynamicAddressToLine = m_state->debug.dwarfAddressToLine; return;

@@ -19,6 +19,8 @@ class MainWindowLazyRegistry {
   [[nodiscard]] bool isBottomTabMaterialized(const QString& tabObjectName) const;
   QWidget* materializeBottomTabAt(int index);
   QWidget* materializeBottomTabByName(const QString& targetObjectName);
+  void bindMaterializedBottomTabHost(QWidget* created);
+  void harmonizeMaterializedTabChrome(QWidget* page);
   void materializeVisibleLazyDocksAfterRestore();
 
   RegisterView* ensureRegisterView();
@@ -56,6 +58,8 @@ class MainWindowLazyRegistry {
   QWidget* buildLazyReferenceManualWidget();
 
  private:
+  [[nodiscard]] QWidget* materializeAndBindBottomTab(LazyTabPlaceholder* ph);
+
   MainWindow& m_mw;
   MainWindowState& m_state;
 };

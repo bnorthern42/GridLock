@@ -91,9 +91,9 @@ void MainWindow::evaluateExpressionFromWidget(const QString& expr) {
 /** @brief Connects `CallStackDockWidget`, inline variable previews, and `m_coordinator` stack/thread signals. */
 void MainWindow::bindCallStackCoordinatorRoutes() {
     if (m_state->chrome.variablesDockWidget && !m_state->chrome.variablesDockWidget->property("gl_inline_var_bound").toBool()) {
-        m_state->chrome.variablesDockWidget->setProperty("gl_inline_var_bound", true);
         auto* tree = m_state->chrome.variablesDockWidget->findChild<QTreeView*>();
         if (auto* proxy = tree ? qobject_cast<QAbstractProxyModel*>(tree->model()) : nullptr) {
+            m_state->chrome.variablesDockWidget->setProperty("gl_inline_var_bound", true);
             QPointer<EditorTabManager> etmPtr(m_state->chrome.editorTabManager);
             auto* evalTimer = new QTimer(m_state->chrome.variablesDockWidget);
             evalTimer->setSingleShot(true);
@@ -355,7 +355,6 @@ void MainWindow::bindConsoleAndWatchpointRoutes() {
     }
     if (auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
         watchDock && !watchDock->property("gl_wp_controls_bound").toBool()) {
-        watchDock->setProperty("gl_wp_controls_bound", true);
         if (auto* watchInput = watchDock->findChild<QLineEdit*>(QStringLiteral("watchExpressionInput"))) {
             QWidget* watchToolbar = watchInput->parentWidget();
             auto* controlsRow = watchToolbar ? watchToolbar->findChild<QHBoxLayout*>(QStringLiteral("watchControlsRowLayout")) : nullptr;
@@ -363,6 +362,7 @@ void MainWindow::bindConsoleAndWatchpointRoutes() {
                 controlsRow = qobject_cast<QHBoxLayout*>(watchToolbar->layout());
             }
             if (controlsRow) {
+                watchDock->setProperty("gl_wp_controls_bound", true);
                 auto* modeCombo = new QComboBox(watchToolbar);
                 modeCombo->setObjectName(QStringLiteral("watchpointAccessCombo"));
                 modeCombo->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
@@ -390,18 +390,73 @@ void MainWindow::bindConsoleAndWatchpointRoutes() {
     if (m_state->chrome.gdbConsoleWidget) {
         connect(m_state->debug.coordinator, &IBackendCoordinator::debuggerConsoleOutput, m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::appendDebuggerConsoleOutput, Qt::UniqueConnection);
     }
+    connect(m_state->debug.coordinator, &IBackendCoordinator::debuggerConsoleOutput, this,
+            [this](int rank, const QString& text, bool isError) {
+                if (m_state->debug.isShuttingDown || m_state->debug.isClosing || m_state->chrome.gdbConsoleWidget) return;
+                auto& buf = m_state->debug.pendingGdbConsoleReplay;
+                while (buf.size() >= 500) buf.removeFirst();
+                buf.append({rank, text, false, isError, true});
+            });
     connect(m_state->debug.coordinator, &IBackendCoordinator::watchpointHit, this,
             [this](int rank, const QString& expr, const QString& oldVal, const QString& newVal) {
                 const QString summary = QStringLiteral("Hardware watchpoint '%1' hit: %2 -> %3").arg(expr, oldVal, newVal);
-                if (m_state->chrome.gdbConsoleWidget) m_state->chrome.gdbConsoleWidget->appendDebuggerConsoleOutput(rank, summary, false);
+                if (m_state->chrome.gdbConsoleWidget) {
+                    m_state->chrome.gdbConsoleWidget->appendDebuggerConsoleOutput(rank, summary, false);
+                } else {
+                    auto& buf = m_state->debug.pendingGdbConsoleReplay;
+                    while (buf.size() >= 500) buf.removeFirst();
+                    buf.append({rank, summary, false, false, true});
+                }
                 if (networkLog()) networkLog()->appendText(QStringLiteral("WATCHPOINT"), summary + QLatin1Char('\n'));
                 onRankSelected(rank);
                 updateStatusTelemetry(m_state->debug.currentSeekOrPc, QStringLiteral("WATCHPOINT (%1: %2 -> %3)").arg(expr, oldVal, newVal));
             });
 }
 
+/** @brief Binds `VariablesDockWidget`'s live + static ELF memory reader and Attach-to-Process menu hook at startup. */
+void MainWindow::bindVariablesDockMemoryReader() {
+    if (m_state->chrome.variablesDockWidget) {
+        m_state->chrome.variablesDockWidget->setMemoryReader([this](int rank, uint64_t addr, int length) -> QByteArray {
+            if (addr == 0ULL || length <= 0) return {};
+            if (m_state->debug.debugSessionActive && m_state->debug.coordinator) {
+                if (const qint64 pid = m_state->debug.coordinator->pidForRank(rank); pid > 0) {
+                    try {
+                        const std::vector<double> words = NativeMemoryReader::readDoubles(
+                            static_cast<pid_t>(pid), static_cast<uintptr_t>(addr),
+                            static_cast<size_t>((length + 7) / 8));
+                        if (!words.empty()) {
+                            QByteArray out(length, Qt::Uninitialized);
+                            std::memcpy(out.data(), words.data(), static_cast<size_t>(length));
+                            return out;
+                        }
+                    } catch (...) {}
+                }
+            }
+            if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+                return m_state->debug.elfInspector->readVirtualMemory(addr, static_cast<size_t>(length));
+            }
+            return {};
+        });
+    }
+    if (menuBar()) {
+        for (QAction* topAct : menuBar()->actions()) {
+            if (QMenu* menu = topAct->menu()) {
+                for (QAction* act : menu->actions()) {
+                    if (act->text().contains(QStringLiteral("Attach to Process"), Qt::CaseInsensitive)) {
+                        act->setObjectName(QStringLiteral("actionAttachProcess"));
+                        if (act->shortcut().isEmpty()) act->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_P));
+                        act->disconnect(this);
+                        connect(act, &QAction::triggered, this, [this]() { attachToRunningProcesses(); });
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** @brief Binds `MemView` live rank address evaluation and `process_vm_readv` + debugger fallback callbacks. */
 void MainWindow::bindLiveMemViewHandlers() {
+    bindVariablesDockMemoryReader();
     if (!m_state->chrome.memView) return;
     auto resolver = [this](int rank, const QString& rawExpr, bool* okOut) -> uint64_t {
         if (okOut) *okOut = false;
@@ -491,43 +546,6 @@ void MainWindow::bindLiveMemViewHandlers() {
     m_state->chrome.memView->setLiveMemoryCallbacks(resolver, fetcher, [this](int rank) -> qint64 {
         return (m_state->debug.debugSessionActive && m_state->debug.coordinator) ? m_state->debug.coordinator->pidForRank(rank) : 0LL;
     });
-    if (m_state->chrome.variablesDockWidget) {
-        m_state->chrome.variablesDockWidget->setMemoryReader([this](int rank, uint64_t addr, int length) -> QByteArray {
-            if (addr == 0ULL || length <= 0) return {};
-            if (m_state->debug.debugSessionActive && m_state->debug.coordinator) {
-                if (const qint64 pid = m_state->debug.coordinator->pidForRank(rank); pid > 0) {
-                    try {
-                        const std::vector<double> words = NativeMemoryReader::readDoubles(
-                            static_cast<pid_t>(pid), static_cast<uintptr_t>(addr),
-                            static_cast<size_t>((length + 7) / 8));
-                        if (!words.empty()) {
-                            QByteArray out(length, Qt::Uninitialized);
-                            std::memcpy(out.data(), words.data(), static_cast<size_t>(length));
-                            return out;
-                        }
-                    } catch (...) {}
-                }
-            }
-            if (m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
-                return m_state->debug.elfInspector->readVirtualMemory(addr, static_cast<size_t>(length));
-            }
-            return {};
-        });
-    }
-    if (menuBar()) {
-        for (QAction* topAct : menuBar()->actions()) {
-            if (QMenu* menu = topAct->menu()) {
-                for (QAction* act : menu->actions()) {
-                    if (act->text().contains(QStringLiteral("Attach to Process"), Qt::CaseInsensitive)) {
-                        act->setObjectName(QStringLiteral("actionAttachProcess"));
-                        if (act->shortcut().isEmpty()) act->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_P));
-                        act->disconnect(this);
-                        connect(act, &QAction::triggered, this, [this]() { attachToRunningProcesses(); });
-                    }
-                }
-            }
-        }
-    }
 }
 
 QStringList collectExpressionCandidates(MainWindow* mw) {

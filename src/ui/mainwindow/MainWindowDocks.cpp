@@ -36,6 +36,9 @@ void MainWindow::setupCallStackDock() {
   if (m_state->chrome.callStackDockWidget) return;
   // Instantiate CallStackDockWidget and wrap it in a custom-titled right-area QDockWidget.
   m_state->chrome.callStackDockWidget = new CallStackDockWidget(this);
+  m_state->chrome.callStackDockWidget->setProperty("gl_exec_wired", true);
+  connect(m_state->chrome.callStackDockWidget, &CallStackDockWidget::forceEarlyReturnRequested, this,
+          [this](int) { forceEarlyReturnWorkflow(QString(), true); });
   auto* callStackDock = new QDockWidget(QStringLiteral("Call Stack"), this);
   callStackDock->setObjectName(QStringLiteral("CallStackDock"));
   callStackDock->setWidget(m_state->chrome.callStackDockWidget);

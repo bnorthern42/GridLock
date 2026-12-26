@@ -28,8 +28,10 @@
 #include "../views/editor/SourceCodeView.hpp"
 #include "../views/memory/MemView.hpp"
 #include "../views/memory/RegisterView.hpp"
+#include "../widgets/DetachablePaneHost.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
 #include "../widgets/LazyWidgetHost.hpp"
+#include "../widgets/PaneLayoutController.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
 
 namespace gridlock::ui {
@@ -293,9 +295,25 @@ ReferencesResultsWidget* MainWindowLazyRegistry::ensureReferencesResultsWidget()
     m_state.chrome.referencesResultsWidget =
         new ReferencesResultsWidget(m_state.chrome.bottomTabs ? static_cast<QWidget*>(m_state.chrome.bottomTabs)
                                                               : static_cast<QWidget*>(&m_mw));
+    m_state.chrome.referencesResultsWidget->setObjectName(QStringLiteral("ReferencesResultsWidget"));
     if (m_state.chrome.bottomTabs) {
       m_state.chrome.bottomTabs->addTab(m_state.chrome.referencesResultsWidget,
                                         MainWindow::tr("References"));
+      if (m_state.chrome.gitPaneLayoutController &&
+          !m_state.chrome.gitPaneLayoutController->hasRegisteredPane(QStringLiteral("search.references"))) {
+        auto* host = new DetachablePaneHost(QStringLiteral("search.references"), MainWindow::tr("References"),
+                                            m_state.chrome.referencesResultsWidget, &m_mw);
+        host->setPreferredFloatingSize(QSize(820, 520));
+        host->setHomeTabMetadata(QStringLiteral("ReferencesResultsWidget"), QStringLiteral("Build"));
+        host->attachToTabSlot(m_state.chrome.bottomTabs, MainWindow::tr("References"), PaneDockArea::Bottom);
+        QObject::connect(host, &DetachablePaneHost::locationChanged, &m_mw,
+                         [this](const QString&, PaneDockArea) {
+                           m_mw.syncBottomTabsCornerControls();
+                           m_mw.syncViewMenuCheckStates();
+                         });
+        m_state.chrome.gitPaneLayoutController->registerPane(host);
+      }
+      bindMaterializedBottomTabHost(m_state.chrome.referencesResultsWidget);
     }
     QObject::connect(m_state.chrome.referencesResultsWidget,
                      &ReferencesResultsWidget::referenceActivated, &m_mw,

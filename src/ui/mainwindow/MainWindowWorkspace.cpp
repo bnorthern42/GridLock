@@ -127,6 +127,39 @@ void MainWindow::setupDocks() {
           });
   connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::symbolAddressSelected, this,
           [this](uint64_t address, const QString&) { seekToAddressOrExpression(QStringLiteral("0x%1").arg(address, 8, 16, QChar('0'))); });
+  m_state->chrome.projectExplorerWidget->setProperty("crudWired", true);
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::fileCreated, this,
+          [this](const QString& path) { loadSourceFile(path); });
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::fileRenamed, this,
+          [this](const QString& oldPath, const QString& newPath) {
+            if (!m_state->chrome.editorTabManager) return;
+            const auto views = m_state->chrome.editorTabManager->viewsForFile(oldPath);
+            bool hadPrimary = false;
+            bool hadSecondary = false;
+            for (SourceCodeView* v : views) {
+              if (m_state->chrome.editorTabManager->primaryTabWidget() &&
+                  m_state->chrome.editorTabManager->primaryTabWidget()->indexOf(v) >= 0) {
+                hadPrimary = true;
+              }
+              if (m_state->chrome.editorTabManager->secondaryTabWidget() &&
+                  m_state->chrome.editorTabManager->secondaryTabWidget()->indexOf(v) >= 0) {
+                hadSecondary = true;
+              }
+            }
+            if (m_state->chrome.editorTabManager->closeTabsForFile(oldPath)) {
+              if (hadPrimary || !hadSecondary) loadSourceFile(newPath);
+              if (hadSecondary) {
+                m_state->chrome.editorTabManager->openFileInSplit(
+                    newPath, m_state->chrome.editorTabManager->splitOrientation());
+              }
+            }
+          });
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::fileDeleted, this,
+          [this](const QString& path) {
+            if (m_state->chrome.editorTabManager) {
+              (void)m_state->chrome.editorTabManager->closeTabsForFile(path);
+            }
+          });
 
   // Center & Bottom Zone Splitter: Divides central code/disassembly from bottom tabs.
   auto* mainVerticalSplitter = new QSplitter(Qt::Vertical, this);
@@ -233,13 +266,18 @@ void MainWindow::setupDocks() {
           [selfOmpDiff](const QString& expr) {
             if (!selfOmpDiff || !selfOmpDiff->m_state->chrome.differentialGrid || expr.trimmed().isEmpty()) return;
             const int rank = selfOmpDiff->m_state->chrome.variablesDockWidget ? selfOmpDiff->m_state->chrome.variablesDockWidget->currentRankId() : 0;
-            int threads = 4;
+            int threads = 0;
             if (selfOmpDiff->m_state->chrome.openMpInspectorWidget) {
               const auto& snap = selfOmpDiff->m_state->chrome.openMpInspectorWidget->currentSnapshot();
               if (!snap.regions.isEmpty() && !snap.regions.first().teams.isEmpty()) {
-                threads = (std::max)(1, static_cast<int>(snap.regions.first().teams.first().threads.size()));
+                threads = static_cast<int>(snap.regions.first().teams.first().threads.size());
               }
             }
+            if (threads <= 0) {
+              const auto cached = selfOmpDiff->m_state->debug.cachedThreads.value(rank);
+              threads = static_cast<int>(cached.size());
+            }
+            threads = (std::max)(1, threads);
             selfOmpDiff->m_state->chrome.differentialGrid->setOpenMpTeamThreadMode(rank, 1, threads);
             selfOmpDiff->m_state->chrome.differentialGrid->addVariableColumn(expr);
             if (auto* watchDock = selfOmpDiff->findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"))) {

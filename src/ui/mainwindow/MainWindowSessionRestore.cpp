@@ -107,7 +107,6 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         if (auto* fd = qobject_cast<QFileDialog*>(watched))
             FileDialogHelper::configureFileDialog(fd, !m_state->debug.activeWorkspaceDir.isEmpty() ? m_state->debug.activeWorkspaceDir : (m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->rootPath() : QString()));
         if (auto* psPre = qobject_cast<ProjectSettingsDialog*>(watched)) {
-            if (m_state->chrome.terminalDock) m_state->chrome.terminalDock->ensureShellStarted();
             if (!psPre->property("_glWd").toBool()) {
                 psPre->setProperty("_glWd", true);
                 connect(psPre, &QDialog::accepted, this, [this]() {
