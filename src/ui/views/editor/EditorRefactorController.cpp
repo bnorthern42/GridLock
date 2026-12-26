@@ -533,11 +533,15 @@ void EditorRefactorController::populateRefactorMenu(
         args = RenameArgs{*name};
       } else if (actionId == PolyglotRefactorProvider::kExtractVariableActionId ||
                  actionId == kAsmExtractEquateActionId ||
-                 actionId == QStringLiteral("rust.extract_constant")) {
+                 actionId == QStringLiteral("rust.extract_constant") ||
+                 actionId == QStringLiteral("zig.extract_var") ||
+                 actionId == QStringLiteral("zig.extract_constant")) {
         const QString defName = (actionId == kAsmExtractEquateActionId ||
                                  actionId == QStringLiteral("rust.extract_constant"))
                                     ? QStringLiteral("CONST_VAL")
-                                    : QStringLiteral("extracted");
+                                    : (actionId == QStringLiteral("zig.extract_constant")
+                                           ? QStringLiteral("const_val")
+                                           : QStringLiteral("extracted"));
         const auto name = promptIdentifier(QStringLiteral("refactorExtractVarPromptDialog"),
                                            QObject::tr("New constant / variable name:"), defName);
         if (!name.has_value()) return;
@@ -548,7 +552,8 @@ void EditorRefactorController::populateRefactorMenu(
                                            QStringLiteral("extracted"));
         if (!name.has_value()) return;
         args = ExtractFunctionArgs{*name};
-      } else if (actionId == QStringLiteral("rust.move_item_to_module")) {
+      } else if (actionId == QStringLiteral("rust.move_item_to_module") ||
+                 actionId == QStringLiteral("zig.move_decl_to_file")) {
         const auto modName = promptIdentifier(QStringLiteral("refactorMoveModulePromptDialog"),
                                               QObject::tr("Target sibling module name:"),
                                               QStringLiteral("helpers"));

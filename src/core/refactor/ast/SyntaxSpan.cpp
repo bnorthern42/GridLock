@@ -119,6 +119,7 @@ SyntaxSpan TokenStream::fullSpanOf(const TriviaPreservingToken& token) const noe
 
 SyntaxLexProfile SyntaxLexProfile::rust() noexcept {
   return SyntaxLexProfile{
+      .blockComments = true,
       .nestedBlockComments = true,
       .rustRawStrings = true,
       .zigMultilineStrings = false,
@@ -130,6 +131,7 @@ SyntaxLexProfile SyntaxLexProfile::rust() noexcept {
 
 SyntaxLexProfile SyntaxLexProfile::zig() noexcept {
   return SyntaxLexProfile{
+      .blockComments = false,
       .nestedBlockComments = false,
       .rustRawStrings = false,
       .zigMultilineStrings = true,
@@ -141,6 +143,7 @@ SyntaxLexProfile SyntaxLexProfile::zig() noexcept {
 
 SyntaxLexProfile SyntaxLexProfile::odin() noexcept {
   return SyntaxLexProfile{
+      .blockComments = true,
       .nestedBlockComments = true,
       .rustRawStrings = false,
       .zigMultilineStrings = false,
@@ -264,7 +267,7 @@ TokenStream tokenizeWithTrivia(std::string_view source, const SyntaxLexProfile& 
                         stream.spanFromBytes(start, pos)});
         continue;
       }
-      if (c == '/' && pos + 1 < n && source[pos + 1] == '*') {
+      if (profile.blockComments && c == '/' && pos + 1 < n && source[pos + 1] == '*') {
         const std::size_t start = pos;
         const bool isDoc = isDocBlockComment(source, pos);
         pos = skipBlockComment(source, pos, profile.nestedBlockComments);
@@ -323,6 +326,22 @@ TokenStream tokenizeWithTrivia(std::string_view source, const SyntaxLexProfile& 
         pos = skipStringLiteral(source, pos, profile);
         tokKind = TriviaTokenKind::Char;
       }
+    } else if (profile.zigBuiltins && c == '@' && pos + 1 < n && source[pos + 1] == '"') {
+      // Zig quoted identifier `@"..."`.
+      pos += 2;
+      while (pos < n) {
+        if (source[pos] == '\\' && pos + 1 < n) {
+          pos += 2;
+          continue;
+        }
+        if (source[pos] == '"') {
+          ++pos;
+          break;
+        }
+        if (source[pos] == '\n' || source[pos] == '\r') break;
+        ++pos;
+      }
+      tokKind = TriviaTokenKind::Identifier;
     } else if (profile.zigBuiltins && c == '@' && pos + 1 < n &&
                isIdentStart(static_cast<unsigned char>(source[pos + 1]))) {
       pos += 2;

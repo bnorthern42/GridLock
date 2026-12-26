@@ -134,6 +134,7 @@ struct TokenStream {
 
 /** @brief Lexer feature toggles for Rust, Zig, Odin, or generic C-like syntax. */
 struct SyntaxLexProfile {
+  bool blockComments = true;
   bool nestedBlockComments = false;
   bool rustRawStrings = false;
   bool zigMultilineStrings = false;

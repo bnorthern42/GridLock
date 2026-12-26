@@ -11,6 +11,7 @@
 #include "FortranRefactorProvider.hpp"
 #include "PolyglotRefactorProvider.hpp"
 #include "../rust/RustRefactorProvider.hpp"
+#include "../zig/ZigRefactorProvider.hpp"
 
 #include <memory>
 
@@ -23,7 +24,7 @@ void registerBuiltinRefactorProviders(RefactorRegistry& registry) {
   registry.registerProvider(std::make_unique<AsmRefactorProvider>());
   registry.registerProvider(PolyglotRefactorProvider::createOdinProvider());
   registry.registerProvider(std::make_unique<rust::RustRefactorProvider>());
-  registry.registerProvider(PolyglotRefactorProvider::createZigProvider());
+  registry.registerProvider(std::make_unique<zig::ZigRefactorProvider>());
 }
 
 }  // namespace gridlock::core::refactor

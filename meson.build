@@ -321,6 +321,14 @@ core_src_files = [
   'src/core/refactor/rust/RustImportsAndVisibility.cpp',
   'src/core/refactor/rust/RustControlFlowAndIdioms.cpp',
   'src/core/refactor/rust/RustRefactorProvider.cpp',
+  'src/core/refactor/zig/ZigParser.cpp',
+  'src/core/refactor/zig/ZigParserBodies.cpp',
+  'src/core/refactor/zig/ZigRenameAndVarRefactors.cpp',
+  'src/core/refactor/zig/ZigExtractAndInlineRefactors.cpp',
+  'src/core/refactor/zig/ZigSignatureAndMove.cpp',
+  'src/core/refactor/zig/ZigImportsAndControlFlow.cpp',
+  'src/core/refactor/zig/ZigIdiomsAndGenerators.cpp',
+  'src/core/refactor/zig/ZigRefactorProvider.cpp',
   'src/core/refactor/languages/LineCommentAction.cpp',
   'src/core/refactor/languages/BlockCommentAction.cpp',
   'src/core/refactor/languages/PolyglotLexicalUtils.cpp',
@@ -2202,6 +2210,17 @@ test_rust_refactor_engine = executable('test_rust_refactor_engine',
   build_by_default : false,
 )
 test('test_rust_refactor_engine', test_rust_refactor_engine,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_zig_refactor_engine = executable('test_zig_refactor_engine',
+  ['tests/core/test_zig_refactor_engine.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_zig_refactor_engine.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_zig_refactor_engine', test_zig_refactor_engine,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

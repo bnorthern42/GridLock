@@ -473,6 +473,14 @@ add_library(gridlock_core STATIC
   src/core/refactor/rust/RustImportsAndVisibility.cpp
   src/core/refactor/rust/RustControlFlowAndIdioms.cpp
   src/core/refactor/rust/RustRefactorProvider.cpp
+  src/core/refactor/zig/ZigParser.cpp
+  src/core/refactor/zig/ZigParserBodies.cpp
+  src/core/refactor/zig/ZigRenameAndVarRefactors.cpp
+  src/core/refactor/zig/ZigExtractAndInlineRefactors.cpp
+  src/core/refactor/zig/ZigSignatureAndMove.cpp
+  src/core/refactor/zig/ZigImportsAndControlFlow.cpp
+  src/core/refactor/zig/ZigIdiomsAndGenerators.cpp
+  src/core/refactor/zig/ZigRefactorProvider.cpp
   src/core/refactor/languages/LineCommentAction.cpp
   src/core/refactor/languages/BlockCommentAction.cpp
   src/core/refactor/languages/PolyglotLexicalUtils.cpp
@@ -2002,6 +2010,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_rust_refactor_engine tests/core/test_rust_refactor_engine.cpp)
   target_link_libraries(test_rust_refactor_engine PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_rust_refactor_engine test_rust_refactor_engine)
+
+  add_executable(test_zig_refactor_engine tests/core/test_zig_refactor_engine.cpp)
+  target_link_libraries(test_zig_refactor_engine PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_zig_refactor_engine test_zig_refactor_engine)
 
   add_executable(test_refactor_registry tests/core/test_refactor_registry.cpp)
   target_link_libraries(test_refactor_registry PRIVATE gridlock_core Qt6::Test)
