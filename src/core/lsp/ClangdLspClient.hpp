@@ -26,6 +26,7 @@
 #include <chrono>
 
 #include "../utils/JsonRpcFramer.hpp"
+#include "ILspClient.hpp"
 #include "LspHierarchyTypes.hpp"
 #include "LspInlayHintTypes.hpp"
 #include "LspSemanticTokenTypes.hpp"
@@ -35,38 +36,10 @@
 namespace gridlock::core {
 
 /**
- * @struct LspDiagnostic
- * @brief Represents a compiler diagnostic (error or warning) reported by clangd or AST analysis.
- */
-struct LspDiagnostic {
-    int line = 0;      ///< 1-based source line number.
-    int column = 0;    ///< 0-based start column offset.
-    int endColumn = 0; ///< 0-based end column offset.
-    int severity = 1;  ///< LSP DiagnosticSeverity: 1 = Error, 2 = Warning, 3 = Information, 4 = Hint.
-    QString message;   ///< Human-readable compiler diagnostic message.
-};
-
-/**
- * @struct LspLocation
- * @brief Represents a 1-based line and 0-based column span in a source file for definition/reference navigation.
- */
-struct LspLocation {
-    QString filePath;  ///< File path or URI where the symbol occurs.
-    int line = 0;      ///< 1-based source line number.
-    int column = 0;    ///< 0-based start column offset.
-    int endColumn = 0; ///< 0-based end column offset.
-};
-
-namespace utils {
-using LspDiagnostic = gridlock::core::LspDiagnostic;
-using LspLocation = gridlock::core::LspLocation;
-}  // namespace utils
-
-/**
  * @class ClangdLspClient
  * @brief Persistent workspace-aware clangd JSON-RPC 2.0 client for diagnostics, navigation, refactoring, and completion.
  */
-class ClangdLspClient : public QObject {
+class ClangdLspClient : public ILspClient {
     Q_OBJECT
 
 public:
@@ -110,7 +83,50 @@ public:
      * @brief Sets the active workspace root directory and restarts `clangd` to isolate compilation DB state.
      * @param rootDir Canonical or absolute path to the active workspace root directory.
      */
-    void setWorkspaceRoot(const QString& rootDir);
+    void setWorkspaceRoot(const QString& rootDir) override;
+
+    // --- ILspClient polymorphic overrides ---
+    [[nodiscard]] QString serverId() const override { return QStringLiteral("clangd"); }
+    [[nodiscard]] bool supportsFile(const QString& filePath) const override {
+        return isSupportedFile(filePath);
+    }
+    [[nodiscard]] QString fileLanguageId(const QString& filePath) const override {
+        return languageIdForFile(filePath);
+    }
+    [[nodiscard]] bool isRunningForFile(const QString& filePath) const override {
+        return (filePath.isEmpty() || isSupportedFile(filePath)) && isRunning();
+    }
+    [[nodiscard]] bool isInitializedForFile(const QString& filePath) const override {
+        return (filePath.isEmpty() || isSupportedFile(filePath)) && isInitialized();
+    }
+    [[nodiscard]] QJsonObject serverCapabilitiesForFile(const QString& filePath) const override {
+        return (filePath.isEmpty() || isSupportedFile(filePath)) ? m_serverCapabilities : QJsonObject{};
+    }
+    [[nodiscard]] QString activeWorkspaceRootForFile(const QString& /*filePath*/) const override {
+        return !m_activeRootDir.isEmpty() ? m_activeRootDir : m_configuredWorkspaceRoot;
+    }
+    [[nodiscard]] bool supportsSemanticTokens() const override { return true; }
+    void cancelRequestForFile(const QString& /*filePath*/, int requestId) override {
+        (void)cancelRequest(requestId);
+    }
+    void shutdownClient() override { shutdown(); }
+    int requestHoverAsync(const QString& filePath, const QString& sourceText,
+                          int zeroBasedLine, int utf16Col, const QPoint& globalPos = QPoint()) override;
+    int requestReferencesAsync(const QString& filePath, const QString& sourceText,
+                               int zeroBasedLine, int utf16Col, bool includeDeclaration = true) override;
+    quint64 requestSemanticTokensForFileAsync(const QString& filePath, const QString& sourceText) override {
+        return requestSemanticTokensFullOrDeltaAsync(filePath, sourceText);
+    }
+    int resolveCodeActionForFileAsync(const QString& /*filePath*/, const LspCodeActionItem& item) override {
+        return resolveCodeActionAsync(item);
+    }
+    int executeCommandForFileAsync(const QString& /*filePath*/, const QString& command,
+                                   const QJsonArray& arguments = {}) override {
+        return executeCommandAsync(command, arguments);
+    }
+    [[nodiscard]] LspWorkspaceEdit renameForFileSync(const QString& filePath, const QString& sourceText,
+                                                     int zeroBasedLine, int utf16Col, const QString& newName,
+                                                     int timeoutMs = 5000, QString* outError = nullptr) override;
 
     /**
      * @brief Configures an explicit directory containing `compile_commands.json` (empty restores auto-discovery).
@@ -232,13 +248,13 @@ public:
      * @param filePath Local file path of the translation unit or header.
      * @param sourceText Full current text of the editor buffer.
      */
-    void syncDocument(const QString& filePath, const QString& sourceText);
+    void syncDocument(const QString& filePath, const QString& sourceText) override;
 
     /**
      * @brief Closes an open document with clangd via `textDocument/didClose` and clears cached buffer state.
      * @param filePath Local file path of the closed translation unit or header.
      */
-    void closeDocument(const QString& filePath);
+    void closeDocument(const QString& filePath) override;
 
     /**
      * @brief Returns true when `filePath` is currently tracked as open (`didOpen` sent, not yet closed).
@@ -248,7 +264,7 @@ public:
     /**
      * @brief Returns the latest synchronized LSP document version for `filePath`, or 0 if not open.
      */
-    int documentVersion(const QString& filePath) const;
+    int documentVersion(const QString& filePath) const override;
 
     /**
      * @brief Returns the most recently published diagnostics cached for `filePath`.
@@ -409,7 +425,7 @@ public:
                                     const LspRange& range,
                                     const QVector<LspDiagnostic>& diagnostics = {},
                                     const QPoint& globalPos = QPoint(),
-                                    const QStringList& onlyKinds = {});
+                                    const QStringList& onlyKinds = {}) override;
 
     /**
      * @brief Resolves a deferred `CodeAction` (`codeAction/resolve`) synchronously when `edit` was omitted.
@@ -544,7 +560,7 @@ public:
     /// Returns the backoff delay (ms) scheduled for the current consecutive crash count.
     int currentBackoffDelayMs() const;
     /// Returns true when the underlying clangd child process is currently running.
-    bool isRunning() const { return m_process && m_process->state() != QProcess::NotRunning; }
+    bool isRunning() const override { return m_process && m_process->state() != QProcess::NotRunning; }
     /// Returns true after the LSP server's `initialize` capabilities response has been received.
     bool isInitialized() const { return m_serverInitialized; }
     /// Returns the raw negotiated LSP `initialize` `result.capabilities` JSON object.
@@ -718,7 +734,12 @@ private:
     };
 
     struct PendingHover {
+        QString filePath; ///< Canonical local file path associated with the async hover query.
         QPoint globalPos; ///< Global screen anchor associated with the async hover query.
+    };
+
+    struct PendingReferences {
+        QString filePath; ///< Canonical local file path associated with the async references query.
     };
 
     struct PendingCodeAction {
@@ -856,6 +877,7 @@ private:
     QSet<QString> m_sentCompileDbOverrides;               ///< Files sent `compilationDatabaseChanges` in current session.
     QHash<int, PendingCompletion> m_pendingCompletions;    ///< In-flight async completion requests keyed by JSON-RPC `id`.
     QHash<int, PendingHover> m_pendingHovers;              ///< In-flight async hover requests keyed by JSON-RPC `id`.
+    QHash<int, PendingReferences> m_pendingReferences;     ///< In-flight async references requests keyed by JSON-RPC `id`.
     QHash<int, PendingCodeAction> m_pendingCodeActions;    ///< In-flight async codeAction requests keyed by JSON-RPC `id`.
     QHash<int, LspCodeActionItem> m_pendingCodeResolves;   ///< In-flight async codeAction/resolve requests keyed by `id`.
     QSet<int> m_pendingCompletionResolves;                 ///< In-flight async completionItem/resolve request IDs.

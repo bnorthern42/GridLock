@@ -106,6 +106,7 @@ bool ClangdLspClient::cancelRequest(int requestId) {
     if (requestId <= 0) return false;
     m_pendingCompletions.remove(requestId);
     m_pendingHovers.remove(requestId);
+    m_pendingReferences.remove(requestId);
     if (m_pendingInlayHints.contains(requestId)) {
         const PendingInlayHint removed = m_pendingInlayHints.take(requestId);
         if (m_activeInlayReqIdByFile.value(removed.filePath, -1) == requestId) {
@@ -228,7 +229,7 @@ int ClangdLspClient::requestHoverAsync(const QString& filePath,
     }
 
     const int reqId = m_nextRequestId++;
-    m_pendingHovers.insert(reqId, PendingHover{globalPos});
+    m_pendingHovers.insert(reqId, PendingHover{uriPath, globalPos});
     const QString docUri = QUrl::fromLocalFile(uriPath).toString();
     sendJsonRpc(QJsonObject{
         {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
@@ -239,6 +240,55 @@ int ClangdLspClient::requestHoverAsync(const QString& filePath,
             {QStringLiteral("position"), QJsonObject{
                 {QStringLiteral("line"), (std::max)(0, zeroBasedLine)},
                 {QStringLiteral("character"), (std::max)(0, zeroBasedCol)}
+            }}
+        }}
+    });
+    return reqId;
+}
+
+int ClangdLspClient::requestHoverAsync(const QString& filePath,
+                                       const QString& sourceText,
+                                       int zeroBasedLine,
+                                       int utf16Col,
+                                       const QPoint& globalPos) {
+    if (!isSupportedFile(filePath)) return 0;
+    if (!sourceText.isEmpty() && (!m_serverInitialized || isRunning())) {
+        syncDocument(filePath, sourceText);
+    }
+    return requestHoverAsync(filePath, zeroBasedLine, utf16Col, globalPos);
+}
+
+int ClangdLspClient::requestReferencesAsync(const QString& filePath,
+                                            const QString& sourceText,
+                                            int zeroBasedLine,
+                                            int utf16Col,
+                                            bool includeDeclaration) {
+    if (!isSupportedFile(filePath)) return 0;
+    const QString normPath = detail::normalizeLocalPath(filePath);
+    const QString uriPath = normPath.isEmpty() ? filePath.trimmed() : normPath;
+    if (uriPath.isEmpty()) return 0;
+    if (!sourceText.isEmpty() && (!m_serverInitialized || isRunning())) {
+        syncDocument(uriPath, sourceText);
+    }
+    if (!m_handshakeSent && !m_serverInitialized && !m_captureOutboundForTest) {
+        return 0;
+    }
+
+    const int reqId = m_nextRequestId++;
+    m_pendingReferences.insert(reqId, PendingReferences{uriPath});
+    const QString docUri = QUrl::fromLocalFile(uriPath).toString();
+    sendJsonRpc(QJsonObject{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("id"), reqId},
+        {QStringLiteral("method"), QStringLiteral("textDocument/references")},
+        {QStringLiteral("params"), QJsonObject{
+            {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), docUri}}},
+            {QStringLiteral("position"), QJsonObject{
+                {QStringLiteral("line"), (std::max)(0, zeroBasedLine)},
+                {QStringLiteral("character"), (std::max)(0, utf16Col)}
+            }},
+            {QStringLiteral("context"), QJsonObject{
+                {QStringLiteral("includeDeclaration"), includeDeclaration}
             }}
         }}
     });

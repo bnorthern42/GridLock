@@ -8,7 +8,7 @@
 
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
-#include "../../../core/lsp/PolyglotLspClient.hpp"
+#include "../../../core/lsp/LspClientRegistry.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
@@ -44,17 +44,12 @@ namespace {
   return nullptr;
 }
 
-[[nodiscard]] std::optional<int> resolveOpenLspVersion(const QString& filePath) {
-  if (filePath.isEmpty()) return std::nullopt;
-  if (core::PolyglotLspClient::isSupportedFile(filePath)) {
-    const int ver = core::PolyglotLspClient::instance().documentVersion(filePath);
-    return (ver > 0) ? std::optional<int>(ver) : std::nullopt;
-  }
-  if (core::FortlsLspClient::isFortranFile(filePath)) {
-    const int ver = core::FortlsLspClient::instance().documentVersion(filePath);
-    return (ver > 0) ? std::optional<int>(ver) : std::nullopt;
-  }
-  const int ver = core::ClangdLspClient::instance().documentVersion(filePath);
+[[nodiscard]] std::optional<int> resolveOpenLspVersion(const core::LspClientRegistry* registry,
+                                                       const QString& filePath) {
+  if (!registry || filePath.isEmpty()) return std::nullopt;
+  const core::ILspClient* client = registry->clientForFile(filePath);
+  if (!client) return std::nullopt;
+  const int ver = client->documentVersion(filePath);
   return (ver > 0) ? std::optional<int>(ver) : std::nullopt;
 }
 
@@ -67,23 +62,22 @@ namespace {
   };
 }
 
-[[nodiscard]] bool lspServerReadyForProbing(const QString& filePath) {
-  if (filePath.isEmpty()) return false;
-  if (core::PolyglotLspClient::isSupportedFile(filePath)) {
-    return core::PolyglotLspClient::instance().isInitializedForFile(filePath);
-  }
-  if (core::FortlsLspClient::isFortranFile(filePath)) {
-    return core::FortlsLspClient::instance().isRunning();
-  }
-  return core::ClangdLspClient::instance().isRunning();
+[[nodiscard]] bool lspServerReadyForProbing(const core::LspClientRegistry* registry,
+                                            const QString& filePath) {
+  if (!registry || filePath.isEmpty()) return false;
+  const core::ILspClient* client = registry->clientForFile(filePath);
+  return client != nullptr &&
+         (client->isRunningForFile(filePath) || client->isInitializedForFile(filePath));
 }
 
-[[nodiscard]] QString activeWorkspaceRootForFile(const QString& filePath) {
-  if (core::PolyglotLspClient::isSupportedFile(filePath)) {
-    const auto kind = core::PolyglotLspClient::serverKindForFile(filePath);
-    const QString root = core::PolyglotLspClient::instance().activeWorkspaceRoot(kind);
-    if (!root.isEmpty() && core::WorkspaceEditApplier::isPathConfinedToWorkspace(filePath, root)) {
-      return root;
+[[nodiscard]] QString activeWorkspaceRootForFile(const core::LspClientRegistry* registry,
+                                                 const QString& filePath) {
+  if (registry) {
+    if (const core::ILspClient* client = registry->clientForFile(filePath)) {
+      const QString root = client->activeWorkspaceRootForFile(filePath);
+      if (!root.isEmpty() && core::WorkspaceEditApplier::isPathConfinedToWorkspace(filePath, root)) {
+        return root;
+      }
     }
   }
   const QString cfgRoot = core::ConfigManager::instance().workspacePath();
@@ -129,6 +123,59 @@ void showEmptyActionFeedbackTooltip(QWidget* owner,
 }
 
 }  // namespace
+
+void SourceCodeView::setLspRegistry(core::LspClientRegistry* registry) {
+  if (m_lspRegistry == registry) return;
+  m_lspRegistry = registry;
+  bindLspRegistrySignals();
+}
+
+core::LspClientRegistry* SourceCodeView::effectiveLspRegistry() const {
+  return m_lspRegistry ? m_lspRegistry : &core::LspClientRegistry::instance();
+}
+
+void SourceCodeView::bindLspRegistrySignals() {
+  for (const QMetaObject::Connection& conn : std::as_const(m_lspRegistryConns)) {
+    QObject::disconnect(conn);
+  }
+  m_lspRegistryConns.clear();
+  core::LspClientRegistry* reg = effectiveLspRegistry();
+  if (!reg) return;
+  m_lspRegistryConns = {
+      connect(reg, &core::LspClientRegistry::codeActionsReady, this,
+              &SourceCodeView::handleCodeActionsReady),
+      connect(reg, &core::LspClientRegistry::codeActionResolved, this,
+              [this](int reqId, const core::LspCodeActionItem& resolved) {
+                if (reqId != m_pendingCodeResolveReqId) return;
+                m_pendingCodeResolveReqId = 0;
+                (void)applyCodeAction(resolved);
+              }),
+      connect(reg, &core::LspClientRegistry::workspaceEditApplied, this,
+              [this](const QString&, const QStringList& modFiles, const QStringList& modDisk,
+                     bool ok, const QString& err) {
+                handleServerWorkspaceEditApplied(modFiles, modDisk, ok, err);
+              }),
+      connect(reg, &core::LspClientRegistry::commandExecuted, this,
+              [this](int reqId, const QString& cmd, bool ok, const QString& err) {
+                if (reqId != m_pendingExecuteCommandReqId) {
+                  glLogTrace("ui", QStringLiteral("Ignored commandExecuted for non-matching requestId"),
+                             QStringLiteral("reqId=%1 expected=%2 cmd='%3'")
+                                 .arg(reqId)
+                                 .arg(m_pendingExecuteCommandReqId)
+                                 .arg(cmd));
+                  return;
+                }
+                m_pendingExecuteCommandReqId = 0;
+                if (!ok) {
+                  glLogError("ui", QStringLiteral("LSP commandExecuted failed"),
+                             QStringLiteral("cmd='%1' err='%2'").arg(cmd, err));
+                  emit timepointStatusMessage(
+                      tr("Refactor command '%1' failed: %2")
+                          .arg(cmd, err.isEmpty() ? tr("unknown error") : err));
+                }
+              }),
+  };
+}
 
 void SourceCodeView::ensureCodeActionPopup() {
   if (m_codeActionPopup) return;
@@ -185,12 +232,12 @@ void SourceCodeView::showDiagnosticHoverCardAtLine(int lineOneBased, const QPoin
             m_currentFilePath, fullText, core::LspRange{{zeroLine, 0}, {zeroLine, 0}}, lineDiags)
             .size());
   }
-  const int docVer = resolveOpenLspVersion(m_currentFilePath).value_or(-1);
+  const int docVer = resolveOpenLspVersion(effectiveLspRegistry(), m_currentFilePath).value_or(-1);
   if (const auto it = m_probedCodeActionsByZeroLine.constFind(zeroLine);
       it != m_probedCodeActionsByZeroLine.constEnd() && it->docVersion == docVer) {
     m_diagnosticHoverCard->updateActionAvailability(
         (std::max)(localFixCount, it->quickFixCount), it->refactorCount);
-  } else if (lspServerReadyForProbing(m_currentFilePath) && localFixCount == 0) {
+  } else if (lspServerReadyForProbing(effectiveLspRegistry(), m_currentFilePath) && localFixCount == 0) {
     probeCodeActionsForDiagnosticLine(lineOneBased, fullText, lineDiags, docVer);
   }
 }
@@ -243,7 +290,7 @@ void SourceCodeView::probeCodeActionsForDiagnosticLine(
     const QVector<core::utils::LspDiagnostic>& diags,
     int docVersion) {
   if (m_largeFileMode || lineOneBased <= 0 || lineOneBased > blockCount()) return;
-  if (!lspServerReadyForProbing(m_currentFilePath)) return;
+  if (!lspServerReadyForProbing(effectiveLspRegistry(), m_currentFilePath)) return;
   const int zeroLine = lineOneBased - 1;
   for (auto sIt = m_pendingProbeZeroLineBySeq.constBegin();
        sIt != m_pendingProbeZeroLineBySeq.constEnd(); ++sIt) {
@@ -256,15 +303,8 @@ void SourceCodeView::probeCodeActionsForDiagnosticLine(
 
   const core::LspRange range = diagnosticRangeForLine(lineOneBased, lineText(lineOneBased), diags);
   quint64 seq = 0;
-  if (core::PolyglotLspClient::isSupportedFile(m_currentFilePath)) {
-    seq = core::PolyglotLspClient::instance().requestCodeActionsAsync(
-        m_currentFilePath, fullText, range, diags, QPoint());
-  } else if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
-    seq = core::FortlsLspClient::instance().requestCodeActionsAsync(
-        m_currentFilePath, fullText, range, diags, QPoint());
-  } else if (core::ClangdLspClient::isSupportedFile(m_currentFilePath)) {
-    seq = core::ClangdLspClient::instance().requestCodeActionsAsync(
-        m_currentFilePath, fullText, range, diags, QPoint());
+  if (core::ILspClient* client = effectiveLspRegistry()->clientForFile(m_currentFilePath)) {
+    seq = client->requestCodeActionsAsync(m_currentFilePath, fullText, range, diags, QPoint());
   }
   if (seq != 0) {
     m_pendingProbeZeroLineBySeq.insert(seq, zeroLine);
@@ -311,15 +351,9 @@ bool SourceCodeView::triggerCodeActionsAtCursor() {
 
   m_latestCodeActionIsRefactorOnly = false;
   m_latestCodeActionSeq = 0;
-  if (core::PolyglotLspClient::isSupportedFile(path)) {
-    m_latestCodeActionSeq = core::PolyglotLspClient::instance().requestCodeActionsAsync(
-        path, src, range, diags, anchorGlobal);
-  } else if (core::FortlsLspClient::isFortranFile(path)) {
-    m_latestCodeActionSeq = core::FortlsLspClient::instance().requestCodeActionsAsync(
-        path, src, range, diags, anchorGlobal);
-  } else if (core::ClangdLspClient::isSupportedFile(path)) {
-    m_latestCodeActionSeq = core::ClangdLspClient::instance().requestCodeActionsAsync(
-        path, src, range, diags, anchorGlobal);
+  if (core::ILspClient* client = effectiveLspRegistry()->clientForFile(path)) {
+    m_latestCodeActionSeq =
+        client->requestCodeActionsAsync(path, src, range, diags, anchorGlobal);
   }
   if (m_latestCodeActionSeq == 0) {
     glLogError("ui", QStringLiteral("requestCodeActionsAsync returned seq=0"), path);
@@ -351,15 +385,9 @@ bool SourceCodeView::triggerCodeActionsAtLine(int lineOneBased, const QPoint& gl
 
   m_latestCodeActionIsRefactorOnly = false;
   m_latestCodeActionSeq = 0;
-  if (core::PolyglotLspClient::isSupportedFile(path)) {
-    m_latestCodeActionSeq = core::PolyglotLspClient::instance().requestCodeActionsAsync(
-        path, src, range, diags, anchorGlobal);
-  } else if (core::FortlsLspClient::isFortranFile(path)) {
-    m_latestCodeActionSeq = core::FortlsLspClient::instance().requestCodeActionsAsync(
-        path, src, range, diags, anchorGlobal);
-  } else if (core::ClangdLspClient::isSupportedFile(path)) {
-    m_latestCodeActionSeq = core::ClangdLspClient::instance().requestCodeActionsAsync(
-        path, src, range, diags, anchorGlobal);
+  if (core::ILspClient* client = effectiveLspRegistry()->clientForFile(path)) {
+    m_latestCodeActionSeq =
+        client->requestCodeActionsAsync(path, src, range, diags, anchorGlobal);
   }
   if (m_latestCodeActionSeq == 0) {
     glLogError("ui", QStringLiteral("triggerCodeActionsAtLine returned seq=0"),
@@ -409,14 +437,8 @@ bool SourceCodeView::triggerRefactorAtRange(const core::LspRange& range,
 
   m_latestCodeActionIsRefactorOnly = true;
   m_latestCodeActionSeq = 0;
-  if (core::PolyglotLspClient::isSupportedFile(path)) {
-    m_latestCodeActionSeq = core::PolyglotLspClient::instance().requestCodeActionsAsync(
-        path, src, range, effectiveDiags, anchorGlobal, refactorOnlyKinds());
-  } else if (core::FortlsLspClient::isFortranFile(path)) {
-    m_latestCodeActionSeq = core::FortlsLspClient::instance().requestCodeActionsAsync(
-        path, src, range, effectiveDiags, anchorGlobal, refactorOnlyKinds());
-  } else if (core::ClangdLspClient::isSupportedFile(path)) {
-    m_latestCodeActionSeq = core::ClangdLspClient::instance().requestCodeActionsAsync(
+  if (core::ILspClient* client = effectiveLspRegistry()->clientForFile(path)) {
+    m_latestCodeActionSeq = client->requestCodeActionsAsync(
         path, src, range, effectiveDiags, anchorGlobal, refactorOnlyKinds());
   }
   return m_latestCodeActionSeq != 0;
@@ -431,14 +453,8 @@ bool SourceCodeView::triggerOrganizeImports() {
   const QStringList kinds{QStringLiteral("source.organizeImports")};
   m_latestCodeActionIsRefactorOnly = false;
   m_latestCodeActionSeq = 0;
-  if (core::PolyglotLspClient::isSupportedFile(m_currentFilePath)) {
-    m_latestCodeActionSeq = core::PolyglotLspClient::instance().requestCodeActionsAsync(
-        m_currentFilePath, src, fullRange, diagnostics(), anchorGlobal, kinds);
-  } else if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
-    m_latestCodeActionSeq = core::FortlsLspClient::instance().requestCodeActionsAsync(
-        m_currentFilePath, src, fullRange, diagnostics(), anchorGlobal, kinds);
-  } else if (core::ClangdLspClient::isSupportedFile(m_currentFilePath)) {
-    m_latestCodeActionSeq = core::ClangdLspClient::instance().requestCodeActionsAsync(
+  if (core::ILspClient* client = effectiveLspRegistry()->clientForFile(m_currentFilePath)) {
+    m_latestCodeActionSeq = client->requestCodeActionsAsync(
         m_currentFilePath, src, fullRange, diagnostics(), anchorGlobal, kinds);
   }
   return m_latestCodeActionSeq != 0;
@@ -453,14 +469,8 @@ bool SourceCodeView::triggerFixAll() {
   const QStringList kinds{QStringLiteral("source.fixAll")};
   m_latestCodeActionIsRefactorOnly = false;
   m_latestCodeActionSeq = 0;
-  if (core::PolyglotLspClient::isSupportedFile(m_currentFilePath)) {
-    m_latestCodeActionSeq = core::PolyglotLspClient::instance().requestCodeActionsAsync(
-        m_currentFilePath, src, fullRange, diagnostics(), anchorGlobal, kinds);
-  } else if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
-    m_latestCodeActionSeq = core::FortlsLspClient::instance().requestCodeActionsAsync(
-        m_currentFilePath, src, fullRange, diagnostics(), anchorGlobal, kinds);
-  } else if (core::ClangdLspClient::isSupportedFile(m_currentFilePath)) {
-    m_latestCodeActionSeq = core::ClangdLspClient::instance().requestCodeActionsAsync(
+  if (core::ILspClient* client = effectiveLspRegistry()->clientForFile(m_currentFilePath)) {
+    m_latestCodeActionSeq = client->requestCodeActionsAsync(
         m_currentFilePath, src, fullRange, diagnostics(), anchorGlobal, kinds);
   }
   return m_latestCodeActionSeq != 0;
@@ -494,7 +504,7 @@ void SourceCodeView::handleCodeActionsReady(quint64 seq,
     m_probedCodeActionsByZeroLine.insert(
         probedZeroLine,
         ProbedLineCodeActions{
-            .docVersion = resolveOpenLspVersion(m_currentFilePath).value_or(-1),
+            .docVersion = resolveOpenLspVersion(effectiveLspRegistry(), m_currentFilePath).value_or(-1),
             .totalActions = static_cast<int>(actions.size()),
             .quickFixCount = qfCount,
             .refactorCount = rfCount,
@@ -532,7 +542,7 @@ void SourceCodeView::handleCodeActionsReady(quint64 seq,
     const QVector<core::LspCodeActionItem> merged =
         EditorRefactorController::mergeLiveLspAndAstActions(this, refactors);
     if (merged.isEmpty()) {
-      const bool serverActive = lspServerReadyForProbing(filePath);
+      const bool serverActive = lspServerReadyForProbing(effectiveLspRegistry(), filePath);
       const QString msg =
           serverActive ? tr("No refactorings available for the selected range.")
                        : tr("No refactorings available: language server is offline.");
@@ -580,13 +590,9 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
   }
 
   if (action.needsResolve && !action.hasEdit && action.commandId.isEmpty()) {
-    if (core::PolyglotLspClient::isSupportedFile(m_currentFilePath)) {
-      m_pendingCodeResolveReqId =
-          core::PolyglotLspClient::instance().resolveCodeActionAsync(m_currentFilePath, action);
-    } else if (core::FortlsLspClient::isFortranFile(m_currentFilePath)) {
-      m_pendingCodeResolveReqId = core::FortlsLspClient::instance().resolveCodeActionAsync(action);
-    } else {
-      m_pendingCodeResolveReqId = core::ClangdLspClient::instance().resolveCodeActionAsync(action);
+    m_pendingCodeResolveReqId = 0;
+    if (core::ILspClient* client = effectiveLspRegistry()->clientForFile(m_currentFilePath)) {
+      m_pendingCodeResolveReqId = client->resolveCodeActionForFileAsync(m_currentFilePath, action);
     }
     if (m_pendingCodeResolveReqId == 0) {
       glLogError("ui", QStringLiteral("resolveCodeActionAsync failed to dispatch"), action.title);
@@ -598,7 +604,7 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
   if (action.hasEdit && !action.edit.isEmpty()) {
     EditorTabManager* etm = findOwningTabManager(this);
     const QString selfNorm = core::lsp_code_action::normalizeUriOrPath(m_currentFilePath);
-    const QString wsRoot = activeWorkspaceRootForFile(m_currentFilePath);
+    const QString wsRoot = activeWorkspaceRootForFile(effectiveLspRegistry(), m_currentFilePath);
 
     if (action.edit.isMultiFileOrDestructive()) {
       auto snapLookup = [this, etm, &selfNorm](const core::refactor::DocumentId& docId)
@@ -642,11 +648,12 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
         [this, etm, &selfNorm](const QString& targetNormPath)
             -> core::WorkspaceEditApplier::OpenBufferTarget {
           if (!selfNorm.isEmpty() && targetNormPath == selfNorm) {
-            return {&m_engine, resolveOpenLspVersion(targetNormPath)};
+            return {&m_engine, resolveOpenLspVersion(effectiveLspRegistry(), targetNormPath)};
           }
           if (etm != nullptr) {
             if (SourceCodeView* otherView = etm->getSourceCodeViewForFile(targetNormPath)) {
-              return {&otherView->bufferEngine(), resolveOpenLspVersion(targetNormPath)};
+              return {&otherView->bufferEngine(),
+                      resolveOpenLspVersion(effectiveLspRegistry(), targetNormPath)};
             }
           }
           return {nullptr, std::nullopt};
@@ -697,15 +704,9 @@ bool SourceCodeView::applyCodeAction(const core::LspCodeActionItem& action) {
     } else {
       const QString targetPath = m_currentFilePath;
       int execReqId = 0;
-      if (core::PolyglotLspClient::isSupportedFile(targetPath)) {
-        execReqId = core::PolyglotLspClient::instance().executeCommandAsync(
-            targetPath, action.commandId, action.commandArguments);
-      } else if (core::FortlsLspClient::isFortranFile(targetPath)) {
-        execReqId = core::FortlsLspClient::instance().executeCommandAsync(
-            action.commandId, action.commandArguments);
-      } else {
-        execReqId = core::ClangdLspClient::instance().executeCommandAsync(
-            action.commandId, action.commandArguments);
+      if (core::ILspClient* client = effectiveLspRegistry()->clientForFile(targetPath)) {
+        execReqId = client->executeCommandForFileAsync(targetPath, action.commandId,
+                                                       action.commandArguments);
       }
       if (execReqId > 0) {
         m_pendingExecuteCommandReqId = execReqId;

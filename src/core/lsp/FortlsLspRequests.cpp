@@ -324,7 +324,10 @@ int FortlsLspClient::requestHoverAsync(const QString& filePath,
                                        const QPoint& globalPos) {
   if (!isFortranFile(filePath)) return 0;
   const QString clean = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
-  if (!ensureServerInitialized(QFileInfo(clean).absolutePath())) return 0;
+  if (!m_serverInitialized && !ensureServerInitialized(QFileInfo(clean).absolutePath()) &&
+      !m_captureOutboundForTest) {
+    return 0;
+  }
   const int reqId = m_nextRequestId++;
   m_pendingHovers.insert(reqId, PendingHover{clean, globalPos});
   sendJsonRpcMessage(QJsonObject{
@@ -334,10 +337,65 @@ int FortlsLspClient::requestHoverAsync(const QString& filePath,
       {QStringLiteral("params"),
        QJsonObject{{QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), detail::fortlsLocalPathToUri(clean)}}},
                    {QStringLiteral("position"),
-                    QJsonObject{{QStringLiteral("line"), zeroBasedLine},
-                                {QStringLiteral("character"), zeroBasedCol}}}}},
+                    QJsonObject{{QStringLiteral("line"), (std::max)(0, zeroBasedLine)},
+                                {QStringLiteral("character"), (std::max)(0, zeroBasedCol)}}}}},
   });
   return reqId;
+}
+
+int FortlsLspClient::requestHoverAsync(const QString& filePath,
+                                       const QString& sourceText,
+                                       int zeroBasedLine,
+                                       int utf16Col,
+                                       const QPoint& globalPos) {
+  if (!isFortranFile(filePath)) return 0;
+  if (!sourceText.isEmpty() && (!m_serverInitialized || isRunning())) {
+    syncDocument(filePath, sourceText);
+  }
+  return requestHoverAsync(filePath, zeroBasedLine, utf16Col, globalPos);
+}
+
+int FortlsLspClient::requestReferencesAsync(const QString& filePath,
+                                            const QString& sourceText,
+                                            int zeroBasedLine,
+                                            int utf16Col,
+                                            bool includeDeclaration) {
+  if (!isFortranFile(filePath)) return 0;
+  const QString clean = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
+  if (!sourceText.isEmpty() && (!m_serverInitialized || isRunning())) {
+    syncDocument(clean, sourceText);
+  }
+  if (!m_serverInitialized && !ensureServerInitialized(QFileInfo(clean).absolutePath()) &&
+      !m_captureOutboundForTest) {
+    return 0;
+  }
+  const int reqId = m_nextRequestId++;
+  m_pendingReferences.insert(reqId, clean);
+  sendJsonRpcMessage(QJsonObject{
+      {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+      {QStringLiteral("id"), reqId},
+      {QStringLiteral("method"), QStringLiteral("textDocument/references")},
+      {QStringLiteral("params"),
+       QJsonObject{{QStringLiteral("textDocument"),
+                    QJsonObject{{QStringLiteral("uri"), detail::fortlsLocalPathToUri(clean)}}},
+                   {QStringLiteral("position"),
+                    QJsonObject{{QStringLiteral("line"), (std::max)(0, zeroBasedLine)},
+                                {QStringLiteral("character"), (std::max)(0, utf16Col)}}},
+                   {QStringLiteral("context"),
+                    QJsonObject{{QStringLiteral("includeDeclaration"), includeDeclaration}}}}},
+  });
+  return reqId;
+}
+
+void FortlsLspClient::cancelRequestForFile(const QString& /*filePath*/, int requestId) {
+  if (requestId <= 0) return;
+  m_pendingHovers.remove(requestId);
+  m_pendingReferences.remove(requestId);
+  sendJsonRpcMessage(QJsonObject{
+      {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+      {QStringLiteral("method"), QStringLiteral("$/cancelRequest")},
+      {QStringLiteral("params"), QJsonObject{{QStringLiteral("id"), requestId}}},
+  });
 }
 
 FortlsLspClient::LspLocation FortlsLspClient::findDefinition(const QString& filePath,

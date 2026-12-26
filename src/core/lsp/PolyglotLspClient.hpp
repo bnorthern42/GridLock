@@ -18,11 +18,11 @@
 #include <QStringList>
 #include <QVector>
 
-#include <array>
 #include <functional>
 
 #include "../utils/JsonRpcFramer.hpp"
 #include "ClangdLspClient.hpp"
+#include "ILspClient.hpp"
 #include "PolyglotLspTypes.hpp"
 #include "WorkspaceEditApplier.hpp"
 
@@ -30,9 +30,9 @@ namespace gridlock::core {
 
 /**
  * @class PolyglotLspClient
- * @brief Manages independent JSON-RPC 2.0 sessions for `rust-analyzer`, `zls`, and `ols`.
+ * @brief Manages independent JSON-RPC 2.0 sessions keyed dynamically by server ID.
  */
-class PolyglotLspClient : public QObject {
+class PolyglotLspClient : public ILspClient {
   Q_OBJECT
 
  public:
@@ -43,18 +43,67 @@ class PolyglotLspClient : public QObject {
   ~PolyglotLspClient() override;
 
   [[nodiscard]] static PolyglotLspKind serverKindForFile(const QString& filePath);
+  [[nodiscard]] static QString serverIdForKind(PolyglotLspKind kind);
   [[nodiscard]] static bool isSupportedFile(const QString& filePath);
   [[nodiscard]] static QString languageIdForFile(const QString& filePath);
   [[nodiscard]] static QJsonObject buildInitializeCapabilitiesJson();
 
-  void setWorkspaceRoot(const QString& rootDir);
+  // Dynamic server profile registration backed by QHash<QString, ServerSession>.
+  void registerServerProfile(const QString& serverId, const PolyglotServerProfile& profile);
+  [[nodiscard]] QStringList registeredServerIds() const;
+  [[nodiscard]] bool hasServerSession(const QString& serverId) const;
+
+  // --- ILspClient polymorphic overrides ---
+  [[nodiscard]] QString serverId() const override { return QStringLiteral("polyglot"); }
+  [[nodiscard]] QString serverIdForFile(const QString& filePath) const override;
+  [[nodiscard]] bool supportsFile(const QString& filePath) const override;
+  [[nodiscard]] QString fileLanguageId(const QString& filePath) const override;
+  [[nodiscard]] bool isRunning() const override;
+  [[nodiscard]] bool isRunningForFile(const QString& filePath) const override;
+  [[nodiscard]] QJsonObject serverCapabilitiesForFile(const QString& filePath) const override;
+  [[nodiscard]] QString activeWorkspaceRootForFile(const QString& filePath) const override;
+  void cancelRequestForFile(const QString& filePath, int requestId) override;
+  void shutdownClient() override { shutdownAll(); }
+  int requestHoverAsync(const QString& filePath,
+                        const QString& sourceText,
+                        int zeroBasedLine,
+                        int utf16Col,
+                        const QPoint& globalPos = QPoint()) override;
+  int resolveCodeActionForFileAsync(const QString& filePath,
+                                    const LspCodeActionItem& item) override {
+    return resolveCodeActionAsync(filePath, item);
+  }
+  int executeCommandForFileAsync(const QString& filePath,
+                                 const QString& command,
+                                 const QJsonArray& arguments = {}) override {
+    return executeCommandAsync(filePath, command, arguments);
+  }
+  [[nodiscard]] LspPrepareRenameResult prepareRenameForFileSync(const QString& filePath,
+                                                                const QString& sourceText,
+                                                                int zeroBasedLine,
+                                                                int utf16Col,
+                                                                int timeoutMs = 4000) override {
+    return prepareRenameSync(filePath, sourceText, zeroBasedLine, utf16Col, timeoutMs);
+  }
+  [[nodiscard]] LspWorkspaceEdit renameForFileSync(const QString& filePath,
+                                                   const QString& sourceText,
+                                                   int zeroBasedLine,
+                                                   int utf16Col,
+                                                   const QString& newName,
+                                                   int timeoutMs = 5000,
+                                                   QString* outError = nullptr) override {
+    return renameSymbolSync(filePath, sourceText, zeroBasedLine, utf16Col, newName, timeoutMs,
+                            outError);
+  }
+
+  void setWorkspaceRoot(const QString& rootDir) override;
   [[nodiscard]] QString workspaceRoot() const { return m_workspaceRoot; }
   void setExecutableOverride(PolyglotLspKind kind, const QString& exePath);
 
   bool ensureServerInitialized(PolyglotLspKind kind, const QString& rootDir = QString());
   [[nodiscard]] bool isRunning(PolyglotLspKind kind) const;
   [[nodiscard]] bool isInitialized(PolyglotLspKind kind) const;
-  [[nodiscard]] bool isInitializedForFile(const QString& filePath) const;
+  [[nodiscard]] bool isInitializedForFile(const QString& filePath) const override;
   [[nodiscard]] QJsonObject serverCapabilities(PolyglotLspKind kind) const;
   [[nodiscard]] QString activeWorkspaceRoot(PolyglotLspKind kind) const;
 
@@ -67,9 +116,9 @@ class PolyglotLspClient : public QObject {
   void clearTestTransports();
 
   // Document synchronization and in-flight cancellation.
-  void syncDocument(const QString& filePath, const QString& sourceText);
-  void closeDocument(const QString& filePath);
-  [[nodiscard]] int documentVersion(const QString& filePath) const;
+  void syncDocument(const QString& filePath, const QString& sourceText) override;
+  void closeDocument(const QString& filePath) override;
+  [[nodiscard]] int documentVersion(const QString& filePath) const override;
   void cancelRequest(PolyglotLspKind kind, int requestId);
 
   // Full LSP 3.17 refactoring & navigation request suite.
@@ -78,7 +127,7 @@ class PolyglotLspClient : public QObject {
                                   const LspRange& range,
                                   const QVector<LspDiagnostic>& diagnostics = {},
                                   const QPoint& globalPos = QPoint(),
-                                  const QStringList& onlyKinds = {});
+                                  const QStringList& onlyKinds = {}) override;
   int resolveCodeActionAsync(const QString& filePath, const LspCodeActionItem& item);
   int executeCommandAsync(const QString& filePath,
                           const QString& command,
@@ -86,21 +135,21 @@ class PolyglotLspClient : public QObject {
   int requestPrepareRenameAsync(const QString& filePath,
                                 const QString& sourceText,
                                 int zeroBasedLine,
-                                int utf16Col);
+                                int utf16Col) override;
   int requestRenameAsync(const QString& filePath,
                          const QString& sourceText,
                          int zeroBasedLine,
                          int utf16Col,
-                         const QString& newName);
+                         const QString& newName) override;
   int requestReferencesAsync(const QString& filePath,
                              const QString& sourceText,
                              int zeroBasedLine,
                              int utf16Col,
-                             bool includeDeclaration = true);
+                             bool includeDeclaration = true) override;
   int requestDocumentFormattingAsync(const QString& filePath,
                                      const QString& sourceText,
                                      int tabSize = 4,
-                                     bool insertSpaces = true);
+                                     bool insertSpaces = true) override;
   int requestRangeFormattingAsync(const QString& filePath,
                                   const QString& sourceText,
                                   const LspRange& range,
@@ -184,8 +233,13 @@ class PolyglotLspClient : public QObject {
   struct PendingFileRequest {
     QString filePath;
   };
+  struct PendingHover {
+    QString filePath;
+    QPoint globalPos;
+  };
 
   struct ServerSession {
+    QString serverId;
     PolyglotLspKind kind = PolyglotLspKind::None;
     QProcess* process = nullptr;
     TestSendFn testSendFn;
@@ -203,6 +257,7 @@ class PolyglotLspClient : public QObject {
     QHash<int, PendingCodeAction> pendingCodeActions;
     QHash<int, PendingCodeResolve> pendingCodeResolves;
     QHash<int, PendingCommand> pendingCommands;
+    QHash<int, PendingHover> pendingHovers;
     QHash<int, PendingFileRequest> pendingPrepareRenames;
     QHash<int, PendingFileRequest> pendingRenames;
     QHash<int, PendingFileRequest> pendingReferences;
@@ -211,14 +266,15 @@ class PolyglotLspClient : public QObject {
     QHash<QString, QVector<int>> activeReqIdsByFile;
   };
 
-  static int sessionIndex(PolyglotLspKind kind) noexcept;
+  ServerSession* sessionForId(const QString& serverId);
+  const ServerSession* sessionForId(const QString& serverId) const;
   ServerSession* sessionFor(PolyglotLspKind kind);
   const ServerSession* sessionFor(PolyglotLspKind kind) const;
 
   void stopSession(ServerSession& session);
   void sendFrame(ServerSession& session, const QJsonObject& payload, bool allowBeforeInit = false);
   void flushPendingOutbound(ServerSession& session);
-  void onProcessReadyRead(PolyglotLspKind kind);
+  void onProcessReadyRead(const QString& serverId);
   void dispatchIncomingMessage(ServerSession& session, const QJsonObject& msg);
   void handleServerRequest(ServerSession& session, const QJsonObject& msg);
   void handleServerNotification(ServerSession& session, const QJsonObject& msg);
@@ -226,7 +282,8 @@ class PolyglotLspClient : public QObject {
   void trackFileRequest(ServerSession& session, const QString& normPath, int reqId);
   void untrackFileRequest(ServerSession& session, int reqId);
 
-  std::array<ServerSession, 3> m_sessions;
+  QHash<QString, PolyglotServerProfile> m_profiles;
+  QHash<QString, ServerSession> m_sessions;
   QString m_workspaceRoot;
   int m_nextRequestId = 1;
   quint64 m_nextCodeActionSeq = 1;
@@ -235,4 +292,3 @@ class PolyglotLspClient : public QObject {
 }  // namespace gridlock::core
 
 Q_DECLARE_METATYPE(gridlock::core::PolyglotLspKind)
-Q_DECLARE_METATYPE(gridlock::core::PolyglotPrepareRenameResult)

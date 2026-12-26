@@ -10,6 +10,7 @@
 #include <QString>
 #include <QStringList>
 
+#include "ILspClient.hpp"
 #include "WorkspaceEditApplier.hpp"
 
 #include <cstdint>
@@ -40,16 +41,7 @@ struct PolyglotServerProfile {
   bool requiresTrust = true;
 };
 
-/**
- * @struct PolyglotPrepareRenameResult
- * @brief Outcome of `textDocument/prepareRename`.
- */
-struct PolyglotPrepareRenameResult {
-  bool canRename = false;
-  LspRange range{};
-  QString placeholder;
-  QString errorMessage;
-};
+using PolyglotPrepareRenameResult = LspPrepareRenameResult;
 
 namespace polyglot_lsp {
 

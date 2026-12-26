@@ -37,7 +37,12 @@ FortlsLspClient& FortlsLspClient::instance() {
   return s_instance;
 }
 
-FortlsLspClient::FortlsLspClient(QObject* parent) : QObject(parent) {
+FortlsLspClient::FortlsLspClient(QObject* parent) : ILspClient(parent) {
+  connect(this, &FortlsLspClient::hoverResultReceived, this, &ILspClient::lspHoverReady);
+  connect(this, &FortlsLspClient::codeActionsReady, this, &ILspClient::lspCodeActionsReady);
+  connect(this, &FortlsLspClient::codeActionResolved, this, &ILspClient::lspCodeActionResolved);
+  connect(this, &FortlsLspClient::commandExecuted, this, &ILspClient::lspCommandExecuted);
+  connect(this, &FortlsLspClient::workspaceEditApplied, this, &ILspClient::lspWorkspaceEditApplied);
   if (QCoreApplication::instance()) {
     connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
             [this]() { stopServerProcess(); });
@@ -204,6 +209,7 @@ void FortlsLspClient::stopServerProcess() {
   m_pendingOutboundFrames.clear();
   m_pendingCompletions.clear();
   m_pendingHovers.clear();
+  m_pendingReferences.clear();
   m_pendingCodeActions.clear();
   m_pendingCodeResolves.clear();
   m_pendingCompletionResolves.clear();
@@ -317,6 +323,7 @@ QJsonObject FortlsLspClient::buildInitializeCapabilitiesJson() {
            {QStringLiteral("publishDiagnostics"),
             QJsonObject{{QStringLiteral("relatedInformation"), true}}},
            {QStringLiteral("definition"), QJsonObject{{QStringLiteral("linkSupport"), true}}},
+           {QStringLiteral("references"), QJsonObject{{QStringLiteral("dynamicRegistration"), false}}},
            {QStringLiteral("documentSymbol"),
             QJsonObject{{QStringLiteral("hierarchicalDocumentSymbolSupport"), true}}},
            {QStringLiteral("codeAction"), lsp_code_action::buildClientCapabilityJson()},
@@ -402,6 +409,23 @@ void FortlsLspClient::handleIncomingMessage(const QJsonObject& msg) {
   if (m_pendingHovers.contains(id)) {
     const PendingHover h = m_pendingHovers.take(id);
     emit hoverResultReceived(id, h.filePath, parseHoverMarkdown(msg.value(QStringLiteral("result"))), h.globalPos);
+    return;
+  }
+
+  if (m_pendingReferences.contains(id)) {
+    const QString refFile = m_pendingReferences.take(id);
+    QVector<LspLocation> locs;
+    QString errMsg;
+    if (msg.contains(QStringLiteral("error")) && msg.value(QStringLiteral("error")).isObject()) {
+      errMsg = msg.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")).toString();
+    } else if (msg.value(QStringLiteral("result")).isArray()) {
+      for (const QJsonValue& v : msg.value(QStringLiteral("result")).toArray()) {
+        if (!v.isObject()) continue;
+        const LspLocation loc = parseDefinitionLocation(v);
+        if (!loc.filePath.isEmpty() && loc.line > 0) locs.append(loc);
+      }
+    }
+    emit lspReferencesReady(id, refFile, locs, errMsg);
     return;
   }
 

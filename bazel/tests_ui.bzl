@@ -791,6 +791,21 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_lsp_client_registry_moc",
+        src = "tests/core/test_lsp_client_registry.cpp",
+    )
+
+    cc_test(
+        name = "test_lsp_client_registry",
+        srcs = ["tests/core/test_lsp_client_registry.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_lsp_client_registry_moc"],
+    )
+
+    qt_moc_cpp(
         name = "lsp_code_actions_ui_tests_moc",
         src = "tests/core/test_lsp_code_actions_ui.cpp",
     )

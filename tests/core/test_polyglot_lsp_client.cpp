@@ -497,7 +497,7 @@ void TestPolyglotLspClient::testMockTransportCodeActionResolveRenameReferencesAn
 
   // 7. LspRefactorAdapter syncs capabilities from PolyglotLspClient.
   LspRefactorAdapter adapter;
-  adapter.syncFromPolyglotClient(&client, mainRs);
+  adapter.syncFromClient(&client, mainRs);
   QVERIFY(adapter.capabilities().initialized);
   QVERIFY(adapter.capabilities().renameProvider);
   QVERIFY(adapter.capabilities().prepareRenameProvider);

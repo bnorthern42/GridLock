@@ -73,6 +73,7 @@
 #include "../../core/plugins/loader/PluginManager.hpp"
 #include "../../core/lsp/ClangdLspClient.hpp"
 #include "../../core/lsp/FortlsLspClient.hpp"
+#include "../../core/lsp/LspClientRegistry.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../EditorTabManager.hpp"
 #include "../docks/SymbolsDockWidget.hpp"
@@ -639,9 +640,9 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     if (m_state->chrome.terminalDock) m_state->chrome.terminalDock->shutdownTerminalSession();
     if (m_state->chrome.editorTabManager) QObject::disconnect(m_state->chrome.editorTabManager, nullptr, this, nullptr);
     QObject::disconnect(&gridlock::core::ClangdLspClient::instance(), nullptr, this, nullptr);
-    gridlock::core::ClangdLspClient::instance().shutdown();
     QObject::disconnect(&gridlock::core::FortlsLspClient::instance(), nullptr, this, nullptr);
-    gridlock::core::FortlsLspClient::instance().shutdown();
+    QObject::disconnect(&gridlock::core::LspClientRegistry::instance(), nullptr, this, nullptr);
+    gridlock::core::LspClientRegistry::instance().shutdownAll();
     QThreadPool::globalInstance()->waitForDone(500);
     if (event) QMainWindow::closeEvent(event);
 }

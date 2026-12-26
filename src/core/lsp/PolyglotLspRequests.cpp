@@ -29,6 +29,20 @@ void PolyglotLspClient::untrackFileRequest(ServerSession& session, int reqId) {
 void PolyglotLspClient::cancelRequest(PolyglotLspKind kind, int requestId) {
   auto* s = sessionFor(kind);
   if (!s || requestId <= 0) return;
+  s->pendingHovers.remove(requestId);
+  s->pendingReferences.remove(requestId);
+  sendFrame(*s, QJsonObject{
+                    {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+                    {QStringLiteral("method"), QStringLiteral("$/cancelRequest")},
+                    {QStringLiteral("params"), QJsonObject{{QStringLiteral("id"), requestId}}},
+                });
+}
+
+void PolyglotLspClient::cancelRequestForFile(const QString& filePath, int requestId) {
+  auto* s = sessionForId(serverIdForFile(filePath));
+  if (!s || requestId <= 0) return;
+  s->pendingHovers.remove(requestId);
+  s->pendingReferences.remove(requestId);
   sendFrame(*s, QJsonObject{
                     {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
                     {QStringLiteral("method"), QStringLiteral("$/cancelRequest")},
@@ -40,6 +54,7 @@ void PolyglotLspClient::cancelInFlightForFile(ServerSession& session, const QStr
   const QVector<int> ids = session.activeReqIdsByFile.take(normPath);
   for (int id : ids) {
     session.pendingCodeActions.remove(id);
+    session.pendingHovers.remove(id);
     session.pendingPrepareRenames.remove(id);
     session.pendingRenames.remove(id);
     session.pendingReferences.remove(id);
@@ -178,6 +193,43 @@ int PolyglotLspClient::executeCommandAsync(const QString& filePath,
   const int reqId = m_nextRequestId++;
   s->pendingCommands.insert(reqId, PendingCommand{command.trimmed()});
   sendFrame(*s, lsp_code_action::buildExecuteCommandRequestJson(reqId, command.trimmed(), arguments));
+  return reqId;
+}
+
+int PolyglotLspClient::requestHoverAsync(const QString& filePath,
+                                         const QString& sourceText,
+                                         int zeroBasedLine,
+                                         int utf16Col,
+                                         const QPoint& globalPos) {
+  const PolyglotLspKind kind = serverKindForFile(filePath);
+  if (kind == PolyglotLspKind::None) return 0;
+  const QString normPath = lsp_code_action::normalizeUriOrPath(filePath);
+  if (normPath.isEmpty()) return 0;
+  const QString root = polyglot_lsp::discoverWorkspaceRoot(kind, normPath, m_workspaceRoot);
+  if (!ensureServerInitialized(kind, root)) return 0;
+  auto* s = sessionFor(kind);
+  if (!s) return 0;
+  if (s->openDocumentVersions.value(normPath, 0) == 0) {
+    syncDocument(normPath, sourceText);
+  }
+
+  const int reqId = m_nextRequestId++;
+  s->pendingHovers.insert(reqId, PendingHover{normPath, globalPos});
+  trackFileRequest(*s, normPath, reqId);
+  sendFrame(*s,
+            QJsonObject{
+                {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+                {QStringLiteral("id"), reqId},
+                {QStringLiteral("method"), QStringLiteral("textDocument/hover")},
+                {QStringLiteral("params"),
+                 QJsonObject{
+                     {QStringLiteral("textDocument"),
+                      QJsonObject{{QStringLiteral("uri"), lsp_code_action::toFileUri(normPath)}}},
+                     {QStringLiteral("position"),
+                      QJsonObject{{QStringLiteral("line"), (std::max)(0, zeroBasedLine)},
+                                  {QStringLiteral("character"), (std::max)(0, utf16Col)}}},
+                 }},
+            });
   return reqId;
 }
 

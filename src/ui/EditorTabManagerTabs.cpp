@@ -16,8 +16,7 @@
 #include <QPointer>
 #include <QSet>
 
-#include "../core/lsp/ClangdLspClient.hpp"
-#include "../core/lsp/FortlsLspClient.hpp"
+#include "../core/lsp/LspClientRegistry.hpp"
 #include "../core/managers/ThemeManager.hpp"
 #include "../services/editor/HeaderSourceSwitcher.hpp"
 #include "views/editor/SourceCodeView.hpp"
@@ -122,10 +121,8 @@ void EditorTabManager::closePaneTabUnchecked(QTabWidget* tabWidget, int index) {
     }
     if (auto* sv = qobject_cast<SourceCodeView*>(w); sv && !path.isEmpty() && viewsForFile(path).isEmpty()) {
         clearRecoverySnapshotForView(sv);
-        if (gridlock::core::FortlsLspClient::isFortranFile(path)) {
-            gridlock::core::FortlsLspClient::instance().closeDocument(path);
-        } else {
-            gridlock::core::ClangdLspClient::instance().closeDocument(path);
+        if (auto* client = gridlock::core::LspClientRegistry::instance().clientForFile(path)) {
+            client->closeDocument(path);
         }
         emit fileClosed(path);
     }

@@ -234,7 +234,7 @@ class TestLspRefactorAdapter final : public QObject {
     clangd.processRawOutput(frameLspJson(initReply));
     QVERIFY(clangd.isInitialized());
 
-    const LspServerCapabilities parsed = LspServerCapabilities::fromClangdClient(&clangd);
+    const LspServerCapabilities parsed = LspServerCapabilities::fromClient(&clangd);
     QVERIFY(parsed.initialized);
     QCOMPARE(parsed.positionEncoding, LspPositionEncoding::Utf8);
     QVERIFY(parsed.renameProvider);

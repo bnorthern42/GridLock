@@ -10,9 +10,7 @@
 #include "../../dialogs/RefactorPreviewDialog.hpp"
 #include "../../dialogs/preferences/PreferencesRefactorPage.hpp"
 #include "../../editor/EditorViewport.hpp"
-#include "../../../core/lsp/ClangdLspClient.hpp"
-#include "../../../core/lsp/FortlsLspClient.hpp"
-#include "../../../core/lsp/PolyglotLspClient.hpp"
+#include "../../../core/lsp/LspClientRegistry.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/refactor/ExtractRefactorEngine.hpp"
@@ -152,15 +150,8 @@ void syncLspAdapterForView(LspRefactorAdapter& adapter, const SourceCodeView* vi
     return;
   }
   const QString path = view->currentFile();
-  if (core::PolyglotLspClient::isSupportedFile(path)) {
-    adapter.syncFromPolyglotClient(&core::PolyglotLspClient::instance(), path);
-  } else if (core::FortlsLspClient::isFortranFile(path)) {
-    adapter.syncFromFortlsClient(&core::FortlsLspClient::instance());
-  } else if (core::ClangdLspClient::isSupportedFile(path)) {
-    adapter.syncFromClangdClient(&core::ClangdLspClient::instance());
-  } else {
-    adapter.setBackendAttached(false);
-  }
+  core::ILspClient* client = view->effectiveLspRegistry()->clientForFile(path);
+  adapter.syncFromClient(client, path);
 }
 
 void syncViewportAfterMutation(SourceCodeView* view) {
@@ -202,22 +193,27 @@ void triggerRenameWithPreview(SourceCodeView* view, QWidget* dialogParent) {
   const int col0 = view->cursorColumnZeroBased();
   const QString srcText = view->toPlainText();
 
+  core::ILspClient* client = view->effectiveLspRegistry()->clientForFile(filePath);
+  if (!client) {
+    editor_refactor_detail::reportStatus(
+        view, QObject::tr("No language server supports renaming symbols in this file."), nullptr);
+    return;
+  }
+
   QString initialName = view->selectedText().trimmed();
-  const bool isPolyglot = core::PolyglotLspClient::isSupportedFile(filePath);
-  if (isPolyglot) {
-    const auto prep = core::PolyglotLspClient::instance().prepareRenameSync(filePath, srcText, line0, col0);
-    if (!prep.canRename) {
-      editor_refactor_detail::reportStatus(
-          view,
-          prep.errorMessage.isEmpty()
-              ? QObject::tr("Symbol at cursor cannot be renamed.")
-              : QObject::tr("Cannot rename symbol: %1").arg(prep.errorMessage),
-          nullptr);
-      return;
-    }
-    if (!prep.placeholder.trimmed().isEmpty()) {
-      initialName = prep.placeholder.trimmed();
-    }
+  const core::LspPrepareRenameResult prep =
+      client->prepareRenameForFileSync(filePath, srcText, line0, col0);
+  if (!prep.canRename) {
+    editor_refactor_detail::reportStatus(
+        view,
+        prep.errorMessage.isEmpty()
+            ? QObject::tr("Symbol at cursor cannot be renamed.")
+            : QObject::tr("Cannot rename symbol: %1").arg(prep.errorMessage),
+        nullptr);
+    return;
+  }
+  if (!prep.placeholder.trimmed().isEmpty()) {
+    initialName = prep.placeholder.trimmed();
   }
 
   bool ok = false;
@@ -226,110 +222,58 @@ void triggerRenameWithPreview(SourceCodeView* view, QWidget* dialogParent) {
       initialName, &ok);
   if (!ok || newName.trimmed().isEmpty()) return;
 
-  if (isPolyglot) {
-    QString renameErr;
-    const core::LspWorkspaceEdit wsEdit = core::PolyglotLspClient::instance().renameSymbolSync(
-        filePath, srcText, line0, col0, newName.trimmed(), 5000, &renameErr);
-    if (!renameErr.isEmpty() || wsEdit.isEmpty()) {
-      editor_refactor_detail::reportStatus(
-          view,
-          renameErr.isEmpty() ? QObject::tr("Rename returned no workspace edits.") : renameErr,
-          nullptr);
-      return;
-    }
-    const auto planRes = LspRefactorAdapter::translateWorkspaceEdit(
-        wsEdit.toJson(), LspPositionEncoding::Utf16, buildSnapshotLookup(view),
-        QObject::tr("Rename Symbol to '%1'").arg(newName.trimmed()),
-        QObject::tr("Apply workspace-wide symbol rename across affected files."));
-    if (planRes.has_value()) {
-      RefactorPreviewDialog preview(*planRes, buildSnapshotLookup(view), host);
-      if (preview.exec() != QDialog::Accepted) {
-        editor_refactor_detail::reportStatus(view, QObject::tr("Rename cancelled."), nullptr);
-        return;
-      }
-    }
-    const auto kind = core::PolyglotLspClient::serverKindForFile(filePath);
-    QString wsRoot = core::PolyglotLspClient::instance().activeWorkspaceRoot(kind);
-    if (wsRoot.isEmpty()) wsRoot = core::ConfigManager::instance().workspacePath();
-    const QString selfNorm = core::lsp_code_action::normalizeUriOrPath(filePath);
-    const auto applyRes = core::WorkspaceEditApplier::applyWithRegisteredBuffers(
-        wsEdit,
-        [view, &selfNorm](const QString& targetNorm) -> core::WorkspaceEditApplier::OpenBufferTarget {
-          if (!selfNorm.isEmpty() && targetNorm == selfNorm) {
-            const int v = core::PolyglotLspClient::instance().documentVersion(targetNorm);
-            return {&view->bufferEngine(), (v > 0) ? std::optional<int>(v) : std::nullopt};
-          }
-          return {nullptr, std::nullopt};
-        },
-        core::WorkspaceEditApplier::ApplyOptions{wsRoot, false});
-    if (!applyRes.success) {
-      editor_refactor_detail::reportStatus(view, applyRes.errorMessage, nullptr);
-      return;
-    }
-    syncViewportAfterMutation(view);
+  QString renameErr;
+  const core::LspWorkspaceEdit wsEdit = client->renameForFileSync(
+      filePath, srcText, line0, col0, newName.trimmed(), 5000, &renameErr);
+  if (!renameErr.isEmpty() || wsEdit.isEmpty()) {
     editor_refactor_detail::reportStatus(
         view,
-        QObject::tr("Renamed symbol to '%1' (%2 edit(s) across %3 file(s)).")
-            .arg(newName.trimmed())
-            .arg(applyRes.appliedEditCount)
-            .arg(applyRes.modifiedFiles.size()),
+        renameErr.isEmpty() ? QObject::tr("Rename returned no workspace edits.") : renameErr,
         nullptr);
     return;
   }
 
-  const QHash<QString, QString> updatedFiles =
-      core::ClangdLspClient::instance().renameSymbol(
-          filePath, srcText, line0, col0, newName.trimmed());
-  if (updatedFiles.isEmpty()) {
-    editor_refactor_detail::reportStatus(view, QObject::tr("Rename returned no workspace edits."),
-                                         nullptr);
-    return;
-  }
-
-  RefactorPlan plan;
-  plan.title = QObject::tr("Rename Symbol to '%1'").arg(newName.trimmed());
-  plan.description = QObject::tr("Apply workspace-wide symbol rename across affected files.");
-  plan.requiresPreview = true;
-
-  const DocumentId primaryId = documentIdForView(view);
-  const QString primaryCanon =
-      (!filePath.isEmpty() && QFileInfo::exists(filePath))
-          ? QFileInfo(filePath).canonicalFilePath()
-          : QFileInfo(filePath).absoluteFilePath();
-
-  for (auto it = updatedFiles.cbegin(); it != updatedFiles.cend(); ++it) {
-    const QString targetPath = it.key();
-    const QByteArray newBytes = it.value().toUtf8();
-    DocumentEdit docEdit;
-    const bool isPrimary = (!primaryCanon.isEmpty() && targetPath == primaryCanon);
-    if (isPrimary) {
-      docEdit.document = primaryId;
-      docEdit.expectedRevision = DocumentRevision::fromVersion(view->bufferEngine().revision());
-      const std::uint64_t oldLen = static_cast<std::uint64_t>(view->bufferEngine().byte_length());
-      docEdit.edits.push_back(TextEdit{ByteRange{ByteOffset{0}, ByteOffset{oldLen}}, newBytes});
-    } else if (auto* openEng = core::WorkspaceEditApplier::registeredOpenBuffer(targetPath)) {
-      docEdit.document = DocumentId::fromPath(targetPath);
-      docEdit.expectedRevision = DocumentRevision::fromVersion(openEng->revision());
-      const std::uint64_t oldLen = static_cast<std::uint64_t>(openEng->byte_length());
-      docEdit.edits.push_back(TextEdit{ByteRange{ByteOffset{0}, ByteOffset{oldLen}}, newBytes});
-    } else {
-      QFile f(targetPath);
-      if (!f.open(QIODevice::ReadOnly)) continue;
-      const QByteArray oldBytes = f.readAll();
-      docEdit.document = DocumentId::fromPath(targetPath);
-      docEdit.expectedRevision = DocumentRevision::fromUtf8Bytes(oldBytes);
-      docEdit.edits.push_back(
-          TextEdit{ByteRange{ByteOffset{0}, ByteOffset{static_cast<std::uint64_t>(oldBytes.size())}},
-                   newBytes});
+  const auto planRes = LspRefactorAdapter::translateWorkspaceEdit(
+      wsEdit.toJson(), LspPositionEncoding::Utf16, buildSnapshotLookup(view),
+      QObject::tr("Rename Symbol to '%1'").arg(newName.trimmed()),
+      QObject::tr("Apply workspace-wide symbol rename across affected files."));
+  if (planRes.has_value()) {
+    RefactorPreviewDialog preview(*planRes, buildSnapshotLookup(view), host);
+    if (preview.exec() != QDialog::Accepted) {
+      editor_refactor_detail::reportStatus(view, QObject::tr("Rename cancelled."), nullptr);
+      return;
     }
-    plan.documents.push_back(std::move(docEdit));
   }
-  if (plan.documents.empty()) {
-    editor_refactor_detail::reportStatus(view, QObject::tr("Rename produced no applicable file edits."),
-                                         nullptr);
+
+  QString wsRoot = client->activeWorkspaceRootForFile(filePath);
+  if (wsRoot.isEmpty()) wsRoot = core::ConfigManager::instance().workspacePath();
+  if (wsRoot.isEmpty() && !filePath.trimmed().isEmpty()) {
+    wsRoot = QFileInfo(filePath).absolutePath();
+  }
+  const QString selfNorm = core::lsp_code_action::normalizeUriOrPath(filePath);
+  const auto applyRes = core::WorkspaceEditApplier::applyWithRegisteredBuffers(
+      wsEdit,
+      [view, client, &selfNorm](const QString& targetNorm)
+          -> core::WorkspaceEditApplier::OpenBufferTarget {
+        if (!selfNorm.isEmpty() && targetNorm == selfNorm) {
+          const int v = client->documentVersion(targetNorm);
+          return {&view->bufferEngine(), (v > 0) ? std::optional<int>(v) : std::nullopt};
+        }
+        return {nullptr, std::nullopt};
+      },
+      core::WorkspaceEditApplier::ApplyOptions{wsRoot, false});
+  if (!applyRes.success) {
+    editor_refactor_detail::reportStatus(view, applyRes.errorMessage, nullptr);
     return;
   }
-  (void)EditorRefactorController::applyPlanWithOptionalPreview(plan, view, host);
+  syncViewportAfterMutation(view);
+  editor_refactor_detail::reportStatus(
+      view,
+      QObject::tr("Renamed symbol to '%1' (%2 edit(s) across %3 file(s)).")
+          .arg(newName.trimmed())
+          .arg(applyRes.appliedEditCount)
+          .arg(applyRes.modifiedFiles.size()),
+      nullptr);
 }
 
 }  // namespace

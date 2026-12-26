@@ -38,7 +38,7 @@ struct FortlsDocumentSymbol {
 };
 
 /// @brief Persistent JSON-RPC 2.0 LSP client for `fortls` with graceful offline fallback.
-class FortlsLspClient : public QObject {
+class FortlsLspClient : public ILspClient {
   Q_OBJECT
 
  public:
@@ -99,25 +99,67 @@ class FortlsLspClient : public QObject {
                                                                  int zeroBasedCol);
 
   /// @brief Sets the active workspace root directory and restarts `fortls` if running on a different root.
-  void setWorkspaceRoot(const QString& rootDir);
+  void setWorkspaceRoot(const QString& rootDir) override;
+
+  // --- ILspClient polymorphic identity & dispatch overrides ---
+  [[nodiscard]] QString serverId() const override { return QStringLiteral("fortls"); }
+  [[nodiscard]] bool supportsFile(const QString& filePath) const override {
+    return isFortranFile(filePath);
+  }
+  [[nodiscard]] QString fileLanguageId(const QString& filePath) const override {
+    return isFortranFile(filePath) ? QStringLiteral("fortran") : QString();
+  }
+  [[nodiscard]] bool isRunningForFile(const QString& filePath) const override {
+    return (filePath.isEmpty() || isFortranFile(filePath)) && isRunning();
+  }
+  [[nodiscard]] bool isInitializedForFile(const QString& filePath) const override {
+    return (filePath.isEmpty() || isFortranFile(filePath)) && isInitialized();
+  }
+  [[nodiscard]] QJsonObject serverCapabilitiesForFile(const QString& filePath) const override {
+    return (filePath.isEmpty() || isFortranFile(filePath)) ? m_serverCapabilities : QJsonObject{};
+  }
+  [[nodiscard]] QString activeWorkspaceRootForFile(const QString& /*filePath*/) const override {
+    return !m_activeRootDir.isEmpty() ? m_activeRootDir : m_workspaceRoot;
+  }
+  void cancelRequestForFile(const QString& filePath, int requestId) override;
+  void shutdownClient() override { shutdown(); }
+  int requestHoverAsync(const QString& filePath,
+                        const QString& sourceText,
+                        int zeroBasedLine,
+                        int utf16Col,
+                        const QPoint& globalPos = QPoint()) override;
+  int requestReferencesAsync(const QString& filePath,
+                             const QString& sourceText,
+                             int zeroBasedLine,
+                             int utf16Col,
+                             bool includeDeclaration = true) override;
+  int resolveCodeActionForFileAsync(const QString& /*filePath*/,
+                                    const LspCodeActionItem& item) override {
+    return resolveCodeActionAsync(item);
+  }
+  int executeCommandForFileAsync(const QString& /*filePath*/,
+                                 const QString& command,
+                                 const QJsonArray& arguments = {}) override {
+    return executeCommandAsync(command, arguments);
+  }
 
   /// @brief Explicitly overrides the `fortls` executable path (used by tests or user settings).
   void setFortlsExecutableOverride(const QString& executablePath);
 
   /// @brief Returns true when the `fortls` subprocess is running and initialized.
-  bool isRunning() const;
+  bool isRunning() const override;
 
   /// @brief Synchronizes an open Fortran buffer via `textDocument/didOpen` or `textDocument/didChange`.
-  void syncDocument(const QString& filePath, const QString& sourceText);
+  void syncDocument(const QString& filePath, const QString& sourceText) override;
 
   /// @brief Closes an open Fortran document via `textDocument/didClose`.
-  void closeDocument(const QString& filePath);
+  void closeDocument(const QString& filePath) override;
 
   /// @brief Returns cached diagnostics published for `filePath`.
   QVector<LspDiagnostic> cachedDiagnosticsForFile(const QString& filePath) const;
 
   /// @brief Returns the synchronized LSP document version for `filePath`, or 0 if not open.
-  int documentVersion(const QString& filePath) const;
+  int documentVersion(const QString& filePath) const override;
 
   /// @brief Returns true after the fortls `initialize` capabilities reply has been received.
   bool isInitialized() const { return m_serverInitialized; }
@@ -142,7 +184,7 @@ class FortlsLspClient : public QObject {
                                   const LspRange& range,
                                   const QVector<LspDiagnostic>& diagnostics = {},
                                   const QPoint& globalPos = QPoint(),
-                                  const QStringList& onlyKinds = {});
+                                  const QStringList& onlyKinds = {}) override;
 
   /// @brief Resolves a deferred `CodeAction` via `codeAction/resolve`.
   LspCodeActionItem resolveCodeAction(
@@ -297,6 +339,7 @@ class FortlsLspClient : public QObject {
   QHash<QString, QVector<LspDiagnostic>> m_cachedDiagnostics;
   QHash<int, quint64> m_pendingCompletions;
   QHash<int, PendingHover> m_pendingHovers;
+  QHash<int, QString> m_pendingReferences;
   QHash<int, PendingCodeAction> m_pendingCodeActions;
   QHash<int, LspCodeActionItem> m_pendingCodeResolves;
   QSet<int> m_pendingCompletionResolves;

@@ -43,8 +43,12 @@ ClangdLspClient& ClangdLspClient::instance() {
     return s_instance;
 }
 
-ClangdLspClient::ClangdLspClient(QObject* parent) : QObject(parent) {
+ClangdLspClient::ClangdLspClient(QObject* parent) : ILspClient(parent) {
     m_monotonicClock.start();
+    connect(this, &ClangdLspClient::codeActionsReady, this, &ILspClient::lspCodeActionsReady);
+    connect(this, &ClangdLspClient::codeActionResolved, this, &ILspClient::lspCodeActionResolved);
+    connect(this, &ClangdLspClient::commandExecuted, this, &ILspClient::lspCommandExecuted);
+    connect(this, &ClangdLspClient::workspaceEditApplied, this, &ILspClient::lspWorkspaceEditApplied);
     if (QCoreApplication::instance()) {
         QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this]() {
             stopServerProcess();
@@ -154,6 +158,7 @@ void ClangdLspClient::resetSessionState(bool clearDocumentTexts) {
     m_activeDocumentUri.clear();
     m_pendingCompletions.clear();
     m_pendingHovers.clear();
+    m_pendingReferences.clear();
     m_pendingCodeActions.clear();
     m_pendingCodeResolves.clear();
     m_pendingCompletionResolves.clear();
@@ -542,12 +547,43 @@ void ClangdLspClient::processRawOutput(const QByteArray& data) {
 
             if (m_pendingHovers.contains(id)) {
                 const PendingHover pending = m_pendingHovers.take(id);
+                QString markdown;
                 if (!obj.contains(QStringLiteral("error"))) {
-                    const QString markdown = detail::extractHoverMarkdown(resultObj);
+                    markdown = detail::extractHoverMarkdown(resultObj);
                     if (!markdown.isEmpty()) {
                         emit hoverResultReceived(markdown, pending.globalPos);
                     }
                 }
+                emit lspHoverReady(id, pending.filePath, markdown, pending.globalPos);
+                continue;
+            }
+
+            if (m_pendingReferences.contains(id)) {
+                const PendingReferences pending = m_pendingReferences.take(id);
+                QVector<LspLocation> locs;
+                QString errMsg;
+                if (obj.contains(QStringLiteral("error")) && obj.value(QStringLiteral("error")).isObject()) {
+                    errMsg = obj.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")).toString();
+                } else if (obj.value(QStringLiteral("result")).isArray()) {
+                    const QJsonArray arr = obj.value(QStringLiteral("result")).toArray();
+                    locs.reserve(arr.size());
+                    for (const QJsonValue& v : arr) {
+                        if (!v.isObject()) continue;
+                        const QJsonObject o = v.toObject();
+                        const QJsonObject r = o.value(QStringLiteral("range")).toObject();
+                        const QJsonObject s = r.value(QStringLiteral("start")).toObject();
+                        const QJsonObject e = r.value(QStringLiteral("end")).toObject();
+                        const QString locPath = detail::normalizeLocalPath(o.value(QStringLiteral("uri")).toString());
+                        if (!locPath.isEmpty()) {
+                            locs.append(LspLocation{
+                                locPath,
+                                s.value(QStringLiteral("line")).toInt(0) + 1,
+                                s.value(QStringLiteral("character")).toInt(0),
+                                e.value(QStringLiteral("character")).toInt(0)});
+                        }
+                    }
+                }
+                emit lspReferencesReady(id, pending.filePath, locs, errMsg);
                 continue;
             }
 

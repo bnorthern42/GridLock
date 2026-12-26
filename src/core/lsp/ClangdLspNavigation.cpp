@@ -297,6 +297,71 @@ QString ClangdLspClient::renameSymbolInSource(const QString& sourceCode, int one
     return edits.value(tempPath, sourceCode);
 }
 
+LspWorkspaceEdit ClangdLspClient::renameForFileSync(const QString& filePath,
+                                                    const QString& sourceText,
+                                                    int zeroBasedLine,
+                                                    int utf16Col,
+                                                    const QString& newName,
+                                                    int timeoutMs,
+                                                    QString* outError) {
+    if (newName.trimmed().isEmpty() || !isSupportedFile(filePath)) {
+        if (outError) *outError = QStringLiteral("Invalid rename request.");
+        return {};
+    }
+    const QString normPath = normalizeLocalPath(filePath);
+    const QString rootDir = resolveEffectiveRootDir(normPath.isEmpty() ? QString() : QFileInfo(normPath).absolutePath());
+    const auto timeout = std::chrono::milliseconds((std::max)(100, timeoutMs));
+    if (!normPath.isEmpty() && ensureServerInitialized(rootDir)) {
+        syncDocument(normPath, sourceText);
+        const int reqId = m_nextRequestId++;
+        sendJsonRpc(QJsonObject{
+            {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+            {QStringLiteral("id"), reqId},
+            {QStringLiteral("method"), QStringLiteral("textDocument/rename")},
+            {QStringLiteral("params"), QJsonObject{
+                {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), QUrl::fromLocalFile(normPath).toString()}}},
+                {QStringLiteral("position"), QJsonObject{
+                    {QStringLiteral("line"), (std::max)(0, zeroBasedLine)},
+                    {QStringLiteral("character"), (std::max)(0, utf16Col)}
+                }},
+                {QStringLiteral("newName"), newName.trimmed()}
+            }}
+        });
+        const QJsonObject resp = readResponseForId(reqId, timeout);
+        if (resp.contains(QStringLiteral("error")) && resp.value(QStringLiteral("error")).isObject()) {
+            if (outError) {
+                *outError = resp.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")).toString();
+            }
+            return {};
+        }
+        return LspWorkspaceEdit::fromJson(resp.value(QStringLiteral("result")).toObject());
+    }
+
+    // Lexical fallback strictly when clangd binary is absent on host.
+    LspWorkspaceEdit fallbackEdit;
+    const QStringList lines = sourceText.split(QLatin1Char('\n'));
+    if (zeroBasedLine >= 0 && zeroBasedLine < lines.size()) {
+        const QString sym = extractSymbolAtColumn(lines.at(zeroBasedLine), utf16Col);
+        const auto matches = scanCodeIdentifierMatches(sourceText, sym);
+        if (!matches.isEmpty()) {
+            LspTextDocumentEdit docEdits;
+            docEdits.uri = QUrl::fromLocalFile(normPath).toString();
+            docEdits.filePath = normPath;
+            docEdits.rawFilePath = normPath;
+            for (const auto& m : matches) {
+                LspTextEdit te;
+                te.range = LspRange{{m.lineOneBased - 1, m.colZeroBased},
+                                    {m.lineOneBased - 1, m.colZeroBased + static_cast<int>(sym.size())}};
+                te.newText = newName.trimmed();
+                docEdits.edits.append(std::move(te));
+            }
+            fallbackEdit.documentEdits.append(std::move(docEdits));
+            fallbackEdit.orderedSteps.append(LspDocumentChangeStep{false, 0});
+        }
+    }
+    return fallbackEdit;
+}
+
 QHash<QString, QString> ClangdLspClient::applyWorkspaceEditJson(
     const QJsonObject& editRoot, const QHash<QString, QString>& inMemoryFiles) {
     QHash<QString, QVector<LspTextEditSpan>> fileEdits;

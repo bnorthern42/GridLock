@@ -5,6 +5,7 @@
  */
 
 #include "PolyglotLspClient.hpp"
+#include "ClangdLspTextHelpers.hpp"
 
 #include "../managers/ConfigManager.hpp"
 #include "../project/PolyglotBuildDetector.hpp"
@@ -231,6 +232,10 @@ QJsonObject buildInitializeCapabilitiesJson() {
            {QStringLiteral("synchronization"),
             QJsonObject{{QStringLiteral("didSave"), true},
                         {QStringLiteral("dynamicRegistration"), false}}},
+           {QStringLiteral("hover"),
+            QJsonObject{{QStringLiteral("dynamicRegistration"), false},
+                        {QStringLiteral("contentFormat"),
+                         QJsonArray{QStringLiteral("markdown"), QStringLiteral("plaintext")}}}},
            {QStringLiteral("codeAction"), lsp_code_action::buildClientCapabilityJson()},
            {QStringLiteral("rename"),
             QJsonObject{{QStringLiteral("dynamicRegistration"), false},
@@ -260,10 +265,21 @@ PolyglotLspClient& PolyglotLspClient::instance() {
   return s_instance;
 }
 
-PolyglotLspClient::PolyglotLspClient(QObject* parent) : QObject(parent) {
-  m_sessions[0].kind = PolyglotLspKind::RustAnalyzer;
-  m_sessions[1].kind = PolyglotLspKind::Zls;
-  m_sessions[2].kind = PolyglotLspKind::Ols;
+PolyglotLspClient::PolyglotLspClient(QObject* parent) : ILspClient(parent) {
+  registerServerProfile(QStringLiteral("rust-analyzer"),
+                        polyglot_lsp::profileForKind(PolyglotLspKind::RustAnalyzer));
+  registerServerProfile(QStringLiteral("zls"), polyglot_lsp::profileForKind(PolyglotLspKind::Zls));
+  registerServerProfile(QStringLiteral("ols"), polyglot_lsp::profileForKind(PolyglotLspKind::Ols));
+
+  connect(this, &PolyglotLspClient::codeActionsReady, this, &ILspClient::lspCodeActionsReady);
+  connect(this, &PolyglotLspClient::codeActionResolved, this, &ILspClient::lspCodeActionResolved);
+  connect(this, &PolyglotLspClient::commandExecuted, this, &ILspClient::lspCommandExecuted);
+  connect(this, &PolyglotLspClient::workspaceEditApplied, this, &ILspClient::lspWorkspaceEditApplied);
+  connect(this, &PolyglotLspClient::prepareRenameReady, this, &ILspClient::lspPrepareRenameReady);
+  connect(this, &PolyglotLspClient::renameReady, this, &ILspClient::lspRenameReady);
+  connect(this, &PolyglotLspClient::referencesReady, this, &ILspClient::lspReferencesReady);
+  connect(this, &PolyglotLspClient::formattingReady, this, &ILspClient::lspFormattingReady);
+
   if (QCoreApplication::instance()) {
     connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this,
             [this]() { shutdownAll(); });
@@ -274,12 +290,18 @@ PolyglotLspClient::~PolyglotLspClient() {
   if (QCoreApplication::instance()) {
     shutdownAll();
   } else {
-    for (auto& s : m_sessions) s.process = nullptr;
+    for (auto it = m_sessions.begin(); it != m_sessions.end(); ++it) {
+      it.value().process = nullptr;
+    }
   }
 }
 
 PolyglotLspKind PolyglotLspClient::serverKindForFile(const QString& filePath) {
   return polyglot_lsp::serverKindForFile(filePath);
+}
+
+QString PolyglotLspClient::serverIdForKind(PolyglotLspKind kind) {
+  return polyglot_lsp::profileForKind(kind).serverName;
 }
 
 bool PolyglotLspClient::isSupportedFile(const QString& filePath) {
@@ -294,28 +316,97 @@ QJsonObject PolyglotLspClient::buildInitializeCapabilitiesJson() {
   return polyglot_lsp::buildInitializeCapabilitiesJson();
 }
 
-int PolyglotLspClient::sessionIndex(PolyglotLspKind kind) noexcept {
-  switch (kind) {
-    case PolyglotLspKind::RustAnalyzer:
-      return 0;
-    case PolyglotLspKind::Zls:
-      return 1;
-    case PolyglotLspKind::Ols:
-      return 2;
-    case PolyglotLspKind::None:
-      return -1;
+void PolyglotLspClient::registerServerProfile(const QString& serverId,
+                                              const PolyglotServerProfile& profile) {
+  const QString id = serverId.trimmed();
+  if (id.isEmpty()) return;
+  PolyglotServerProfile stored = profile;
+  if (stored.serverName.trimmed().isEmpty()) stored.serverName = id;
+  m_profiles.insert(id, stored);
+  auto& sess = m_sessions[id];
+  sess.serverId = id;
+  sess.kind = stored.kind;
+}
+
+QStringList PolyglotLspClient::registeredServerIds() const {
+  QStringList ids = m_sessions.keys();
+  ids.sort();
+  return ids;
+}
+
+bool PolyglotLspClient::hasServerSession(const QString& serverId) const {
+  return m_sessions.contains(serverId.trimmed());
+}
+
+QString PolyglotLspClient::serverIdForFile(const QString& filePath) const {
+  const QString ext = QFileInfo(filePath.trimmed()).suffix().toLower();
+  if (ext.isEmpty()) return {};
+  for (auto it = m_profiles.constBegin(); it != m_profiles.constEnd(); ++it) {
+    if (it.value().extensions.contains(ext)) {
+      return it.key();
+    }
   }
-  return -1;
+  return {};
+}
+
+bool PolyglotLspClient::supportsFile(const QString& filePath) const {
+  return !serverIdForFile(filePath).isEmpty();
+}
+
+QString PolyglotLspClient::fileLanguageId(const QString& filePath) const {
+  const QString id = serverIdForFile(filePath);
+  return id.isEmpty() ? QString() : m_profiles.value(id).languageId;
+}
+
+bool PolyglotLspClient::isRunning() const {
+  for (auto it = m_sessions.constBegin(); it != m_sessions.constEnd(); ++it) {
+    const ServerSession& s = it.value();
+    if (s.testSendFn && s.serverInitialized) return true;
+    if (s.process != nullptr && s.process->state() == QProcess::Running && s.serverInitialized) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool PolyglotLspClient::isRunningForFile(const QString& filePath) const {
+  const ServerSession* s = sessionForId(serverIdForFile(filePath));
+  if (!s) return false;
+  if (s->testSendFn) return s->serverInitialized;
+  return s->process != nullptr && s->process->state() == QProcess::Running && s->serverInitialized;
+}
+
+QJsonObject PolyglotLspClient::serverCapabilitiesForFile(const QString& filePath) const {
+  const ServerSession* s = sessionForId(serverIdForFile(filePath));
+  return s ? s->serverCapabilities : QJsonObject{};
+}
+
+QString PolyglotLspClient::activeWorkspaceRootForFile(const QString& filePath) const {
+  const ServerSession* s = sessionForId(serverIdForFile(filePath));
+  return s ? s->activeRootDir : QString();
+}
+
+PolyglotLspClient::ServerSession* PolyglotLspClient::sessionForId(const QString& serverId) {
+  const QString id = serverId.trimmed();
+  if (id.isEmpty()) return nullptr;
+  auto it = m_sessions.find(id);
+  return (it != m_sessions.end()) ? &it.value() : nullptr;
+}
+
+const PolyglotLspClient::ServerSession* PolyglotLspClient::sessionForId(
+    const QString& serverId) const {
+  const QString id = serverId.trimmed();
+  if (id.isEmpty()) return nullptr;
+  auto it = m_sessions.constFind(id);
+  return (it != m_sessions.constEnd()) ? &it.value() : nullptr;
 }
 
 PolyglotLspClient::ServerSession* PolyglotLspClient::sessionFor(PolyglotLspKind kind) {
-  const int idx = sessionIndex(kind);
-  return (idx >= 0) ? &m_sessions[static_cast<size_t>(idx)] : nullptr;
+  return sessionForId(serverIdForKind(kind));
 }
 
 const PolyglotLspClient::ServerSession* PolyglotLspClient::sessionFor(PolyglotLspKind kind) const {
-  const int idx = sessionIndex(kind);
-  return (idx >= 0) ? &m_sessions[static_cast<size_t>(idx)] : nullptr;
+  return sessionForId(serverIdForKind(kind));
 }
 
 void PolyglotLspClient::setWorkspaceRoot(const QString& rootDir) {
@@ -323,7 +414,8 @@ void PolyglotLspClient::setWorkspaceRoot(const QString& rootDir) {
       rootDir.trimmed().isEmpty() ? QString() : QDir::cleanPath(rootDir.trimmed());
   if (m_workspaceRoot == clean) return;
   m_workspaceRoot = clean;
-  for (auto& s : m_sessions) {
+  for (auto it = m_sessions.begin(); it != m_sessions.end(); ++it) {
+    ServerSession& s = it.value();
     s.unavailableLogged = false;
     if ((s.process != nullptr || s.testSendFn) && s.activeRootDir != m_workspaceRoot) {
       stopSession(s);
@@ -351,7 +443,8 @@ bool PolyglotLspClient::isInitialized(PolyglotLspKind kind) const {
 }
 
 bool PolyglotLspClient::isInitializedForFile(const QString& filePath) const {
-  return isInitialized(serverKindForFile(filePath));
+  const ServerSession* s = sessionForId(serverIdForFile(filePath));
+  return s != nullptr && s->serverInitialized;
 }
 
 QJsonObject PolyglotLspClient::serverCapabilities(PolyglotLspKind kind) const {
@@ -385,9 +478,9 @@ void PolyglotLspClient::feedRawServerOutputForTest(PolyglotLspKind kind, const Q
 }
 
 void PolyglotLspClient::clearTestTransports() {
-  for (auto& s : m_sessions) {
-    s.testSendFn = {};
-    stopSession(s);
+  for (auto it = m_sessions.begin(); it != m_sessions.end(); ++it) {
+    it.value().testSendFn = {};
+    stopSession(it.value());
   }
 }
 
@@ -462,21 +555,20 @@ bool PolyglotLspClient::ensureServerInitialized(PolyglotLspKind kind, const QStr
   auto* proc = new QProcess(this);
   proc->setWorkingDirectory(targetRoot);
   const QPointer<PolyglotLspClient> self(this);
-  connect(proc, &QProcess::readyReadStandardOutput, this, [self, kind]() {
-    if (self) self->onProcessReadyRead(kind);
+  const QString sessId = s->serverId;
+  connect(proc, &QProcess::readyReadStandardOutput, this, [self, sessId]() {
+    if (self) self->onProcessReadyRead(sessId);
   });
   connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
-          [self, kind](int exitCode, QProcess::ExitStatus) {
+          [self, kind, sessId](int exitCode, QProcess::ExitStatus) {
             if (!self) return;
-            if (auto* sess = self->sessionFor(kind)) {
+            if (auto* sess = self->sessionForId(sessId)) {
               sess->handshakeSent = false;
               sess->serverInitialized = false;
               sess->serverCapabilities = QJsonObject{};
               emit self->serverInitializedChanged(kind, false);
               glLogInfo("lsp", QStringLiteral("Polyglot LSP process exited"),
-                        QStringLiteral("server=%1 exitCode=%2")
-                            .arg(polyglot_lsp::profileForKind(kind).serverName)
-                            .arg(exitCode));
+                        QStringLiteral("server=%1 exitCode=%2").arg(sessId).arg(exitCode));
             }
           });
   proc->start(exe, {});
@@ -516,7 +608,9 @@ void PolyglotLspClient::shutdown(PolyglotLspKind kind) {
 }
 
 void PolyglotLspClient::shutdownAll() {
-  for (auto& s : m_sessions) stopSession(s);
+  for (auto it = m_sessions.begin(); it != m_sessions.end(); ++it) {
+    stopSession(it.value());
+  }
 }
 
 void PolyglotLspClient::stopSession(ServerSession& session) {
@@ -542,6 +636,7 @@ void PolyglotLspClient::stopSession(ServerSession& session) {
   session.pendingCodeActions.clear();
   session.pendingCodeResolves.clear();
   session.pendingCommands.clear();
+  session.pendingHovers.clear();
   session.pendingPrepareRenames.clear();
   session.pendingRenames.clear();
   session.pendingReferences.clear();
@@ -581,8 +676,8 @@ void PolyglotLspClient::flushPendingOutbound(ServerSession& session) {
   }
 }
 
-void PolyglotLspClient::onProcessReadyRead(PolyglotLspKind kind) {
-  auto* s = sessionFor(kind);
+void PolyglotLspClient::onProcessReadyRead(const QString& serverId) {
+  auto* s = sessionForId(serverId);
   if (!s || !s->process) return;
   const QByteArray chunk = s->process->readAllStandardOutput();
   if (chunk.isEmpty()) return;
@@ -653,6 +748,14 @@ void PolyglotLspClient::dispatchIncomingMessage(ServerSession& session, const QJ
   if (session.pendingCommands.contains(reqId)) {
     const PendingCommand req = session.pendingCommands.take(reqId);
     emit commandExecuted(reqId, req.command, !hasError, errMsg);
+    return;
+  }
+
+  if (session.pendingHovers.contains(reqId)) {
+    const PendingHover req = session.pendingHovers.take(reqId);
+    const QString markdown =
+        (!hasError && resVal.isObject()) ? detail::extractHoverMarkdown(resVal.toObject()) : QString();
+    emit lspHoverReady(reqId, req.filePath, markdown, req.globalPos);
     return;
   }
 

@@ -6,9 +6,7 @@
 
 #include "LspRefactorAdapter.hpp"
 
-#include "../lsp/ClangdLspClient.hpp"
-#include "../lsp/FortlsLspClient.hpp"
-#include "../lsp/PolyglotLspClient.hpp"
+#include "../lsp/ILspClient.hpp"
 
 #include <QDir>
 #include <QHash>
@@ -183,48 +181,20 @@ LspServerCapabilities LspServerCapabilities::fromInitializeCapabilities(
   return out;
 }
 
-LspServerCapabilities LspServerCapabilities::fromClangdClient(const ClangdLspClient* client) {
-  if (!client || !client->isInitialized()) {
+LspServerCapabilities LspServerCapabilities::fromClient(const ILspClient* client,
+                                                        const QString& filePath) {
+  if (!client || !client->isInitializedForFile(filePath)) {
     return LspServerCapabilities{};
   }
-  return fromInitializeCapabilities(client->serverCapabilities(), true);
-}
-
-LspServerCapabilities LspServerCapabilities::fromFortlsClient(const FortlsLspClient* client) {
-  if (!client || !client->isInitialized()) {
-    return LspServerCapabilities{};
-  }
-  return fromInitializeCapabilities(client->serverCapabilities(), true);
-}
-
-LspServerCapabilities LspServerCapabilities::fromPolyglotClient(const PolyglotLspClient* client,
-                                                                const QString& filePath) {
-  if (!client) return LspServerCapabilities{};
-  const PolyglotLspKind kind = PolyglotLspClient::serverKindForFile(filePath);
-  if (kind == PolyglotLspKind::None || !client->isInitialized(kind)) {
-    return LspServerCapabilities{};
-  }
-  return fromInitializeCapabilities(client->serverCapabilities(kind), true);
+  return fromInitializeCapabilities(client->serverCapabilitiesForFile(filePath), true);
 }
 
 LspRefactorAdapter::LspRefactorAdapter(QObject* parent) : QObject(parent) {}
 
-void LspRefactorAdapter::syncFromClangdClient(const ClangdLspClient* client) {
-  m_backendAttached = (client != nullptr && client->isRunning());
-  m_capabilities = LspServerCapabilities::fromClangdClient(client);
-}
-
-void LspRefactorAdapter::syncFromFortlsClient(const FortlsLspClient* client) {
-  m_backendAttached = (client != nullptr && client->isInitialized());
-  m_capabilities = LspServerCapabilities::fromFortlsClient(client);
-}
-
-void LspRefactorAdapter::syncFromPolyglotClient(const PolyglotLspClient* client,
-                                                const QString& filePath) {
-  const PolyglotLspKind kind = PolyglotLspClient::serverKindForFile(filePath);
-  m_backendAttached = (client != nullptr && kind != PolyglotLspKind::None &&
-                       client->isInitialized(kind));
-  m_capabilities = LspServerCapabilities::fromPolyglotClient(client, filePath);
+void LspRefactorAdapter::syncFromClient(const ILspClient* client, const QString& filePath) {
+  m_backendAttached = (client != nullptr &&
+                       (client->isRunningForFile(filePath) || client->isInitializedForFile(filePath)));
+  m_capabilities = LspServerCapabilities::fromClient(client, filePath);
 }
 
 void LspRefactorAdapter::setTransport(DispatchCallback dispatchFn, CancelCallback cancelFn) {

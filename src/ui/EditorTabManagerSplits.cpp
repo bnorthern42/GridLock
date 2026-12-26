@@ -14,6 +14,7 @@
 #include <QFontMetrics>
 #include <QTabBar>
 
+#include "../core/lsp/LspClientRegistry.hpp"
 #include "../core/managers/ConfigManager.hpp"
 #include "../core/managers/ThemeManager.hpp"
 #include "../core/utils/SafeFileLoader.hpp"
@@ -408,7 +409,9 @@ void EditorTabManager::closeSplit() {
                 m_openPreviewTabs.remove(path);
             }
             if (qobject_cast<SourceCodeView*>(w) && !path.isEmpty() && viewsForFile(path).isEmpty()) {
-                gridlock::core::ClangdLspClient::instance().closeDocument(path);
+                if (auto* client = gridlock::core::LspClientRegistry::instance().clientForFile(path)) {
+                    client->closeDocument(path);
+                }
             }
             w->deleteLater();
         }

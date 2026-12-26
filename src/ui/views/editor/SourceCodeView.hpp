@@ -56,6 +56,10 @@ class QScrollBar;
 class QTimer;
 class QWheelEvent;
 
+namespace gridlock::core {
+class LspClientRegistry;
+}  // namespace gridlock::core
+
 namespace gridlock::core::plugins {
 class PluginHostBridge;
 struct ExtmarkRecord;
@@ -380,6 +384,10 @@ public:
     [[nodiscard]] LspCodeActionPopup* codeActionPopup() const noexcept { return m_codeActionPopup; }
     /// @brief Returns the active `LspDiagnosticHoverCard` instance (or `nullptr` before first invocation).
     [[nodiscard]] LspDiagnosticHoverCard* diagnosticHoverCard() const noexcept { return m_diagnosticHoverCard; }
+    /// @brief Overrides the `LspClientRegistry` used by this editor view (defaults to `LspClientRegistry::instance()`).
+    void setLspRegistry(core::LspClientRegistry* registry);
+    /// @brief Returns the active `LspClientRegistry` bound to this editor view.
+    [[nodiscard]] core::LspClientRegistry* effectiveLspRegistry() const;
     /// @brief Converts and applies LSP `InlayHint` annotations directly onto `EditorViewport` without altering `BufferEngine`.
     void setInlayHints(const QVector<core::LspInlayHint>& hints);
     /// @brief Applies decoded LSP semantic tokens onto `EditorViewport` (full document or scoped range).
@@ -646,6 +654,7 @@ private:
     void ensureCodeActionPopup();
     void ensureDiagnosticHoverCard();
     void ensureSignaturePopup();
+    void bindLspRegistrySignals();
     void handleCodeActionsReady(quint64 seq,
                                 const QString& filePath,
                                 const QVector<core::LspCodeActionItem>& actions,
@@ -772,6 +781,8 @@ private:
     QMetaObject::Connection m_pluginVimModeConn;
     QMetaObject::Connection m_pluginLangProvidersConn;
     QMetaObject::Connection m_pluginLangDocRefreshConn;
+    core::LspClientRegistry* m_lspRegistry = nullptr;
+    QVector<QMetaObject::Connection> m_lspRegistryConns;
     QTimer* m_pluginLangTimer = nullptr;
     bool m_hasPluginHighlightResult = false;
     core::plugins::PluginDocumentDataResult m_pluginHighlightResult;

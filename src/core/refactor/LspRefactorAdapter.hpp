@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "../lsp/ILspClient.hpp"
 #include "../lsp/WorkspaceEditApplier.hpp"
 #include "ILanguageRefactorProvider.hpp"
 #include "RefactorAction.hpp"
@@ -27,12 +28,6 @@
 #include <optional>
 #include <stop_token>
 #include <vector>
-
-namespace gridlock::core {
-class ClangdLspClient;
-class FortlsLspClient;
-class PolyglotLspClient;
-}  // namespace gridlock::core
 
 namespace gridlock::core::refactor {
 
@@ -63,10 +58,8 @@ struct LspServerCapabilities {
       const QJsonObject& capabilities,
       bool isInitialized = true);
 
-  [[nodiscard]] static LspServerCapabilities fromClangdClient(const ClangdLspClient* client);
-  [[nodiscard]] static LspServerCapabilities fromFortlsClient(const FortlsLspClient* client);
-  [[nodiscard]] static LspServerCapabilities fromPolyglotClient(const PolyglotLspClient* client,
-                                                                const QString& filePath);
+  [[nodiscard]] static LspServerCapabilities fromClient(const ILspClient* client,
+                                                        const QString& filePath = QString());
 
   bool operator==(const LspServerCapabilities&) const noexcept = default;
 };
@@ -99,14 +92,8 @@ class LspRefactorAdapter final : public QObject {
     return m_capabilities;
   }
 
-  /** @brief Synchronizes attached state and capabilities from a live ClangdLspClient. */
-  void syncFromClangdClient(const ClangdLspClient* client);
-
-  /** @brief Synchronizes attached state and capabilities from a live FortlsLspClient. */
-  void syncFromFortlsClient(const FortlsLspClient* client);
-
-  /** @brief Synchronizes attached state and capabilities from a live PolyglotLspClient for @p filePath. */
-  void syncFromPolyglotClient(const PolyglotLspClient* client, const QString& filePath);
+  /** @brief Synchronizes attached state and capabilities from any polymorphic `ILspClient`. */
+  void syncFromClient(const ILspClient* client, const QString& filePath = QString());
 
   /** @brief Convenience accessor returning the negotiated server capabilities snapshot. */
   [[nodiscard]] const LspServerCapabilities& capabilities() const noexcept { return m_capabilities; }
