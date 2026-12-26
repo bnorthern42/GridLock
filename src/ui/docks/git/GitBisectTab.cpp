@@ -4,6 +4,7 @@
  */
 
 #include "GitBisectTab.hpp"
+#include "core/git/GitCommandSafety.hpp"
 #include "core/git/GitProcessTeardown.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
@@ -204,8 +205,11 @@ void GitBisectTab::refreshBisectLog() {
   const uint64_t gen = m_generation;
   proc->setWorkingDirectory(m_repoRoot);
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+  core::git::applySafeGitEnvironment(env, true);
   proc->setProcessEnvironment(env);
+  core::git::attachGitProcessTimeout(proc, 15000, [this, proc]() {
+    if (m_logProc == proc) m_logProc = nullptr;
+  });
   connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
           [this, proc, gen](int code, QProcess::ExitStatus st) {
             QByteArray raw = proc->readAllStandardOutput();
@@ -217,11 +221,14 @@ void GitBisectTab::refreshBisectLog() {
               m_logView->setPlainText(QString::fromUtf8(raw).trimmed());
             }
           });
-  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
-    if (m_logProc == proc) m_logProc = nullptr;
-    proc->deleteLater();
+  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError err) {
+    if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+      if (m_logProc == proc) m_logProc = nullptr;
+      proc->deleteLater();
+    }
   });
-  proc->start(QStringLiteral("git"), {QStringLiteral("bisect"), QStringLiteral("log")});
+  proc->start(QStringLiteral("git"),
+              core::git::buildHardenedGitArgs({QStringLiteral("bisect"), QStringLiteral("log")}, false));
   proc->closeWriteChannel();
 }
 

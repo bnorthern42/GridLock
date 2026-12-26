@@ -4,7 +4,9 @@
  */
 
 #include "GitHistoryBisectTab.hpp"
+#include "core/git/GitCommandSafety.hpp"
 #include "core/git/GitProcessTeardown.hpp"
+#include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
 
@@ -338,9 +340,18 @@ void GitHistoryBisectTab::refreshHistoryLog() {
   m_logProc = proc;
   const uint64_t gen = m_generation;
   proc->setWorkingDirectory(m_repoRoot);
-  const QString fmt = QStringLiteral("--format=%H%x1f%h%x1f%G?%x1f%GS%x1f%an%x1f%ad%x1f%s%x1e");
-  const QStringList args = {QStringLiteral("log"), QStringLiteral("-n"), QStringLiteral("100"),
-                            QStringLiteral("--date=short"), fmt};
+  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+  core::git::applySafeGitEnvironment(env, true);
+  proc->setProcessEnvironment(env);
+  const bool trusted = core::ConfigManager::instance().isWorkspaceTrusted(m_repoRoot);
+  const QString fmt = core::git::buildGitHistoryLogFormat(trusted);
+  const QStringList args = core::git::buildHardenedGitArgs(
+      {QStringLiteral("log"), QStringLiteral("-n"), QStringLiteral("100"),
+       QStringLiteral("--date=short"), fmt},
+      false);
+  core::git::attachGitProcessTimeout(proc, 15000, [this, proc]() {
+    if (m_logProc == proc) m_logProc = nullptr;
+  });
   connect(proc, &QProcess::finished, this,
           [this, proc, gen](int exitCode, QProcess::ExitStatus status) {
             QByteArray rawOut = proc->readAllStandardOutput();
@@ -353,9 +364,11 @@ void GitHistoryBisectTab::refreshHistoryLog() {
             m_commits = parseHistoryLogOutput(out);
             rebuildHistoryTable();
           });
-  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
-    if (m_logProc == proc) m_logProc = nullptr;
-    proc->deleteLater();
+  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError err) {
+    if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+      if (m_logProc == proc) m_logProc = nullptr;
+      proc->deleteLater();
+    }
   });
   proc->start(QStringLiteral("git"), args);
 }
@@ -459,11 +472,13 @@ void GitHistoryBisectTab::promptCreateBranchFromCommit(const QString& commitHash
       this, tr("Create Branch"), tr("Branch name at %1:").arg(commitHash.left(10)),
       QLineEdit::Normal, QString(), &ok).trimmed();
   if (!ok || branch.isEmpty()) return;
-  if (!core::git::GitPowerOpsService::isSafeBranchName(branch)) {
-    m_statusLabel->setText(tr("Invalid branch name."));
+  if (!core::git::GitPowerOpsService::isSafeBranchName(branch) ||
+      !core::git::isValidGitRefOrSha(commitHash)) {
+    m_statusLabel->setText(tr("Invalid branch name or commit hash."));
     return;
   }
-  runGitAsync({QStringLiteral("branch"), branch, commitHash}, tr("Create branch %1").arg(branch));
+  runGitAsync({QStringLiteral("branch"), QStringLiteral("--"), branch, commitHash},
+              tr("Create branch %1").arg(branch));
 }
 
 void GitHistoryBisectTab::promptCreateBranchFromReflog(const QString& selector) {
@@ -481,6 +496,13 @@ void GitHistoryBisectTab::runGitAsync(const QStringList& args, const QString& la
   m_auxProc = proc;
   const uint64_t gen = m_generation;
   proc->setWorkingDirectory(m_repoRoot);
+  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+  core::git::applySafeGitEnvironment(env, true);
+  proc->setProcessEnvironment(env);
+  core::git::attachGitProcessTimeout(proc, 15000, [this, proc, label]() {
+    if (m_auxProc == proc) m_auxProc = nullptr;
+    if (m_statusLabel) m_statusLabel->setText(tr("%1 timed out.").arg(label));
+  });
   connect(proc, &QProcess::finished, this,
           [this, proc, gen, label](int exitCode, QProcess::ExitStatus status) {
             const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
@@ -494,11 +516,13 @@ void GitHistoryBisectTab::runGitAsync(const QStringList& args, const QString& la
             emit statusMessage(msg);
             if (ok) refresh();
           });
-  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
-    if (m_auxProc == proc) m_auxProc = nullptr;
-    proc->deleteLater();
+  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError err) {
+    if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+      if (m_auxProc == proc) m_auxProc = nullptr;
+      proc->deleteLater();
+    }
   });
-  proc->start(QStringLiteral("git"), args);
+  proc->start(QStringLiteral("git"), core::git::buildHardenedGitArgs(args, false));
 }
 
 void GitHistoryBisectTab::reloadStyle() {

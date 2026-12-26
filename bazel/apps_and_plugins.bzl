@@ -109,6 +109,8 @@ def define_apps_and_plugins():
             "plugins/gridlock_lua/LuaBindingsGitPatchEmail.cpp",
             "plugins/gridlock_lua/LuaBindingsColors.cpp",
             "plugins/gridlock_lua/LuaBindingsLayout.cpp",
+            "src/core/git/GitCommandSafety.cpp",
+            "src/core/git/GitCommandSafety.hpp",
             "src/core/git/GitPatchEmailService.cpp",
             "src/core/git/GitPatchEmailService.hpp",
             "src/core/git/GitProcessTeardown.hpp",

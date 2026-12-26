@@ -5,6 +5,7 @@
 
 #include "GitConflictResolverDialog.hpp"
 #include "GitDiffHighlighter.hpp"
+#include "../../../core/git/GitCommandSafety.hpp"
 #include "../../../core/git/GitProcessTeardown.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
@@ -390,8 +391,14 @@ void GitConflictResolverDialog::onMarkResolvedAndStage() {
   if (m_stageBtn) m_stageBtn->setEnabled(false);
   proc->setWorkingDirectory(m_repoRoot);
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+  core::git::applySafeGitEnvironment(env, true);
   proc->setProcessEnvironment(env);
+  core::git::attachGitProcessTimeout(proc, 15000, [this, proc, gen]() {
+    if (m_stageProc == proc) m_stageProc = nullptr;
+    if (gen != m_stageGeneration) return;
+    if (m_stageBtn) m_stageBtn->setEnabled(true);
+    setStatusMessage(tr("git add timed out for '%1'.").arg(m_relPath), true);
+  });
 
   connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
           [this, proc, gen](int code, QProcess::ExitStatus st) {
@@ -419,7 +426,9 @@ void GitConflictResolverDialog::onMarkResolvedAndStage() {
             if (m_stageBtn) m_stageBtn->setEnabled(true);
             setStatusMessage(tr("Failed to start git add: %1").arg(err), true);
           });
-  proc->start(QStringLiteral("git"), {QStringLiteral("add"), QStringLiteral("--"), m_relPath});
+  proc->start(QStringLiteral("git"),
+              core::git::buildHardenedGitArgs(
+                  {QStringLiteral("add"), QStringLiteral("--"), m_relPath}, false));
   proc->closeWriteChannel();
 }
 

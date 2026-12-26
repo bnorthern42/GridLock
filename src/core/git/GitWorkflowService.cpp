@@ -4,7 +4,9 @@
  */
 
 #include "GitWorkflowService.hpp"
+#include "GitCommandSafety.hpp"
 #include "GitProcessTeardown.hpp"
+#include "../managers/ConfigManager.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -186,7 +188,7 @@ uint64_t GitWorkflowService::launchGit(const QString& repoRoot,
   auto* proc = new QProcess(this);
   proc->setWorkingDirectory(cleanRoot);
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+  applySafeGitEnvironment(env, true);
   for (auto it = extraEnv.cbegin(); it != extraEnv.cend(); ++it) {
     env.insert(it.key(), it.value());
   }
@@ -215,7 +217,7 @@ uint64_t GitWorkflowService::launchGit(const QString& repoRoot,
     if (rawOut.size() > kMaxOutBytes) rawOut.truncate(kMaxOutBytes);
     const QString outStr = QString::fromUtf8(rawOut);
     const QString errStr = proc ? QString::fromUtf8(proc->readAllStandardError()).trimmed() : QString();
-    if (proc) proc->deleteLater();
+    if (proc) terminateGitProcessSafely(proc);
     if (!stillTracked || gen != m_generation) return;
 
     GitWorkflowOpResult res;
@@ -236,10 +238,9 @@ uint64_t GitWorkflowService::launchGit(const QString& repoRoot,
     emit operationFinished(reqId, op, res);
   };
 
-  connect(timer, &QTimer::timeout, proc, [proc, state, finalize, op]() {
+  connect(timer, &QTimer::timeout, proc, [state, finalize, op]() {
     if (state->completed) return;
     state->timedOut = true;
-    if (proc->state() != QProcess::NotRunning) proc->kill();
     finalize(false, -1, tr("git %1 timed out").arg(op));
   });
   connect(proc, &QProcess::errorOccurred, this, [proc, state, finalize, op](QProcess::ProcessError err) {
@@ -254,8 +255,10 @@ uint64_t GitWorkflowService::launchGit(const QString& repoRoot,
             finalize(status == QProcess::NormalExit && exitCode == 0, exitCode, QString());
           });
 
+  const bool trustedWrite = ConfigManager::instance().isWorkspaceTrusted(cleanRoot) &&
+                            isGitTrustedWriteSubcommand(args);
   timer->start();
-  proc->start(m_gitExecutable, args);
+  proc->start(m_gitExecutable, buildHardenedGitArgs(args, trustedWrite));
   return reqId;
 }
 
@@ -454,6 +457,9 @@ uint64_t GitWorkflowService::mergeContinue(const QString& repoRoot) {
 bool GitWorkflowService::launchMergetool(const QString& repoRoot, const QString& tool) {
   const QString cleanRoot = repoRoot.trimmed();
   if (cleanRoot.isEmpty() || !QFileInfo(cleanRoot).isDir()) return false;
+  if (!ConfigManager::instance().isWorkspaceTrusted(cleanRoot)) {
+    return false;
+  }
   QStringList args = {QStringLiteral("mergetool"), QStringLiteral("--no-prompt")};
   const QString cleanTool = tool.trimmed();
   if (!cleanTool.isEmpty()) {

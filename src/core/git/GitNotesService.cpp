@@ -4,7 +4,9 @@
  */
 
 #include "GitNotesService.hpp"
+#include "GitCommandSafety.hpp"
 #include "GitProcessTeardown.hpp"
+#include "../managers/ConfigManager.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -173,7 +175,7 @@ uint64_t GitNotesService::launchGit(const QString& repoRoot,
   auto* proc = new QProcess(this);
   proc->setWorkingDirectory(cleanRoot);
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+  applySafeGitEnvironment(env, true);
   proc->setProcessEnvironment(env);
 
   auto* timer = new QTimer(proc);
@@ -198,7 +200,7 @@ uint64_t GitNotesService::launchGit(const QString& repoRoot,
     const bool stillTracked = (m_activeProcesses.remove(reqId) > 0);
     const QString outStr = proc ? QString::fromUtf8(proc->readAllStandardOutput()) : QString();
     const QString errStr = proc ? QString::fromUtf8(proc->readAllStandardError()) : QString();
-    if (proc) proc->deleteLater();
+    if (proc) terminateGitProcessSafely(proc);
     if (!stillTracked || gen != m_generation) return;
 
     GitNotesOpResult res;
@@ -223,10 +225,9 @@ uint64_t GitNotesService::launchGit(const QString& repoRoot,
     emit operationFinished(reqId, op, res);
   };
 
-  connect(timer, &QTimer::timeout, proc, [proc, state, finalize, op]() {
+  connect(timer, &QTimer::timeout, proc, [state, finalize, op]() {
     if (state->completed) return;
     state->timedOut = true;
-    if (proc->state() != QProcess::NotRunning) proc->kill();
     finalize(false, -1, tr("git %1 timed out").arg(op));
   });
 
@@ -255,8 +256,10 @@ uint64_t GitNotesService::launchGit(const QString& repoRoot,
     });
   }
 
+  const bool trustedWrite = ConfigManager::instance().isWorkspaceTrusted(cleanRoot) &&
+                            isGitTrustedWriteSubcommand(args);
   timer->start();
-  proc->start(m_gitExecutable, args);
+  proc->start(m_gitExecutable, buildHardenedGitArgs(args, trustedWrite));
   return reqId;
 }
 

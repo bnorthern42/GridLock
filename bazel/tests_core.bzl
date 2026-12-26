@@ -823,6 +823,20 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "git_and_plugin_security_tests_moc",
+        src = "tests/core/test_git_and_plugin_security.cpp",
+    )
+
+    cc_test(
+        name = "git_and_plugin_security_tests",
+        srcs = ["tests/core/test_git_and_plugin_security.cpp"],
+        copts = HOST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_plugins", ":git_and_plugin_security_tests_moc"],
+    )
+
+    qt_moc_cpp(
         name = "mi_parser_tests_moc",
         src = "tests/hpc/test_mi_parser.cpp",
     )

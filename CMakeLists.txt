@@ -283,6 +283,8 @@ if(HAVE_LUA)
     plugins/gridlock_lua/LuaBindingsGitPatchEmail.cpp
     plugins/gridlock_lua/LuaBindingsColors.cpp
     plugins/gridlock_lua/LuaBindingsLayout.cpp
+    src/core/git/GitCommandSafety.cpp
+    src/core/git/GitCommandSafety.hpp
     src/core/git/GitPatchEmailService.cpp
     src/core/git/GitPatchEmailService.hpp
   )
@@ -433,6 +435,7 @@ add_library(gridlock_core STATIC
   src/core/editor/SnippetPackImporter.cpp
   src/core/editor/SnippetPackTreeFetcher.cpp
   src/core/input/KeyChordTrie.cpp
+  src/core/git/GitCommandSafety.cpp
   src/core/git/GitGutterWorker.cpp
   src/core/git/GitNotesService.cpp
   src/core/git/GitPowerOpsService.cpp
@@ -1668,6 +1671,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_build_trust_and_shell_safety_tests tests/core/test_build_trust_and_shell_safety.cpp)
   target_link_libraries(gridlock_build_trust_and_shell_safety_tests PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(build_trust_and_shell_safety_tests gridlock_build_trust_and_shell_safety_tests)
+
+  add_executable(gridlock_git_and_plugin_security_tests tests/core/test_git_and_plugin_security.cpp)
+  target_link_libraries(gridlock_git_and_plugin_security_tests PRIVATE gridlock_plugins Qt6::Test)
+  gridlock_register_offscreen_test(git_and_plugin_security_tests gridlock_git_and_plugin_security_tests)
 
   add_executable(gridlock_polyglot_build_dialog_security_tests tests/ui/test_polyglot_build_dialog_security.cpp)
   target_link_libraries(gridlock_polyglot_build_dialog_security_tests PRIVATE gridlock_ui Qt6::Test)

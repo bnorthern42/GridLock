@@ -7,6 +7,7 @@
 #include "SourceCodeView.hpp"
 #include "EditorRefactorController.hpp"
 #include "GitGutterPopovers.hpp"
+#include "../../../core/git/GitCommandSafety.hpp"
 #include "../../../core/lsp/FortlsLspClient.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/plugins/PluginHostBridge.hpp"
@@ -155,8 +156,11 @@ QString SourceCodeView::computeUnifiedGitDiffForBuffer(
     auto runGit = [&](const QStringList& args, int* exitOut = nullptr) -> QByteArray {
         QProcess proc;
         proc.setWorkingDirectory(workDir);
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        core::git::applySafeGitEnvironment(env, true);
+        proc.setProcessEnvironment(env);
         proc.setProcessChannelMode(QProcess::SeparateChannels);
-        proc.start(QStringLiteral("git"), args);
+        proc.start(QStringLiteral("git"), core::git::buildHardenedGitArgs(args, false));
         if (!proc.waitForFinished(1500)) {
             proc.kill(); proc.waitForFinished(200);
             if (exitOut) *exitOut = -1;
@@ -176,7 +180,8 @@ QString SourceCodeView::computeUnifiedGitDiffForBuffer(
         int diffExit = -1;
         const QByteArray out = runGit(
             {QStringLiteral("-C"), workDir, QStringLiteral("diff"),
-             QStringLiteral("--no-color"), QStringLiteral("--no-ext-diff"), QStringLiteral("-U0"),
+             QStringLiteral("--no-color"), QStringLiteral("--no-ext-diff"),
+             QStringLiteral("--no-textconv"), QStringLiteral("-U0"),
              QStringLiteral("HEAD"), QStringLiteral("--"), canonPath},
             &diffExit);
         return (diffExit == 0) ? QString::fromUtf8(out) : QString();
@@ -195,8 +200,8 @@ QString SourceCodeView::computeUnifiedGitDiffForBuffer(
     int noIdxExit = -1;
     const QByteArray diffOut = runGit(
         {QStringLiteral("diff"), QStringLiteral("--no-index"), QStringLiteral("--no-color"),
-         QStringLiteral("--no-ext-diff"), QStringLiteral("-U0"), QStringLiteral("--"),
-         headTmp.fileName(), bufTmp.fileName()},
+         QStringLiteral("--no-ext-diff"), QStringLiteral("--no-textconv"), QStringLiteral("-U0"),
+         QStringLiteral("--"), headTmp.fileName(), bufTmp.fileName()},
         &noIdxExit);
     return (noIdxExit == 0 || noIdxExit == 1) ? QString::fromUtf8(diffOut) : QString();
 }

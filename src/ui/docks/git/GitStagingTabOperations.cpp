@@ -5,8 +5,10 @@
 
 #include "GitStagingTab.hpp"
 #include "GitConflictResolverDialog.hpp"
+#include "../../../core/git/GitCommandSafety.hpp"
 #include "../../../core/git/GitConflictResolver.hpp"
 #include "core/git/GitProcessTeardown.hpp"
+#include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
 #include <QCheckBox>
@@ -155,8 +157,14 @@ void GitStagingTab::runGitAsync(const QString& op, const QStringList& args, cons
   const uint64_t gen = m_generation;
   proc->setWorkingDirectory(m_repoRoot);
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+  core::git::applySafeGitEnvironment(env, true);
   proc->setProcessEnvironment(env);
+  core::git::attachGitProcessTimeout(proc, 30000, [this, proc, op, gen, slot]() {
+    if (slot && *slot == proc) *slot = nullptr;
+    if (gen == m_generation) {
+      setStatusText(tr("git %1 timed out.").arg(op), true);
+    }
+  });
   connect(proc, &QProcess::started, proc, [proc, stdinData]() {
     if (!stdinData.isEmpty()) proc->write(stdinData);
     proc->closeWriteChannel();
@@ -184,7 +192,9 @@ void GitStagingTab::runGitAsync(const QString& op, const QStringList& args, cons
               }
             }
           });
-  proc->start(QStringLiteral("git"), args);
+  const bool trustedWrite = core::ConfigManager::instance().isWorkspaceTrusted(m_repoRoot) &&
+                            core::git::isGitTrustedWriteSubcommand(args);
+  proc->start(QStringLiteral("git"), core::git::buildHardenedGitArgs(args, trustedWrite));
 }
 
 void GitStagingTab::setRepositoryRoot(const QString& repoRoot, bool loadNow) {
@@ -371,6 +381,7 @@ void GitStagingTab::loadDiffForSelectedFile(bool cached,
   m_previewFilePath = path;
 
   QStringList args = {QStringLiteral("diff"), QStringLiteral("--no-color")};
+  args.append(core::git::gitReadOnlyDiffFlags());
   if (cached) args << QStringLiteral("--cached");
   args << QStringLiteral("--") << path;
   runGitAsync(QStringLiteral("diff"), args, {},

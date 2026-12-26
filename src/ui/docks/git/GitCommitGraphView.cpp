@@ -6,6 +6,7 @@
 
 #include "GitCommitGraphView.hpp"
 #include "DetachablePaneHost.hpp"
+#include "core/git/GitCommandSafety.hpp"
 #include "core/git/GitProcessTeardown.hpp"
 #include "GitCommitGraphDelegate.hpp"
 #include "GitCommitInspectorWidget.hpp"
@@ -259,23 +260,26 @@ void GitCommitGraphView::fetchLogPage(int skipCount, bool append) {
   m_logProc = proc;
   proc->setWorkingDirectory(m_repoRoot);
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
-  env.insert(QStringLiteral("GIT_PAGER"), QStringLiteral("cat"));
-  env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+  core::git::applySafeGitEnvironment(env, true);
   proc->setProcessEnvironment(env);
+  core::git::attachGitProcessTimeout(proc, 15000, [this, proc]() {
+    if (m_logProc == proc) m_logProc = nullptr;
+  });
 
   // Request kPageSize + 1 so we know deterministically whether more commits exist.
-  const QStringList args = {
-      QStringLiteral("log"),
-      QStringLiteral("--topo-order"),
-      QStringLiteral("--all"),
-      QStringLiteral("--parents"),
-      QStringLiteral("--decorate=full"),
-      QStringLiteral("-n"),
-      QString::number(kPageSize + 1),
-      QStringLiteral("--skip=%1").arg(skipCount),
-      QStringLiteral("--format=%H%x1f%h%x1f%P%x1f%D%x1f%an%x1f%ai%x1f%s%x1e"),
-  };
+  const QStringList args = core::git::buildHardenedGitArgs(
+      {
+          QStringLiteral("log"),
+          QStringLiteral("--topo-order"),
+          QStringLiteral("--all"),
+          QStringLiteral("--parents"),
+          QStringLiteral("--decorate=full"),
+          QStringLiteral("-n"),
+          QString::number(kPageSize + 1),
+          QStringLiteral("--skip=%1").arg(skipCount),
+          QStringLiteral("--format=%H%x1f%h%x1f%P%x1f%D%x1f%an%x1f%ai%x1f%s%x1e"),
+      },
+      false);
 
   connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
           [this, proc, gen, append](int exitCode, QProcess::ExitStatus status) {
@@ -300,9 +304,11 @@ void GitCommitGraphView::fetchLogPage(int skipCount, bool append) {
             applyFilter();
           });
 
-  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
-    if (m_logProc == proc) m_logProc = nullptr;
-    proc->deleteLater();
+  connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError err) {
+    if (err == QProcess::FailedToStart || proc->state() == QProcess::NotRunning) {
+      if (m_logProc == proc) m_logProc = nullptr;
+      proc->deleteLater();
+    }
   });
 
   proc->start(QStringLiteral("git"), args);

@@ -281,6 +281,7 @@ core_src_files = [
   'src/core/editor/SnippetPackImporter.cpp',
   'src/core/editor/SnippetPackTreeFetcher.cpp',
   'src/core/input/KeyChordTrie.cpp',
+  'src/core/git/GitCommandSafety.cpp',
   'src/core/git/GitGutterWorker.cpp',
   'src/core/git/GitNotesService.cpp',
   'src/core/git/GitPowerOpsService.cpp',
@@ -1527,6 +1528,12 @@ gridlock_build_trust_and_shell_safety_tests = executable('gridlock_build_trust_a
   qt6.compile_moc(sources : 'tests/core/test_build_trust_and_shell_safety.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('build_trust_and_shell_safety_tests', gridlock_build_trust_and_shell_safety_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_git_and_plugin_security_tests = executable('gridlock_git_and_plugin_security_tests',
+  ['tests/core/test_git_and_plugin_security.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_git_and_plugin_security.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_plugins_dep, qt6_test_dep], build_by_default : false)
+test('git_and_plugin_security_tests', gridlock_git_and_plugin_security_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_polyglot_build_dialog_security_tests = executable('gridlock_polyglot_build_dialog_security_tests',
   ['tests/ui/test_polyglot_build_dialog_security.cpp'],

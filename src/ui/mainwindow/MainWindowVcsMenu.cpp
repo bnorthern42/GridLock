@@ -5,10 +5,12 @@
 
 #include "MainWindow.hpp"
 #include "MainWindowState.hpp"
+#include "../../core/git/GitCommandSafety.hpp"
 #include "../../core/git/GitGutterWorker.hpp"
 #include "../../core/git/GitPowerOpsService.hpp"
 #include "../../core/git/GitProcessTeardown.hpp"
 #include "../../core/git/GitRepoLocator.hpp"
+#include "../../core/managers/ConfigManager.hpp"
 #include "../docks/git/GitDockWidget.hpp"
 #include "../docks/git/GitNotesTab.hpp"
 #include "../docks/git/GitPatchEmailDialog.hpp"
@@ -102,11 +104,17 @@ void runAsyncVcsGit(MainWindow* mw,
   auto* proc = runner->spawn(opKey);
   proc->setWorkingDirectory(workDir);
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+  core::git::applySafeGitEnvironment(env, true);
   proc->setProcessEnvironment(env);
 
   const QPointer<MainWindow> mwGuard(mw);
   const QPointer<VcsMenuProcessRunner> runnerGuard(runner);
+  core::git::attachGitProcessTimeout(proc, 30000, [mwGuard, runnerGuard, opKey, proc, label]() {
+    if (runnerGuard) runnerGuard->clear(opKey, proc);
+    if (mwGuard && mwGuard->statusBar()) {
+      mwGuard->statusBar()->showMessage(QObject::tr("VCS: %1 timed out.").arg(label), 5000);
+    }
+  });
   QObject::connect(
       proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), mw,
       [mwGuard, runnerGuard, opKey, proc, label, cb = std::move(onDone)](int code, QProcess::ExitStatus status) {
@@ -143,7 +151,9 @@ void runAsyncVcsGit(MainWindow* mw,
                            QObject::tr("VCS: failed to start git for %1: %2").arg(label, err), 5000);
                      }
                    });
-  proc->start(QStringLiteral("git"), args);
+  const bool trustedWrite = core::ConfigManager::instance().isWorkspaceTrusted(workDir) &&
+                            core::git::isGitTrustedWriteSubcommand(args);
+  proc->start(QStringLiteral("git"), core::git::buildHardenedGitArgs(args, trustedWrite));
 }
 
 }  // namespace

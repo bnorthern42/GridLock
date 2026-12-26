@@ -4,6 +4,7 @@
  */
 
 #include "GitPatchEmailService.hpp"
+#include "GitCommandSafety.hpp"
 #include "GitProcessTeardown.hpp"
 
 #include <QDir>
@@ -174,9 +175,7 @@ uint64_t GitPatchEmailService::launchGit(const QString& repoRoot,
   if (!cleanRoot.isEmpty()) proc->setWorkingDirectory(cleanRoot);
 
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
-  env.insert(QStringLiteral("GIT_PAGER"), QStringLiteral("cat"));
-  env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+  applySafeGitEnvironment(env, true);
   for (auto it = extraEnv.cbegin(); it != extraEnv.cend(); ++it) {
     env.insert(it.key(), it.value());
   }
@@ -189,9 +188,7 @@ uint64_t GitPatchEmailService::launchGit(const QString& repoRoot,
   connect(timer, &QTimer::timeout, this, [this, reqId, gen, proc, op, handler]() {
     if (!m_activeProcesses.contains(reqId)) return;
     m_activeProcesses.remove(reqId);
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) proc->kill();
-    proc->deleteLater();
+    terminateGitProcessSafely(proc);
     if (gen != m_generation) return;
     GitPatchEmailResult res;
     res.requestId = reqId;
@@ -255,7 +252,7 @@ uint64_t GitPatchEmailService::launchGit(const QString& repoRoot,
           });
 
   timer->start(m_timeoutMs);
-  proc->start(m_gitExecutable, args);
+  proc->start(m_gitExecutable, buildHardenedGitArgs(args, false));
   if (closeStdin) proc->closeWriteChannel();
   return reqId;
 }
@@ -295,9 +292,9 @@ uint64_t GitPatchEmailService::formatPatch(const QString& repoRoot,
                      [this](GitPatchEmailResult& res) { emit patchFormatted(res.requestId, {}, res); });
   }
   const QString cleanOut = outDir.trimmed();
-  if (cleanOut.isEmpty() || hasControlChars(cleanOut)) {
+  if (cleanOut.isEmpty() || !isSafeGitPathArg(cleanOut)) {
     return failAsync(QStringLiteral("format-patch"),
-                     tr("Output directory is required for format-patch."), false,
+                     tr("Invalid output directory for format-patch: %1").arg(cleanOut), false,
                      [this](GitPatchEmailResult& res) { emit patchFormatted(res.requestId, {}, res); });
   }
   if (!isSafeSubjectPrefix(subjectPrefix)) {
@@ -493,15 +490,44 @@ uint64_t GitPatchEmailService::sendEmail(const QString& repoRoot,
   if (!repoRoot.trimmed().isEmpty() && QFileInfo(repoRoot.trimmed()).isDir()) {
     proc->setWorkingDirectory(repoRoot.trimmed());
   }
+  QProcessEnvironment smtpEnv = QProcessEnvironment::systemEnvironment();
+  applySafeGitEnvironment(smtpEnv, true);
+  proc->setProcessEnvironment(smtpEnv);
   m_activeProcesses.insert(reqId, proc);
+  attachGitProcessTimeout(proc, m_timeoutMs, [this, reqId, gen]() {
+    if (!m_activeProcesses.contains(reqId)) return;
+    m_activeProcesses.remove(reqId);
+    if (gen != m_generation) return;
+    GitPatchEmailResult res;
+    res.requestId = reqId;
+    res.ok = false;
+    res.exitCode = -1;
+    res.op = QStringLiteral("send-email");
+    res.errorMessage = tr("Git config lookup for sendemail.smtpserver timed out.");
+    emit operationFinished(reqId, res.op, res);
+  });
+  connect(proc, &QProcess::errorOccurred, this,
+          [this, reqId, gen, proc](QProcess::ProcessError err) {
+            if (!m_activeProcesses.contains(reqId) || err != QProcess::FailedToStart) return;
+            m_activeProcesses.remove(reqId);
+            const QString msg = proc->errorString();
+            terminateGitProcessSafely(proc);
+            if (gen != m_generation) return;
+            GitPatchEmailResult res;
+            res.requestId = reqId;
+            res.ok = false;
+            res.exitCode = -1;
+            res.op = QStringLiteral("send-email");
+            res.errorMessage = tr("Failed to start git: %1").arg(msg);
+            emit operationFinished(reqId, res.op, res);
+          });
   connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
           [this, reqId, gen, proc, repoRoot, cleanPatches, cleanTo, cleanCc](
               int code, QProcess::ExitStatus status) {
             if (!m_activeProcesses.contains(reqId)) return;
             m_activeProcesses.remove(reqId);
             const QString smtpVal = QString::fromUtf8(proc->readAllStandardOutput()).trimmed();
-            proc->disconnect(this);
-            proc->deleteLater();
+            terminateGitProcessSafely(proc);
             if (gen != m_generation) return;
             if (status != QProcess::NormalExit || code != 0 || smtpVal.isEmpty()) {
               GitPatchEmailResult res;
@@ -522,7 +548,8 @@ uint64_t GitPatchEmailService::sendEmail(const QString& repoRoot,
             (void)launchGit(repoRoot, QStringLiteral("send-email"), args);
           });
   proc->start(m_gitExecutable,
-              {QStringLiteral("config"), QStringLiteral("--get"), QStringLiteral("sendemail.smtpserver")});
+              buildHardenedGitArgs({QStringLiteral("config"), QStringLiteral("--get"),
+                                    QStringLiteral("sendemail.smtpserver")}, false));
   proc->closeWriteChannel();
   return reqId;
 }

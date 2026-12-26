@@ -6,6 +6,7 @@
 #include "GitCommitInspectorWidget.hpp"
 #include "DetachablePaneHost.hpp"
 #include "GitDiffHighlighter.hpp"
+#include "core/git/GitCommandSafety.hpp"
 #include "core/git/GitProcessTeardown.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../widgets/EmptyStateItemView.hpp"
@@ -62,9 +63,7 @@ void stopProcess(QPointer<QProcess>& proc) {
 
 QProcessEnvironment gitEnv() {
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
-  env.insert(QStringLiteral("GIT_PAGER"), QStringLiteral("cat"));
-  env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+  core::git::applySafeGitEnvironment(env, true);
   return env;
 }
 
@@ -569,7 +568,7 @@ void GitCommitInspectorWidget::inspectCommit(const QString& repoRoot,
   m_filesList->clear();
   m_diffView->setUnifiedDiff(QString());
 
-  if (m_repoRoot.isEmpty() || m_currentSha.isEmpty()) {
+  if (m_repoRoot.isEmpty() || !core::git::isValidGitRefOrSha(m_currentSha)) {
     clear();
     return;
   }
@@ -586,6 +585,9 @@ void GitCommitInspectorWidget::fetchCommitMetadata() {
   m_metaProc = proc;
   proc->setWorkingDirectory(m_repoRoot);
   proc->setProcessEnvironment(gitEnv());
+  core::git::attachGitProcessTimeout(proc, 15000, [this, proc]() {
+    if (m_metaProc == proc) m_metaProc = nullptr;
+  });
   connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
           [this, proc, gen](int code, QProcess::ExitStatus st) {
             const QByteArray raw = proc->readAllStandardOutput();
@@ -602,10 +604,13 @@ void GitCommitInspectorWidget::fetchCommitMetadata() {
       proc->deleteLater();
     }
   });
-  proc->start(QStringLiteral("git"),
-              {QStringLiteral("show"), QStringLiteral("--no-patch"), QStringLiteral("--show-notes"),
-               QStringLiteral("--format=Commit:    %H%nParents:   %P%nAuthor:    %an <%ae> (%ai)%nCommitter: %cn <%ce> (%ci)%n%n%B%nNotes:%n%N"),
-               m_currentSha});
+  proc->start(
+      QStringLiteral("git"),
+      core::git::buildHardenedGitArgs(
+          {QStringLiteral("show"), QStringLiteral("--no-patch"), QStringLiteral("--show-notes"),
+           QStringLiteral("--format=Commit:    %H%nParents:   %P%nAuthor:    %an <%ae> (%ai)%nCommitter: %cn <%ce> (%ci)%n%n%B%nNotes:%n%N"),
+           m_currentSha, QStringLiteral("--")},
+          false));
   proc->closeWriteChannel();
 }
 
@@ -615,6 +620,9 @@ void GitCommitInspectorWidget::fetchChangedFiles() {
   m_filesProc = proc;
   proc->setWorkingDirectory(m_repoRoot);
   proc->setProcessEnvironment(gitEnv());
+  core::git::attachGitProcessTimeout(proc, 15000, [this, proc]() {
+    if (m_filesProc == proc) m_filesProc = nullptr;
+  });
   connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
           [this, proc, gen](int code, QProcess::ExitStatus st) {
             const QByteArray raw = proc->readAllStandardOutput();
@@ -647,21 +655,26 @@ void GitCommitInspectorWidget::fetchChangedFiles() {
     }
   });
   proc->start(QStringLiteral("git"),
-              {QStringLiteral("diff-tree"), QStringLiteral("--no-commit-id"),
-               QStringLiteral("--name-status"), QStringLiteral("-r"), QStringLiteral("--root"),
-               QStringLiteral("-M"), m_currentSha});
+              core::git::buildHardenedGitArgs(
+                  {QStringLiteral("diff-tree"), QStringLiteral("--no-commit-id"),
+                   QStringLiteral("--name-status"), QStringLiteral("-r"), QStringLiteral("--root"),
+                   QStringLiteral("-M"), m_currentSha, QStringLiteral("--")},
+                  false));
   proc->closeWriteChannel();
 }
 
 void GitCommitInspectorWidget::fetchDiffForFile(const QString& filePath) {
   stopProcess(m_diffProc);
-  if (m_repoRoot.isEmpty() || m_currentSha.isEmpty()) return;
+  if (m_repoRoot.isEmpty() || !core::git::isValidGitRefOrSha(m_currentSha)) return;
 
   const uint64_t gen = m_generation;
   auto* proc = new QProcess(this);
   m_diffProc = proc;
   proc->setWorkingDirectory(m_repoRoot);
   proc->setProcessEnvironment(gitEnv());
+  core::git::attachGitProcessTimeout(proc, 15000, [this, proc]() {
+    if (m_diffProc == proc) m_diffProc = nullptr;
+  });
   connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
           [this, proc, gen](int code, QProcess::ExitStatus st) {
             QByteArray raw = proc->readAllStandardOutput();
@@ -687,12 +700,13 @@ void GitCommitInspectorWidget::fetchDiffForFile(const QString& filePath) {
   QStringList args = {QStringLiteral("show"),
                       QStringLiteral("--no-color"),
                       QStringLiteral("--format="),
-                      QStringLiteral("-U%1").arg(m_contextSpin ? m_contextSpin->value() : 3),
-                      m_currentSha};
+                      QStringLiteral("-U%1").arg(m_contextSpin ? m_contextSpin->value() : 3)};
+  args.append(core::git::gitReadOnlyDiffFlags());
+  args << m_currentSha << QStringLiteral("--");
   if (!filePath.trimmed().isEmpty()) {
-    args << QStringLiteral("--") << filePath.trimmed();
+    args << filePath.trimmed();
   }
-  proc->start(QStringLiteral("git"), args);
+  proc->start(QStringLiteral("git"), core::git::buildHardenedGitArgs(args, false));
   proc->closeWriteChannel();
 }
 

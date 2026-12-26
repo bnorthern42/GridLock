@@ -4,7 +4,9 @@
  */
 
 #include "GitSetupConfigService.hpp"
+#include "GitCommandSafety.hpp"
 #include "GitProcessTeardown.hpp"
+#include "../managers/ConfigManager.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -202,7 +204,7 @@ uint64_t GitSetupConfigService::launchGit(const QString& workDir,
   auto* proc = new QProcess(this);
   if (!cleanDir.isEmpty()) proc->setWorkingDirectory(cleanDir);
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+  applySafeGitEnvironment(env, true);
   for (auto it = extraEnv.cbegin(); it != extraEnv.cend(); ++it) {
     env.insert(it.key(), it.value());
   }
@@ -244,7 +246,7 @@ uint64_t GitSetupConfigService::launchGit(const QString& workDir,
     const QByteArray rawOut = proc ? proc->readAllStandardOutput() : QByteArray();
     QByteArray rawErr = state->stderrAccum;
     if (proc) rawErr.append(proc->readAllStandardError());
-    if (proc) proc->deleteLater();
+    if (proc) terminateGitProcessSafely(proc);
     if (!stillTracked || gen != m_generation) return;
 
     GitSetupOpResult res;
@@ -265,10 +267,9 @@ uint64_t GitSetupConfigService::launchGit(const QString& workDir,
     emit operationFinished(reqId, op, res);
   };
 
-  connect(timer, &QTimer::timeout, proc, [proc, state, finalize, op]() {
+  connect(timer, &QTimer::timeout, proc, [state, finalize, op]() {
     if (state->completed) return;
     state->timedOut = true;
-    if (proc->state() != QProcess::NotRunning) proc->kill();
     finalize(false, -1, tr("git %1 timed out").arg(op));
   });
   connect(proc, &QProcess::errorOccurred, this, [proc, state, finalize, op](QProcess::ProcessError err) {
@@ -283,8 +284,11 @@ uint64_t GitSetupConfigService::launchGit(const QString& workDir,
             finalize(status == QProcess::NormalExit && exitCode == 0, exitCode, QString());
           });
 
+  const bool trustedWrite = !cleanDir.isEmpty() &&
+                            ConfigManager::instance().isWorkspaceTrusted(cleanDir) &&
+                            isGitTrustedWriteSubcommand(args);
   timer->start();
-  proc->start(m_gitExecutable, args);
+  proc->start(m_gitExecutable, buildHardenedGitArgs(args, trustedWrite));
   return reqId;
 }
 

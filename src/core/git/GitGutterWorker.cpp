@@ -5,6 +5,7 @@
  */
 
 #include "GitGutterWorker.hpp"
+#include "GitCommandSafety.hpp"
 
 #include <QDateTime>
 #include <QDir>
@@ -284,9 +285,13 @@ QHash<int, GitBlameLine> GitGutterWorker::runGitBlameSync(const QString& filePat
 
   QProcess proc;
   proc.setWorkingDirectory(fi.absolutePath());
+  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+  applySafeGitEnvironment(env, true);
+  proc.setProcessEnvironment(env);
   proc.start(QStringLiteral("git"),
-             {QStringLiteral("blame"), QStringLiteral("--porcelain"),
-              QStringLiteral("HEAD"), QStringLiteral("--"), fi.fileName()});
+             buildHardenedGitArgs({QStringLiteral("blame"), QStringLiteral("--porcelain"),
+                                   QStringLiteral("HEAD"), QStringLiteral("--"), fi.fileName()},
+                                  false));
   if (!proc.waitForStarted(1500) || !proc.waitForFinished(4000)) {
     reapProcessOnTimeout(proc);
     return {};
@@ -304,11 +309,14 @@ std::optional<GitBlameLine> GitGutterWorker::runGitBlameLineSync(const QString& 
   auto runOnce = [&](bool useHead) -> QHash<int, GitBlameLine> {
     QProcess proc;
     proc.setWorkingDirectory(fi.absolutePath());
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    applySafeGitEnvironment(env, true);
+    proc.setProcessEnvironment(env);
     QStringList args{QStringLiteral("blame"), QStringLiteral("--porcelain"),
                      QStringLiteral("-L"), lineArg};
     if (useHead) args << QStringLiteral("HEAD");
     args << QStringLiteral("--") << fi.fileName();
-    proc.start(QStringLiteral("git"), args);
+    proc.start(QStringLiteral("git"), buildHardenedGitArgs(args, false));
     if (!proc.waitForStarted(1500) || !proc.waitForFinished(4000)) {
       reapProcessOnTimeout(proc);
       return {};
@@ -334,7 +342,11 @@ bool GitGutterWorker::stageFileSync(const QString& filePath, QString* errorOut) 
   }
   QProcess proc;
   proc.setWorkingDirectory(fi.absolutePath());
-  proc.start(QStringLiteral("git"), {QStringLiteral("add"), QStringLiteral("--"), fi.fileName()});
+  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+  applySafeGitEnvironment(env, true);
+  proc.setProcessEnvironment(env);
+  proc.start(QStringLiteral("git"),
+             buildHardenedGitArgs({QStringLiteral("add"), QStringLiteral("--"), fi.fileName()}, false));
   if (!proc.waitForStarted(1500) || !proc.waitForFinished(4000)) {
     reapProcessOnTimeout(proc);
     if (errorOut) *errorOut = QStringLiteral("git add timed out.");

@@ -6,6 +6,7 @@
  */
 
 #include "SnippetPackImporter.hpp"
+#include "../git/GitCommandSafety.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -467,9 +468,18 @@ void SnippetPackImporter::startGitShallowClone(const ResolvedSnippetSource& src,
   }
 
   const QString destDir = QDir(m_tempDir->path()).filePath(QStringLiteral("repo"));
-  QStringList args{QStringLiteral("clone"), QStringLiteral("--depth"), QStringLiteral("1"),
-                   QStringLiteral("--single-branch")};
+  QStringList args = git::gitSafeClonePrefixArgs(false);
+  args << QStringLiteral("clone") << QStringLiteral("--depth") << QStringLiteral("1")
+       << QStringLiteral("--single-branch");
   if (!ref.isEmpty()) {
+    if (!git::isValidGitRefOrSha(ref)) {
+      SnippetImportPreviewResult res;
+      res.source = src;
+      res.effectiveRef = ref;
+      res.error = tr("Invalid Git ref: %1").arg(ref);
+      finishWithResult(std::move(res));
+      return;
+    }
     args << QStringLiteral("--branch") << ref;
   }
   args << QStringLiteral("--") << cloneUrl << destDir;
@@ -477,17 +487,41 @@ void SnippetPackImporter::startGitShallowClone(const ResolvedSnippetSource& src,
   emit statusMessage(tr("Cloning %1...").arg(cloneUrl));
   m_gitProcess = new QProcess(this);
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+  git::applySafeGitEnvironment(env, true);
   m_gitProcess->setProcessEnvironment(env);
 
   const uint64_t gen = m_fetchGeneration;
+  git::attachGitProcessTimeout(m_gitProcess, 30000, [this, gen, src, ref]() {
+    m_gitProcess = nullptr;
+    if (gen != m_fetchGeneration) return;
+    SnippetImportPreviewResult res;
+    res.source = src;
+    res.effectiveRef = ref;
+    res.error = tr("git clone timed out after 30 seconds.");
+    finishWithResult(std::move(res));
+  });
+  connect(m_gitProcess, &QProcess::errorOccurred, this,
+          [this, gen, src, ref](QProcess::ProcessError err) {
+            if (err != QProcess::FailedToStart) return;
+            const QString msg = m_gitProcess ? m_gitProcess->errorString() : QString();
+            if (m_gitProcess) {
+              git::terminateGitProcessSafely(m_gitProcess);
+              m_gitProcess = nullptr;
+            }
+            if (gen != m_fetchGeneration) return;
+            SnippetImportPreviewResult res;
+            res.source = src;
+            res.effectiveRef = ref;
+            res.error = tr("Failed to start git clone: %1").arg(msg);
+            finishWithResult(std::move(res));
+          });
   connect(m_gitProcess, &QProcess::finished, this,
           [this, gen, src, ref, destDir](int exitCode, QProcess::ExitStatus status) {
             const QString errOut =
                 m_gitProcess ? QString::fromUtf8(m_gitProcess->readAllStandardError()).trimmed()
                              : QString();
             if (m_gitProcess) {
-              m_gitProcess->deleteLater();
+              git::terminateGitProcessSafely(m_gitProcess);
               m_gitProcess = nullptr;
             }
             if (gen != m_fetchGeneration) return;

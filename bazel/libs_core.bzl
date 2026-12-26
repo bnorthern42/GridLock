@@ -100,6 +100,7 @@ def define_core_libs():
             "src/core/editor/SnippetPackImporter.cpp",
             "src/core/editor/SnippetPackTreeFetcher.cpp",
             "src/core/input/KeyChordTrie.cpp",
+            "src/core/git/GitCommandSafety.cpp",
             "src/core/git/GitGutterWorker.cpp",
             "src/core/git/GitNotesService.cpp",
             "src/core/git/GitPowerOpsService.cpp",

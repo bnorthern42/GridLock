@@ -4,7 +4,9 @@
  */
 
 #include "GitPowerOpsService.hpp"
+#include "GitCommandSafety.hpp"
 #include "GitProcessTeardown.hpp"
+#include "../managers/ConfigManager.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -291,7 +293,7 @@ uint64_t GitPowerOpsService::launchGit(const QString& repoRoot,
   auto* proc = new QProcess(this);
   proc->setWorkingDirectory(cleanRoot);
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+  applySafeGitEnvironment(env, true);
   for (auto it = extraEnv.cbegin(); it != extraEnv.cend(); ++it) {
     env.insert(it.key(), it.value());
   }
@@ -317,7 +319,7 @@ uint64_t GitPowerOpsService::launchGit(const QString& repoRoot,
     const bool stillTracked = (m_activeProcesses.remove(reqId) > 0);
     const QString outStr = proc ? QString::fromUtf8(proc->readAllStandardOutput()) : QString();
     const QString errStr = proc ? QString::fromUtf8(proc->readAllStandardError()) : QString();
-    if (proc) proc->deleteLater();
+    if (proc) terminateGitProcessSafely(proc);
     if (!stillTracked || gen != m_generation) return;
 
     GitOpResult res;
@@ -338,10 +340,9 @@ uint64_t GitPowerOpsService::launchGit(const QString& repoRoot,
     emit operationFinished(reqId, op, res);
   };
 
-  connect(timer, &QTimer::timeout, proc, [proc, state, finalize, op]() {
+  connect(timer, &QTimer::timeout, proc, [state, finalize, op]() {
     if (state->completed) return;
     state->timedOut = true;
-    if (proc->state() != QProcess::NotRunning) proc->kill();
     finalize(false, -1, tr("git %1 timed out").arg(op));
   });
   connect(proc, &QProcess::errorOccurred, this, [proc, state, finalize, op](QProcess::ProcessError err) {
@@ -360,8 +361,10 @@ uint64_t GitPowerOpsService::launchGit(const QString& repoRoot,
     proc->closeWriteChannel();
   });
 
+  const bool trustedWrite = ConfigManager::instance().isWorkspaceTrusted(cleanRoot) &&
+                            isGitTrustedWriteSubcommand(args);
   timer->start();
-  proc->start(m_gitExecutable, args);
+  proc->start(m_gitExecutable, buildHardenedGitArgs(args, trustedWrite));
   return reqId;
 }
 
@@ -636,7 +639,9 @@ uint64_t GitPowerOpsService::stashShowPatch(const QString& repoRoot, const QStri
     return failAsync(QStringLiteral("stash-show"), tr("Invalid stash selector: %1").arg(selector),
                      [this, sel](const GitOpResult& r) { emit stashPatchReady(r.requestId, sel, QString(), r); });
   }
-  const QStringList args = {QStringLiteral("stash"), QStringLiteral("show"), QStringLiteral("-p"), sel};
+  QStringList args = {QStringLiteral("stash"), QStringLiteral("show"), QStringLiteral("-p")};
+  args.append(gitReadOnlyDiffFlags());
+  args << sel;
   return launchGit(repoRoot, QStringLiteral("stash-show"), args, [this, sel](const GitOpResult& r) {
     emit stashPatchReady(r.requestId, sel, r.ok ? r.stdoutText : QString(), r);
   });

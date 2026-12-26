@@ -4,6 +4,7 @@
  */
 
 #include "WorkspaceGitBranchProbe.hpp"
+#include "../git/GitCommandSafety.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -323,8 +324,10 @@ void WorkspaceGitBranchProbe::startAsyncVcsCheck() {
     const QString kind = m_snapshot.vcsKind;
     if (kind == QLatin1String("GIT")) {
         defaultBin = QStringLiteral("git");
-        args = {QStringLiteral("--no-optional-locks"), QStringLiteral("status"),
-                QStringLiteral("--porcelain"), QStringLiteral("-uno"), QStringLiteral("--branch")};
+        args = git::buildHardenedGitArgs(
+            {QStringLiteral("--no-optional-locks"), QStringLiteral("status"),
+             QStringLiteral("--porcelain"), QStringLiteral("-uno"), QStringLiteral("--branch")},
+            false);
     } else if (kind == QLatin1String("JJ")) {
         defaultBin = QStringLiteral("jj");
         args = {QStringLiteral("log"), QStringLiteral("-r"), QStringLiteral("@"), QStringLiteral("--no-graph"),
@@ -346,6 +349,11 @@ void WorkspaceGitBranchProbe::startAsyncVcsCheck() {
     auto* proc = new QProcess(this);
     m_statusProc = proc;
     proc->setWorkingDirectory(m_workspaceRoot);
+    if (kind == QLatin1String("GIT")) {
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        git::applySafeGitEnvironment(env, true);
+        proc->setProcessEnvironment(env);
+    }
     connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
             [this, proc, gen, kind](int exitCode, QProcess::ExitStatus exitStatus) {
                 if (m_procTimeoutTimer && m_statusProc == proc) m_procTimeoutTimer->stop();

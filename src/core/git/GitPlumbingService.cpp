@@ -4,6 +4,7 @@
  */
 
 #include "GitPlumbingService.hpp"
+#include "GitCommandSafety.hpp"
 #include "GitProcessTeardown.hpp"
 
 #include <QFileInfo>
@@ -235,11 +236,8 @@ uint64_t GitPlumbingService::launchGit(const QString& repoRoot,
   if (!cleanRoot.isEmpty()) proc->setWorkingDirectory(cleanRoot);
 
   QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-  env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
-  env.insert(QStringLiteral("GIT_PAGER"), QStringLiteral("cat"));
-  env.insert(QStringLiteral("PAGER"), QStringLiteral("cat"));
+  applySafeGitEnvironment(env, true);
   env.insert(QStringLiteral("MANPAGER"), QStringLiteral("cat"));
-  env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
   proc->setProcessEnvironment(env);
 
   m_activeProcesses.insert(reqId, proc);
@@ -249,9 +247,7 @@ uint64_t GitPlumbingService::launchGit(const QString& repoRoot,
   connect(timer, &QTimer::timeout, this, [this, reqId, gen, proc, op, args, handler]() {
     if (!m_activeProcesses.contains(reqId)) return;
     m_activeProcesses.remove(reqId);
-    proc->disconnect(this);
-    if (proc->state() != QProcess::NotRunning) proc->kill();
-    proc->deleteLater();
+    terminateGitProcessSafely(proc);
     if (gen != m_generation) return;
     GitPlumbingResult res;
     res.requestId = reqId;
@@ -317,7 +313,7 @@ uint64_t GitPlumbingService::launchGit(const QString& repoRoot,
           });
 
   timer->start(m_timeoutMs);
-  proc->start(m_gitExecutable, args);
+  proc->start(m_gitExecutable, buildHardenedGitArgs(args, false));
   proc->closeWriteChannel();
   return reqId;
 }
