@@ -328,6 +328,11 @@ TokenStream tokenizeWithTrivia(std::string_view source, const SyntaxLexProfile& 
       pos += 2;
       while (pos < n && isIdentContinue(static_cast<unsigned char>(source[pos]))) ++pos;
       tokKind = TriviaTokenKind::Builtin;
+    } else if (profile.rustRawStrings && c == 'r' && pos + 2 < n && source[pos + 1] == '#' &&
+               isIdentStart(static_cast<unsigned char>(source[pos + 2]))) {
+      pos += 3;
+      while (pos < n && isIdentContinue(static_cast<unsigned char>(source[pos]))) ++pos;
+      tokKind = TriviaTokenKind::Identifier;
     } else if (isIdentStart(c)) {
       ++pos;
       while (pos < n && isIdentContinue(static_cast<unsigned char>(source[pos]))) ++pos;

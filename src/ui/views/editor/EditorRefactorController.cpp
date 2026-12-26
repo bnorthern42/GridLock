@@ -532,8 +532,10 @@ void EditorRefactorController::populateRefactorMenu(
         if (!name.has_value()) return;
         args = RenameArgs{*name};
       } else if (actionId == PolyglotRefactorProvider::kExtractVariableActionId ||
-                 actionId == kAsmExtractEquateActionId) {
-        const QString defName = (actionId == kAsmExtractEquateActionId)
+                 actionId == kAsmExtractEquateActionId ||
+                 actionId == QStringLiteral("rust.extract_constant")) {
+        const QString defName = (actionId == kAsmExtractEquateActionId ||
+                                 actionId == QStringLiteral("rust.extract_constant"))
                                     ? QStringLiteral("CONST_VAL")
                                     : QStringLiteral("extracted");
         const auto name = promptIdentifier(QStringLiteral("refactorExtractVarPromptDialog"),
@@ -546,6 +548,12 @@ void EditorRefactorController::populateRefactorMenu(
                                            QStringLiteral("extracted"));
         if (!name.has_value()) return;
         args = ExtractFunctionArgs{*name};
+      } else if (actionId == QStringLiteral("rust.move_item_to_module")) {
+        const auto modName = promptIdentifier(QStringLiteral("refactorMoveModulePromptDialog"),
+                                              QObject::tr("Target sibling module name:"),
+                                              QStringLiteral("helpers"));
+        if (!modName.has_value()) return;
+        args = CustomActionArgs{*modName};
       }
       (void)EditorRefactorController::executeServiceAction(guardedView, actionId, args, host);
     });

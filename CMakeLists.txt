@@ -465,6 +465,14 @@ add_library(gridlock_core STATIC
   src/core/refactor/ast/InlineSafetyAnalyzer.cpp
   src/core/refactor/ast/PatchSet.cpp
   src/core/refactor/ast/CodeFormatHelpers.cpp
+  src/core/refactor/rust/RustParser.cpp
+  src/core/refactor/rust/RustParserBodies.cpp
+  src/core/refactor/rust/RustRenameAndVarRefactors.cpp
+  src/core/refactor/rust/RustExtractAndInlineRefactors.cpp
+  src/core/refactor/rust/RustSignatureAndMove.cpp
+  src/core/refactor/rust/RustImportsAndVisibility.cpp
+  src/core/refactor/rust/RustControlFlowAndIdioms.cpp
+  src/core/refactor/rust/RustRefactorProvider.cpp
   src/core/refactor/languages/LineCommentAction.cpp
   src/core/refactor/languages/BlockCommentAction.cpp
   src/core/refactor/languages/PolyglotLexicalUtils.cpp
@@ -1990,6 +1998,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_structural_ast_refactor_core tests/core/test_structural_ast_refactor_core.cpp)
   target_link_libraries(test_structural_ast_refactor_core PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_structural_ast_refactor_core test_structural_ast_refactor_core)
+
+  add_executable(test_rust_refactor_engine tests/core/test_rust_refactor_engine.cpp)
+  target_link_libraries(test_rust_refactor_engine PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_rust_refactor_engine test_rust_refactor_engine)
 
   add_executable(test_refactor_registry tests/core/test_refactor_registry.cpp)
   target_link_libraries(test_refactor_registry PRIVATE gridlock_core Qt6::Test)

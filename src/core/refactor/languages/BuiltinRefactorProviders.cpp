@@ -10,6 +10,7 @@
 #include "CppRefactorProvider.hpp"
 #include "FortranRefactorProvider.hpp"
 #include "PolyglotRefactorProvider.hpp"
+#include "../rust/RustRefactorProvider.hpp"
 
 #include <memory>
 
@@ -21,7 +22,7 @@ void registerBuiltinRefactorProviders(RefactorRegistry& registry) {
   registry.registerProvider(std::make_unique<FortranRefactorProvider>());
   registry.registerProvider(std::make_unique<AsmRefactorProvider>());
   registry.registerProvider(PolyglotRefactorProvider::createOdinProvider());
-  registry.registerProvider(PolyglotRefactorProvider::createRustProvider());
+  registry.registerProvider(std::make_unique<rust::RustRefactorProvider>());
   registry.registerProvider(PolyglotRefactorProvider::createZigProvider());
 }
 
