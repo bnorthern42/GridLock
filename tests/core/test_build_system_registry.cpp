@@ -15,9 +15,11 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include "core/lsp/ClangdLspClient.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/process/MockProcessRunner.hpp"
 #include "core/project/BuildProfileManager.hpp"
+#include "core/project/PolyglotBuildDetector.hpp"
 #include "core/project/providers/BuildSystemRegistry.hpp"
 #include "core/project/providers/IBuildSystemProvider.hpp"
 #include "core/project/providers/NativeBuildProviders.hpp"
@@ -135,6 +137,7 @@ class TestBuildSystemRegistry : public QObject {
   void testStructuredArgvStepsForAllProvidersAndTrustGates();
   void testAsyncToolProbesWithMockProcessRunner();
   void testOpenClosedSyntheticJustProvider();
+  void testMigratedConsumersRootDetectionAndCompileCommands();
 };
 
 void TestBuildSystemRegistry::testPrecedenceAndConflictMatrixVirtualAndDisk() {
@@ -547,6 +550,67 @@ void TestBuildSystemRegistry::testOpenClosedSyntheticJustProvider() {
   QVERIFY(reg.unregisterProvider(QStringLiteral("just")));
   QVERIFY(reg.providerById(QStringLiteral("just")) == nullptr);
   QVERIFY(!reg.allIgnoredBuildDirs().contains(QStringLiteral(".just-cache")));
+}
+
+void TestBuildSystemRegistry::testMigratedConsumersRootDetectionAndCompileCommands() {
+  IsolatedConfigGuard cfg;
+  QVERIFY(cfg.cfgTmp.isValid());
+  QTemporaryDir tmp;
+  QVERIFY(tmp.isValid());
+  const QString root = tmp.path();
+
+  // 1. BuildProfileManager::detectBuildSystem on BUILD.bazel + Cargo.toml returns Bazel (never SingleFileMPI).
+  const QString bazelRust = root + QStringLiteral("/bazel_rust");
+  writeFile(bazelRust + QStringLiteral("/BUILD.bazel"), "# bazel\n");
+  writeFile(bazelRust + QStringLiteral("/Cargo.toml"), "[package]\nname = \"r\"\nversion = \"0.1.0\"\n");
+  writeFile(bazelRust + QStringLiteral("/src/main.rs"), "fn main() {}\n");
+  QCOMPARE(BuildProfileManager::detectBuildSystem(bazelRust + QStringLiteral("/src/main.rs"), bazelRust),
+           BuildToolKind::Bazel);
+
+  // 2. BuildProfileManager::resolveProjectRoot on Cargo subcrate inside Meson repo returns subcrate root.
+  const QString mesonWithCargo = root + QStringLiteral("/meson_with_cargo");
+  writeFile(mesonWithCargo + QStringLiteral("/meson.build"), "project('outer', 'cpp')\n");
+  writeFile(mesonWithCargo + QStringLiteral("/sub/Cargo.toml"), "[package]\nname = \"inner\"\nversion = \"0.1.0\"\n");
+  writeFile(mesonWithCargo + QStringLiteral("/sub/src/main.rs"), "fn main() {}\n");
+  const QString resolvedSub = BuildProfileManager::resolveProjectRoot(
+      mesonWithCargo + QStringLiteral("/sub/src/main.rs"), mesonWithCargo);
+  QCOMPARE(QFileInfo(resolvedSub).canonicalFilePath(),
+           QFileInfo(mesonWithCargo + QStringLiteral("/sub")).canonicalFilePath());
+  QCOMPARE(BuildProfileManager::detectBuildSystem(
+               mesonWithCargo + QStringLiteral("/sub/src/main.rs"), mesonWithCargo),
+           BuildToolKind::Cargo);
+
+  // 3. PolyglotBuildDetector: ols.json MUST NOT override same-dir CMake/Meson/Bazel.
+  const QString cmakeOdin = root + QStringLiteral("/cmake_odin");
+  writeFile(cmakeOdin + QStringLiteral("/CMakeLists.txt"), "cmake_minimum_required(VERSION 3.20)\nproject(d)\n");
+  writeFile(cmakeOdin + QStringLiteral("/ols.json"), "{}\n");
+  writeFile(cmakeOdin + QStringLiteral("/main.odin"), "package main\nmain :: proc() {}\n");
+  const auto polyOdin = gridlock::core::PolyglotBuildDetector::detectProject(
+      cmakeOdin + QStringLiteral("/main.odin"), cmakeOdin);
+  QCOMPARE(polyOdin.kind, gridlock::core::PolyglotBuildKind::None);
+  QVERIFY(polyOdin.hasCompetingRootBuildSystem);
+  QCOMPARE(polyOdin.competingBuildSystemName, QStringLiteral("CMake"));
+  QCOMPARE(BuildProfileManager::detectBuildSystem(cmakeOdin + QStringLiteral("/main.odin"), cmakeOdin),
+           BuildToolKind::CMake);
+
+  // 4. ClangdLspClient::discoverCompileCommandsDir finds build-autotools/ and custom ps.buildDirectory.
+  const QString autoWs = root + QStringLiteral("/auto_cc");
+  writeFile(autoWs + QStringLiteral("/configure.ac"), "AC_INIT([demo],[1.0])\nAC_OUTPUT\n");
+  writeFile(autoWs + QStringLiteral("/build-autotools/compile_commands.json"), "[]\n");
+  const QString foundAutoCc = gridlock::core::ClangdLspClient::discoverCompileCommandsDir(autoWs);
+  QCOMPARE(QFileInfo(foundAutoCc).canonicalFilePath(),
+           QFileInfo(autoWs + QStringLiteral("/build-autotools")).canonicalFilePath());
+
+  const QString customWs = root + QStringLiteral("/custom_cc");
+  writeFile(customWs + QStringLiteral("/CMakeLists.txt"), "project(c)\n");
+  writeFile(customWs + QStringLiteral("/out_custom_ninja/compile_commands.json"), "[]\n");
+  ConfigManager::instance().setWorkspace(customWs);
+  auto ps = ConfigManager::instance().loadProjectSettings();
+  ps.buildDirectory = QStringLiteral("out_custom_ninja");
+  ConfigManager::instance().saveProjectSettings(ps);
+  const QString foundCustomCc = gridlock::core::ClangdLspClient::discoverCompileCommandsDir(customWs);
+  QCOMPARE(QFileInfo(foundCustomCc).canonicalFilePath(),
+           QFileInfo(customWs + QStringLiteral("/out_custom_ninja")).canonicalFilePath());
 }
 
 QTEST_GUILESS_MAIN(TestBuildSystemRegistry)

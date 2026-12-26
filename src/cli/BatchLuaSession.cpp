@@ -5,6 +5,7 @@
 
 #include "core/Version.hpp"
 #include "core/mpi/MpiLimits.hpp"
+#include "core/project/providers/BuildSystemRegistry.hpp"
 
 #include <QDateTime>
 #include <QDir>
@@ -138,21 +139,51 @@ BatchBuildResult BatchLuaSession::runBuild(const QString& dir,
       procArgs = parts.mid(1);
     }
   } else {
-    const QDir d(workDir);
-    if (d.exists(QStringLiteral("meson.build"))) {
+    const auto& reg = gridlock::core::BuildSystemRegistry::instance();
+    const auto match = reg.detectBest(workDir, workDir);
+    if (!match.matched || match.isFallback) {
+      res.errorMessage = QStringLiteral("No build command specified and no build system detected in %1").arg(workDir);
+      res.stderrText = res.errorMessage;
+      return res;
+    }
+    if (match.providerId == QLatin1String("meson")) {
       program = QStringLiteral("meson");
       procArgs = {QStringLiteral("compile"), QStringLiteral("-C"), QStringLiteral("builddir")};
       procArgs.append(args);
-    } else if (d.exists(QStringLiteral("CMakeLists.txt"))) {
+    } else if (match.providerId == QLatin1String("cmake")) {
       program = QStringLiteral("cmake");
       procArgs = {QStringLiteral("--build"), QStringLiteral("build")};
       if (!profile.trimmed().isEmpty()) {
         procArgs << QStringLiteral("--config") << profile.trimmed();
       }
       procArgs.append(args);
-    } else if (d.exists(QStringLiteral("Makefile")) || d.exists(QStringLiteral("makefile"))) {
+    } else if (match.providerId == QLatin1String("make") || match.providerId == QLatin1String("autotools")) {
       program = QStringLiteral("make");
       procArgs = args;
+    } else if (match.providerId == QLatin1String("bazel")) {
+      program = QStringLiteral("bazel");
+      procArgs = {QStringLiteral("build"), QStringLiteral("//...")};
+      procArgs.append(args);
+    } else if (auto prov = reg.providerById(match.providerId)) {
+      gridlock::core::BuildContext ctx;
+      ctx.targetPath = workDir;
+      ctx.workspaceRoot = workDir;
+      ctx.projectRoot = match.projectRoot.isEmpty() ? workDir : match.projectRoot;
+      ctx.profile = gridlock::core::BuildProfileManager::profileFromString(profile);
+      QString err;
+      ctx.errorOut = &err;
+      const auto steps = prov->buildSteps(ctx);
+      if (steps.isEmpty() || steps.first().program.isEmpty()) {
+        res.errorMessage = err.isEmpty()
+                               ? QStringLiteral("No executable build command produced for %1 in %2")
+                                     .arg(match.displayName, workDir)
+                               : err;
+        res.stderrText = res.errorMessage;
+        return res;
+      }
+      program = steps.first().program;
+      procArgs = steps.first().arguments;
+      procArgs.append(args);
     } else {
       res.errorMessage = QStringLiteral("No build command specified and no build system detected in %1").arg(workDir);
       res.stderrText = res.errorMessage;

@@ -5,6 +5,7 @@
  */
 
 #include "ProjectLanguageDetector.hpp"
+#include "../../../core/project/providers/BuildSystemRegistry.hpp"
 
 #include <QDir>
 
@@ -19,12 +20,9 @@ constexpr int kMaxWalkDepth = 32;
 
 bool isIgnoredScanDir(const QString& name) {
   if (name.isEmpty() || name.startsWith(QLatin1Char('.'))) return true;
+  if (gridlock::core::BuildSystemRegistry::instance().isIgnoredBuildDirName(name)) return true;
   const QString lower = name.toLower();
-  return lower == QLatin1String("build") || lower.startsWith(QLatin1String("build-")) ||
-         lower == QLatin1String("builddir") || lower == QLatin1String("target") ||
-         lower.startsWith(QLatin1String("bazel-")) || lower == QLatin1String("node_modules") ||
-         lower == QLatin1String("__pycache__") || lower == QLatin1String("zig-out") ||
-         lower == QLatin1String("zig-cache") || lower == QLatin1String("cmakefiles");
+  return lower == QLatin1String("node_modules") || lower == QLatin1String("__pycache__");
 }
 
 QString normalizeDirPath(const QString& path) {
@@ -148,11 +146,15 @@ ExplorerProjectLanguage detectStrongManifest(const QDir& dir) {
 }
 
 bool hasGenericBuildManifest(const QDir& dir) {
-  return dir.exists(QStringLiteral("CMakeLists.txt")) ||
-         dir.exists(QStringLiteral("meson.build")) ||
-         dir.exists(QStringLiteral("Makefile")) ||
-         dir.exists(QStringLiteral("BUILD.bazel")) ||
-         dir.exists(QStringLiteral("compile_commands.json"));
+  if (dir.exists(QStringLiteral("compile_commands.json"))) return true;
+  const auto match = gridlock::core::BuildSystemRegistry::instance().detectBest(
+      dir.absolutePath(), dir.absolutePath());
+  return match.matched && !match.isFallback &&
+         (match.toolKind == gridlock::core::BuildToolKind::Meson ||
+          match.toolKind == gridlock::core::BuildToolKind::Bazel ||
+          match.toolKind == gridlock::core::BuildToolKind::CMake ||
+          match.toolKind == gridlock::core::BuildToolKind::Autotools ||
+          match.toolKind == gridlock::core::BuildToolKind::Make);
 }
 
 void tallyDirectFiles(const QDir& dir, LangCounts* counts) {

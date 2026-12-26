@@ -9,6 +9,8 @@
 
 #include "ClangdLspClient.hpp"
 #include "ClangdLspTextHelpers.hpp"
+#include "../managers/ConfigManager.hpp"
+#include "../project/providers/BuildSystemRegistry.hpp"
 #include "../utils/ErrorLog.hpp"
 
 #include <algorithm>
@@ -74,17 +76,26 @@ QString ClangdLspClient::discoverCompileCommandsDir(const QString& startPath,
         return {};
     }
 
-    // Walk ancestor directories checking `builddir`, `build`, `build_meson`, `build_cmake`, then `<dir>`.
+    // Resolve optional workspace-configured custom build directory when startPath belongs to active workspace.
+    QString customBuildDir;
+    const QString activeWs = normalizeLocalPath(ConfigManager::instance().workspacePath());
+    const QString normStartDir = normalizeLocalPath(dir.absolutePath());
+    if (!activeWs.isEmpty() &&
+        (normStartDir == activeWs || normStartDir.startsWith(activeWs + QLatin1Char('/')))) {
+        customBuildDir = ConfigManager::instance().loadProjectSettings().buildDirectory.trimmed();
+    }
+    const QStringList candidateDirs = BuildSystemRegistry::instance().allCompileCommandsDirs(customBuildDir);
+
+    // Walk ancestor directories checking custom build dir + all registered provider compile_commands dirs.
     while (true) {
-        for (const QString& sub : {QStringLiteral("builddir"), QStringLiteral("build"),
-                                   QStringLiteral("build_meson"), QStringLiteral("build_cmake")}) {
-            const QString candidate = dir.filePath(sub + QStringLiteral("/compile_commands.json"));
+        for (const QString& sub : candidateDirs) {
+            const QString candDir = (sub == QLatin1String("."))
+                                        ? dir.absolutePath()
+                                        : (QDir::isAbsolutePath(sub) ? sub : dir.filePath(sub));
+            const QString candidate = QDir(candDir).filePath(QStringLiteral("compile_commands.json"));
             if (QFileInfo::exists(candidate)) {
-                return normalizeLocalPath(dir.filePath(sub));
+                return normalizeLocalPath(candDir);
             }
-        }
-        if (QFileInfo::exists(dir.filePath(QStringLiteral("compile_commands.json")))) {
-            return normalizeLocalPath(dir.absolutePath());
         }
         if (!dir.cdUp()) {
             break;

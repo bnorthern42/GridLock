@@ -8,6 +8,8 @@
 #include "MakeAutotoolsRunner.hpp"
 #include "PolyglotBuildDetector.hpp"
 #include "PolyglotBuildRunner.hpp"
+#include "providers/BuildSystemRegistry.hpp"
+#include "providers/NativeBuildProviders.hpp"
 #include "../utils/WorkspaceSecurityGuard.hpp"
 
 #include <QDir>
@@ -20,48 +22,23 @@ namespace gridlock::core {
 
 namespace {
 
-QString quoteShellArg(const QString& arg) {
-  return utils::WorkspaceSecurityGuard::shellQuotePosix(arg);
+QString workspaceOverrideFor(const QString& workspaceDir) {
+  if (workspaceDir.trimmed().isEmpty()) return {};
+  return PolyglotBuildDetector::loadWorkspaceSettings(workspaceDir.trimmed()).buildSystemOverride;
 }
 
-QString extLowerOf(const QString& path) {
-  return QFileInfo(path).suffix().toLower();
-}
-
-QString findSiblingSource(const QString& targetPath) {
-  const QString trimmed = targetPath.trimmed();
-  if (trimmed.isEmpty()) return {};
-  const QFileInfo fi(trimmed);
-  if ((fi.exists() && fi.isDir()) || !fi.suffix().isEmpty()) return {};
-  for (const QString& ext : {QStringLiteral(".cpp"), QStringLiteral(".c"), QStringLiteral(".cc"),
-                             QStringLiteral(".cxx"), QStringLiteral(".f90"), QStringLiteral(".F90"),
-                             QStringLiteral(".s"), QStringLiteral(".S"), QStringLiteral(".asm")}) {
-    const QFileInfo cand(trimmed + ext);
-    if (cand.exists() && cand.isFile()) {
-      return !cand.canonicalFilePath().isEmpty() ? cand.canonicalFilePath() : cand.absoluteFilePath();
-    }
+BuildCommandSpec flattenStepsToSpec(const QVector<BuildCommandSpec>& steps) {
+  if (steps.isEmpty()) return {};
+  BuildCommandSpec head = steps.first();
+  if (steps.size() == 1) return head;
+  QStringList previews;
+  if (!head.shellCommand.isEmpty()) previews.append(head.shellCommand);
+  for (int i = 1; i < steps.size(); ++i) {
+    head.chainedSteps.append(steps.at(i));
+    if (!steps.at(i).shellCommand.isEmpty()) previews.append(steps.at(i).shellCommand);
   }
-  return {};
-}
-
-QString mesonBuildTypeForProfile(BuildProfile profile) {
-  switch (profile) {
-    case BuildProfile::Release: return QStringLiteral("release");
-    case BuildProfile::RelWithDebInfo: return QStringLiteral("debugoptimized");
-    case BuildProfile::Sanitizers:
-    case BuildProfile::Debug:
-    default: return QStringLiteral("debug");
-  }
-}
-
-QString cmakeBuildTypeForProfile(BuildProfile profile) {
-  switch (profile) {
-    case BuildProfile::Release: return QStringLiteral("Release");
-    case BuildProfile::RelWithDebInfo: return QStringLiteral("RelWithDebInfo");
-    case BuildProfile::Sanitizers:
-    case BuildProfile::Debug:
-    default: return QStringLiteral("Debug");
-  }
+  if (!previews.isEmpty()) head.shellCommand = previews.join(QStringLiteral(" && "));
+  return head;
 }
 
 }  // namespace
@@ -327,189 +304,44 @@ QString BuildProfileManager::resolveCompilerExecutable(SourceLanguage language) 
 }
 
 BuildToolKind BuildProfileManager::detectBuildSystem(const QString& targetPath, const QString& workspaceDir) {
-  const QString wsClean = workspaceDir.trimmed().isEmpty() ? QString() : QDir::cleanPath(QFileInfo(workspaceDir.trimmed()).absoluteFilePath());
-  const QString root = !wsClean.isEmpty() ? wsClean : QDir::cleanPath(QDir::currentPath());
-  const QString resolved = targetPath.trimmed().isEmpty() ? root : QDir::cleanPath(QFileInfo(targetPath.trimmed()).absoluteFilePath());
-  const QFileInfo info(resolved);
-  const QString leafDir = QDir::cleanPath(info.isDir() ? info.absoluteFilePath() : info.absolutePath());
-
-  QStringList chain;
-  if (!wsClean.isEmpty() && (leafDir == wsClean || leafDir.startsWith(wsClean + QLatin1Char('/')))) {
-    QString cur = leafDir;
-    while (true) {
-      chain.prepend(cur);
-      if (cur == wsClean) break;
-      const QString parent = QDir::cleanPath(QFileInfo(cur).absolutePath());
-      if (parent.isEmpty() || parent == cur) break;
-      cur = parent;
-    }
-  } else {
-    if (!wsClean.isEmpty()) chain.append(wsClean);
-    if (!leafDir.isEmpty() && !chain.contains(leafDir)) chain.append(leafDir);
-  }
-
-  const auto polySettings = !wsClean.isEmpty() ? PolyglotBuildDetector::loadWorkspaceSettings(wsClean)
-                                               : PolyglotWorkspaceSettings{};
-  const auto polyDet = PolyglotBuildDetector::detectProject(resolved, wsClean, polySettings.buildSystemOverride);
-  if (polyDet.kind == PolyglotBuildKind::Cargo || polyDet.kind == PolyglotBuildKind::RustStandalone) {
-    const QDir pd(polyDet.projectRoot);
-    const bool sameDirNative = pd.exists(QStringLiteral("BUILD.bazel")) || pd.exists(QStringLiteral("meson.build")) ||
-                               pd.exists(QStringLiteral("CMakeLists.txt"));
-    if (!sameDirNative ||
-        polySettings.buildSystemOverride.trimmed().compare(QStringLiteral("cargo"), Qt::CaseInsensitive) == 0) {
-      if (polyDet.kind == PolyglotBuildKind::Cargo || extLowerOf(resolved) == QLatin1String("rs")) {
-        return BuildToolKind::Cargo;
-      }
-    }
-  } else if (polyDet.kind == PolyglotBuildKind::Odin) {
-    return BuildToolKind::Odin;
-  } else if (polyDet.kind == PolyglotBuildKind::ZigBuild || polyDet.kind == PolyglotBuildKind::ZigStandalone) {
-    return BuildToolKind::Zig;
-  }
-
-  for (const QString& dirStr : chain) {
-    const QDir d(dirStr);
-    if (d.exists(QStringLiteral("meson.build"))) return BuildToolKind::Meson;
-    if (d.exists(QStringLiteral("CMakeLists.txt"))) return BuildToolKind::CMake;
-    if (d.exists(QStringLiteral("configure.ac")) || d.exists(QStringLiteral("configure.in")) ||
-        d.exists(QStringLiteral("GNUmakefile")) || d.exists(QStringLiteral("makefile")) ||
-        d.exists(QStringLiteral("Makefile")) || d.exists(QStringLiteral("config.status"))) {
-      return BuildToolKind::Make;
-    }
-  }
-  return BuildToolKind::SingleFileMPI;
+  const QString overrideId = workspaceOverrideFor(workspaceDir);
+  const BuildDetectionMatch match =
+      BuildSystemRegistry::instance().detectBest(targetPath, workspaceDir, overrideId);
+  return match.matched ? match.toolKind : BuildToolKind::SingleFileMPI;
 }
 
 QString BuildProfileManager::buildSystemName(BuildToolKind kind) {
+  if (auto provider = BuildSystemRegistry::instance().providerForToolKind(kind)) {
+    return provider->displayName();
+  }
   switch (kind) {
-    case BuildToolKind::Meson: return QStringLiteral("Meson");
-    case BuildToolKind::CMake: return QStringLiteral("CMake");
-    case BuildToolKind::Make: return QStringLiteral("Make");
-    case BuildToolKind::Cargo: return QStringLiteral("Cargo");
-    case BuildToolKind::Odin: return QStringLiteral("Odin");
-    case BuildToolKind::Zig: return QStringLiteral("Zig");
+    case BuildToolKind::Bazel: return QStringLiteral("Bazel");
+    case BuildToolKind::Autotools: return QStringLiteral("Autotools");
+    case BuildToolKind::Custom: return QStringLiteral("Custom");
     case BuildToolKind::SingleFileMPI:
     default: return QStringLiteral("SingleFileMPI");
   }
 }
 
 QString BuildProfileManager::findMesonProjectRoot(const QString& startPath) {
-  const QString trimmed = startPath.trimmed();
-  if (trimmed.isEmpty()) return {};
-  const QFileInfo fi(trimmed);
-  QDir dir(fi.isDir() ? fi.absoluteFilePath() : fi.absolutePath());
-  if (!dir.exists()) return {};
-
-  auto hasProjectHeader = [](const QString& mesonFilePath) -> bool {
-    QFile f(mesonFilePath);
-    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
-    while (!f.atEnd()) {
-      const QString line = QString::fromUtf8(f.readLine()).trimmed();
-      if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) continue;
-      return line.startsWith(QStringLiteral("project("));
-    }
-    return false;
-  };
-
-  while (true) {
-    const QString candidate = dir.filePath(QStringLiteral("meson.build"));
-    if (QFileInfo::exists(candidate) && hasProjectHeader(candidate)) {
-      return QDir::cleanPath(dir.absolutePath());
-    }
-    if (!dir.cdUp()) break;
-  }
-  return {};
+  if (startPath.trimmed().isEmpty()) return {};
+  return MesonBuildProvider::findMesonProjectRoot(startPath, ProjectFileSnapshot::fromDisk(startPath));
 }
 
 QString BuildProfileManager::resolveProjectRoot(const QString& targetPath, const QString& workspaceDir) {
-  const QString wsClean = workspaceDir.trimmed().isEmpty() ? QString() : QDir::cleanPath(QFileInfo(workspaceDir.trimmed()).absoluteFilePath());
-  const QString root = !wsClean.isEmpty() ? wsClean : QDir::cleanPath(QDir::currentPath());
-  const QString resolved = targetPath.trimmed().isEmpty() ? root : QDir::cleanPath(QFileInfo(targetPath.trimmed()).absoluteFilePath());
-  const QFileInfo info(resolved);
-  const QString leafDir = QDir::cleanPath(info.isDir() ? info.absoluteFilePath() : info.absolutePath());
-
-  // Always prefer walking up to the true Meson project() root so subdirectory
-  // meson.build files (e.g. tutorial/meson.build) never become the Meson source root.
-  if (const QString mesonRoot = findMesonProjectRoot(leafDir); !mesonRoot.isEmpty()) {
-    return mesonRoot;
-  }
-
-  QStringList chain;
-  if (!wsClean.isEmpty() && (leafDir == wsClean || leafDir.startsWith(wsClean + QLatin1Char('/')))) {
-    QString cur = leafDir;
-    while (true) {
-      chain.prepend(cur);
-      if (cur == wsClean) break;
-      const QString parent = QDir::cleanPath(QFileInfo(cur).absolutePath());
-      if (parent.isEmpty() || parent == cur) break;
-      cur = parent;
-    }
-  } else {
-    if (!wsClean.isEmpty()) chain.append(wsClean);
-    if (!leafDir.isEmpty() && !chain.contains(leafDir)) chain.append(leafDir);
-  }
-
-  const auto polySettings = !wsClean.isEmpty() ? PolyglotBuildDetector::loadWorkspaceSettings(wsClean)
-                                               : PolyglotWorkspaceSettings{};
-  const auto polyDet = PolyglotBuildDetector::detectProject(resolved, wsClean, polySettings.buildSystemOverride);
-  if (polyDet.kind != PolyglotBuildKind::None && !polyDet.projectRoot.isEmpty()) {
-    return polyDet.projectRoot;
-  }
-
-  for (const QString& dirStr : chain) {
-    const QDir d(dirStr);
-    if (d.exists(QStringLiteral("meson.build"))) {
-      const QString mesonRoot = findMesonProjectRoot(dirStr);
-      return !mesonRoot.isEmpty() ? mesonRoot : dirStr;
-    }
-    if (d.exists(QStringLiteral("CMakeLists.txt")) ||
-        d.exists(QStringLiteral("configure.ac")) || d.exists(QStringLiteral("configure.in")) ||
-        d.exists(QStringLiteral("GNUmakefile")) || d.exists(QStringLiteral("makefile")) ||
-        d.exists(QStringLiteral("Makefile"))) {
-      return dirStr;
-    }
-  }
-  return !wsClean.isEmpty() ? wsClean : leafDir;
+  const QString overrideId = workspaceOverrideFor(workspaceDir);
+  return BuildSystemRegistry::instance().resolveNearestRoot(targetPath, workspaceDir, overrideId);
 }
 
 QString BuildProfileManager::resolveBuildDirectory(BuildToolKind kind,
                                                    const QString& projectRoot,
                                                    const QString& configuredBuildDir) {
+  if (auto provider = BuildSystemRegistry::instance().providerForToolKind(kind)) {
+    return provider->resolveBuildDirectory(projectRoot, configuredBuildDir);
+  }
   const QString trimmed = configuredBuildDir.trimmed();
   if (!trimmed.isEmpty()) {
     return QDir::cleanPath(QDir::isAbsolutePath(trimmed) ? trimmed : QDir(projectRoot).filePath(trimmed));
-  }
-  const QDir root(projectRoot);
-  if (kind == BuildToolKind::Meson) {
-    for (const QString& b : {QStringLiteral("build_meson"), QStringLiteral("builddir"), QStringLiteral("build")}) {
-      if (root.exists(b + QStringLiteral("/build.ninja")) ||
-          root.exists(b + QStringLiteral("/meson-private/coredata.dat"))) {
-        return QDir::cleanPath(root.filePath(b));
-      }
-    }
-    return QDir::cleanPath(root.filePath(QStringLiteral("builddir")));
-  }
-  if (kind == BuildToolKind::CMake) {
-    for (const QString& b : {QStringLiteral("build_cmake"), QStringLiteral("build")}) {
-      if (root.exists(b + QStringLiteral("/CMakeCache.txt")) || root.exists(b)) {
-        return QDir::cleanPath(root.filePath(b));
-      }
-    }
-    return QDir::cleanPath(root.filePath(QStringLiteral("build")));
-  }
-  if (kind == BuildToolKind::Make) {
-    const auto maSettings = MakeAutotoolsDetector::loadWorkspaceSettings(projectRoot);
-    const QString effBuildDir = !configuredBuildDir.trimmed().isEmpty()
-                                    ? configuredBuildDir
-                                    : maSettings.buildDirectory;
-    const auto det = MakeAutotoolsDetector::detectProject(projectRoot, projectRoot, effBuildDir);
-    if (!det.buildDirectory.isEmpty()) return det.buildDirectory;
-  }
-  if (kind == BuildToolKind::Cargo) {
-    return QDir::cleanPath(root.filePath(QStringLiteral("target")));
-  }
-  if (kind == BuildToolKind::Zig) {
-    return QDir::cleanPath(root.filePath(QStringLiteral("zig-out")));
   }
   return QDir::cleanPath(projectRoot);
 }
@@ -517,12 +349,8 @@ QString BuildProfileManager::resolveBuildDirectory(BuildToolKind kind,
 bool BuildProfileManager::isBuildDirectoryConfigured(BuildToolKind kind,
                                                      const QString& projectRoot,
                                                      const QString& configuredBuildDir) {
-  const QString buildDir = resolveBuildDirectory(kind, projectRoot, configuredBuildDir);
-  if (kind == BuildToolKind::Meson) {
-    return QFileInfo::exists(QDir(buildDir).filePath(QStringLiteral("meson-private/coredata.dat")));
-  }
-  if (kind == BuildToolKind::CMake) {
-    return QFileInfo::exists(QDir(buildDir).filePath(QStringLiteral("CMakeCache.txt")));
+  if (auto provider = BuildSystemRegistry::instance().providerForToolKind(kind)) {
+    return provider->isBuildDirectoryConfigured(projectRoot, configuredBuildDir);
   }
   return false;
 }
@@ -537,38 +365,18 @@ BuildCommandSpec BuildProfileManager::configureCommand(BuildToolKind kind,
                                                        const QString& configuredBuildDir,
                                                        bool reconfigure,
                                                        QString* errorOut) {
-  BuildCommandSpec spec;
-  if (!checkWorkspaceTrust(projectRoot, errorOut)) return spec;
-  spec.buildSystem = kind;
-  spec.workingDirectory = projectRoot;
-  spec.resolvedBuildDir = resolveBuildDirectory(kind, projectRoot, configuredBuildDir);
-
-  if (kind == BuildToolKind::Meson) {
-    spec.program = QStringLiteral("meson");
-    spec.arguments << QStringLiteral("setup");
-    if (reconfigure) spec.arguments << QStringLiteral("--reconfigure");
-    spec.arguments << spec.resolvedBuildDir << projectRoot
-                   << QStringLiteral("--buildtype=%1").arg(mesonBuildTypeForProfile(profile));
-    if (profile == BuildProfile::Sanitizers) {
-      spec.arguments << QStringLiteral("-Db_sanitize=address,undefined");
-    }
-    spec.shellCommand = utils::WorkspaceSecurityGuard::formatShellCommandPreview(spec.program, spec.arguments);
-    return spec;
-  }
-  if (kind == BuildToolKind::CMake) {
-    spec.program = QStringLiteral("cmake");
-    spec.arguments << QStringLiteral("-S") << projectRoot
-                   << QStringLiteral("-B") << spec.resolvedBuildDir
-                   << QStringLiteral("-DCMAKE_BUILD_TYPE=%1").arg(cmakeBuildTypeForProfile(profile));
-    if (profile == BuildProfile::Sanitizers) {
-      const QString sanStr = QStringLiteral("-fsanitize=address,undefined -fno-omit-frame-pointer -g");
-      spec.arguments << QStringLiteral("-DCMAKE_CXX_FLAGS=%1").arg(sanStr)
-                     << QStringLiteral("-DCMAKE_C_FLAGS=%1").arg(sanStr);
-    }
-    spec.shellCommand = utils::WorkspaceSecurityGuard::formatShellCommandPreview(spec.program, spec.arguments);
-    return spec;
-  }
-  return spec;
+  auto provider = BuildSystemRegistry::instance().providerForToolKind(kind);
+  if (!provider) return {};
+  BuildContext ctx;
+  ctx.targetPath = projectRoot;
+  ctx.workspaceRoot = projectRoot;
+  ctx.projectRoot = projectRoot;
+  ctx.configuredBuildDir = configuredBuildDir;
+  ctx.profile = profile;
+  ctx.reconfigure = reconfigure;
+  ctx.fallbackIfUnconfigured = false;
+  ctx.errorOut = errorOut;
+  return flattenStepsToSpec(provider->configureSteps(ctx));
 }
 
 BuildCommandSpec BuildProfileManager::reconfigureCommand(BuildToolKind kind,
@@ -587,214 +395,49 @@ BuildCommandSpec BuildProfileManager::buildCommand(const QString& targetPath,
                                                    BuildProfile profile,
                                                    const QString& configuredBuildDir,
                                                    QString* errorOut) {
-  const BuildToolKind kind = detectBuildSystem(targetPath, workspaceDir);
-  const QString root = resolveProjectRoot(targetPath, workspaceDir);
-  const QString trustRoot = !workspaceDir.trimmed().isEmpty() ? workspaceDir.trimmed() : root;
-  if (!checkWorkspaceTrust(trustRoot, errorOut)) return {};
+  const QString overrideId = workspaceOverrideFor(workspaceDir);
+  const auto& reg = BuildSystemRegistry::instance();
+  const BuildDetectionMatch match = reg.detectBest(targetPath, workspaceDir, overrideId);
+  auto provider = match.matched ? reg.providerById(match.providerId)
+                                : reg.providerForToolKind(BuildToolKind::SingleFileMPI);
+  if (!provider) return {};
 
-  const QString buildDir = resolveBuildDirectory(kind, root, configuredBuildDir);
-
-  BuildCommandSpec spec;
-  spec.buildSystem = kind;
-  spec.workingDirectory = root;
-  spec.resolvedBuildDir = buildDir;
-
-  if (kind == BuildToolKind::Meson) {
-    BuildCommandSpec ninjaStep;
-    ninjaStep.buildSystem = BuildToolKind::Meson;
-    ninjaStep.program = QStringLiteral("ninja");
-    ninjaStep.arguments = {QStringLiteral("-C"), buildDir};
-    ninjaStep.workingDirectory = root;
-    ninjaStep.resolvedBuildDir = buildDir;
-    ninjaStep.shellCommand =
-        utils::WorkspaceSecurityGuard::formatShellCommandPreview(ninjaStep.program, ninjaStep.arguments);
-    if (QFileInfo::exists(QDir(buildDir).filePath(QStringLiteral("build.ninja")))) {
-      return ninjaStep;
-    }
-    BuildCommandSpec cfg = configureCommand(kind, root, profile, configuredBuildDir, false, errorOut);
-    if (cfg.isEmpty()) return {};
-    cfg.chainedSteps.append(ninjaStep);
-    cfg.shellCommand = QStringLiteral("%1 && %2").arg(cfg.shellCommand, ninjaStep.shellCommand);
-    return cfg;
-  }
-  if (kind == BuildToolKind::CMake) {
-    BuildCommandSpec buildStep;
-    buildStep.buildSystem = BuildToolKind::CMake;
-    buildStep.program = QStringLiteral("cmake");
-    buildStep.arguments = {QStringLiteral("--build"), buildDir, QStringLiteral("-j")};
-    buildStep.workingDirectory = root;
-    buildStep.resolvedBuildDir = buildDir;
-    buildStep.shellCommand =
-        utils::WorkspaceSecurityGuard::formatShellCommandPreview(buildStep.program, buildStep.arguments);
-    if (QFileInfo::exists(QDir(buildDir).filePath(QStringLiteral("CMakeCache.txt")))) {
-      return buildStep;
-    }
-    BuildCommandSpec cfg = configureCommand(kind, root, profile, configuredBuildDir, false, errorOut);
-    if (cfg.isEmpty()) return {};
-    cfg.chainedSteps.append(buildStep);
-    cfg.shellCommand = QStringLiteral("%1 && %2").arg(cfg.shellCommand, buildStep.shellCommand);
-    return cfg;
-  }
-  if (kind == BuildToolKind::Make) {
-    const auto maSettings = MakeAutotoolsDetector::loadWorkspaceSettings(root);
-    const QString effBuildDir = !configuredBuildDir.trimmed().isEmpty()
-                                    ? configuredBuildDir
-                                    : maSettings.buildDirectory;
-    const auto det = MakeAutotoolsDetector::detectProject(targetPath, root, effBuildDir);
-    return MakeAutotoolsRunner::buildMakeCommand(det, maSettings, QString(), trustRoot, errorOut);
-  }
-  if (kind == BuildToolKind::Cargo || kind == BuildToolKind::Odin || kind == BuildToolKind::Zig) {
-    auto polySettings = PolyglotBuildDetector::loadWorkspaceSettings(trustRoot);
-    const auto det = PolyglotBuildDetector::detectProject(targetPath, trustRoot, polySettings.buildSystemOverride);
-    if (profile == BuildProfile::Release) {
-      if (kind == BuildToolKind::Cargo && polySettings.cargoProfile == QLatin1String("dev")) {
-        polySettings.cargoProfile = QStringLiteral("release");
-      } else if (kind == BuildToolKind::Odin && polySettings.odinDebugPreset) {
-        polySettings.odinDebugPreset = false;
-        polySettings.odinOptMode = QStringLiteral("speed");
-      } else if (kind == BuildToolKind::Zig && polySettings.zigOptimize == QLatin1String("Debug")) {
-        polySettings.zigOptimize = QStringLiteral("ReleaseFast");
-      }
-    }
-    if (kind == BuildToolKind::Cargo) {
-      if (det.kind == PolyglotBuildKind::RustStandalone) {
-        return PolyglotBuildRunner::buildRustcStandaloneCommand(trustRoot, det.singleSourceFile, polySettings,
-                                                                nullptr, errorOut);
-      }
-      return PolyglotBuildRunner::buildCargoCommand(trustRoot, det, polySettings, PolyglotBuildAction::Build, errorOut);
-    }
-    if (kind == BuildToolKind::Odin) {
-      return PolyglotBuildRunner::buildOdinCommand(trustRoot, det, polySettings, PolyglotBuildAction::Build,
-                                                   nullptr, errorOut);
-    }
-    return PolyglotBuildRunner::buildZigCommand(trustRoot, det, polySettings, PolyglotBuildAction::Build,
-                                                nullptr, errorOut);
-  }
-
-  QString singleSrc = targetPath.trimmed();
-  if (const QString sib = findSiblingSource(singleSrc); !sib.isEmpty()) singleSrc = sib;
-  const QFileInfo srcInfo(singleSrc);
-  const QString extLower = srcInfo.suffix().toLower();
-  const QString outBin = srcInfo.dir().filePath(srcInfo.completeBaseName());
-
-  if (isAssemblySourceExt(extLower)) {
-    const QString absSrc = srcInfo.absoluteFilePath();
-    const bool usesMpi = assemblySourceUsesMpi(absSrc);
-    const bool startOnly = assemblySourceDefinesStartWithoutMain(absSrc);
-    const QString resolvedCc = resolveCompilerExecutable(usesMpi ? SourceLanguage::C : SourceLanguage::Assembly);
-    spec.program = resolvedCc.isEmpty() ? (usesMpi ? QStringLiteral("mpicc") : QStringLiteral("gcc")) : resolvedCc;
-    QStringList flags = {QStringLiteral("-g")};
-    if (!usesMpi) flags << QStringLiteral("-no-pie");
-    if (startOnly) flags << QStringLiteral("-nostartfiles");
-    if (extLower == QStringLiteral("asm")) {
-      flags << QStringLiteral("-x") << QStringLiteral("assembler-with-cpp");
-    }
-    spec.arguments = flags;
-    spec.arguments << absSrc << QStringLiteral("-o") << outBin;
-    spec.workingDirectory = srcInfo.absolutePath();
-    spec.resolvedBuildDir = srcInfo.absolutePath();
-    spec.shellCommand = QStringLiteral("%1 %2 %3 -o %4")
-                            .arg(QFileInfo(spec.program).fileName(),
-                                 flags.join(QLatin1Char(' ')),
-                                 quoteShellArg(absSrc),
-                                 quoteShellArg(outBin));
-    return spec;
-  }
-
-  const bool isC = (extLower == QStringLiteral("c"));
-  const bool isFort = isFortranSourceExt(extLower);
-  const SourceLanguage lang = isFort ? SourceLanguage::Fortran : (isC ? SourceLanguage::C : SourceLanguage::Cxx);
-  const QString resolvedCc = resolveCompilerExecutable(lang);
-  spec.program = resolvedCc.isEmpty()
-                     ? (isFort ? QStringLiteral("mpifort") : (isC ? QStringLiteral("gcc") : QStringLiteral("g++")))
-                     : resolvedCc;
-  QStringList flags = isFort ? fortranFlagsForProfile(profile, detectFortranToolchain(spec.program))
-                             : compilerFlagsForProfile(profile);
-  if (sourceFileUsesOpenMp(srcInfo.absoluteFilePath()) && !flags.contains(QStringLiteral("-fopenmp"))) {
-    flags << QStringLiteral("-fopenmp");
-  }
-  spec.arguments = flags;
-  spec.arguments << srcInfo.absoluteFilePath() << QStringLiteral("-o") << outBin;
-  spec.workingDirectory = srcInfo.absolutePath();
-  spec.resolvedBuildDir = srcInfo.absolutePath();
-  spec.shellCommand = QStringLiteral("%1 %2 %3 -o %4")
-                          .arg(QFileInfo(spec.program).fileName(),
-                               flags.join(QLatin1Char(' ')),
-                               quoteShellArg(srcInfo.absoluteFilePath()),
-                               quoteShellArg(outBin));
-  return spec;
+  const QString root = match.matched && !match.projectRoot.isEmpty()
+                           ? match.projectRoot
+                           : resolveProjectRoot(targetPath, workspaceDir);
+  BuildContext ctx;
+  ctx.targetPath = targetPath;
+  ctx.workspaceRoot = !workspaceDir.trimmed().isEmpty() ? workspaceDir.trimmed() : root;
+  ctx.projectRoot = root;
+  ctx.configuredBuildDir = configuredBuildDir;
+  ctx.profile = profile;
+  ctx.buildSystemOverride = overrideId;
+  ctx.errorOut = errorOut;
+  return flattenStepsToSpec(provider->buildSteps(ctx));
 }
 
 BuildCommandSpec BuildProfileManager::cleanCommand(const QString& targetPath,
                                                    const QString& workspaceDir,
                                                    const QString& configuredBuildDir,
                                                    QString* errorOut) {
-  const BuildToolKind kind = detectBuildSystem(targetPath, workspaceDir);
-  const QString root = resolveProjectRoot(targetPath, workspaceDir);
-  const QString trustRoot = !workspaceDir.trimmed().isEmpty() ? workspaceDir.trimmed() : root;
-  if (!checkWorkspaceTrust(trustRoot, errorOut)) return {};
+  const QString overrideId = workspaceOverrideFor(workspaceDir);
+  const auto& reg = BuildSystemRegistry::instance();
+  const BuildDetectionMatch match = reg.detectBest(targetPath, workspaceDir, overrideId);
+  auto provider = match.matched ? reg.providerById(match.providerId)
+                                : reg.providerForToolKind(BuildToolKind::SingleFileMPI);
+  if (!provider) return {};
 
-  const QString buildDir = resolveBuildDirectory(kind, root, configuredBuildDir);
-
-  BuildCommandSpec spec;
-  spec.buildSystem = kind;
-  spec.workingDirectory = root;
-  spec.resolvedBuildDir = buildDir;
-
-  if (kind == BuildToolKind::Meson) {
-    spec.program = QStringLiteral("ninja");
-    spec.arguments = {QStringLiteral("-C"), buildDir, QStringLiteral("-t"), QStringLiteral("clean")};
-    spec.shellCommand = utils::WorkspaceSecurityGuard::formatShellCommandPreview(spec.program, spec.arguments);
-    return spec;
-  }
-  if (kind == BuildToolKind::CMake) {
-    spec.program = QStringLiteral("cmake");
-    spec.arguments = {QStringLiteral("--build"), buildDir, QStringLiteral("--target"), QStringLiteral("clean")};
-    spec.shellCommand = utils::WorkspaceSecurityGuard::formatShellCommandPreview(spec.program, spec.arguments);
-    return spec;
-  }
-  if (kind == BuildToolKind::Make) {
-    const auto maSettings = MakeAutotoolsDetector::loadWorkspaceSettings(root);
-    const QString effBuildDir = !configuredBuildDir.trimmed().isEmpty()
-                                    ? configuredBuildDir
-                                    : maSettings.buildDirectory;
-    const auto det = MakeAutotoolsDetector::detectProject(targetPath, root, effBuildDir);
-    return MakeAutotoolsRunner::buildMakeCommand(det, maSettings, QStringLiteral("clean"), trustRoot, errorOut);
-  }
-  if (kind == BuildToolKind::Cargo || kind == BuildToolKind::Odin || kind == BuildToolKind::Zig) {
-    const auto polySettings = PolyglotBuildDetector::loadWorkspaceSettings(trustRoot);
-    const auto det = PolyglotBuildDetector::detectProject(targetPath, trustRoot, polySettings.buildSystemOverride);
-    if (kind == BuildToolKind::Cargo) {
-      if (det.kind == PolyglotBuildKind::RustStandalone) {
-        return PolyglotBuildRunner::buildRustcStandaloneCleanCommand(trustRoot, det.singleSourceFile, polySettings,
-                                                                     nullptr, errorOut);
-      }
-      return PolyglotBuildRunner::buildCargoCommand(trustRoot, det, polySettings, PolyglotBuildAction::Clean, errorOut);
-    }
-    if (kind == BuildToolKind::Odin) {
-      return PolyglotBuildRunner::buildOdinCommand(trustRoot, det, polySettings, PolyglotBuildAction::Clean,
-                                                   nullptr, errorOut);
-    }
-    if (kind == BuildToolKind::Zig) {
-      return PolyglotBuildRunner::buildZigCommand(trustRoot, det, polySettings, PolyglotBuildAction::Clean,
-                                                  nullptr, errorOut);
-    }
-  }
-
-  QString singleSrc = targetPath.trimmed();
-  if (const QString sib = findSiblingSource(singleSrc); !sib.isEmpty()) singleSrc = sib;
-  const QFileInfo srcInfo(singleSrc);
-  const QString outBin = srcInfo.dir().filePath(srcInfo.completeBaseName());
-  QString validatedBin;
-  if (!utils::WorkspaceSecurityGuard::validatePathWithinWorkspace(outBin, trustRoot, &validatedBin, errorOut, false)) {
-    return {};
-  }
-  spec.workingDirectory = srcInfo.absolutePath();
-  spec.resolvedBuildDir = srcInfo.absolutePath();
-  spec.fileToRemove = validatedBin;
-  spec.workspaceRoot = trustRoot;
-  spec.shellCommand = QStringLiteral("remove %1").arg(quoteShellArg(validatedBin));
-  return spec;
+  const QString root = match.matched && !match.projectRoot.isEmpty()
+                           ? match.projectRoot
+                           : resolveProjectRoot(targetPath, workspaceDir);
+  BuildContext ctx;
+  ctx.targetPath = targetPath;
+  ctx.workspaceRoot = !workspaceDir.trimmed().isEmpty() ? workspaceDir.trimmed() : root;
+  ctx.projectRoot = root;
+  ctx.configuredBuildDir = configuredBuildDir;
+  ctx.buildSystemOverride = overrideId;
+  ctx.errorOut = errorOut;
+  return flattenStepsToSpec(provider->cleanSteps(ctx));
 }
 
 }  // namespace gridlock::core

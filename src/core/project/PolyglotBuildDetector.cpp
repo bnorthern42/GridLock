@@ -6,6 +6,7 @@
  */
 
 #include "PolyglotBuildDetector.hpp"
+#include "providers/BuildSystemRegistry.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -47,14 +48,12 @@ bool dirHasOdinFiles(const QDir& dir) {
 }
 
 QString competingRootBuildSystemInDir(const QDir& dir) {
-  if (dir.exists(QStringLiteral("BUILD.bazel")) || dir.exists(QStringLiteral("MODULE.bazel"))) {
-    return QStringLiteral("Bazel");
-  }
-  if (dir.exists(QStringLiteral("meson.build"))) {
-    return QStringLiteral("Meson");
-  }
-  if (dir.exists(QStringLiteral("CMakeLists.txt"))) {
-    return QStringLiteral("CMake");
+  const auto& reg = BuildSystemRegistry::instance();
+  const ProjectFileSnapshot snap = ProjectFileSnapshot::fromDisk(dir.absolutePath(), dir.absolutePath());
+  for (const QString& nativeId : {QStringLiteral("bazel"), QStringLiteral("meson"), QStringLiteral("cmake")}) {
+    if (auto p = reg.providerById(nativeId)) {
+      if (p->detect(dir.absolutePath(), snap).matched) return p->displayName();
+    }
   }
   return {};
 }
@@ -586,9 +585,8 @@ PolyglotBuildDetection PolyglotBuildDetector::detectProject(const QString& targe
     const QDir rootDir(scanRoot);
     for (const QFileInfo& sub : rootDir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
       const QString dn = sub.fileName();
-      if (dn.startsWith(QLatin1Char('.')) || dn == QLatin1String("target") || dn == QLatin1String("zig-out") ||
-          dn == QLatin1String("zig-cache") || dn == QLatin1String("third_party") ||
-          dn.startsWith(QStringLiteral("build"))) {
+      if (dn.startsWith(QLatin1Char('.')) || dn == QLatin1String("third_party") ||
+          BuildSystemRegistry::instance().isIgnoredBuildDirName(dn)) {
         continue;
       }
       if (dirHasAnyPolyglotManifest(QDir(sub.absoluteFilePath()))) {
@@ -678,12 +676,16 @@ PolyglotBuildDetection PolyglotBuildDetector::detectProject(const QString& targe
       return det;
     }
 
-    // 3. Odin (`ols.json` or `.odin` package directory)
+    // 3. Odin (`ols.json` or `.odin` package directory): yield to same-dir native build systems unless overridden.
     const bool hasOls = d.exists(QStringLiteral("ols.json"));
     const bool hasOdinSrc = dirHasOdinFiles(d);
     if ((hasOls || hasOdinSrc) && (!explicitCargo && !explicitZig)) {
-      if (!competing.isEmpty() && !explicitOdin && !hasOls && extLower != QLatin1String("odin")) {
-        continue;
+      if (!competing.isEmpty() && !explicitOdin) {
+        det.hasCompetingRootBuildSystem = true;
+        det.competingBuildSystemName = competing;
+        det.projectRoot = dirPath;
+        if (hasOls) det.odin = parseOlsJson(cleanCanonOrAbs(d.filePath(QStringLiteral("ols.json"))));
+        return det;
       }
       det.kind = PolyglotBuildKind::Odin;
       det.projectRoot = dirPath;

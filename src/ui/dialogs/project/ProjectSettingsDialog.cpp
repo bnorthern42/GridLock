@@ -11,6 +11,7 @@
 #include "../../utils/FileDialogHelper.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/project/BuildProfileManager.hpp"
+#include "../../../core/project/providers/BuildSystemRegistry.hpp"
 
 #include <QDialogButtonBox>
 #include <QDir>
@@ -117,9 +118,8 @@ QStringList scanWorkspaceProjectBinaries(const QString& wsRoot, const std::share
         if (isAborted()) return {};
         addCandidate(fi.absoluteFilePath());
     }
-    const QStringList subDirs = {QStringLiteral("build_meson"), QStringLiteral("build_cmake"),
-                                 QStringLiteral("builddir"), QStringLiteral("build"),
-                                 QStringLiteral("bin"), QStringLiteral("src")};
+    QStringList subDirs = gridlock::core::BuildSystemRegistry::instance().allOutputBinaryDirs();
+    if (!subDirs.contains(QStringLiteral("src"))) subDirs.append(QStringLiteral("src"));
     QStringList discovered;
     for (const QString& sub : subDirs) {
         if (isAborted()) return {};

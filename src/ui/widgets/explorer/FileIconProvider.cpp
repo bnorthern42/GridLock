@@ -13,6 +13,7 @@
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../../core/project/providers/BuildSystemRegistry.hpp"
 
 #include <QColor>
 #include <QCoreApplication>
@@ -244,6 +245,32 @@ void populateBuiltInDescriptorsLocked(IconRegistryState &reg) {
     if (reg.builtInsRegistered) return;
     reg.builtInsRegistered = true;
 
+    const auto &buildReg = gridlock::core::BuildSystemRegistry::instance();
+    QStringList buildDirExact = buildReg.allIgnoredBuildDirs();
+    for (const QString &extra : {QStringLiteral("out"), QStringLiteral("dist")}) {
+        if (!buildDirExact.contains(extra, Qt::CaseInsensitive)) buildDirExact.append(extra);
+    }
+    QStringList buildDirPrefixes = buildReg.allIgnoredBuildDirPrefixes();
+    if (!buildDirPrefixes.contains(QStringLiteral("build"), Qt::CaseInsensitive)) {
+        buildDirPrefixes.append(QStringLiteral("build"));
+    }
+
+    // Collect native build-system manifest filenames (keeping language/config files like
+    // `build.zig.zon`, `Cargo.toml`, and `ols.json` on their language/config icons).
+    QStringList buildManifestNames = {QStringLiteral("build.ninja"), QStringLiteral("config.h.in")};
+    for (const auto &prov : buildReg.providers()) {
+        if (!prov) continue;
+        const auto kind = prov->legacyToolKind();
+        if (kind != gridlock::core::BuildToolKind::Meson && kind != gridlock::core::BuildToolKind::Bazel &&
+            kind != gridlock::core::BuildToolKind::CMake && kind != gridlock::core::BuildToolKind::Autotools &&
+            kind != gridlock::core::BuildToolKind::Make) {
+            continue;
+        }
+        for (const QString &marker : prov->manifestMarkers()) {
+            if (!buildManifestNames.contains(marker, Qt::CaseInsensitive)) buildManifestNames.append(marker);
+        }
+    }
+
     const std::vector<FileIconDescriptor> builtIns = {
         // Semantic folders
         makeRoleIcon(QStringLiteral("dir_src"), QStringLiteral("folder_src"),
@@ -264,8 +291,8 @@ void populateBuiltInDescriptorsLocked(IconRegistryState &reg) {
                      {}, true),
         makeRoleIcon(QStringLiteral("dir_build"), QStringLiteral("folder"),
                      QStringLiteral("#64748b"), QStringLiteral("#475569"),
-                     {QStringLiteral("out"), QStringLiteral("dist")},
-                     {}, true, {QStringLiteral("build")}),
+                     buildDirExact,
+                     {}, true, buildDirPrefixes),
         makeRoleIcon(QStringLiteral("dir"), QStringLiteral("folder"),
                      QStringLiteral("#60a5fa"), QStringLiteral("#1d4ed8"),
                      {}, {}, true),
@@ -273,13 +300,7 @@ void populateBuiltInDescriptorsLocked(IconRegistryState &reg) {
         // Build system definitions (exact filenames take Tier-1 precedence over `.txt`/`.in`/`.ac`)
         makeRoleIcon(QStringLiteral("build"), QStringLiteral("file_build"),
                      QStringLiteral("#f59e0b"), QStringLiteral("#b45309"),
-                     {QStringLiteral("meson.build"), QStringLiteral("meson_options.txt"),
-                      QStringLiteral("CMakeLists.txt"), QStringLiteral("Makefile"),
-                      QStringLiteral("GNUmakefile"), QStringLiteral("build.ninja"),
-                      QStringLiteral("configure.ac"), QStringLiteral("configure.in"),
-                      QStringLiteral("Makefile.am"), QStringLiteral("Makefile.in"),
-                      QStringLiteral("aclocal.m4"), QStringLiteral("config.status"),
-                      QStringLiteral("config.h.in")},
+                     buildManifestNames,
                      {QStringLiteral(".cmake"), QStringLiteral(".mk"), QStringLiteral(".m4")}),
 
         // Core source, header, scripting, data, documentation, and artifact role icons

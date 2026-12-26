@@ -26,6 +26,7 @@
 #include <QVBoxLayout>
 
 #include "../../core/managers/ThemeManager.hpp"
+#include "../../core/project/providers/BuildSystemRegistry.hpp"
 #include "../../core/utils/WorkspaceSecurityGuard.hpp"
 #include "../widgets/EmptyStateItemView.hpp"
 #include "../../core/process/TrustedProcessRunner.hpp"
@@ -350,10 +351,11 @@ bool BuildDiagnosticsDockWidget::reconfigureProject(const QString& targetPath) {
   const QString probe = !targetPath.trimmed().isEmpty() ? targetPath.trimmed() : wsRoot;
   const auto kind = core::BuildProfileManager::detectBuildSystem(probe, wsRoot);
   const QString projRoot = core::BuildProfileManager::resolveProjectRoot(probe, wsRoot);
-  if (kind != core::BuildToolKind::Meson && kind != core::BuildToolKind::CMake) {
+  const auto provider = core::BuildSystemRegistry::instance().providerForToolKind(kind);
+  if (!provider || !provider->supportsReconfigure()) {
     showStatusDiagnostic(
-        tr("Reconfigure Unavailable (no Meson or CMake project)"),
-        tr("No meson.build or CMakeLists.txt found in %1. Reconfigure Build Directory requires a Meson or CMake workspace.")
+        tr("Reconfigure Unavailable (no Meson, CMake, or Autotools project)"),
+        tr("No meson.build, CMakeLists.txt, or configure.ac found in %1. Reconfigure Build Directory requires a Meson, CMake, or Autotools workspace.")
             .arg(projRoot),
         projRoot);
     return false;

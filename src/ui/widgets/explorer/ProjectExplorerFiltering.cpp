@@ -21,6 +21,7 @@
 
 #include "../../../core/FileColorHighlightService.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../../core/project/providers/BuildSystemRegistry.hpp"
 #include "FileIconProvider.hpp"
 
 namespace gridlock::ui {
@@ -159,13 +160,12 @@ bool ProjectExplorerWidget::activateString(const QString& queryText) {
 }
 
 bool ProjectExplorerWidget::isIgnoredDirectoryName(const QString& dirName) {
+  if (gridlock::core::BuildSystemRegistry::instance().isIgnoredBuildDirName(dirName)) return true;
   const QString low = dirName.toLower();
-  return low == QLatin1String(".git") || low == QLatin1String("builddir") ||
-         low == QLatin1String("build") || low == QLatin1String("node_modules") ||
+  return low == QLatin1String(".git") || low == QLatin1String("node_modules") ||
          low == QLatin1String(".cache") || low == QLatin1String("__pycache__") ||
          low == QLatin1String(".venv") || low == QLatin1String("venv") ||
-         low == QLatin1String(".svn") || low == QLatin1String(".hg") ||
-         low == QLatin1String("cmakefiles");
+         low == QLatin1String(".svn") || low == QLatin1String(".hg");
 }
 
 int ProjectExplorerWidget::fuzzyMatchScore(const QString& query, const QString& candidate) {

@@ -17,6 +17,7 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/mpi/MpiDeterministicReplay.hpp"
 #include "../../core/project/BuildProfileManager.hpp"
+#include "../../core/project/providers/BuildSystemRegistry.hpp"
 #include "../../core/utils/WorkspaceGitBranchProbe.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
@@ -157,7 +158,9 @@ void discoverWorkspaceTargets(const QString& rootDir, QStringList* outElfs, QStr
         return;
     }
     QList<std::pair<QString, int>> queue = {{rootDir, 0}};
-    for (const QString& sub : {QStringLiteral("build_meson"), QStringLiteral("build_cmake"), QStringLiteral("builddir"), QStringLiteral("build"), QStringLiteral("bin"), QStringLiteral("src"), QStringLiteral("target/debug"), QStringLiteral("target/release"), QStringLiteral("zig-out/bin")})
+    QStringList candidateSubs = gridlock::core::BuildSystemRegistry::instance().allOutputBinaryDirs();
+    if (!candidateSubs.contains(QStringLiteral("src"))) candidateSubs.append(QStringLiteral("src"));
+    for (const QString& sub : candidateSubs)
         if (const QString cand = QDir(rootDir).filePath(sub); QDir(cand).exists()) queue.append({cand, 1});
     QSet<QString> visitedDirs, seenElfs, seenSrcs;
     while (!queue.isEmpty()) {
@@ -167,7 +170,9 @@ void discoverWorkspaceTargets(const QString& rootDir, QStringList* outElfs, QStr
         if (visitedDirs.contains(canonDir)) continue;
         visitedDirs.insert(canonDir);
         const QDir dir(canonDir);
-        const bool inBuildSubtree = canonDir != rootDir && QFileInfo(canonDir).fileName().startsWith(QStringLiteral("build"), Qt::CaseInsensitive);
+        const bool inBuildSubtree =
+            canonDir != rootDir &&
+            gridlock::core::BuildSystemRegistry::instance().isIgnoredBuildDirName(QFileInfo(canonDir).fileName());
         for (const QFileInfo& entry : dir.entryInfoList(QDir::Files | QDir::NoDotAndDotDot, QDir::Name)) {
             const QString canonFile = !entry.canonicalFilePath().isEmpty() ? entry.canonicalFilePath() : entry.absoluteFilePath();
             if (outElfs && !seenElfs.contains(canonFile) && isRunnableElfExecutable(canonFile)) {

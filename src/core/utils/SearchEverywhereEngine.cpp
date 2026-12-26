@@ -4,6 +4,7 @@
  */
 
 #include "SearchEverywhereEngine.hpp"
+#include "../project/providers/BuildSystemRegistry.hpp"
 
 #include <QDir>
 #include <QDirIterator>
@@ -46,10 +47,13 @@ bool isIdentHumpAt(const QString& text, int j) {
 
 bool SearchEverywhereEngine::isBuildArtifactPath(const QString& path) {
     const QString lower = path.toLower();
-    if (lower.contains(QStringLiteral("builddir/")) || lower.contains(QStringLiteral("/build/")) ||
-        lower.startsWith(QStringLiteral("build/")) || lower.contains(QStringLiteral(".cache/")) ||
-        lower.contains(QStringLiteral(".git/"))) {
+    if (lower.contains(QStringLiteral(".cache/")) || lower.contains(QStringLiteral(".git/"))) {
         return true;
+    }
+    const auto& reg = BuildSystemRegistry::instance();
+    const QStringList segs = lower.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    for (int i = 0; i + 1 < segs.size(); ++i) {
+        if (reg.isIgnoredBuildDirName(segs.at(i))) return true;
     }
     return lower.endsWith(QStringLiteral(".o")) || lower.endsWith(QStringLiteral(".d")) ||
            lower.endsWith(QStringLiteral(".a")) || lower.endsWith(QStringLiteral(".so")) ||
@@ -202,8 +206,9 @@ QStringList SearchEverywhereEngine::scanWorkspaceFiles(const QString& workspaceR
         QStringLiteral("f"),    QStringLiteral("py"),   QStringLiteral("toml"),
         QStringLiteral("yaml"), QStringLiteral("yml"),  QStringLiteral("json"),
         QStringLiteral("cmake"), QStringLiteral("md"),  QStringLiteral("sh")};
-    const QSet<QString> allowedNames = {
-        QStringLiteral("meson.build"), QStringLiteral("CMakeLists.txt"), QStringLiteral("Makefile")};
+    const auto& reg = BuildSystemRegistry::instance();
+    const QStringList markers = reg.allManifestMarkers();
+    const QSet<QString> allowedNames(markers.cbegin(), markers.cend());
 
     QDir rootDir(canon);
     QDirIterator it(canon, QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
@@ -211,11 +216,11 @@ QStringList SearchEverywhereEngine::scanWorkspaceFiles(const QString& workspaceR
         if (isCancelled(generation, expectedGeneration)) return {};
         const QString filePath = it.next();
         const QString relPath = rootDir.relativeFilePath(filePath);
-        if (relPath.startsWith(QStringLiteral(".git/")) || relPath.startsWith(QStringLiteral("builddir/")) ||
-            relPath.startsWith(QStringLiteral("build/")) || relPath.startsWith(QStringLiteral("build_meson/")) ||
-            relPath.startsWith(QStringLiteral("build_cmake/")) || relPath.startsWith(QStringLiteral(".gridlock/")) ||
+        const QString topSegment = relPath.section(QLatin1Char('/'), 0, 0);
+        if (relPath.startsWith(QStringLiteral(".git/")) || relPath.startsWith(QStringLiteral(".gridlock/")) ||
             relPath.startsWith(QStringLiteral("external/")) || relPath.startsWith(QStringLiteral(".cache/")) ||
-            relPath.contains(QStringLiteral("/."))) {
+            relPath.contains(QStringLiteral("/.")) ||
+            (relPath.contains(QLatin1Char('/')) && reg.isIgnoredBuildDirName(topSegment))) {
             continue;
         }
         const QFileInfo fi(filePath);
@@ -277,7 +282,7 @@ QVector<IndexedFile> SearchEverywhereEngine::discoverPrioritizedFilesFromList(co
         else if (ext == QStringLiteral("f90") || ext == QStringLiteral("f95") || ext == QStringLiteral("f03") || ext == QStringLiteral("f08") || ext == QStringLiteral("f") || ext == QStringLiteral("for")) badge = QStringLiteral("Fortran");
         else if (ext == QStringLiteral("s") || ext == QStringLiteral("asm")) badge = QStringLiteral("Assembly");
         else if (ext == QStringLiteral("hpp") || ext == QStringLiteral("h")) badge = QStringLiteral("Header");
-        else if (fi.fileName() == QStringLiteral("meson.build") || fi.fileName() == QStringLiteral("CMakeLists.txt")) badge = QStringLiteral("Build");
+        else if (BuildSystemRegistry::instance().allManifestMarkers().contains(fi.fileName())) badge = QStringLiteral("Build");
         result.append(IndexedFile{rel, abs, badge});
     };
     for (const QString& tutRel : {QStringLiteral("tutorial/inspection_demo.cpp"), QStringLiteral("tutorial/deadlock_ring.cpp"),

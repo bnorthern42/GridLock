@@ -11,6 +11,7 @@
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/project/BuildProfileManager.hpp"
+#include "../../core/project/providers/BuildSystemRegistry.hpp"
 #include "../../core/utils/WorkspaceSecurityGuard.hpp"
 #include "../EditorTabManager.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
@@ -201,12 +202,8 @@ void MainWindowBuildLauncher::ensureTargetBinaryCompiledAsync(std::function<void
   const auto detectedSys = !wsRoot.trimmed().isEmpty()
                                ? gridlock::core::BuildProfileManager::detectBuildSystem(buildProbe, wsRoot)
                                : gridlock::core::BuildToolKind::SingleFileMPI;
-  const bool isProjectBuildSys = (detectedSys == gridlock::core::BuildToolKind::Meson ||
-                                  detectedSys == gridlock::core::BuildToolKind::CMake ||
-                                  detectedSys == gridlock::core::BuildToolKind::Make ||
-                                  detectedSys == gridlock::core::BuildToolKind::Cargo ||
-                                  detectedSys == gridlock::core::BuildToolKind::Odin ||
-                                  detectedSys == gridlock::core::BuildToolKind::Zig);
+  const auto detectedProvider = gridlock::core::BuildSystemRegistry::instance().providerForToolKind(detectedSys);
+  const bool isProjectBuildSys = (detectedProvider != nullptr && detectedProvider->isProjectBuildSystem());
   const QString wsClean = wsRoot.trimmed().isEmpty() ? QString() : QDir(wsRoot).absolutePath();
   const bool binInsideWs = !wsClean.isEmpty() && binInfo.absoluteFilePath().startsWith(wsClean + QLatin1Char('/'));
   const bool useProjectBuild = isProjectBuildSys && binInsideWs && binSibling.isEmpty();
@@ -222,6 +219,9 @@ void MainWindowBuildLauncher::ensureTargetBinaryCompiledAsync(std::function<void
         QStringLiteral("f"),    QStringLiteral("f90"),  QStringLiteral("f95"), QStringLiteral("f03"),
         QStringLiteral("s"),    QStringLiteral("asm"),  QStringLiteral("cu"),  QStringLiteral("rs"),
         QStringLiteral("odin"), QStringLiteral("zig")};
+    const auto& reg = gridlock::core::BuildSystemRegistry::instance();
+    const QStringList markers = reg.allManifestMarkers();
+    const QSet<QString> manifestNames(markers.cbegin(), markers.cend());
     QStringList queue{rootDir};
     int inspected = 0;
     while (!queue.isEmpty() && inspected < 2000) {
@@ -230,7 +230,7 @@ void MainWindowBuildLauncher::ensureTargetBinaryCompiledAsync(std::function<void
       for (const QFileInfo& fi : entries) {
         if (fi.isDir()) {
           const QString dn = fi.fileName();
-          if (!kSkipDirs.contains(dn) && !dn.startsWith(QStringLiteral("build"))) {
+          if (!kSkipDirs.contains(dn) && !reg.isIgnoredBuildDirName(dn)) {
             queue.append(fi.absoluteFilePath());
           }
           continue;
@@ -238,11 +238,7 @@ void MainWindowBuildLauncher::ensureTargetBinaryCompiledAsync(std::function<void
         ++inspected;
         const QString ext = fi.suffix().toLower();
         const QString fn = fi.fileName();
-        if ((kSrcExts.contains(ext) || fn == QLatin1String("meson.build") ||
-             fn == QLatin1String("CMakeLists.txt") || fn == QLatin1String("Makefile") ||
-             fn == QLatin1String("Cargo.toml") || fn == QLatin1String("ols.json") ||
-             fn == QLatin1String("build.zig") || fn == QLatin1String("build.zig.zon")) &&
-            fi.lastModified() > binMtime) {
+        if ((kSrcExts.contains(ext) || manifestNames.contains(fn)) && fi.lastModified() > binMtime) {
           return true;
         }
       }
