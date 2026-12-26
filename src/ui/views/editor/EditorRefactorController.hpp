@@ -44,7 +44,9 @@ class EditorRefactorController final {
   [[nodiscard]] static const core::refactor::RefactorRegistry& sharedRegistry();
 
   /** @brief Builds a live RefactorContext snapshot for @p view without mutating its buffer. */
-  [[nodiscard]] static core::refactor::RefactorContext buildContext(const SourceCodeView* view);
+  [[nodiscard]] static core::refactor::RefactorContext buildContext(
+      const SourceCodeView* view,
+      const core::refactor::RefactorRegistry* registryOverride = nullptr);
 
   /**
    * @brief Resolves a paired `.hpp`/`.h` <-> `.cpp`/`.cc`/`.cxx`/`.c` path on disk (or among
@@ -56,10 +58,12 @@ class EditorRefactorController final {
    * @brief Populates @p targetMenu with contextual Refactor / Generate entries driven dynamically
    *        by local C/C++ engines, RefactorService, and LspRefactorAdapter availability.
    */
-  static void populateRefactorMenu(QMenu* targetMenu,
-                                   SourceCodeView* view,
-                                   QWidget* dialogParent = nullptr,
-                                   const core::refactor::LspRefactorAdapter* adapterOverride = nullptr);
+  static void populateRefactorMenu(
+      QMenu* targetMenu,
+      SourceCodeView* view,
+      QWidget* dialogParent = nullptr,
+      const core::refactor::LspRefactorAdapter* adapterOverride = nullptr,
+      const core::refactor::RefactorRegistry* registryOverride = nullptr);
 
   /**
    * @brief Attaches a dynamically refreshed `Refactor / Generate` submenu to @p editMenu

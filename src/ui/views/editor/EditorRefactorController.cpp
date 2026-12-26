@@ -285,10 +285,11 @@ const RefactorRegistry& EditorRefactorController::sharedRegistry() {
   return kRegistry;
 }
 
-RefactorContext EditorRefactorController::buildContext(const SourceCodeView* view) {
+RefactorContext EditorRefactorController::buildContext(const SourceCodeView* view,
+                                                       const RefactorRegistry* registryOverride) {
   RefactorContext ctx;
   if (!view) return ctx;
-  const RefactorRegistry& reg = sharedRegistry();
+  const RefactorRegistry& reg = registryOverride ? *registryOverride : sharedRegistry();
   const DocumentId docId = documentIdForView(view);
   ctx.language = resolveLanguageContext(view, reg);
   ctx.document = DocumentSnapshot::fromPieceTable(docId, view->bufferEngine(), ctx.language);
@@ -361,7 +362,8 @@ void EditorRefactorController::populateRefactorMenu(
     QMenu* targetMenu,
     SourceCodeView* view,
     QWidget* dialogParent,
-    const LspRefactorAdapter* adapterOverride) {
+    const LspRefactorAdapter* adapterOverride,
+    const RefactorRegistry* registryOverride) {
   if (!targetMenu) return;
   targetMenu->clear();
   targetMenu->setToolTipsVisible(true);
@@ -373,8 +375,9 @@ void EditorRefactorController::populateRefactorMenu(
     return;
   }
 
-  const RefactorService service(sharedRegistry());
-  const RefactorContext ctx = buildContext(view);
+  const RefactorRegistry& reg = registryOverride ? *registryOverride : sharedRegistry();
+  const RefactorService service(reg);
+  const RefactorContext ctx = buildContext(view, registryOverride);
   const QPointer<SourceCodeView> guardedView(view);
   const QPointer<QWidget> guardedParent(dialogParent ? dialogParent : static_cast<QWidget*>(view));
 

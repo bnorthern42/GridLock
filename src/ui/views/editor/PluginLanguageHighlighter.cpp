@@ -5,47 +5,16 @@
 
 #include "PluginLanguageHighlighter.hpp"
 
+#include "services/editor/TreeSitterLexer.hpp"
+
 #include <algorithm>
 #include <array>
-#include <cctype>
-#include <string>
 
 #include <QFont>
 
 namespace gridlock::services::editor {
 
-namespace detail {
-
-void lex_snippet_for_language(std::string_view snippet_utf8,
-                              EditorLanguage language,
-                              std::vector<std::vector<HighlightSpan>>& line_spans);
-
-}  // namespace detail
-
 namespace {
-
-[[nodiscard]] std::string toAsciiLower(std::string_view sv) {
-  std::string out(sv);
-  for (char& c : out) {
-    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-  }
-  return out;
-}
-
-[[nodiscard]] bool isIdentStart(char c) noexcept {
-  const auto u = static_cast<unsigned char>(c);
-  return std::isalpha(u) != 0 || c == '_' || u >= 0x80u;
-}
-
-[[nodiscard]] bool isIdentChar(char c) noexcept {
-  const auto u = static_cast<unsigned char>(c);
-  return std::isalnum(u) != 0 || c == '_' || u >= 0x80u;
-}
-
-template <size_t N>
-[[nodiscard]] bool inSorted(const std::array<std::string_view, N>& arr, std::string_view w) noexcept {
-  return std::binary_search(arr.begin(), arr.end(), w);
-}
 
 [[nodiscard]] int utf8ToUtf16(std::string_view utf8, size_t targetByte) noexcept {
   const size_t clamped = (std::min)(targetByte, utf8.size());
@@ -59,168 +28,6 @@ template <size_t N>
     pos = next;
   }
   return u16;
-}
-
-[[nodiscard]] EditorLanguage resolveBuiltinInjectionLang(std::string_view lowerLang) noexcept {
-  if (lowerLang == "c") return EditorLanguage::C;
-  if (lowerLang == "cpp" || lowerLang == "c++" || lowerLang == "cxx" || lowerLang == "cc" ||
-      lowerLang == "hpp" || lowerLang == "h" || lowerLang == "cuda" || lowerLang == "cu") {
-    return EditorLanguage::Cpp;
-  }
-  if (lowerLang == "fortran" || lowerLang == "f90" || lowerLang == "f95" ||
-      lowerLang == "f03" || lowerLang == "f08" || lowerLang == "f77" || lowerLang == "f") {
-    return EditorLanguage::Fortran;
-  }
-  if (lowerLang == "lua") return EditorLanguage::Lua;
-  if (lowerLang == "asm" || lowerLang == "assembly" || lowerLang == "s") return EditorLanguage::Assembly;
-  if (lowerLang == "nasm") return EditorLanguage::Nasm;
-  if (lowerLang == "markdown" || lowerLang == "md") return EditorLanguage::Markdown;
-  if (lowerLang == "odin") return EditorLanguage::Odin;
-  if (lowerLang == "zig" || lowerLang == "zon") return EditorLanguage::Zig;
-  if (lowerLang == "rust" || lowerLang == "rs") return EditorLanguage::Rust;
-  if (lowerLang == "toml") return EditorLanguage::Toml;
-  if (lowerLang == "yaml" || lowerLang == "yml") return EditorLanguage::Yaml;
-  if (lowerLang == "csv" || lowerLang == "tsv") return EditorLanguage::Csv;
-  return EditorLanguage::PlainText;
-}
-
-constexpr std::array<std::string_view, 35> kPythonKeywords = {
-    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class",
-    "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global",
-    "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise",
-    "return", "try", "while", "with", "yield",
-};
-constexpr std::array<std::string_view, 14> kPythonTypes = {
-    "bool", "bytes", "dict", "float", "int", "list", "object", "range", "set", "str",
-    "tuple", "type", "Any", "Optional",
-};
-constexpr std::array<std::string_view, 22> kShellKeywords = {
-    "case", "do", "done", "elif", "else", "esac", "export", "fi", "for", "function",
-    "if", "in", "local", "readonly", "return", "select", "set", "then", "until", "while",
-    "true", "false",
-};
-constexpr std::array<std::string_view, 18> kSqlKeywords = {
-    "and", "as", "by", "create", "delete", "from", "group", "insert", "into", "join",
-    "limit", "not", "null", "or", "order", "select", "update", "where",
-};
-constexpr std::array<std::string_view, 16> kCmakeKeywords = {
-    "add_custom_target", "add_executable", "add_library", "cmake_minimum_required",
-    "else", "elseif", "endforeach", "endif", "find_package", "foreach", "if",
-    "include", "option", "project", "set", "target_link_libraries",
-};
-
-void lexLightweightScriptLine(std::string_view line,
-                              std::string_view lowerLang,
-                              std::vector<HighlightSpan>& out) {
-  const bool isPython = (lowerLang == "python" || lowerLang == "py");
-  const bool isShell = (lowerLang == "sh" || lowerLang == "bash" || lowerLang == "shell" || lowerLang == "zsh");
-  const bool isJson = (lowerLang == "json");
-  const bool isSql = (lowerLang == "sql");
-  const bool isCmake = (lowerLang == "cmake");
-
-  const size_t n = line.size();
-  size_t i = 0u;
-  while (i < n) {
-    const char c = line[i];
-    if (c == ' ' || c == '\t' || c == '\r') {
-      ++i;
-      continue;
-    }
-    if ((isPython || isShell || isCmake) && c == '#') {
-      out.push_back(HighlightSpan{i, n - i, TokenKind::Comment, HighlightStyle::None});
-      return;
-    }
-    if (isSql && c == '-' && i + 1 < n && line[i + 1] == '-') {
-      out.push_back(HighlightSpan{i, n - i, TokenKind::Comment, HighlightStyle::None});
-      return;
-    }
-    if (isPython && c == '@') {
-      const size_t start = i++;
-      while (i < n && (isIdentChar(line[i]) || line[i] == '.')) ++i;
-      out.push_back(HighlightSpan{start, i - start, TokenKind::Preprocessor, HighlightStyle::None});
-      continue;
-    }
-    if (isShell && c == '$') {
-      const size_t start = i++;
-      if (i < n && line[i] == '{') {
-        while (i < n && line[i] != '}') ++i;
-        if (i < n) ++i;
-      } else {
-        while (i < n && isIdentChar(line[i])) ++i;
-      }
-      out.push_back(HighlightSpan{start, i - start, TokenKind::Register, HighlightStyle::None});
-      continue;
-    }
-    if (c == '"' || c == '\'') {
-      const char q = c;
-      const size_t start = i++;
-      while (i < n) {
-        if (line[i] == '\\' && i + 1 < n) {
-          i += 2;
-          continue;
-        }
-        if (line[i] == q) {
-          ++i;
-          break;
-        }
-        ++i;
-      }
-      TokenKind tk = TokenKind::String;
-      if (isJson) {
-        size_t look = i;
-        while (look < n && (line[look] == ' ' || line[look] == '\t')) ++look;
-        if (look < n && line[look] == ':') tk = TokenKind::Function;
-      }
-      out.push_back(HighlightSpan{start, i - start, tk, HighlightStyle::None});
-      continue;
-    }
-    if (std::isdigit(static_cast<unsigned char>(c)) != 0) {
-      const size_t start = i++;
-      while (i < n && (std::isalnum(static_cast<unsigned char>(line[i])) != 0 || line[i] == '.' || line[i] == '_')) {
-        ++i;
-      }
-      out.push_back(HighlightSpan{start, i - start, TokenKind::Number, HighlightStyle::None});
-      continue;
-    }
-    if (isIdentStart(c)) {
-      const size_t start = i++;
-      while (i < n && isIdentChar(line[i])) ++i;
-      const std::string_view word = line.substr(start, i - start);
-      if (isPython) {
-        if (inSorted(kPythonKeywords, word)) {
-          out.push_back(HighlightSpan{start, i - start, TokenKind::Keyword, HighlightStyle::None});
-        } else if (inSorted(kPythonTypes, word)) {
-          out.push_back(HighlightSpan{start, i - start, TokenKind::Type, HighlightStyle::None});
-        } else {
-          size_t look = i;
-          while (look < n && line[look] == ' ') ++look;
-          if (look < n && line[look] == '(') {
-            out.push_back(HighlightSpan{start, i - start, TokenKind::Function, HighlightStyle::None});
-          }
-        }
-      } else if (isShell) {
-        if (inSorted(kShellKeywords, word)) {
-          out.push_back(HighlightSpan{start, i - start, TokenKind::Keyword, HighlightStyle::None});
-        }
-      } else if (isJson) {
-        if (word == "true" || word == "false" || word == "null") {
-          out.push_back(HighlightSpan{start, i - start, TokenKind::Keyword, HighlightStyle::None});
-        }
-      } else if (isSql) {
-        const std::string lw = toAsciiLower(word);
-        if (inSorted(kSqlKeywords, lw)) {
-          out.push_back(HighlightSpan{start, i - start, TokenKind::Keyword, HighlightStyle::None});
-        }
-      } else if (isCmake) {
-        const std::string lw = toAsciiLower(word);
-        if (inSorted(kCmakeKeywords, lw)) {
-          out.push_back(HighlightSpan{start, i - start, TokenKind::Function, HighlightStyle::None});
-        }
-      }
-      continue;
-    }
-    ++i;
-  }
 }
 
 [[nodiscard]] QTextCharFormat formatForBuiltinToken(TokenKind kind,
@@ -412,30 +219,7 @@ std::vector<std::vector<HighlightSpan>> PluginLanguageHighlighter::lexEmbeddedSn
     std::string_view langId) {
   std::vector<std::vector<HighlightSpan>> out;
   if (snippetUtf8.empty() || langId.empty()) return out;
-
-  const std::string lower = toAsciiLower(langId);
-  const EditorLanguage builtin = resolveBuiltinInjectionLang(lower);
-  if (builtin != EditorLanguage::PlainText) {
-    detail::lex_snippet_for_language(snippetUtf8, builtin, out);
-    return out;
-  }
-
-  if (lower == "python" || lower == "py" || lower == "sh" || lower == "bash" ||
-      lower == "shell" || lower == "zsh" || lower == "json" || lower == "sql" ||
-      lower == "cmake") {
-    size_t pos = 0u;
-    while (pos <= snippetUtf8.size()) {
-      const size_t nl = snippetUtf8.find('\n', pos);
-      std::string_view line =
-          (nl == std::string_view::npos) ? snippetUtf8.substr(pos) : snippetUtf8.substr(pos, nl - pos);
-      if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
-      std::vector<HighlightSpan> spans;
-      lexLightweightScriptLine(line, lower, spans);
-      out.push_back(std::move(spans));
-      if (nl == std::string_view::npos) break;
-      pos = nl + 1u;
-    }
-  }
+  detail::lex_snippet_for_alias(snippetUtf8, langId, out);
   return out;
 }
 

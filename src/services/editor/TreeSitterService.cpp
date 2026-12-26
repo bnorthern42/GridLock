@@ -4,6 +4,7 @@
  */
 
 #include "TreeSitterService.hpp"
+#include "TreeSitterLexer.hpp"
 
 #include "core/managers/ConfigManager.hpp"
 
@@ -34,16 +35,6 @@
 #include <vector>
 
 namespace gridlock::services::editor {
-
-namespace detail {
-
-void lex_snapshot_range(const core::editor::PieceTable::Snapshot& snapshot,
-                        EditorLanguage language,
-                        size_t first_ln,
-                        size_t span_cnt,
-                        std::vector<std::vector<HighlightSpan>>& line_spans);
-
-}  // namespace detail
 
 namespace {
 
@@ -287,72 +278,33 @@ std::string_view TreeSitterService::language_id(EditorLanguage lang) noexcept {
 }
 
 EditorLanguage TreeSitterService::language_from_id(std::string_view id) noexcept {
-  auto ieq = [&](std::string_view lit) noexcept {
-    if (id.size() != lit.size()) return false;
-    for (size_t i = 0; i < id.size(); ++i) {
-      char c = id[i];
-      if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-      if (c != lit[i]) return false;
-    }
-    return true;
-  };
-  if (ieq("c")) return EditorLanguage::C;
-  if (ieq("cpp") || ieq("c++")) return EditorLanguage::Cpp;
-  if (ieq("fortran")) return EditorLanguage::Fortran;
-  if (ieq("lua")) return EditorLanguage::Lua;
-  if (ieq("assembly") || ieq("asm")) return EditorLanguage::Assembly;
-  if (ieq("nasm")) return EditorLanguage::Nasm;
-  if (ieq("markdown") || ieq("md")) return EditorLanguage::Markdown;
-  if (ieq("odin")) return EditorLanguage::Odin;
-  if (ieq("zig")) return EditorLanguage::Zig;
-  if (ieq("rust") || ieq("rs")) return EditorLanguage::Rust;
-  if (ieq("toml")) return EditorLanguage::Toml;
-  if (ieq("yaml") || ieq("yml")) return EditorLanguage::Yaml;
-  if (ieq("csv") || ieq("tsv")) return EditorLanguage::Csv;
-  return EditorLanguage::PlainText;
+  if (id.empty()) return EditorLanguage::PlainText;
+  try {
+    const QString qid = QString::fromUtf8(id.data(), static_cast<qsizetype>(id.size()));
+    const auto spec = LexerLanguageRegistry::instance().findByAlias(qid);
+    return spec ? spec->editorLanguage : EditorLanguage::PlainText;
+  } catch (...) {
+    return EditorLanguage::PlainText;
+  }
 }
 
 EditorLanguage TreeSitterService::detect_from_filename(std::string_view path,
                                                        const core::TreeSitterConfig* cfg) noexcept {
-  if (cfg != nullptr && !cfg->languageOverrides.isEmpty()) {
-    const QString mapped = cfg->languageIdForPath(QString::fromUtf8(path.data(), static_cast<qsizetype>(path.size())));
-    if (!mapped.isEmpty()) {
-      const EditorLanguage resolved = language_from_id(mapped.toStdString());
-      if (resolved != EditorLanguage::PlainText) return resolved;
+  if (path.empty()) return EditorLanguage::PlainText;
+  try {
+    const QString qPath = QString::fromUtf8(path.data(), static_cast<qsizetype>(path.size()));
+    if (cfg != nullptr && !cfg->languageOverrides.isEmpty()) {
+      const QString mapped = cfg->languageIdForPath(qPath);
+      if (!mapped.isEmpty()) {
+        const EditorLanguage resolved = language_from_id(mapped.toStdString());
+        if (resolved != EditorLanguage::PlainText) return resolved;
+      }
     }
+    const auto spec = LexerLanguageRegistry::instance().detectLanguage(qPath);
+    return spec ? spec->editorLanguage : EditorLanguage::PlainText;
+  } catch (...) {
+    return EditorLanguage::PlainText;
   }
-  const size_t slash = path.find_last_of("/\\");
-  const std::string_view base = (slash == std::string_view::npos) ? path : path.substr(slash + 1);
-  const size_t dot = base.rfind('.');
-  if (dot == std::string_view::npos) return EditorLanguage::PlainText;
-  const std::string_view ext = base.substr(dot);
-  auto ieq = [&](std::string_view lit) noexcept {
-    if (ext.size() != lit.size()) return false;
-    for (size_t i = 0; i < ext.size(); ++i) {
-      char c = ext[i];
-      if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-      if (c != lit[i]) return false;
-    }
-    return true;
-  };
-  if (ieq(".c")) return EditorLanguage::C;
-  if (ieq(".cpp") || ieq(".cxx") || ieq(".cc") || ieq(".c++") || ieq(".hpp") ||
-      ieq(".hxx") || ieq(".hh") || ieq(".h") || ieq(".cu") || ieq(".cuh"))
-    return EditorLanguage::Cpp;
-  if (ieq(".f") || ieq(".for") || ieq(".f77") || ieq(".f90") || ieq(".f95") ||
-      ieq(".f03") || ieq(".f08"))
-    return EditorLanguage::Fortran;
-  if (ieq(".lua")) return EditorLanguage::Lua;
-  if (ieq(".s") || ieq(".asm") || ieq(".inc")) return EditorLanguage::Assembly;
-  if (ieq(".nasm")) return EditorLanguage::Nasm;
-  if (ieq(".md") || ieq(".markdown") || ieq(".mdx") || ieq(".mkd")) return EditorLanguage::Markdown;
-  if (ieq(".odin")) return EditorLanguage::Odin;
-  if (ieq(".zig") || ieq(".zon")) return EditorLanguage::Zig;
-  if (ieq(".rs")) return EditorLanguage::Rust;
-  if (ieq(".toml")) return EditorLanguage::Toml;
-  if (ieq(".yaml") || ieq(".yml")) return EditorLanguage::Yaml;
-  if (ieq(".csv") || ieq(".tsv")) return EditorLanguage::Csv;
-  return EditorLanguage::PlainText;
 }
 
 std::string_view TreeSitterService::language_display_name(EditorLanguage lang) noexcept {

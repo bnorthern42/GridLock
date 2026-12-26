@@ -308,6 +308,23 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_lexer_registry_and_open_closed_moc",
+        src = "tests/ui/test_lexer_registry_and_open_closed.cpp",
+    )
+
+    cc_test(
+        name = "test_lexer_registry_and_open_closed",
+        srcs = [
+            "tests/ui/test_lexer_registry_and_open_closed.cpp",
+            "tests/ui/ScopedEnvGuard.hpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_lexer_registry_and_open_closed_moc"],
+    )
+
+    qt_moc_cpp(
         name = "ui_docks_and_terminal_tests_moc",
         src = "tests/ui/test_ui_docks_and_terminal.cpp",
     )

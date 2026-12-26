@@ -803,6 +803,7 @@ add_library(gridlock_editor_services STATIC
   src/services/editor/TreeSitterService.cpp
   src/services/editor/LanguageAstOutlineProviders.cpp
   src/services/editor/TreeSitterLexer.cpp
+  src/services/editor/LexerLanguageRegistry.cpp
   src/services/editor/TreeSitterNasmLexer.cpp
   src/services/editor/InlineRankLensService.cpp
   src/services/editor/MappedFileLoader.cpp
@@ -1507,6 +1508,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(gridlock_file_icon_registry_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(file_icon_registry_tests gridlock_file_icon_registry_tests)
+
+  add_executable(gridlock_lexer_registry_and_open_closed_tests
+    tests/ui/test_lexer_registry_and_open_closed.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(gridlock_lexer_registry_and_open_closed_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(lexer_registry_and_open_closed_tests gridlock_lexer_registry_and_open_closed_tests)
 
   add_executable(gridlock_ui_docks_and_terminal_tests
     tests/ui/test_ui_docks_and_terminal.cpp
