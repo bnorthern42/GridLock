@@ -1,11 +1,12 @@
 /**
  * @file FileIconProvider.cpp
- * @brief High-DPI theme-aware vector file and semantic folder icon provider implementation.
+ * @brief Declarative, registry-backed high-DPI theme-aware file and semantic folder icon provider.
  *
- * Renders crisp @2x (32x32 physical -> 16x16 logical) QPainter vector badges cached
- * by semantic key so every file type (.cpp vs .hpp, .sh, meson.build/CMakeLists.txt,
- * .py, .f90/.cu/.asm, .json/.toml/.yaml, .md, .o/.d) and semantic folder (src, tests,
- * scripts, docs, build) is immediately distinguishable with zero external font dependency.
+ * Resolves icons strictly through a thread-safe declarative registry with deterministic precedence:
+ *   1. Exact filename match (highest priority wins)
+ *   2. Longest matching compound extension suffix (e.g. `.zig.zon` before `.zon`)
+ *   3. Single extension match (highest priority wins)
+ *   4. Generic fallback (`"file"` or `"dir"`)
  */
 
 #include "FileIconProvider.hpp"
@@ -21,6 +22,9 @@
 #include <QPixmap>
 #include <QSettings>
 #include <QThread>
+
+#include <algorithm>
+#include <vector>
 
 namespace gridlock::ui {
 
@@ -50,7 +54,6 @@ void drawFolderVector(QPainter &p, const QColor &fill, const QColor &accent, con
     p.setBrush(fill);
     p.drawPath(back);
 
-    // Subtle front folder lip highlight.
     p.setPen(Qt::NoPen);
     p.setBrush(fill.lighter(118));
     p.drawRoundedRect(QRectF(2.0, 5.2, 12.0, 7.8), 1.4, 1.4);
@@ -93,7 +96,6 @@ void drawDocVector(QPainter &p, const QColor &accent, bool isMarkdown) {
     p.setBrush(accent.lighter(165));
     p.drawPath(doc);
 
-    // Folded corner dog-ear.
     QPainterPath fold;
     fold.moveTo(10.0, 1.5);
     fold.lineTo(10.0, 5.0);
@@ -122,7 +124,6 @@ void drawBuildVector(QPainter &p, const QColor &bg, const QColor &fg) {
     p.setBrush(bg);
     p.drawRoundedRect(QRectF(1.2, 1.8, 13.6, 12.4), 2.8, 2.8);
 
-    // Crisp build triangle/prism icon inside amber badge.
     QPainterPath tri;
     tri.moveTo(8.0, 3.8);
     tri.lineTo(12.2, 11.8);
@@ -135,9 +136,294 @@ void drawBuildVector(QPainter &p, const QColor &bg, const QColor &fg) {
     p.drawEllipse(QPointF(8.0, 9.2), 1.3, 1.3);
 }
 
+struct RegisteredIconEntry {
+    FileIconDescriptor descriptor;
+    uint64_t order = 0;
+};
+
+struct IconRegistryState {
+    std::mutex mutex;
+    bool builtInsRegistered = false;
+    uint64_t nextOrder = 1;
+    std::atomic<uint64_t> generation{1};
+    std::vector<RegisteredIconEntry> entries;
+};
+
+IconRegistryState &iconRegistry() {
+    static IconRegistryState s_registry;
+    return s_registry;
+}
+
+FileIconDescriptor normalizeDescriptor(FileIconDescriptor desc) {
+    desc.id = desc.id.trimmed();
+    QStringList normExact;
+    for (const QString &name : desc.exactFileNames) {
+        const QString t = name.trimmed();
+        if (!t.isEmpty()) normExact.append(t);
+    }
+    desc.exactFileNames = std::move(normExact);
+
+    QStringList normPrefixes;
+    for (const QString &pref : desc.namePrefixes) {
+        const QString t = pref.trimmed();
+        if (!t.isEmpty()) normPrefixes.append(t);
+    }
+    desc.namePrefixes = std::move(normPrefixes);
+
+    QStringList normExts;
+    for (const QString &rawExt : desc.extensions) {
+        QString t = rawExt.trimmed();
+        if (t.isEmpty()) continue;
+        if (!t.startsWith(QLatin1Char('.'))) t.prepend(QLatin1Char('.'));
+        if (t.size() > 1) normExts.append(t);
+    }
+    desc.extensions = std::move(normExts);
+    return desc;
+}
+
+void upsertEntryLocked(IconRegistryState &reg, const FileIconDescriptor &rawDesc) {
+    FileIconDescriptor desc = normalizeDescriptor(rawDesc);
+    if (desc.id.isEmpty()) return;
+    const uint64_t order = reg.nextOrder++;
+    for (auto &entry : reg.entries) {
+        if (entry.descriptor.id == desc.id) {
+            entry.descriptor = std::move(desc);
+            entry.order = order;
+            reg.generation.fetch_add(1, std::memory_order_acq_rel);
+            return;
+        }
+    }
+    reg.entries.push_back(RegisteredIconEntry{std::move(desc), order});
+    reg.generation.fetch_add(1, std::memory_order_acq_rel);
+}
+
+FileIconDescriptor makeRoleIcon(const QString &id,
+                                const QString &themeRole,
+                                const QString &darkHex,
+                                const QString &lightHex,
+                                QStringList exactFileNames,
+                                QStringList extensions,
+                                bool isDir = false,
+                                QStringList namePrefixes = {}) {
+    FileIconDescriptor d;
+    d.id = id;
+    d.exactFileNames = std::move(exactFileNames);
+    d.namePrefixes = std::move(namePrefixes);
+    d.extensions = std::move(extensions);
+    d.kind = FileIconKind::ThemeRole;
+    d.themeRole = themeRole;
+    d.darkHex = darkHex;
+    d.lightHex = lightHex;
+    d.isDir = isDir;
+    return d;
+}
+
+FileIconDescriptor makeBadgeIcon(const QString &id,
+                                 const QString &badgeLabel,
+                                 int pixelSize,
+                                 const QString &darkHex,
+                                 const QString &lightHex,
+                                 const QString &badgeFgHex,
+                                 QStringList extensions,
+                                 QStringList exactFileNames = {}) {
+    FileIconDescriptor d;
+    d.id = id;
+    d.exactFileNames = std::move(exactFileNames);
+    d.extensions = std::move(extensions);
+    d.kind = FileIconKind::Badge;
+    d.badgeLabel = badgeLabel;
+    d.badgeFontPixelSize = pixelSize;
+    d.darkHex = darkHex;
+    d.lightHex = lightHex;
+    d.badgeFgHex = badgeFgHex;
+    d.isDir = false;
+    return d;
+}
+
+void populateBuiltInDescriptorsLocked(IconRegistryState &reg) {
+    if (reg.builtInsRegistered) return;
+    reg.builtInsRegistered = true;
+
+    const std::vector<FileIconDescriptor> builtIns = {
+        // Semantic folders
+        makeRoleIcon(QStringLiteral("dir_src"), QStringLiteral("folder_src"),
+                     QStringLiteral("#38bdf8"), QStringLiteral("#0369a1"),
+                     {QStringLiteral("src"), QStringLiteral("source"), QStringLiteral("include")},
+                     {}, true),
+        makeRoleIcon(QStringLiteral("dir_tests"), QStringLiteral("folder"),
+                     QStringLiteral("#34d399"), QStringLiteral("#047857"),
+                     {QStringLiteral("tests"), QStringLiteral("test")},
+                     {}, true),
+        makeRoleIcon(QStringLiteral("dir_scripts"), QStringLiteral("folder"),
+                     QStringLiteral("#2dd4bf"), QStringLiteral("#0f766e"),
+                     {QStringLiteral("scripts"), QStringLiteral("bin")},
+                     {}, true),
+        makeRoleIcon(QStringLiteral("dir_docs"), QStringLiteral("folder"),
+                     QStringLiteral("#a78bfa"), QStringLiteral("#6d28d9"),
+                     {QStringLiteral("docs"), QStringLiteral("doc"), QStringLiteral("tutorial")},
+                     {}, true),
+        makeRoleIcon(QStringLiteral("dir_build"), QStringLiteral("folder"),
+                     QStringLiteral("#64748b"), QStringLiteral("#475569"),
+                     {QStringLiteral("out"), QStringLiteral("dist")},
+                     {}, true, {QStringLiteral("build")}),
+        makeRoleIcon(QStringLiteral("dir"), QStringLiteral("folder"),
+                     QStringLiteral("#60a5fa"), QStringLiteral("#1d4ed8"),
+                     {}, {}, true),
+
+        // Build system definitions (exact filenames take Tier-1 precedence over `.txt`/`.in`/`.ac`)
+        makeRoleIcon(QStringLiteral("build"), QStringLiteral("file_build"),
+                     QStringLiteral("#f59e0b"), QStringLiteral("#b45309"),
+                     {QStringLiteral("meson.build"), QStringLiteral("meson_options.txt"),
+                      QStringLiteral("CMakeLists.txt"), QStringLiteral("Makefile"),
+                      QStringLiteral("GNUmakefile"), QStringLiteral("build.ninja"),
+                      QStringLiteral("configure.ac"), QStringLiteral("configure.in"),
+                      QStringLiteral("Makefile.am"), QStringLiteral("Makefile.in"),
+                      QStringLiteral("aclocal.m4"), QStringLiteral("config.status"),
+                      QStringLiteral("config.h.in")},
+                     {QStringLiteral(".cmake"), QStringLiteral(".mk"), QStringLiteral(".m4")}),
+
+        // Core source, header, scripting, data, documentation, and artifact role icons
+        makeRoleIcon(QStringLiteral("cpp"), QStringLiteral("file_cpp"),
+                     QStringLiteral("#38bdf8"), QStringLiteral("#0369a1"),
+                     {}, {QStringLiteral(".cpp"), QStringLiteral(".cc"), QStringLiteral(".cxx")}),
+        makeRoleIcon(QStringLiteral("hpp"), QStringLiteral("file_header"),
+                     QStringLiteral("#a78bfa"), QStringLiteral("#6d28d9"),
+                     {}, {QStringLiteral(".hpp"), QStringLiteral(".h"), QStringLiteral(".hh"),
+                          QStringLiteral(".hxx"), QStringLiteral(".inl")}),
+        makeRoleIcon(QStringLiteral("c"), QStringLiteral("file_cpp"),
+                     QStringLiteral("#60a5fa"), QStringLiteral("#1d4ed8"),
+                     {}, {QStringLiteral(".c")}),
+        makeRoleIcon(QStringLiteral("sh"), QStringLiteral("file_script"),
+                     QStringLiteral("#34d399"), QStringLiteral("#047857"),
+                     {}, {QStringLiteral(".sh"), QStringLiteral(".bash"), QStringLiteral(".zsh")}),
+        makeRoleIcon(QStringLiteral("py"), QStringLiteral("file_python"),
+                     QStringLiteral("#eab308"), QStringLiteral("#a16207"),
+                     {}, {QStringLiteral(".py"), QStringLiteral(".pyi")}),
+        makeRoleIcon(QStringLiteral("fortran"), QStringLiteral("file_fortran"),
+                     QStringLiteral("#f472b6"), QStringLiteral("#be185d"),
+                     {}, {QStringLiteral(".f90"), QStringLiteral(".f95"), QStringLiteral(".f03"),
+                          QStringLiteral(".f08"), QStringLiteral(".f77"), QStringLiteral(".f"),
+                          QStringLiteral(".for")}),
+
+        // High-DPI @2x programmatic vector badges
+        makeBadgeIcon(QStringLiteral("cuda"), QStringLiteral("CU"), 7,
+                      QStringLiteral("#84cc16"), QStringLiteral("#65a30d"), QStringLiteral("#0f172a"),
+                      {QStringLiteral(".cu"), QStringLiteral(".cuh")}),
+        makeBadgeIcon(QStringLiteral("nasm"), QStringLiteral("NSM"), 5,
+                      QStringLiteral("#e11d48"), QStringLiteral("#9f1239"), QString(),
+                      {QStringLiteral(".nasm")}),
+        makeBadgeIcon(QStringLiteral("asm"), QStringLiteral("ASM"), 5,
+                      QStringLiteral("#dc2626"), QStringLiteral("#b91c1c"), QString(),
+                      {QStringLiteral(".s"), QStringLiteral(".asm"), QStringLiteral(".inc")}),
+        makeBadgeIcon(QStringLiteral("rust"), QStringLiteral("RS"), 7,
+                      QStringLiteral("#ea580c"), QStringLiteral("#c2410c"), QString(),
+                      {QStringLiteral(".rs")}),
+        makeBadgeIcon(QStringLiteral("zig"), QStringLiteral("ZIG"), 5,
+                      QStringLiteral("#f59e0b"), QStringLiteral("#d97706"), QStringLiteral("#0f172a"),
+                      {QStringLiteral(".zig.zon"), QStringLiteral(".zig"), QStringLiteral(".zon")}),
+        makeBadgeIcon(QStringLiteral("odin"), QStringLiteral("ODN"), 5,
+                      QStringLiteral("#3b82f6"), QStringLiteral("#1d4ed8"), QString(),
+                      {QStringLiteral(".odin")}),
+        makeBadgeIcon(QStringLiteral("lua"), QStringLiteral("LUA"), 5,
+                      QStringLiteral("#6366f1"), QStringLiteral("#4338ca"), QString(),
+                      {QStringLiteral(".lua")}),
+
+        // Config, docs, artifacts, and generic fallback
+        makeRoleIcon(QStringLiteral("config"), QStringLiteral("file_data"),
+                     QStringLiteral("#2dd4bf"), QStringLiteral("#0f766e"),
+                     {}, {QStringLiteral(".json"), QStringLiteral(".toml"), QStringLiteral(".yaml"),
+                          QStringLiteral(".yml"), QStringLiteral(".xml"), QStringLiteral(".ini"),
+                          QStringLiteral(".conf"), QStringLiteral(".cfg")}),
+        makeRoleIcon(QStringLiteral("md"), QStringLiteral("file_doc"),
+                     QStringLiteral("#818cf8"), QStringLiteral("#4338ca"),
+                     {}, {QStringLiteral(".md"), QStringLiteral(".rst")}),
+        makeRoleIcon(QStringLiteral("doc"), QStringLiteral("file_doc"),
+                     QStringLiteral("#94a3b8"), QStringLiteral("#475569"),
+                     {}, {QStringLiteral(".txt")}),
+        makeRoleIcon(QStringLiteral("artifact"), QStringLiteral("file_binary"),
+                     QStringLiteral("#94a3b8"), QStringLiteral("#475569"),
+                     {}, {QStringLiteral(".o"), QStringLiteral(".d"), QStringLiteral(".lo"),
+                          QStringLiteral(".a"), QStringLiteral(".obj"), QStringLiteral(".dep"),
+                          QStringLiteral(".pyc"), QStringLiteral(".so"), QStringLiteral(".elf")}),
+        makeRoleIcon(QStringLiteral("file"), QStringLiteral("file_generic"),
+                     QStringLiteral("#94a3b8"), QStringLiteral("#475569"),
+                     {}, {}),
+    };
+
+    for (const FileIconDescriptor &desc : builtIns) {
+        upsertEntryLocked(reg, desc);
+    }
+}
+
+void ensureBuiltInsRegisteredLocked(IconRegistryState &reg) {
+    if (!reg.builtInsRegistered) populateBuiltInDescriptorsLocked(reg);
+}
+
 }  // namespace
 
+void FileIconProvider::registerBuiltInIcons() {
+    auto &reg = iconRegistry();
+    std::lock_guard<std::mutex> lock(reg.mutex);
+    ensureBuiltInsRegisteredLocked(reg);
+}
+
+bool FileIconProvider::registerIcon(const FileIconDescriptor &descriptor) {
+    if (descriptor.id.trimmed().isEmpty()) return false;
+    auto &reg = iconRegistry();
+    std::lock_guard<std::mutex> lock(reg.mutex);
+    ensureBuiltInsRegisteredLocked(reg);
+    upsertEntryLocked(reg, descriptor);
+    return true;
+}
+
+bool FileIconProvider::unregisterIcon(QStringView id) {
+    const QString key = id.trimmed().toString();
+    if (key.isEmpty()) return false;
+    auto &reg = iconRegistry();
+    std::lock_guard<std::mutex> lock(reg.mutex);
+    ensureBuiltInsRegisteredLocked(reg);
+    const auto oldSize = reg.entries.size();
+    reg.entries.erase(
+        std::remove_if(reg.entries.begin(), reg.entries.end(),
+                       [&](const RegisteredIconEntry &e) { return e.descriptor.id == key; }),
+        reg.entries.end());
+    if (reg.entries.size() != oldSize) {
+        reg.generation.fetch_add(1, std::memory_order_acq_rel);
+        return true;
+    }
+    return false;
+}
+
+std::optional<FileIconDescriptor> FileIconProvider::findIconDescriptor(QStringView id) {
+    const QString key = id.trimmed().toString();
+    if (key.isEmpty()) return std::nullopt;
+    auto &reg = iconRegistry();
+    std::lock_guard<std::mutex> lock(reg.mutex);
+    ensureBuiltInsRegisteredLocked(reg);
+    for (const auto &entry : reg.entries) {
+        if (entry.descriptor.id == key) return entry.descriptor;
+    }
+    return std::nullopt;
+}
+
+QStringList FileIconProvider::registeredIconIds() {
+    auto &reg = iconRegistry();
+    std::lock_guard<std::mutex> lock(reg.mutex);
+    ensureBuiltInsRegisteredLocked(reg);
+    QStringList ids;
+    ids.reserve(static_cast<qsizetype>(reg.entries.size()));
+    for (const auto &entry : reg.entries) {
+        ids.append(entry.descriptor.id);
+    }
+    return ids;
+}
+
+uint64_t FileIconProvider::registryGeneration() noexcept {
+    return iconRegistry().generation.load(std::memory_order_acquire);
+}
+
 FileIconProvider::FileIconProvider() : QAbstractFileIconProvider() {
+    registerBuiltInIcons();
     refreshColorizeSetting();
     const bool onGuiThread =
         QCoreApplication::instance() != nullptr &&
@@ -146,25 +432,18 @@ FileIconProvider::FileIconProvider() : QAbstractFileIconProvider() {
         auto &tm = gridlock::core::managers::ThemeManager::instance();
         m_themeModeConn = QObject::connect(
             &tm, &gridlock::core::managers::ThemeManager::themeModeChanged,
-            [this](bool isDark) { m_isDark.store(isDark, std::memory_order_relaxed); });
+            [this](bool isDark) {
+                m_isDark.store(isDark, std::memory_order_relaxed);
+                clearCache();
+            });
         m_themeIdConn = QObject::connect(
             &tm, &gridlock::core::managers::ThemeManager::themeChanged,
             [this](const QString &) {
                 m_isDark.store(gridlock::core::managers::ThemeManager::instance().isDarkMode(),
                                std::memory_order_relaxed);
+                clearCache();
             });
-        static const QString kKeys[] = {
-            QStringLiteral("dir_src"),   QStringLiteral("dir_tests"),  QStringLiteral("dir_scripts"),
-            QStringLiteral("dir_docs"),  QStringLiteral("dir_build"),  QStringLiteral("dir"),
-            QStringLiteral("cpp"),       QStringLiteral("hpp"),        QStringLiteral("c"),
-            QStringLiteral("sh"),        QStringLiteral("build"),      QStringLiteral("py"),
-            QStringLiteral("fortran"),   QStringLiteral("cuda"),       QStringLiteral("asm"),
-            QStringLiteral("nasm"),      QStringLiteral("rust"),       QStringLiteral("zig"),
-            QStringLiteral("odin"),      QStringLiteral("lua"),        QStringLiteral("config"),
-            QStringLiteral("md"),        QStringLiteral("doc"),        QStringLiteral("artifact"),
-            QStringLiteral("file"),
-        };
-        for (const QString &k : kKeys) {
+        for (const QString &k : registeredIconIds()) {
             (void)renderIconForKeyWithPolarity(k, true, true);
             (void)renderIconForKeyWithPolarity(k, false, true);
             (void)renderIconForKeyWithPolarity(k, true, false);
@@ -197,62 +476,77 @@ bool FileIconProvider::isBuildArtifactFile(const QFileInfo &info) {
 }
 
 QString FileIconProvider::iconKeyForName(QStringView fileName, bool isDir) {
-    const QString name = fileName.toString().toLower();
+    auto &reg = iconRegistry();
+    std::lock_guard<std::mutex> lock(reg.mutex);
+    ensureBuiltInsRegisteredLocked(reg);
+
+    // Tier 1: Exact filename match (highest priority wins; later registration breaks ties).
+    const RegisteredIconEntry *bestExact = nullptr;
+    for (const auto &entry : reg.entries) {
+        const auto &d = entry.descriptor;
+        if (d.isDir != isDir) continue;
+        const Qt::CaseSensitivity cs = d.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
+        for (const QString &exact : d.exactFileNames) {
+            if (fileName.compare(exact, cs) == 0) {
+                if (!bestExact || d.priority > bestExact->descriptor.priority ||
+                    (d.priority == bestExact->descriptor.priority && entry.order > bestExact->order)) {
+                    bestExact = &entry;
+                }
+                break;
+            }
+        }
+    }
+    if (bestExact) return bestExact->descriptor.id;
+
+    // Tier 1b (directories): longest prefix match (e.g. `build*` -> `dir_build`), then priority.
     if (isDir) {
-        if (name == QLatin1String("src") || name == QLatin1String("source") || name == QLatin1String("include"))
-            return QStringLiteral("dir_src");
-        if (name == QLatin1String("tests") || name == QLatin1String("test"))
-            return QStringLiteral("dir_tests");
-        if (name == QLatin1String("scripts") || name == QLatin1String("bin"))
-            return QStringLiteral("dir_scripts");
-        if (name == QLatin1String("docs") || name == QLatin1String("doc") || name == QLatin1String("tutorial"))
-            return QStringLiteral("dir_docs");
-        if (name.startsWith(QLatin1String("build")) || name == QLatin1String("out") || name == QLatin1String("dist"))
-            return QStringLiteral("dir_build");
-        return QStringLiteral("dir");
+        const RegisteredIconEntry *bestPrefix = nullptr;
+        qsizetype bestPrefixLen = -1;
+        for (const auto &entry : reg.entries) {
+            const auto &d = entry.descriptor;
+            if (!d.isDir) continue;
+            const Qt::CaseSensitivity cs = d.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
+            for (const QString &pref : d.namePrefixes) {
+                if (fileName.startsWith(pref, cs)) {
+                    const qsizetype len = pref.size();
+                    if (!bestPrefix || len > bestPrefixLen ||
+                        (len == bestPrefixLen && d.priority > bestPrefix->descriptor.priority) ||
+                        (len == bestPrefixLen && d.priority == bestPrefix->descriptor.priority &&
+                         entry.order > bestPrefix->order)) {
+                        bestPrefix = &entry;
+                        bestPrefixLen = len;
+                    }
+                }
+            }
+        }
+        return bestPrefix ? bestPrefix->descriptor.id : QStringLiteral("dir");
     }
 
-    const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
-    const QString ext = (dot > 0 && dot + 1 < name.size()) ? name.mid(dot + 1) : QString();
-    if (name == QLatin1String("meson.build") || name == QLatin1String("meson_options.txt") ||
-        name == QLatin1String("cmakelists.txt") || name == QLatin1String("makefile") ||
-        name == QLatin1String("gnumakefile") || name == QLatin1String("build.ninja") ||
-        name == QLatin1String("configure.ac") || name == QLatin1String("configure.in") ||
-        name == QLatin1String("makefile.am") || name == QLatin1String("makefile.in") ||
-        name == QLatin1String("aclocal.m4") || name == QLatin1String("config.status") ||
-        name == QLatin1String("config.h.in") ||
-        ext == QLatin1String("cmake") || ext == QLatin1String("mk") || ext == QLatin1String("m4")) {
-        return QStringLiteral("build");
+    // Tier 2 & Tier 3: Longest matching extension suffix (compound `.foo.bar` > single `.bar`),
+    // then highest priority, then latest registration.
+    const RegisteredIconEntry *bestExt = nullptr;
+    qsizetype bestExtLen = -1;
+    for (const auto &entry : reg.entries) {
+        const auto &d = entry.descriptor;
+        if (d.isDir) continue;
+        const Qt::CaseSensitivity cs = d.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
+        for (const QString &ext : d.extensions) {
+            if (fileName.size() <= ext.size()) continue;
+            if (fileName.endsWith(ext, cs)) {
+                const qsizetype len = ext.size();
+                if (!bestExt || len > bestExtLen ||
+                    (len == bestExtLen && d.priority > bestExt->descriptor.priority) ||
+                    (len == bestExtLen && d.priority == bestExt->descriptor.priority &&
+                     entry.order > bestExt->order)) {
+                    bestExt = &entry;
+                    bestExtLen = len;
+                }
+            }
+        }
     }
-    if (ext == QLatin1String("cpp") || ext == QLatin1String("cc") || ext == QLatin1String("cxx"))
-        return QStringLiteral("cpp");
-    if (ext == QLatin1String("hpp") || ext == QLatin1String("h") || ext == QLatin1String("hh") ||
-        ext == QLatin1String("hxx") || ext == QLatin1String("inl"))
-        return QStringLiteral("hpp");
-    if (ext == QLatin1String("c")) return QStringLiteral("c");
-    if (ext == QLatin1String("sh") || ext == QLatin1String("bash") || ext == QLatin1String("zsh"))
-        return QStringLiteral("sh");
-    if (ext == QLatin1String("py") || ext == QLatin1String("pyi")) return QStringLiteral("py");
-    if (ext == QLatin1String("f90") || ext == QLatin1String("f95") || ext == QLatin1String("f03") ||
-        ext == QLatin1String("f08") || ext == QLatin1String("f77") ||
-        ext == QLatin1String("f") || ext == QLatin1String("for"))
-        return QStringLiteral("fortran");
-    if (ext == QLatin1String("cu") || ext == QLatin1String("cuh")) return QStringLiteral("cuda");
-    if (ext == QLatin1String("nasm")) return QStringLiteral("nasm");
-    if (ext == QLatin1String("s") || ext == QLatin1String("asm") || ext == QLatin1String("inc"))
-        return QStringLiteral("asm");
-    if (ext == QLatin1String("rs")) return QStringLiteral("rust");
-    if (ext == QLatin1String("zig") || ext == QLatin1String("zon")) return QStringLiteral("zig");
-    if (ext == QLatin1String("odin")) return QStringLiteral("odin");
-    if (ext == QLatin1String("lua")) return QStringLiteral("lua");
-    if (ext == QLatin1String("json") || ext == QLatin1String("toml") || ext == QLatin1String("yaml") ||
-        ext == QLatin1String("yml") || ext == QLatin1String("xml") || ext == QLatin1String("ini") ||
-        ext == QLatin1String("conf") || ext == QLatin1String("cfg"))
-        return QStringLiteral("config");
-    if (ext == QLatin1String("md") || ext == QLatin1String("rst")) return QStringLiteral("md");
-    if (ext == QLatin1String("txt")) return QStringLiteral("doc");
-    if (isBuildArtifactFileName(name) || ext == QLatin1String("so") || ext == QLatin1String("elf"))
-        return QStringLiteral("artifact");
+    if (bestExt) return bestExt->descriptor.id;
+
+    // Tier 4: Generic fallback.
     return QStringLiteral("file");
 }
 
@@ -264,11 +558,17 @@ QString FileIconProvider::iconKeyForFile(const QFileInfo &info) {
     return key;
 }
 
+void FileIconProvider::clearCache() const {
+    std::lock_guard<std::mutex> lock(m_cacheMutex);
+    m_cache.clear();
+}
+
 QIcon FileIconProvider::renderIconForKey(const QString &key, bool colorize) const {
     return renderIconForKeyWithPolarity(key, colorize, m_isDark.load(std::memory_order_relaxed));
 }
 
 QIcon FileIconProvider::renderIconForKeyWithPolarity(const QString &key, bool colorize, bool isDark) const {
+    const uint64_t gen = registryGeneration();
     QString cacheKey;
     cacheKey.reserve(4 + key.size());
     cacheKey.append(colorize ? QLatin1String("c:") : QLatin1String("m:"));
@@ -276,35 +576,27 @@ QIcon FileIconProvider::renderIconForKeyWithPolarity(const QString &key, bool co
     cacheKey.append(key);
     {
         std::lock_guard<std::mutex> lock(m_cacheMutex);
+        if (m_cachedGeneration != gen) {
+            m_cache.clear();
+            m_cachedGeneration = gen;
+        }
         if (auto it = m_cache.constFind(cacheKey); it != m_cache.constEnd()) return it.value();
     }
 
-    auto faIconForKey = [&](QStringView role, const char *darkHex, const char *lightHex) -> QIcon {
-        const QColor col = colorize ? QColor(QString::fromLatin1(isDark ? darkHex : lightHex)) : QColor();
-        QIcon ic = gridlock::core::ThemeManager::iconForRole(role, col);
-        std::lock_guard<std::mutex> lock(m_cacheMutex);
-        m_cache.insert(cacheKey, ic);
-        return ic;
-    };
+    auto descOpt = findIconDescriptor(key);
+    if (!descOpt.has_value()) {
+        descOpt = findIconDescriptor(u"file");
+    }
 
-    if (key == QLatin1String("dir_src")) return faIconForKey(u"folder_src", "#38bdf8", "#0369a1");
-    if (key == QLatin1String("dir_tests")) return faIconForKey(u"folder", "#34d399", "#047857");
-    if (key == QLatin1String("dir_scripts")) return faIconForKey(u"folder", "#2dd4bf", "#0f766e");
-    if (key == QLatin1String("dir_docs")) return faIconForKey(u"folder", "#a78bfa", "#6d28d9");
-    if (key == QLatin1String("dir_build")) return faIconForKey(u"folder", "#64748b", "#475569");
-    if (key == QLatin1String("dir")) return faIconForKey(u"folder", "#60a5fa", "#1d4ed8");
-    if (key == QLatin1String("cpp")) return faIconForKey(u"file_cpp", "#38bdf8", "#0369a1");
-    if (key == QLatin1String("hpp")) return faIconForKey(u"file_header", "#a78bfa", "#6d28d9");
-    if (key == QLatin1String("c")) return faIconForKey(u"file_cpp", "#60a5fa", "#1d4ed8");
-    if (key == QLatin1String("sh")) return faIconForKey(u"file_script", "#34d399", "#047857");
-    if (key == QLatin1String("build")) return faIconForKey(u"file_build", "#f59e0b", "#b45309");
-    if (key == QLatin1String("py")) return faIconForKey(u"file_python", "#eab308", "#a16207");
-    if (key == QLatin1String("fortran")) return faIconForKey(u"file_fortran", "#f472b6", "#be185d");
-    if (key == QLatin1String("config")) return faIconForKey(u"file_data", "#2dd4bf", "#0f766e");
-    if (key == QLatin1String("md")) return faIconForKey(u"file_doc", "#818cf8", "#4338ca");
-    if (key == QLatin1String("doc")) return faIconForKey(u"file_doc", "#94a3b8", "#475569");
-    if (key == QLatin1String("artifact")) return faIconForKey(u"file_binary", "#94a3b8", "#475569");
-    if (key == QLatin1String("file")) return faIconForKey(u"file_generic", "#94a3b8", "#475569");
+    if (descOpt.has_value() && descOpt->kind == FileIconKind::ThemeRole) {
+        const QString &hex = isDark ? descOpt->darkHex
+                                    : (descOpt->lightHex.isEmpty() ? descOpt->darkHex : descOpt->lightHex);
+        const QColor col = (colorize && !hex.isEmpty()) ? QColor(hex) : QColor();
+        QIcon ic = gridlock::core::ThemeManager::iconForRole(descOpt->themeRole, col);
+        std::lock_guard<std::mutex> lock(m_cacheMutex);
+        if (m_cachedGeneration == gen) m_cache.insert(cacheKey, ic);
+        return ic;
+    }
 
     // Never construct or paint QPixmap off the GUI thread (e.g. QFileSystemModel's QFileInfoGatherer).
     if (QCoreApplication::instance() != nullptr &&
@@ -324,43 +616,57 @@ QIcon FileIconProvider::renderIconForKeyWithPolarity(const QString &key, bool co
 
     const QColor monoBg(QStringLiteral("#64748b"));
     const QColor monoDir(QStringLiteral("#7c8aa0"));
-    auto col = [&](const char *hex) { return colorize ? QColor(QString::fromLatin1(hex)) : monoBg; };
-    auto pcol = [&](const char *darkHex, const char *lightHex) {
-        return colorize ? QColor(QString::fromLatin1(isDark ? darkHex : lightHex)) : monoBg;
+    auto pickColor = [&](const QString &darkHex, const QString &lightHex, const QColor &mono) {
+        if (!colorize) return mono;
+        const QString &chosen = isDark ? darkHex : (lightHex.isEmpty() ? darkHex : lightHex);
+        const QColor c(chosen);
+        return c.isValid() ? c : mono;
     };
-    auto dcol = [&](const char *hex) { return colorize ? QColor(QString::fromLatin1(hex)) : monoDir; };
 
-    if (key == QLatin1String("dir_src")) drawFolderVector(p, dcol("#38bdf8"), col("#0369a1"), QStringLiteral("S"));
-    else if (key == QLatin1String("dir_tests")) drawFolderVector(p, dcol("#34d399"), col("#047857"), QStringLiteral("T"));
-    else if (key == QLatin1String("dir_scripts")) drawFolderVector(p, dcol("#2dd4bf"), col("#0f766e"), QStringLiteral(">"));
-    else if (key == QLatin1String("dir_docs")) drawFolderVector(p, dcol("#a78bfa"), col("#6d28d9"), QStringLiteral("D"));
-    else if (key == QLatin1String("dir_build")) drawFolderVector(p, dcol("#64748b"), col("#334155"), QStringLiteral("B"));
-    else if (key == QLatin1String("dir")) drawFolderVector(p, dcol("#60a5fa"), col("#1d4ed8"), QString());
-    else if (key == QLatin1String("cpp")) drawBadgeVector(p, col("#0284c7"), Qt::white, QStringLiteral("C++"), 6);
-    else if (key == QLatin1String("hpp")) drawBadgeVector(p, col("#7c3aed"), Qt::white, QStringLiteral("H"), 8);
-    else if (key == QLatin1String("c")) drawBadgeVector(p, col("#2563eb"), Qt::white, QStringLiteral("C"), 8);
-    else if (key == QLatin1String("sh")) drawBadgeVector(p, col("#059669"), Qt::white, QStringLiteral(">_"), 7);
-    else if (key == QLatin1String("build")) drawBuildVector(p, col("#b45309"), Qt::white);
-    else if (key == QLatin1String("py")) drawBadgeVector(p, col("#eab308"), colorize ? QColor(QStringLiteral("#0f172a")) : Qt::white, QStringLiteral("PY"), 7);
-    else if (key == QLatin1String("fortran")) drawBadgeVector(p, col("#db2777"), Qt::white, QStringLiteral("F90"), 5);
-    else if (key == QLatin1String("cuda")) drawBadgeVector(p, pcol("#84cc16", "#65a30d"), colorize ? QColor(QStringLiteral("#0f172a")) : Qt::white, QStringLiteral("CU"), 7);
-    else if (key == QLatin1String("asm")) drawBadgeVector(p, pcol("#dc2626", "#b91c1c"), Qt::white, QStringLiteral("ASM"), 5);
-    else if (key == QLatin1String("nasm")) drawBadgeVector(p, pcol("#e11d48", "#9f1239"), Qt::white, QStringLiteral("NSM"), 5);
-    else if (key == QLatin1String("rust")) drawBadgeVector(p, pcol("#ea580c", "#c2410c"), Qt::white, QStringLiteral("RS"), 7);
-    else if (key == QLatin1String("zig")) drawBadgeVector(p, pcol("#f59e0b", "#d97706"), colorize ? QColor(QStringLiteral("#0f172a")) : Qt::white, QStringLiteral("ZIG"), 5);
-    else if (key == QLatin1String("odin")) drawBadgeVector(p, pcol("#3b82f6", "#1d4ed8"), Qt::white, QStringLiteral("ODN"), 5);
-    else if (key == QLatin1String("lua")) drawBadgeVector(p, pcol("#6366f1", "#4338ca"), Qt::white, QStringLiteral("LUA"), 5);
-    else if (key == QLatin1String("config")) drawBadgeVector(p, col("#0d9488"), Qt::white, QStringLiteral("{}"), 7);
-    else if (key == QLatin1String("md")) drawDocVector(p, col("#6366f1"), true);
-    else if (key == QLatin1String("doc")) drawDocVector(p, col("#64748b"), false);
-    else if (key == QLatin1String("artifact")) drawBadgeVector(p, col("#475569"), QColor(QStringLiteral("#cbd5e1")), QStringLiteral("01"), 7);
-    else drawDocVector(p, col("#94a3b8"), false);
+    if (descOpt.has_value()) {
+        const FileIconDescriptor &d = *descOpt;
+        switch (d.kind) {
+            case FileIconKind::FolderVector: {
+                const QColor fill = pickColor(d.darkHex, d.lightHex, monoDir);
+                const QColor acc = colorize && !d.folderAccentHex.isEmpty()
+                                       ? QColor(d.folderAccentHex)
+                                       : monoBg;
+                drawFolderVector(p, fill, acc, d.badgeLabel);
+                break;
+            }
+            case FileIconKind::Badge: {
+                const QColor bg = pickColor(d.darkHex, d.lightHex, monoBg);
+                const QColor fg = (colorize && !d.badgeFgHex.isEmpty())
+                                      ? QColor(d.badgeFgHex)
+                                      : QColor(Qt::white);
+                drawBadgeVector(p, bg, fg, d.badgeLabel, d.badgeFontPixelSize);
+                break;
+            }
+            case FileIconKind::DocVector: {
+                const QColor acc = pickColor(d.darkHex, d.lightHex, monoBg);
+                drawDocVector(p, acc, d.isMarkdownDoc);
+                break;
+            }
+            case FileIconKind::BuildVector: {
+                const QColor bg = pickColor(d.darkHex, d.lightHex, monoBg);
+                const QColor fg = (colorize && !d.badgeFgHex.isEmpty())
+                                      ? QColor(d.badgeFgHex)
+                                      : QColor(Qt::white);
+                drawBuildVector(p, bg, fg);
+                break;
+            }
+            case FileIconKind::ThemeRole:
+                break;
+        }
+    } else {
+        drawDocVector(p, colorize ? QColor(QStringLiteral("#94a3b8")) : monoBg, false);
+    }
 
     p.end();
     QIcon icon(pix);
     {
         std::lock_guard<std::mutex> lock(m_cacheMutex);
-        m_cache.insert(cacheKey, icon);
+        if (m_cachedGeneration == gen) m_cache.insert(cacheKey, icon);
     }
     return icon;
 }
@@ -369,6 +675,7 @@ void FileIconProvider::refreshColorizeSetting() {
     m_colorize.store(isColorizeEnabled(), std::memory_order_relaxed);
     m_isDark.store(gridlock::core::managers::ThemeManager::instance().isDarkMode(),
                    std::memory_order_relaxed);
+    clearCache();
 }
 
 QIcon FileIconProvider::icon(const QFileInfo &info) const {
