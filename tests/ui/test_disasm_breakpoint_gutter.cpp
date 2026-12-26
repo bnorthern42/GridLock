@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -19,11 +20,47 @@
 #include "core/binary/ElfBinaryInspector.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/managers/ConfigManager.hpp"
+#include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/disassembly/DisassemblyCfgBuilder.hpp"
 #include "ui/views/disassembly/DisassemblyView.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 
 using namespace gridlock::ui;
+
+namespace {
+
+class AddressBpSpyCoordinator final : public IBackendCoordinator {
+  Q_OBJECT
+
+ public:
+  explicit AddressBpSpyCoordinator(QObject* parent = nullptr)
+      : IBackendCoordinator(parent) {}
+
+  void stepOver(int) override {}
+  void stepInto(int) override {}
+  void stepInstruction(int) override {}
+  void continueExecution(int) override {}
+  void pauseExecution(int) override {}
+  void evaluateExpression(int, const QString&) override {}
+  void terminateSession() override {}
+  void readMemory(int, const QString&, int) override {}
+  void launchParallelSession(const QString&, int) override {}
+  void setBreakpoint(const QString&, int, const QString&, int) override {}
+  void clearBreakpoints() override { addressCalls.clear(); }
+  QString activeEngineName() const override { return QStringLiteral("gdb"); }
+  qint64 pidForRank(int) const override { return 0; }
+  bool attachToProcess(qint64) override { return false; }
+  QString currentBinaryPath() const override { return {}; }
+  int processCount() const override { return 1; }
+
+  void setAddressBreakpoint(uint64_t address, bool enabled, int /*rankFilter*/) override {
+    addressCalls.append(qMakePair(address, enabled));
+  }
+
+  QVector<QPair<uint64_t, bool>> addressCalls;
+};
+
+}  // namespace
 
 class TestDisasmBreakpointGutter : public QObject {
   Q_OBJECT
@@ -32,6 +69,7 @@ class TestDisasmBreakpointGutter : public QObject {
   void testRowToAddressAndHeaderFiltering();
   void testDecodedCfgDoesNotCollideWithHeaderRows();
   void testResolvedBreakpointMiParsingAndRelocation();
+  void testLazyMainWindowDisassemblyAddressBreakpointWiring();
   void testX86AsmDemoGutterClickMatchesStopAddressAndLine();
 };
 
@@ -186,6 +224,46 @@ void TestDisasmBreakpointGutter::testResolvedBreakpointMiParsingAndRelocation() 
   QVERIFY(srcView.hasBreakpoint(121));
   srcView.highlightExecutionLine(121);
   QCOMPARE(srcView.gutterMarkerStateForLine(121), toString(GutterMarkerState::BreakpointAndExecutionPc));
+}
+
+void TestDisasmBreakpointGutter::testLazyMainWindowDisassemblyAddressBreakpointWiring() {
+  QTemporaryDir isoCfg;
+  QVERIFY(isoCfg.isValid());
+  auto& cfg = gridlock::core::ConfigManager::instance();
+  const QString prevCfg = cfg.hasConfigDirectoryOverride() ? cfg.configDirectory() : QString();
+  cfg.setConfigDirectoryOverride(isoCfg.path());
+  const auto restoreCfg = qScopeGuard([&]() { cfg.setConfigDirectoryOverride(prevCfg); });
+
+  AddressBpSpyCoordinator spy;
+  MainWindow mw;
+  mw.setCoordinator(&spy);
+
+  // DisassemblyView must remain unconstructed until the lazy path is invoked.
+  QCOMPARE(mw.findChild<DisassemblyView*>(), nullptr);
+
+  mw.setDisassemblySplitVisible(true);
+  DisassemblyView* disasm = mw.findChild<DisassemblyView*>();
+  QVERIFY(disasm != nullptr);
+  QVERIFY(disasm->property("gl_exec_wired").toBool());
+
+  emit disasm->addressBreakpointToggled(0x00401000ULL, true);
+  QCOMPARE(spy.addressCalls.size(), 1);
+  QCOMPARE(spy.addressCalls.at(0), qMakePair(uint64_t{0x00401000ULL}, true));
+  QVERIFY(disasm->hasBreakpointAtAddress(0x00401000ULL));
+
+  // Re-invoking the lazy split path and rebuildDynamicSourceLineMap must NOT double-connect.
+  mw.setDisassemblySplitVisible(false);
+  mw.setDisassemblySplitVisible(true);
+  mw.rebuildDynamicSourceLineMap();
+
+  emit disasm->addressBreakpointToggled(0x00401004ULL, true);
+  QCOMPARE(spy.addressCalls.size(), 2);
+  QCOMPARE(spy.addressCalls.at(1), qMakePair(uint64_t{0x00401004ULL}, true));
+
+  emit disasm->addressBreakpointToggled(0x00401000ULL, false);
+  QCOMPARE(spy.addressCalls.size(), 3);
+  QCOMPARE(spy.addressCalls.at(2), qMakePair(uint64_t{0x00401000ULL}, false));
+  QVERIFY(!disasm->hasBreakpointAtAddress(0x00401000ULL));
 }
 
 void TestDisasmBreakpointGutter::testX86AsmDemoGutterClickMatchesStopAddressAndLine() {

@@ -418,6 +418,8 @@ DisassemblyView* MainWindowLazyRegistry::ensureDisassemblyView() {
   QObject::connect(m_state.chrome.disassemblyView, &DisassemblyView::sendToCalculatorRequested, &m_mw,
                    &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
   m_state.chrome.disassemblyView->setProperty("gl_exec_wired", true);
+  QObject::connect(m_state.chrome.disassemblyView, &DisassemblyView::addressBreakpointToggled, &m_mw,
+                   &MainWindow::onDisassemblyAddressBreakpointToggled, Qt::UniqueConnection);
   QObject::connect(m_state.chrome.disassemblyView, &DisassemblyView::stepInstructionRequested, &m_mw,
                    &MainWindow::stepInstructionWorkflow);
   QObject::connect(m_state.chrome.disassemblyView, &DisassemblyView::nextInstructionRequested, &m_mw,
@@ -426,6 +428,15 @@ DisassemblyView* MainWindowLazyRegistry::ensureDisassemblyView() {
                    &MainWindow::runToAddressWorkflow);
   QObject::connect(m_state.chrome.disassemblyView, &DisassemblyView::jumpToAddressRequested, &m_mw,
                    [this](uint64_t a) { m_mw.jumpToAddressWorkflow(a); });
+
+  QSet<uint64_t> initialBpAddrs = m_state.debug.addressBreakpoints;
+  for (auto it = m_state.debug.resolvedBpAddrByLoc.cbegin();
+       it != m_state.debug.resolvedBpAddrByLoc.cend(); ++it) {
+    if (it.value() != 0ULL) initialBpAddrs.insert(it.value());
+  }
+  if (!initialBpAddrs.isEmpty()) {
+    m_state.chrome.disassemblyView->setBreakpointAddresses(initialBpAddrs);
+  }
 
   if (masterHorizontalSplitter) {
     const int phIdx = m_state.zen.disassemblyPlaceholder

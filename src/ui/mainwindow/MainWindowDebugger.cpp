@@ -280,7 +280,7 @@ void MainWindow::rebuildDynamicSourceLineMap() {
         connect(m_state->chrome.disassemblyView, &DisassemblyView::runToAddressRequested, this, &MainWindow::runToAddressWorkflow);
         connect(m_state->chrome.disassemblyView, &DisassemblyView::jumpToAddressRequested, this, [this](uint64_t a) { jumpToAddressWorkflow(a); });
         connect(m_state->chrome.disassemblyView, &DisassemblyView::addressBreakpointToggled,
-                this, &MainWindow::onDisassemblyAddressBreakpointToggled);
+                this, &MainWindow::onDisassemblyAddressBreakpointToggled, Qt::UniqueConnection);
     }
     wireTemporaryBreakpointHit();
     if (m_state->chrome.editorTabManager) {
