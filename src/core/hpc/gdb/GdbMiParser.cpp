@@ -65,7 +65,9 @@ void GdbRankCoordinator::evaluateHoverVariable(int rankId, const QString& varNam
   if (!rp || !rp->state.isStopped()) return;
   rp->lastHoverVarName = varName;
   rp->lastHoverPos = globalPos;
-  writeCmd(rankId, QString("100-data-evaluate-expression %1\n").arg(detail::escapeGdbMiString(varName)));
+  const int tok = 102000 + (++m_hoverSeq % 900);
+  m_hoverTokenQueries.insert(tok, PendingHoverQuery{varName, globalPos});
+  writeCmd(rankId, QString("%1-data-evaluate-expression %2\n").arg(tok).arg(detail::escapeGdbMiString(varName)));
 }
 
 void GdbRankCoordinator::evaluateExpression(int rankId, const QString& expression) {
@@ -628,15 +630,18 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
         if ((rp = currentRp()) != nullptr) emit rankStateChanged(rankId, rp->state);
       }
     } else if (handleBreakpointMiRecord(rankId, line)) {
-    } else if (lineTok == 100) {
-      static const QRegularExpression val100Re("^100\\^done,value=\"((?:\\\\.|[^\"])*)\""),
-          err100Re("msg=\"((?:\\\\.|[^\"])*)\"");
+    } else if (lineTok == 100 || (lineTok >= 102000 && lineTok < 102900)) {
+      const PendingHoverQuery hq = m_hoverTokenQueries.contains(lineTok)
+                                       ? m_hoverTokenQueries.take(lineTok)
+                                       : PendingHoverQuery{rp->lastHoverVarName, rp->lastHoverPos};
+      static const QRegularExpression valHoverRe("\\^done,value=\"((?:\\\\.|[^\"])*)\""),
+          errHoverRe("msg=\"((?:\\\\.|[^\"])*)\"");
       if (restAfterCaret.startsWith(QLatin1String("done"))) {
-        if (const auto match = val100Re.match(line); match.hasMatch()) {
-          emit hoverEvaluationComplete(rp->lastHoverVarName, mi::unescapeMiString(match.captured(1)), rp->lastHoverPos);
+        if (const auto match = valHoverRe.match(line); match.hasMatch()) {
+          emit hoverEvaluationComplete(hq.varName, mi::unescapeMiString(match.captured(1)), hq.globalPos);
         }
-      } else if (const auto match = err100Re.match(line); match.hasMatch()) {
-        emit hoverEvaluationUnavailable(rp->lastHoverVarName, mi::unescapeMiString(match.captured(1)), rp->lastHoverPos);
+      } else if (const auto match = errHoverRe.match(line); match.hasMatch()) {
+        emit hoverEvaluationUnavailable(hq.varName, mi::unescapeMiString(match.captured(1)), hq.globalPos);
       }
     } else if (lineTok == 101 || (lineTok >= 101000 && lineTok < 101900)) {
       const QString resolvedExpr = m_evalTokenExprs.contains(lineTok)

@@ -17,6 +17,8 @@ namespace detail {
 
 bool validateSafeDebuggerInput(const QString& rawInput);
 QString escapeGdbMiString(const QString& str);
+QString normalizeBreakpointPathKey(const QString& path);
+bool pathsMatchBreakpointFile(const QString& aRaw, const QString& bRaw);
 
 /** @brief Builds a GDB/MI `-break-insert` command string for quoted/escaped `file:line`, optional condition, ignoreCount, `-t`, and `-d`. */
 QString buildBreakInsertCmd(const QString& file, int line, const QString& condition,
@@ -38,10 +40,14 @@ QString buildBreakInsertCmd(const QString& file, int line, const QString& condit
 namespace {
 
 bool matchesBkptLocation(const QString& recorded, const QString& locFull, const QString& locBase) {
-  if (recorded == locFull || recorded == locBase) return true;
-  const int colonPos = recorded.lastIndexOf(QLatin1Char(':'));
-  if (colonPos <= 0) return false;
-  return QStringLiteral("%1:%2").arg(QFileInfo(recorded.left(colonPos)).fileName(), recorded.mid(colonPos + 1)) == locBase;
+  if (recorded == locFull) return true;
+  const int recColon = recorded.lastIndexOf(QLatin1Char(':'));
+  const int tgtColon = locFull.lastIndexOf(QLatin1Char(':'));
+  if (recColon <= 0 || tgtColon <= 0) return recorded == locBase;
+  const QString recLine = recorded.mid(recColon + 1);
+  const QString tgtLine = locFull.mid(tgtColon + 1);
+  if (recLine != tgtLine) return false;
+  return detail::pathsMatchBreakpointFile(recorded.left(recColon), locFull.left(tgtColon));
 }
 
 }  // namespace
@@ -228,7 +234,7 @@ void GdbRankCoordinator::setBreakpointEnabled(const QString& filePath, int line,
   IBackendCoordinator::setBreakpointEnabled(filePath, line, enabled);
   const QString locFull = QStringLiteral("%1:%2").arg(filePath).arg(line), locBase = QStringLiteral("%1:%2").arg(QFileInfo(filePath).fileName()).arg(line);
   for (auto& bp : m_pendingBreakpoints)
-    if (bp.line == line && (bp.file == filePath || QFileInfo(bp.file).fileName() == QFileInfo(filePath).fileName())) bp.enabled = enabled;
+    if (bp.line == line && detail::pathsMatchBreakpointFile(bp.file, filePath)) bp.enabled = enabled;
   const QString verb = enabled ? QStringLiteral("-break-enable") : QStringLiteral("-break-disable");
   const uint64_t sessionGen = m_sessionGeneration;
   for (size_t i = 0; i < m_processes.size(); ++i) {
@@ -289,7 +295,7 @@ void GdbRankCoordinator::setBreakpointCommands(const QString& filePath, int line
   IBackendCoordinator::setBreakpointCommands(filePath, line, cleaned);
   const QString locFull = QStringLiteral("%1:%2").arg(filePath).arg(line), locBase = QStringLiteral("%1:%2").arg(QFileInfo(filePath).fileName()).arg(line);
   for (auto& bp : m_pendingBreakpoints)
-    if (bp.line == line && (bp.file == filePath || QFileInfo(bp.file).fileName() == QFileInfo(filePath).fileName())) bp.commands = cleaned;
+    if (bp.line == line && detail::pathsMatchBreakpointFile(bp.file, filePath)) bp.commands = cleaned;
   const uint64_t sessionGen = m_sessionGeneration;
   for (size_t i = 0; i < m_processes.size(); ++i) {
     if (m_sessionGeneration != sessionGen) return;
@@ -320,9 +326,11 @@ void GdbRankCoordinator::broadcastBreakpoint(const QString& file, int line, bool
   }
   if (isSet) { setBreakpoint(file, line, condition, resolvedRank); return; }
   m_breakpointExtras.remove(locStr);
+  const QString normLocStr = QStringLiteral("%1:%2").arg(detail::normalizeBreakpointPathKey(file)).arg(line);
+  if (normLocStr != locStr) m_breakpointExtras.remove(normLocStr);
   m_pendingBreakpoints.erase(
       std::remove_if(m_pendingBreakpoints.begin(), m_pendingBreakpoints.end(),
-                     [&](const PendingBreakpoint& bp) { return bp.file == file && bp.line == line; }),
+                     [&](const PendingBreakpoint& bp) { return bp.line == line && detail::pathsMatchBreakpointFile(bp.file, file); }),
       m_pendingBreakpoints.end());
   const QString locBase = QString("%1:%2").arg(QFileInfo(file).fileName()).arg(line);
   const uint64_t sessionGen = m_sessionGeneration;
@@ -333,9 +341,15 @@ void GdbRankCoordinator::broadcastBreakpoint(const QString& file, int line, bool
     for (auto it = m_processes[i]->state.breakpoints.constBegin(); it != m_processes[i]->state.breakpoints.constEnd(); ++it)
       if (matchesBkptLocation(it.value(), locStr, locBase)) bkptIdsToDelete.insert(it.key());
     const int r = static_cast<int>(i);
-    if (m_rankSlidBreakpointIds.contains(r) && m_rankSlidBreakpointIds[r].contains(locBase)) {
-      const QSet<int> slid = m_rankSlidBreakpointIds[r].take(locBase);
-      for (int id : slid) bkptIdsToDelete.insert(id);
+    if (m_rankSlidBreakpointIds.contains(r)) {
+      auto& slidMap = m_rankSlidBreakpointIds[r];
+      QStringList matchingSlidKeys;
+      for (auto sIt = slidMap.constBegin(); sIt != slidMap.constEnd(); ++sIt) {
+        if (matchesBkptLocation(sIt.key(), locStr, locBase)) matchingSlidKeys.append(sIt.key());
+      }
+      for (const QString& key : matchingSlidKeys) {
+        for (int id : slidMap.take(key)) bkptIdsToDelete.insert(id);
+      }
     }
     for (int bkptId : std::as_const(bkptIdsToDelete)) {
       if (!isRankValidForGen(r, sessionGen)) return;

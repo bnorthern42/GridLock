@@ -212,9 +212,21 @@ bool DapCoordinator::attachToProcesses(const QList<gridlock::ProcessEntry>& targ
   QList<gridlock::ProcessEntry> ordered = targets;
   std::sort(ordered.begin(), ordered.end(), gridlock::compareProcessEntriesForAttach);
   if (!attachToProcess(static_cast<qint64>(ordered.first().pid))) return false;
-  m_processCount = ordered.size(); m_rankToPid.clear();
-  for (int r = 0; r < ordered.size(); ++r) m_rankToPid[r] = ordered[r].pid;
-  if (m_currentBinaryPath.isEmpty() && !ordered.first().executablePath.isEmpty()) m_currentBinaryPath = ordered.first().executablePath;
+  // Single-adapter LLDB-DAP attaches to only one OS process; never spoof unattached PIDs into m_rankToPid.
+  m_processCount = 1;
+  m_rankToPid.clear();
+  m_rankToPid[0] = ordered.first().pid;
+  if (m_currentBinaryPath.isEmpty() && !ordered.first().executablePath.isEmpty()) {
+    m_currentBinaryPath = ordered.first().executablePath;
+  }
+  if (ordered.size() > 1) {
+    const QString msg = QStringLiteral(
+                            "LLDB-DAP supports attaching to a single process at a time; attached PID %1 and ignored %2 additional target(s).")
+                            .arg(static_cast<qint64>(ordered.first().pid))
+                            .arg(ordered.size() - 1);
+    emit debuggerConsoleOutput(0, msg, true);
+    emit errorOccurred(msg);
+  }
   return true;
 }
 
@@ -382,9 +394,10 @@ void DapCoordinator::toggleBreakpoint(const QString& file, int line) {
 }
 
 void DapCoordinator::removeBreakpoint(const QString& file, int line) {
-  if (file.isEmpty() || line <= 0 || !m_breakpoints.value(file).contains(line)) return;
-  m_breakpoints[file].removeAll(line);
+  if (file.isEmpty() || line <= 0) return;
   m_breakpointExtras.remove(QStringLiteral("%1:%2").arg(file).arg(line));
+  if (!m_breakpoints.value(file).contains(line)) return;
+  m_breakpoints[file].removeAll(line);
   if (auto it = m_breakpointConditions.find(file); it != m_breakpointConditions.end()) {
     it.value().remove(line);
     if (it.value().isEmpty()) m_breakpointConditions.erase(it);
@@ -692,14 +705,37 @@ void DapCoordinator::sendDebuggerCommand(int rank, const QString& command) {
 void DapCoordinator::setDataWatchpoint(const QString& expression, WatchpointAccessMode mode, int rankFilter) {
   const QString expr = expression.trimmed();
   if (expr.isEmpty()) return;
-  // Map WatchpointAccessMode to DAP protocol `dataBreakpointAccessType` strings.
-  const QString access = (mode == WatchpointAccessMode::Read) ? QStringLiteral("read")
-                                                              : (mode == WatchpointAccessMode::ReadWrite ? QStringLiteral("readWrite") : QStringLiteral("write"));
   const int targetRank = (std::max)(0, rankFilter);
-  QJsonObject args = {{"name", expr}, {"variablesReference", 0}};
+  if (!isAdapterRunning() || m_state == SessionState::Disconnected || m_state == SessionState::Launching ||
+      m_state == SessionState::Terminating) {
+    m_pendingDataWatchpoints.insert(expr, PendingDataWatchpoint{mode, rankFilter});
+    return;
+  }
+  m_pendingDataWatchpoints.remove(expr);
+  // Map WatchpointAccessMode to DAP protocol `dataBreakpointAccessType` strings.
+  const QString access = (mode == WatchpointAccessMode::Read)
+                             ? QStringLiteral("read")
+                             : (mode == WatchpointAccessMode::ReadWrite ? QStringLiteral("readWrite") : QStringLiteral("write"));
+  const int localsRef = m_localsScopeRef.value(targetRank, 0);
+  QJsonObject args = {{"name", expr}, {"variablesReference", localsRef}};
   if (m_activeFrameIds.contains(targetRank)) args["frameId"] = m_activeFrameIds.value(targetRank);
   const int seq = sendRequest(QStringLiteral("dataBreakpointInfo"), args);
   if (seq > 0) m_dataBpInfoRequests[seq] = std::make_pair(expr, access);
+}
+
+void DapCoordinator::flushPendingDataWatchpoints(int rankId) {
+  if (m_pendingDataWatchpoints.isEmpty() || !isAdapterRunning()) return;
+  QStringList readyExprs;
+  for (auto it = m_pendingDataWatchpoints.constBegin(); it != m_pendingDataWatchpoints.constEnd(); ++it) {
+    if (it.value().rankFilter < 0 || it.value().rankFilter == rankId) {
+      readyExprs.append(it.key());
+    }
+  }
+  readyExprs.sort();
+  for (const QString& expr : std::as_const(readyExprs)) {
+    const PendingDataWatchpoint pending = m_pendingDataWatchpoints.take(expr);
+    setDataWatchpoint(expr, pending.mode, rankId);
+  }
 }
 
 /**
@@ -707,7 +743,9 @@ void DapCoordinator::setDataWatchpoint(const QString& expression, WatchpointAcce
  * @param expression Variable expression previously armed via `setDataWatchpoint`.
  */
 void DapCoordinator::removeDataWatchpoint(const QString& expression) {
-  if (m_activeDataBreakpoints.remove(expression.trimmed()) > 0) syncDataBreakpoints();
+  const QString expr = expression.trimmed();
+  m_pendingDataWatchpoints.remove(expr);
+  if (m_activeDataBreakpoints.remove(expr) > 0) syncDataBreakpoints();
 }
 
 /**

@@ -434,7 +434,7 @@ class IBackendCoordinator : public QObject {
   /// @brief Returns true when @p symbol is already tracked (pending or resolved) by this coordinator.
   [[nodiscard]] virtual bool hasSymbolicBreakpoint(const QString& symbol) const {
     Q_UNUSED(symbol);
-    return true;
+    return false;
   }
   /// @brief Attaches or clears automated GDB hit commands for `filePath:line`.
   virtual void setBreakpointCommands(const QString& filePath, int line, const QStringList& commands) {

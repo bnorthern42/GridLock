@@ -248,9 +248,11 @@ bool GdbRankCoordinator::setSchedulerLockingMode(const QString& mode, QString* o
 void GdbRankCoordinator::setReverseRecordingEnabled(int rank, bool enabled) {
   const int start = (rank < 0) ? 0 : rank;
   const int end = (rank < 0) ? static_cast<int>(m_processes.size()) - 1 : rank;
+  bool toggledAny = false;
   for (int r = (std::max)(0, start); r <= end; ++r) {
     IBackendCoordinator::setReverseRecordingEnabled(r, enabled);
     if (r < static_cast<int>(m_processes.size()) && m_processes[r]) {
+      toggledAny = true;
       if (enabled) {
         queueOrWriteCmd(r, QStringLiteral("-gdb-set confirm off\n"));
         queueOrWriteCmd(r, QStringLiteral("-gdb-set scheduler-locking on\n"));
@@ -262,6 +264,9 @@ void GdbRankCoordinator::setReverseRecordingEnabled(int rank, bool enabled) {
         queueOrWriteCmd(r, QStringLiteral("-gdb-set scheduler-locking off\n"));
       }
     }
+  }
+  if (toggledAny) {
+    m_schedulerLockingMode = enabled ? QStringLiteral("on") : QStringLiteral("off");
   }
 }
 

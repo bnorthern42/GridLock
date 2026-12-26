@@ -80,6 +80,17 @@ QWidget* MainWindowLazyRegistry::buildLazyRegisterView() {
   QObject::connect(m_state.chrome.registerView, &RegisterView::fpTrapMaskChanged, &m_mw,
                    [this](int rankId, uint32_t trapMask) {
                      if (!m_state.debug.coordinator) return;
+                     const int targetRank = (std::max)(0, rankId);
+                     if (m_state.debug.coordinator->activeEngineName().compare(QLatin1String("gdb"), Qt::CaseInsensitive) != 0) {
+                       if (m_mw.statusBar()) {
+                         m_mw.statusBar()->showMessage(
+                             MainWindow::tr("FP Traps (Rank %1): only supported under GDB/MI3 (unsupported on %2)")
+                                 .arg(targetRank)
+                                 .arg(m_state.debug.coordinator->activeEngineName()),
+                             3500);
+                       }
+                       return;
+                     }
                      if (trapMask != core::analyzers::kFpTrapNone) {
                        m_state.debug.coordinator->setSignalDisposition(QStringLiteral("SIGFPE"),
                                                                        SignalDispositionFlag::StopAndPrint);
@@ -89,7 +100,6 @@ QWidget* MainWindowLazyRegistry::buildLazyRegisterView() {
                                            : core::hpc::CpuArch::X86_64;
                      const QStringList cmds =
                          core::analyzers::FloatingPointDiagnostics::buildGdbTrapCommands(trapMask, arch);
-                     const int targetRank = (std::max)(0, rankId);
                      if (cmds.isEmpty()) {
                        if (m_mw.statusBar()) {
                          m_mw.statusBar()->showMessage(

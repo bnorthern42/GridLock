@@ -168,12 +168,19 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
     core::MpiQueueAnalyzer::cleanupSharedMemorySession(m_pmpiShmPrefix);
     m_pmpiShmPrefix.clear();
   }
+  const auto pendingMemReads = std::move(m_pendingPluginMemReads);
+  const auto pendingMemWrites = std::move(m_pendingPluginMemWrites);
+  const auto pendingEvals = std::move(m_pendingPluginEvals);
+  const auto pendingTypes = std::move(m_pendingPluginTypeVars);
+  m_pendingPluginMemReads.clear(); m_pendingPluginMemWrites.clear(); m_pendingPluginEvals.clear(); m_pendingPluginTypeVars.clear();
   ++m_sessionGeneration;
   m_processes.clear(); m_rankPids.clear(); m_varNameMap.clear(); m_varNameRevMap.clear();
   m_reverseRecordingRanks.clear();
   m_rankFrames.clear(); m_rankThreads.clear(); m_activeThreadIds.clear(); m_pendingFrameSelect.clear();
-  m_rankArch.clear(); m_activeLaneIds.clear(); m_pendingPluginMemReads.clear(); m_pendingPluginMemWrites.clear(); m_pendingPluginEvals.clear(); m_pendingPluginTypeVars.clear();
-  m_evalTokenExprs.clear();
+  m_rankArch.clear(); m_archRegisterNames.clear(); m_activeLaneIds.clear();
+  m_rankBreakpointAddresses.clear(); m_rankSlidBreakpointIds.clear();
+  m_pendingSiblingProbeRank = -1;
+  m_evalTokenExprs.clear(); m_hoverTokenQueries.clear();
   m_pendingConsoleCmdCount.clear(); m_consoleReplyBuffer.clear(); m_watchpointIds.clear(); m_pendingWatchpoints.clear();
   m_pendingWatchCreateTokenToName.clear(); m_symbolicBreakpointIds.clear();
   m_pendingInfoHandle.clear(); m_infoHandleBuffer.clear();
@@ -197,8 +204,21 @@ void GdbRankCoordinator::stopAll(bool silentShutdown) {
   if (!m_pthreadTraceDir.isEmpty()) { QDir(m_pthreadTraceDir).removeRecursively(); m_pthreadTraceDir.clear(); }
   m_pthreadTraceFile.clear();
   m_currentBinaryPath.clear();
-  if (!silentShutdown) {
+  if (!m_inDestructor) {
     m_shuttingDown = prevShuttingDown;
+  }
+  if (!silentShutdown && !m_inDestructor) {
+    const QString stopErr = QStringLiteral("Debug session stopped");
+    for (auto it = pendingMemReads.constBegin(); it != pendingMemReads.constEnd(); ++it) {
+      for (int tok : it.value()) emit pluginMemoryChunkReady(it.key(), tok, QByteArray{}, stopErr);
+    }
+    for (auto it = pendingMemWrites.constBegin(); it != pendingMemWrites.constEnd(); ++it) {
+      for (int tok : it.value()) emit pluginMemoryWriteDone(it.key(), tok, stopErr);
+    }
+    for (int tok : pendingEvals) emit pluginExpressionReady(0, tok, false, stopErr);
+    for (auto it = pendingTypes.constBegin(); it != pendingTypes.constEnd(); ++it) {
+      emit pluginTypeReady(0, it.key(), false, stopErr);
+    }
     if (hadActiveSession) { emit stackTraceUpdated(0, {}); emit threadsUpdated(0, {}); }
   }
 }

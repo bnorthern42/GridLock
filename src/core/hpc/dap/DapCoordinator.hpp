@@ -241,6 +241,20 @@ class DapCoordinator : public IBackendCoordinator {
   /// @brief Pauses zero-based `rankId` (`< 0` halts all ranks).
   void pauseRank(int rankId) override { if (rankId < 0) haltAll(); else pauseExecution(resolveDapThreadIdForRank(rankId)); }
 
+  /// @brief Reports reverse recording as unsupported under `lldb-dap`.
+  void setReverseRecordingEnabled(int rank, bool enabled) override {
+    if (enabled) {
+      const QString msg = QStringLiteral("Reverse execution recording is not supported under LLDB-DAP.");
+      emit debuggerConsoleOutput((std::max)(0, rank), msg, true);
+      emit errorOccurred(msg);
+    }
+    m_reverseRecordingRanks.remove((std::max)(0, rank));
+  }
+  /// @brief Returns `false` because `lldb-dap` does not support GDB-style execution recording.
+  bool isReverseRecordingEnabled(int rank) const override {
+    Q_UNUSED(rank);
+    return false;
+  }
   /// @brief Sends DAP `reverseContinue` for zero-based `rank`.
   void reverseContinue(int rank) override {
     const int targetRank = (std::max)(0, rank);
@@ -255,8 +269,13 @@ class DapCoordinator : public IBackendCoordinator {
       transitionToRunningState(targetRank);
     }
   }
-  /// @brief Forwards reverse step-into to `reverseStepOver(rank)`.
-  void reverseStepInto(int rank) override { reverseStepOver(rank); }
+  /// @brief Reports reverse step-into as unsupported under DAP instead of misrouting to `reverseStepOver`.
+  void reverseStepInto(int rank) override {
+    const int targetRank = (std::max)(0, rank);
+    const QString msg = QStringLiteral("Reverse step-into is not supported by DAP (use Reverse Step Over or GDB record mode).");
+    emit debuggerConsoleOutput(targetRank, msg, true);
+    emit errorOccurred(msg);
+  }
   /// @brief Sends instruction-granularity DAP `stepBack` for zero-based `rank`.
   void reverseStepInstruction(int rank) override {
     const int targetRank = (std::max)(0, rank);
@@ -301,7 +320,13 @@ class DapCoordinator : public IBackendCoordinator {
   /// @brief Installs a regex symbol breakpoint via LLDB REPL `breakpoint set -r`.
   void insertRegexBreakpoint(const QString& regexPattern) override {
     const QString pat = regexPattern.trimmed();
-    if (!isAdapterRunning() || pat.isEmpty() || pat.contains(QLatin1Char('\n')) || pat.contains(QLatin1Char('\r'))) return;
+    if (pat.isEmpty() || pat.contains(QLatin1Char('\n')) || pat.contains(QLatin1Char('\r')) || pat.contains(QChar('\0'))) return;
+    if (!isAdapterRunning()) {
+      const QString msg = QStringLiteral("Regex breakpoint requires an active LLDB-DAP session.");
+      emit debuggerConsoleOutput(0, msg, true);
+      emit errorOccurred(msg);
+      return;
+    }
     QString esc = pat; esc.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
     sendDebuggerCommand(0, QStringLiteral("breakpoint set -r \"%1\"").arg(esc));
   }
@@ -448,6 +473,10 @@ class DapCoordinator : public IBackendCoordinator {
   void resetSessionState();
   /** @brief Transmits the consolidated `setDataBreakpoints` array to the active DAP adapter. */
   void syncDataBreakpoints();
+  /** @brief Sends any data watchpoints queued while disconnected once a rank pauses with a valid scope/frame. */
+  void flushPendingDataWatchpoints(int rankId);
+  /** @brief Logs a compact DAP JSON payload when wire trace logging is enabled. */
+  static void logDapTrace(const char* prefix, const QJsonObject& payload);
   /** @brief Serializes and transmits all enabled breakpoints for @p filePath with condition, hitCondition, and logMessage. */
   void sendFileBreakpoints(const QString& filePath);
   /** @brief Serializes and transmits all enabled symbolic breakpoints via DAP `setFunctionBreakpoints`. */
@@ -514,6 +543,16 @@ class DapCoordinator : public IBackendCoordinator {
   QHash<int, std::pair<int, QString>> m_sizeFallbackRequests; ///< Maps `.size()` fallback `evaluate` seq to `(rankId, origExpr)`.
   QSet<QString> m_watchVariables; ///< Registered Watch dock expressions refreshed on stop.
   QHash<int, int> m_replRequests;                     ///< Maps `request_seq` to REPL target `rankId`.
+  struct PendingStoppedEvent {
+    int threadId = 1;
+    QString reason;
+  };
+  struct PendingDataWatchpoint {
+    WatchpointAccessMode mode = WatchpointAccessMode::Write;
+    int rankFilter = -1;
+  };
+  QHash<int, PendingStoppedEvent> m_pendingStoppedEvents; ///< Queued stop metadata awaiting `stackTrace` before emitting `rankStopped`.
+  QHash<QString, PendingDataWatchpoint> m_pendingDataWatchpoints; ///< Data watchpoints deferred until paused with an active frame/scope.
   QHash<int, std::pair<QString, QString>> m_dataBpInfoRequests; ///< Maps `request_seq` to `(expr, accessType)`.
   QHash<int, QStringList> m_setDataBpRequests; ///< Maps `setDataBreakpoints` `request_seq` to ordered `expr` list.
   QHash<QString, std::pair<QString, QString>> m_activeDataBreakpoints; ///< Maps `expr` to `(dataId, accessType)`.

@@ -372,10 +372,15 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
     m_processes[r]->remoteTargetSelectCmd = targetSelectCmd;
     writeCmd(r, targetSelectCmd);
     const auto pendingBpsCopy = m_pendingBreakpoints;
+    QSet<QString> insertedRemoteLocs;
     for (const auto& bp : pendingBpsCopy) {
       if (!isRankValidForGen(r, sessionGen)) return false;
-      if (bp.rankFilter < 0 || bp.rankFilter == r)
+      if (bp.rankFilter < 0 || bp.rankFilter == r) {
+        if (!bp.file.isEmpty() && bp.line > 0) {
+          insertedRemoteLocs.insert(QStringLiteral("%1:%2").arg(QFileInfo(bp.file).absoluteFilePath()).arg(bp.line));
+        }
         writeCmd(r, detail::buildBreakInsertCmd(bp.file, bp.line, bp.condition, bp.ignoreCount, (bp.temporary ? core::BreakInsertFlag::Temporary : core::BreakInsertFlag::None) | (bp.enabled ? core::BreakInsertFlag::None : core::BreakInsertFlag::Disabled)));
+      }
     }
     for (auto aIt = m_pendingAddressBreakpoints.constBegin(); aIt != m_pendingAddressBreakpoints.constEnd(); ++aIt) {
       if (!isRankValidForGen(r, sessionGen)) return false;
@@ -386,7 +391,14 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
     if (!m_currentBinaryPath.isEmpty()) {
       const auto cachedBps = core::ConfigManager::instance().breakpoints(m_currentBinaryPath);
       for (auto it = cachedBps.constBegin(); it != cachedBps.constEnd(); ++it) {
-        for (int line : *it) { if (!isRankValidForGen(r, sessionGen)) return false; writeCmd(r, detail::buildBreakInsertCmd(it.key(), line, QString())); }
+        const QString absKey = QFileInfo(it.key()).absoluteFilePath();
+        for (int line : *it) {
+          if (!isRankValidForGen(r, sessionGen)) return false;
+          const QString locKey = QStringLiteral("%1:%2").arg(absKey).arg(line);
+          if (insertedRemoteLocs.contains(locKey)) continue;
+          insertedRemoteLocs.insert(locKey);
+          writeCmd(r, detail::buildBreakInsertCmd(it.key(), line, QString()));
+        }
       }
     }
     if (!isRankValidForGen(r, sessionGen)) return false;

@@ -293,13 +293,16 @@ QWidget* MainWindowLazyRegistry::buildLazyOpenMpInspectorWidget() {
                    });
   QObject::connect(m_state.chrome.openMpInspectorWidget, &OpenMpInspectorWidget::syncTeamThreadsRequested, &m_mw,
                    [this](quint64 teamId, const QVector<int>& tids) {
+                     bool lockCleared = false;
                      if (m_state.debug.coordinator) {
-                       m_state.debug.coordinator->sendDebuggerCommand(m_state.debug.focusedRank, QStringLiteral("set scheduler-locking off"));
+                       QString lockErr;
+                       lockCleared = m_state.debug.coordinator->setSchedulerLockingMode(QStringLiteral("off"), &lockErr);
                        if (!tids.isEmpty()) m_state.debug.coordinator->selectStackFrame(m_state.debug.focusedRank, tids.first(), 0);
                      }
                      if (m_mw.statusBar()) {
+                       const QString suffix = lockCleared ? QStringLiteral("; scheduler-locking off") : QString();
                        m_mw.statusBar()->showMessage(
-                           QStringLiteral("Aligned OpenMP Team #%1 (%2 thread(s); scheduler-locking off)").arg(teamId).arg(tids.size()),
+                           QStringLiteral("Aligned OpenMP Team #%1 (%2 thread(s)%3)").arg(teamId).arg(tids.size()).arg(suffix),
                            3500);
                      }
                    });
