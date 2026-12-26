@@ -16,6 +16,7 @@
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/refactor/ExtractRefactorEngine.hpp"
+#include "../../../core/refactor/ast/PatchSet.hpp"
 #include "../../../core/refactor/languages/AsmRefactorActions.hpp"
 #include "../../../core/refactor/languages/BuiltinRefactorProviders.hpp"
 #include "../../../core/refactor/languages/LineCommentAction.hpp"
@@ -475,12 +476,27 @@ void EditorRefactorController::populateRefactorMenu(
                  });
 
   // 2. Dynamic provider actions from RefactorService (Toggle Line Comment, Polyglot/ASM refactors).
+  //    Group by structured AST ActionKind categories (Extract/Inline/Change Signature/Move/Organize/
+  //    Convert/Generate/Rename) when present, leaving existing C/C++/Fortran/ASM menus unchanged.
   targetMenu->addSeparator();
   const std::vector<ActionStatus> actions = service.listActions(ctx);
   bool addedServiceAction = false;
   const bool isCOrCpp = editor_refactor_detail::isCOrCppLanguage(ctx.language);
+  bool hasStructuredCategories = false;
+  for (const ActionStatus& status : actions) {
+    if (core::refactor::ast::isStructuredActionCategory(status.descriptor.category)) {
+      hasStructuredCategories = true;
+      break;
+    }
+  }
+  QString lastSectionCategory;
   for (const ActionStatus& status : actions) {
     if (isCOrCpp && status.descriptor.id == ExtractFunctionAction::kActionId) continue;
+    if (hasStructuredCategories && !status.descriptor.category.isEmpty() &&
+        status.descriptor.category != lastSectionCategory) {
+      targetMenu->addSection(status.descriptor.category);
+      lastSectionCategory = status.descriptor.category;
+    }
     QAction* act = targetMenu->addAction(status.descriptor.title);
     act->setObjectName(QStringLiteral("refactorAction_") + status.descriptor.id);
     if (status.descriptor.id == LineCommentAction::kActionId) {

@@ -307,6 +307,12 @@ core_src_files = [
   'src/core/refactor/HeaderSourceMover.cpp',
   'src/core/refactor/HeaderSourceSyntax.cpp',
   'src/core/refactor/WorkspaceEditTransaction.cpp',
+  'src/core/refactor/ast/SyntaxSpan.cpp',
+  'src/core/refactor/ast/AstArena.cpp',
+  'src/core/refactor/ast/ScopeGraph.cpp',
+  'src/core/refactor/ast/InlineSafetyAnalyzer.cpp',
+  'src/core/refactor/ast/PatchSet.cpp',
+  'src/core/refactor/ast/CodeFormatHelpers.cpp',
   'src/core/refactor/languages/LineCommentAction.cpp',
   'src/core/refactor/languages/BlockCommentAction.cpp',
   'src/core/refactor/languages/PolyglotLexicalUtils.cpp',
@@ -2166,6 +2172,17 @@ test_refactor_validator = executable('test_refactor_validator',
   build_by_default : false,
 )
 test('test_refactor_validator', test_refactor_validator,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_structural_ast_refactor_core = executable('test_structural_ast_refactor_core',
+  ['tests/core/test_structural_ast_refactor_core.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_structural_ast_refactor_core.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_structural_ast_refactor_core', test_structural_ast_refactor_core,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

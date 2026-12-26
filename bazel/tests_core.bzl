@@ -290,6 +290,19 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "test_structural_ast_refactor_core_moc",
+        src = "tests/core/test_structural_ast_refactor_core.cpp",
+    )
+
+    cc_test(
+        name = "test_structural_ast_refactor_core",
+        srcs = ["tests/core/test_structural_ast_refactor_core.cpp"],
+        copts = HOST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_structural_ast_refactor_core_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_refactor_registry_moc",
         src = "tests/core/test_refactor_registry.cpp",
     )

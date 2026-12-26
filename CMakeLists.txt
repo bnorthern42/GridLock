@@ -459,6 +459,12 @@ add_library(gridlock_core STATIC
   src/core/refactor/HeaderSourceMover.cpp
   src/core/refactor/HeaderSourceSyntax.cpp
   src/core/refactor/WorkspaceEditTransaction.cpp
+  src/core/refactor/ast/SyntaxSpan.cpp
+  src/core/refactor/ast/AstArena.cpp
+  src/core/refactor/ast/ScopeGraph.cpp
+  src/core/refactor/ast/InlineSafetyAnalyzer.cpp
+  src/core/refactor/ast/PatchSet.cpp
+  src/core/refactor/ast/CodeFormatHelpers.cpp
   src/core/refactor/languages/LineCommentAction.cpp
   src/core/refactor/languages/BlockCommentAction.cpp
   src/core/refactor/languages/PolyglotLexicalUtils.cpp
@@ -1980,6 +1986,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_refactor_validator tests/core/test_refactor_validator.cpp)
   target_link_libraries(test_refactor_validator PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_refactor_validator test_refactor_validator)
+
+  add_executable(test_structural_ast_refactor_core tests/core/test_structural_ast_refactor_core.cpp)
+  target_link_libraries(test_structural_ast_refactor_core PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_structural_ast_refactor_core test_structural_ast_refactor_core)
 
   add_executable(test_refactor_registry tests/core/test_refactor_registry.cpp)
   target_link_libraries(test_refactor_registry PRIVATE gridlock_core Qt6::Test)
