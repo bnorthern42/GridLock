@@ -2188,6 +2188,15 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_build_system_registry PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_build_system_registry test_build_system_registry)
 
+  add_executable(test_backend_coordinator_polymorphism
+    tests/core/test_backend_coordinator_polymorphism.cpp
+    tests/support/FakeBackendCoordinator.cpp
+    tests/support/FakeBackendCoordinator.hpp
+  )
+  target_include_directories(test_backend_coordinator_polymorphism PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+  target_link_libraries(test_backend_coordinator_polymorphism PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
+  gridlock_register_offscreen_test(test_backend_coordinator_polymorphism test_backend_coordinator_polymorphism)
+
   add_executable(test_fp_diagnostics tests/core/test_fp_diagnostics.cpp)
   target_link_libraries(test_fp_diagnostics PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(test_fp_diagnostics test_fp_diagnostics)

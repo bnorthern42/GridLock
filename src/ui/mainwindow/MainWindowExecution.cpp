@@ -182,7 +182,7 @@ void MainWindow::syncExecutionScopeUi() {
     const bool allRanks = (subKind == gridlock::core::hpc::RankSubGroupKind::AllRanks && ranks > 1);
     const QString scope = gridlock::core::hpc::RankSubGroupResolver::displayLabel(subKind, focused, m_state->debug.customRankSubsetSpec);
     if (m_state->chrome.executionScopeCombo) m_state->chrome.executionScopeCombo->setToolTip(tr("Execution Scope (%1) - governs Continue, Pause, Step Over, Step Into, and Step Out").arg(scope));
-    if (m_state->debug.coordinator) m_state->debug.coordinator->setProperty("gl_scoped_continue_rank", allRanks ? -1 : focused);
+    if (m_state->debug.coordinator) m_state->debug.coordinator->setScopedContinueRank(allRanks ? -1 : focused);
     if (m_state->chrome.serverRackView) {
         if (subKind == gridlock::core::hpc::RankSubGroupKind::AllRanks || subKind == gridlock::core::hpc::RankSubGroupKind::FocusedRank) {
             m_state->chrome.serverRackView->clearRankSubsetFilter();

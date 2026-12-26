@@ -39,7 +39,7 @@
 #include <QSaveFile>
 #include <QSettings>
 
-#include "../../hpc/gdb/GdbRankCoordinator.hpp"
+#include "../../hpc/IBackendCoordinator.hpp"
 #include "../../managers/ConfigManager.hpp"
 
 namespace gridlock::core::plugins {
@@ -238,7 +238,7 @@ void invokePluginHook(const char* hookName, const QString& pluginId, Fn&& fn) no
 
 }  // namespace
 
-PluginManager::PluginManager(gridlock::GdbRankCoordinator* coordinator, QObject* parent)
+PluginManager::PluginManager(::IBackendCoordinator* coordinator, QObject* parent)
     : QObject(parent), m_bridge(coordinator, this) {
   m_bridge.setCallbackScopeHook([this](bool entering) { if (entering) ++m_callbackDepth; else leaveCallbackScope(); });
   setCoordinator(coordinator);
@@ -261,7 +261,7 @@ void PluginManager::leaveCallbackScope() {
   }
 }
 
-void PluginManager::setCoordinator(gridlock::GdbRankCoordinator* coordinator) {
+void PluginManager::setCoordinator(::IBackendCoordinator* coordinator) {
   if (m_stopConn) QObject::disconnect(m_stopConn);
   m_coordinator = coordinator; m_bridge.setCoordinator(coordinator);
   if (coordinator == nullptr) return;

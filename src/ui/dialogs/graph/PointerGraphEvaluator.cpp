@@ -54,19 +54,12 @@ void PointerGraphDialog::setCoordinator(::IBackendCoordinator* coordinator) {
   if (m_coordinator) {
     connect(m_coordinator.data(), &IBackendCoordinator::variableChildrenUpdated,
             this, &PointerGraphDialog::onVariableChildrenUpdated, Qt::UniqueConnection);
-    if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
-      connect(gdb, &gridlock::GdbRankCoordinator::rankStateChanged, this,
-              [this](int rankId, const gridlock::RankState& state) {
-                if (rankId == m_focusedRank && state.isStopped()) {
-                  onTargetStopped(rankId);
-                }
-              });
-    } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator.data())) {
-      connect(dap, &DapCoordinator::executionStopped, this,
-              [this](int rankId, const QString&) {
-                if (rankId == m_focusedRank) onTargetStopped(rankId);
-              });
-    }
+    connect(m_coordinator.data(), &IBackendCoordinator::rankStateChanged, this,
+            [this](int rankId, const gridlock::RankState& state) {
+              if (rankId == m_focusedRank && state.isStopped()) {
+                onTargetStopped(rankId);
+              }
+            });
   }
 }
 

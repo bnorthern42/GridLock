@@ -327,6 +327,10 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbSendMiAsync(
             selfGuard->completePendingMiRequest(reqId, rank, GRIDLOCK_ERR_NOT_STOPPED, QString());
             return;
           }
+          if (!coord->supportsRawMiProtocol()) {
+            selfGuard->completePendingMiRequest(reqId, rank, GRIDLOCK_ERR_UNSUPPORTED, QString());
+            return;
+          }
           static const QRegularExpression kInspectRe(QStringLiteral("^-(?:stack|thread|var|data)-"));
           if (kInspectRe.match(cmd).hasMatch() &&
               !coord->getRankState(rank).isStopped()) {
@@ -347,7 +351,7 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbSendMiAsync(
 
           auto connHolder = std::make_shared<QMetaObject::Connection>();
           *connHolder = QObject::connect(
-              coord, &gridlock::GdbRankCoordinator::gdbOutputReceived, selfGuard.data(),
+              coord, &::IBackendCoordinator::consoleOutputReceived, selfGuard.data(),
               [selfGuard, connHolder, reqId, rank, tokPrefix](int outRank, const QString& line) {
                 if (!selfGuard || outRank != rank) return;
                 const QString trimmed = line.trimmed();
@@ -366,7 +370,7 @@ GridLockStatus GRIDLOCK_CALL DebuggerExtensionRegistry::cbSendMiAsync(
             }
           });
 
-          coord->sendCommand(rank, fullCmd);
+          coord->sendRawMiCommand(rank, fullCmd);
         },
         Qt::QueuedConnection);
     return GRIDLOCK_OK;
@@ -446,9 +450,13 @@ GridLockStatus DebuggerExtensionRegistry::runSyncMiCommand(PluginBindingContext*
       return;
     }
     QPointer<DebuggerExtensionRegistry> selfGuard(this);
-    QPointer<gridlock::GdbRankCoordinator> coordGuard(ctx->bridge->coordinator());
+    QPointer<::IBackendCoordinator> coordGuard(ctx->bridge->coordinator());
     if (!coordGuard || rank >= coordGuard->processCount()) {
       status = GRIDLOCK_ERR_INVALID_RANK;
+      return;
+    }
+    if (!coordGuard->supportsRawMiProtocol()) {
+      status = GRIDLOCK_ERR_UNSUPPORTED;
       return;
     }
     if (requireStopped && !coordGuard->getRankState(rank).isStopped()) {
@@ -470,7 +478,7 @@ GridLockStatus DebuggerExtensionRegistry::runSyncMiCommand(PluginBindingContext*
       loop.quit();
     });
     const auto conn = QObject::connect(
-        coordGuard.data(), &gridlock::GdbRankCoordinator::gdbOutputReceived, &loop,
+        coordGuard.data(), &::IBackendCoordinator::consoleOutputReceived, &loop,
         [&](int outRank, const QString& line) {
           if (outRank != rank) return;
           const QString trimmed = line.trimmed();
@@ -480,7 +488,7 @@ GridLockStatus DebuggerExtensionRegistry::runSyncMiCommand(PluginBindingContext*
           loop.quit();
         });
     timer.start(timeout);
-    coordGuard->sendCommand(rank, tokPrefix + miCommand);
+    coordGuard->sendRawMiCommand(rank, tokPrefix + miCommand);
     loop.exec(QEventLoop::ExcludeUserInputEvents);
     QObject::disconnect(conn);
     QObject::disconnect(destroyConn);

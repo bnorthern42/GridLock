@@ -503,21 +503,21 @@ void MainWindow::setupExecutionControlDock() {
             });
     connect(m_state->chrome.editorTabManager, &EditorTabManager::timepointPairCreated, this,
             [this](uint64_t, const QString& startFile, int startLine, const QString& endFile, int endLine) {
-              if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
+              if (m_state->debug.coordinator) {
                 const QString sf = QFileInfo(startFile).absoluteFilePath();
                 const QString ef = QFileInfo(endFile).absoluteFilePath();
-                if (startLine > 0) gdbCoord->broadcastBreakpoint(sf, startLine, true, QString());
-                if (endLine > 0) gdbCoord->broadcastBreakpoint(ef, endLine, true, QString());
+                if (startLine > 0) m_state->debug.coordinator->broadcastBreakpoint(sf, startLine, true, QString());
+                if (endLine > 0) m_state->debug.coordinator->broadcastBreakpoint(ef, endLine, true, QString());
               }
               if (m_state->chrome.executionControlDock) m_state->chrome.executionControlDock->refreshFromRegistry();
             });
     connect(m_state->chrome.editorTabManager, &EditorTabManager::timepointRemoved, this,
             [this](uint64_t, const QString& file, int startLine, int endLine) {
-              if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
+              if (m_state->debug.coordinator) {
                 const QString af = QFileInfo(file).absoluteFilePath();
                 const auto kept = m_state->debug.persistentBreakpoints.value(af);
-                if (startLine > 0 && !kept.contains(startLine)) gdbCoord->broadcastBreakpoint(af, startLine, false);
-                if (endLine > 0 && !kept.contains(endLine)) gdbCoord->broadcastBreakpoint(af, endLine, false);
+                if (startLine > 0 && !kept.contains(startLine)) m_state->debug.coordinator->broadcastBreakpoint(af, startLine, false);
+                if (endLine > 0 && !kept.contains(endLine)) m_state->debug.coordinator->broadcastBreakpoint(af, endLine, false);
               }
               if (m_state->chrome.executionControlDock) m_state->chrome.executionControlDock->refreshFromRegistry();
             });
@@ -744,12 +744,12 @@ bool MainWindow::handleLiveEventPointStop(int rankId, int threadId, const QStrin
   }
   if (matched.isEmpty()) return false;
 
-  const bool isDap = dynamic_cast<DapCoordinator*>(m_state->debug.coordinator) != nullptr;
   const QString wsRoot = gridlock::core::ConfigManager::instance().workspacePath().trimmed();
   const bool workspaceTrusted = wsRoot.isEmpty() || gridlock::core::ConfigManager::instance().isWorkspaceTrusted(wsRoot);
 
   SessionRuntimeContext rtCtx;
-  rtCtx.backend = isDap ? DebuggerBackendKind::LldbDap : DebuggerBackendKind::GdbMi3;
+  rtCtx.backend = m_state->debug.coordinator ? m_state->debug.coordinator->backendKind()
+                                             : DebuggerBackendKind::GdbMi3;
   rtCtx.hasAttachedRankPid = (m_state->debug.coordinator->pidForRank(rankId) > 0);
   rtCtx.isRemoteTarget = m_state->debug.remoteAttachSession;
 #if defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA
@@ -863,7 +863,7 @@ bool MainWindow::handleLiveEventPointStop(int rankId, int threadId, const QStrin
 }
 
 bool MainWindow::handleNonGdbTimepointStop(int rankId, const QString& file, int line) {
-  if (!m_state->debug.coordinator || dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator) != nullptr) {
+  if (!m_state->debug.coordinator || m_state->debug.coordinator->supportsNativeTimepoints()) {
     return false;
   }
   const auto tpDisp =

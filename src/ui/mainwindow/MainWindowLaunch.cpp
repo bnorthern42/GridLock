@@ -429,8 +429,7 @@ bool MainWindow::attachToRunningProcesses(const QList<qint64>& explicitPids) {
         }
     }
 
-    const bool attached = qobject_cast<GdbRankCoordinator*>(m_state->debug.coordinator) ? qobject_cast<GdbRankCoordinator*>(m_state->debug.coordinator)->attachToProcesses(targets)
-                        : (qobject_cast<DapCoordinator*>(m_state->debug.coordinator) ? qobject_cast<DapCoordinator*>(m_state->debug.coordinator)->attachToProcesses(targets) : m_state->debug.coordinator->attachToProcess(static_cast<qint64>(targets.first().pid)));
+    const bool attached = m_state->debug.coordinator->attachToProcesses(targets);
     if (!attached) return false;
 
     if (m_state->chrome.editorTabManager) {
@@ -468,8 +467,7 @@ bool MainWindow::attachToRemoteTargets(const QList<RemoteTargetSpec>& explicitTa
     if (explicitTargets.isEmpty()) return false;
     if (m_state->debug.debugSessionActive || m_state->debug.remoteAttachSession) stopTargetWorkflow();
     gridlock::core::ConfigManager::instance().setDebuggerEngine(QStringLiteral("gdb")); syncCoordinatorWithConfig();
-    auto* gdbCoord = qobject_cast<GdbRankCoordinator*>(m_state->debug.coordinator);
-    if (!gdbCoord) return false;
+    if (!m_state->debug.coordinator) return false;
 
     if (m_state->chrome.editorTabManager) {
         for (int i = m_state->chrome.editorTabManager->count() - 1; i >= 0; --i) {
@@ -500,14 +498,14 @@ bool MainWindow::attachToRemoteTargets(const QList<RemoteTargetSpec>& explicitTa
             if (!sv || sv->currentFile().isEmpty()) continue;
             for (int bpLine : sv->breakpoints()) {
                 const auto bm = sv->breakpointInfoForLine(bpLine);
-                if (bm.temporary) gdbCoord->insertTemporaryBreakpoint(sv->currentFile(), bpLine, sv->breakpointCondition(bpLine), sv->breakpointRankFilterForLine(bpLine));
-                else gdbCoord->setBreakpoint(sv->currentFile(), bpLine, sv->breakpointCondition(bpLine), sv->breakpointRankFilterForLine(bpLine));
-                if (!bm.enabled) gdbCoord->setBreakpointEnabled(sv->currentFile(), bpLine, false);
+                if (bm.temporary) m_state->debug.coordinator->insertTemporaryBreakpoint(sv->currentFile(), bpLine, sv->breakpointCondition(bpLine), sv->breakpointRankFilterForLine(bpLine));
+                else m_state->debug.coordinator->setBreakpoint(sv->currentFile(), bpLine, sv->breakpointCondition(bpLine), sv->breakpointRankFilterForLine(bpLine));
+                if (!bm.enabled) m_state->debug.coordinator->setBreakpointEnabled(sv->currentFile(), bpLine, false);
             }
         }
     }
     syncRegisteredEventPointsToCoordinator();
-    if (!gdbCoord->attachToRemoteTargets(explicitTargets)) return false;
+    if (!m_state->debug.coordinator->attachToRemoteTargets(explicitTargets)) return false;
 
     const int rankCount = explicitTargets.size();
     m_state->debug.debugSessionActive = true; m_state->debug.remoteAttachSession = true; m_state->debug.focusedRank = 0; m_state->debug.latestStates.clear();

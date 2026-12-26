@@ -22,9 +22,7 @@
 #include <QStringList>
 #include <QVector>
 
-namespace gridlock {
-class GdbRankCoordinator;
-}  // namespace gridlock
+class IBackendCoordinator;
 
 namespace gridlock::core::plugins {
 
@@ -94,7 +92,7 @@ class PluginManager : public QObject {
   /// @brief Constructs a manager owning a `PluginHostBridge` optionally bound to `coordinator` and `parent`.
   /// @param coordinator Optional active debugger rank coordinator.
   /// @param parent Optional Qt parent object.
-  explicit PluginManager(gridlock::GdbRankCoordinator* coordinator = nullptr,
+  explicit PluginManager(::IBackendCoordinator* coordinator = nullptr,
                          QObject* parent = nullptr);
 
   /// @brief Shuts down and unloads all active plugins in reverse load order before destroying `m_bridge`.
@@ -106,9 +104,9 @@ class PluginManager : public QObject {
   /// @brief Returns the owned `PluginHostBridge` (const overload).
   const PluginHostBridge* hostBridge() const noexcept { return &m_bridge; }
 
-  /// @brief Rebinds the `GdbRankCoordinator` used for host callbacks and stop notifications.
+  /// @brief Rebinds the `IBackendCoordinator` used for host callbacks and stop notifications.
   /// @param coordinator Active coordinator instance or null.
-  void setCoordinator(gridlock::GdbRankCoordinator* coordinator);
+  void setCoordinator(::IBackendCoordinator* coordinator);
 
   /// @brief Returns the ordered search directories (`~/.config/gridlock/plugins`, then `<workspace>/.gridlock/plugins` when a workspace is active).
   /// @returns Ordered plugin discovery directory paths.
@@ -310,7 +308,7 @@ class PluginManager : public QObject {
   void populateProvenance(LoadedPluginInfo& info) const;
 
   PluginHostBridge m_bridge;
-  QPointer<gridlock::GdbRankCoordinator> m_coordinator;
+  QPointer<::IBackendCoordinator> m_coordinator;
   QMetaObject::Connection m_stopConn;
   QVector<LoadedPluginInfo> m_pluginInfos;
   QStringList m_loadDiagnostics;

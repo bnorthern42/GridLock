@@ -604,8 +604,8 @@ void MainWindow::updateDebugToolbarState() {
   syncAct(m_state->chrome.pauseAction);
   syncAct(m_state->chrome.stopAction);
   if (m_state->chrome.stopAction && m_state->debug.remoteAttachSession) m_state->chrome.stopAction->setEnabled(true);
-  if (m_state->chrome.stopAction && m_state->debug.hpcBackend) {
-    if (auto* slurm = dynamic_cast<gridlock::core::LocalSlurmBackend*>(m_state->debug.hpcBackend); slurm && slurm->isJobActive()) m_state->chrome.stopAction->setEnabled(true);
+  if (m_state->chrome.stopAction && m_state->debug.hpcBackend && m_state->debug.hpcBackend->isJobActive()) {
+    m_state->chrome.stopAction->setEnabled(true);
   }
   auto syncBtn = [&](QWidget* w, const QString& onTip, const QString& name) { if (w) { w->setEnabled(active); w->setToolTip(active ? onTip : (name + idleWhy)); } };
   syncBtn(findChild<QPushButton*>(QStringLiteral("disasmStepiBtn")), tr("Step Instruction (stepi) - execute one machine instruction"), tr("Step Instruction (stepi)"));

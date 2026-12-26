@@ -128,22 +128,21 @@ void MainWindow::bindPluginCoordinatorSignals(IBackendCoordinator* coord) {
   for (const auto& c : m_state->debug.pluginCoordConns) QObject::disconnect(c);
   m_state->debug.pluginCoordConns.clear();
 
-  auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(coord);
-  m_state->debug.pluginManager->setCoordinator(gdbCoord);
-  if (gdbCoord == nullptr) {
+  m_state->debug.pluginManager->setCoordinator(coord);
+  if (coord == nullptr) {
     if (m_state->debug.pluginSessionActive) notifySessionEnd();
     return;
   }
 
   const QPointer<MainWindow> self(this);
-  const QPointer<gridlock::GdbRankCoordinator> gdbGuard(gdbCoord);
+  const QPointer<IBackendCoordinator> coordGuard(coord);
   m_state->debug.pluginCoordConns.append(connect(
-      gdbCoord, &gridlock::GdbRankCoordinator::rankStateChanged, this,
-      [self, gdbGuard](int, const RankState& st) {
-        if (!self || !gdbGuard || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
-        if (!self->m_state->debug.pluginSessionActive && gdbGuard->processCount() > 0 &&
+      coord, &IBackendCoordinator::rankStateChanged, this,
+      [self, coordGuard](int, const RankState& st) {
+        if (!self || !coordGuard || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+        if (!self->m_state->debug.pluginSessionActive && coordGuard->processCount() > 0 &&
             (st.isRunning() || st.isStopped())) {
-          self->notifySessionStart(gdbGuard->processCount(), gdbGuard->currentBinaryPath());
+          self->notifySessionStart(coordGuard->processCount(), coordGuard->currentBinaryPath());
         }
       }));
 }

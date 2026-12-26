@@ -258,8 +258,8 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
             m_state->chrome.openMpInspectorWidget->updateFromDebuggerThreads(threads, stacksByTid, hasOmpRuntime);
         }
         if (m_state->chrome.osThreadsView) {
-            if (auto* gdbCoord = dynamic_cast<GdbRankCoordinator*>(m_state->debug.coordinator)) {
-                const QString tf = gdbCoord->activePthreadTraceFile();
+            if (m_state->debug.coordinator) {
+                const QString tf = m_state->debug.coordinator->activePthreadTraceFile();
                 if (!tf.isEmpty()) m_state->chrome.osThreadsView->setTraceFilePath(tf);
             }
             m_state->chrome.osThreadsView->updateFromDebuggerThreads(rank, threads);

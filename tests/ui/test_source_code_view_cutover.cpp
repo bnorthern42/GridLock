@@ -643,9 +643,8 @@ class SourceCodeViewCutoverTests : public QObject {
                      [&](int, const QString& cmd) { sentCmds.append(cmd); });
     QObject::connect(&view, &SourceCodeView::rankBreakpointChanged, &coord,
                      [&](const QString& f, int ln, bool, int rf, const QString&) {
-                       coord.setProperty("gl_pending_bp_rank_key",
-                                         QStringLiteral("%1:%2").arg(QFileInfo(f).absoluteFilePath()).arg(ln));
-                       coord.setProperty("gl_pending_bp_rank_val", rf < 0 ? -1 : rf);
+                       coord.setPendingBreakpointRankFilter(
+                           QFileInfo(f).absoluteFilePath(), ln, rf < 0 ? -1 : rf);
                      });
     QObject::connect(&view, &SourceCodeView::breakpointToggled, &coord,
                      [&](const QString& f, int ln, bool isSet, const QString& cond) {

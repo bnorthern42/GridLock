@@ -604,27 +604,25 @@ int main(int argc, char* argv[]) {
                              *resumedEntryStop = true;
                              QTimer::singleShot(200, &window, [&window]() { window.continueExecutionWorkflow(); });
                            });
-          if (auto* gdbCoord = qobject_cast<gridlock::GdbRankCoordinator*>(coord)) {
-            QObject::connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived, &window,
-                             [exitedRanks, configuredRanks, triggerCleanExit, &window, resumedEntryStop](int rankId, const QString& line) {
-                               if (line.contains(QLatin1String("*stopped")) &&
-                                   (line.contains(QLatin1String("reason=\"exited")) || line.contains(QLatin1String("reason=\"signal-received\"")))) {
-                                 if (line.contains(QLatin1String("signal-name=\"SIGSEGV\"")) ||
-                                     line.contains(QLatin1String("signal-name=\"SIGABRT\"")) ||
-                                     line.contains(QLatin1String("signal-name=\"SIGFPE\"")) ||
-                                     line.contains(QLatin1String("signal-name=\"SIGILL\"")) ||
-                                     line.contains(QLatin1String("signal-name=\"SIGBUS\""))) {
-                                   triggerCleanExit();
-                                   return;
-                                 }
-                                 exitedRanks->insert(rankId);
-                                 if (exitedRanks->size() >= configuredRanks) triggerCleanExit();
-                               } else if (!*resumedEntryStop && line.contains(QLatin1String("*stopped,reason=\"breakpoint-hit\""))) {
-                                 *resumedEntryStop = true;
-                                 QTimer::singleShot(200, &window, [&window]() { window.continueExecutionWorkflow(); });
+          QObject::connect(coord, &CoordBase::consoleOutputReceived, &window,
+                           [exitedRanks, configuredRanks, triggerCleanExit, &window, resumedEntryStop](int rankId, const QString& line) {
+                             if (line.contains(QLatin1String("*stopped")) &&
+                                 (line.contains(QLatin1String("reason=\"exited")) || line.contains(QLatin1String("reason=\"signal-received\"")))) {
+                               if (line.contains(QLatin1String("signal-name=\"SIGSEGV\"")) ||
+                                   line.contains(QLatin1String("signal-name=\"SIGABRT\"")) ||
+                                   line.contains(QLatin1String("signal-name=\"SIGFPE\"")) ||
+                                   line.contains(QLatin1String("signal-name=\"SIGILL\"")) ||
+                                   line.contains(QLatin1String("signal-name=\"SIGBUS\""))) {
+                                 triggerCleanExit();
+                                 return;
                                }
-                             });
-          }
+                               exitedRanks->insert(rankId);
+                               if (exitedRanks->size() >= configuredRanks) triggerCleanExit();
+                             } else if (!*resumedEntryStop && line.contains(QLatin1String("*stopped,reason=\"breakpoint-hit\""))) {
+                               *resumedEntryStop = true;
+                               QTimer::singleShot(200, &window, [&window]() { window.continueExecutionWorkflow(); });
+                             }
+                           });
         }
         const int dwellMs = qEnvironmentVariableIntValue("GRIDLOCK_TEST_DWELL_MS") > 0
                                 ? qEnvironmentVariableIntValue("GRIDLOCK_TEST_DWELL_MS")

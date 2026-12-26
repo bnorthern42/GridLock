@@ -102,14 +102,15 @@ static const bool s_debugMenuHooked = []() {
 }();
 
 void MainWindow::wireTemporaryBreakpointHit() {
-    if (!m_state->debug.coordinator || m_state->debug.coordinator->property("gl_tbreak_hit_wired").toBool()) return;
-    m_state->debug.coordinator->setProperty("gl_tbreak_hit_wired", true);
-    connect(m_state->debug.coordinator, &IBackendCoordinator::temporaryBreakpointHit, this, [this](int, const QString& f, int ln) {
-        const QString base = QFileInfo(f).fileName();
-        auto clr = [&](SourceCodeView* v) { if (v && (v->currentFile() == f || QFileInfo(v->currentFile()).fileName() == base)) v->removeBreakpointQuietly(ln); };
-        if (m_state->chrome.editorTabManager) { for (SourceCodeView* v : m_state->chrome.editorTabManager->openViews()) clr(v); }
-        else clr(sourceCodeView());
-    });
+    if (!m_state->debug.coordinator || m_state->debug.tbreakHitConn) return;
+    m_state->debug.tbreakHitConn = connect(
+        m_state->debug.coordinator, &IBackendCoordinator::temporaryBreakpointHit, this,
+        [this](int, const QString& f, int ln) {
+            const QString base = QFileInfo(f).fileName();
+            auto clr = [&](SourceCodeView* v) { if (v && (v->currentFile() == f || QFileInfo(v->currentFile()).fileName() == base)) v->removeBreakpointQuietly(ln); };
+            if (m_state->chrome.editorTabManager) { for (SourceCodeView* v : m_state->chrome.editorTabManager->openViews()) clr(v); }
+            else clr(sourceCodeView());
+        });
 }
 
 void MainWindow::applyPreviewStopState(int rank, uint64_t addr, const QString& status) {
@@ -634,11 +635,9 @@ bool MainWindow::continueExecutionWorkflow() {
 void MainWindow::stopTargetWorkflow() {
     stopNonDebugRunProcess();
     m_state->debug.debugSessionActive = false; m_state->debug.remoteAttachSession = false; m_state->debug.rankLoopCounter.clear();
-    if (!m_state->debug.attachingSlurmJob && m_state->debug.hpcBackend) {
-        if (auto* slurm = dynamic_cast<gridlock::core::LocalSlurmBackend*>(m_state->debug.hpcBackend); slurm && slurm->isJobActive()) {
-            if (m_state->debug.coordinator) m_state->debug.coordinator->setProperty("gl_terminate_remote_gdbserver", true);
-            slurm->cancelActiveJob();
-        }
+    if (!m_state->debug.attachingSlurmJob && m_state->debug.hpcBackend && m_state->debug.hpcBackend->isJobActive()) {
+        if (m_state->debug.coordinator) m_state->debug.coordinator->setTerminateRemoteTargetOnStop(true);
+        m_state->debug.hpcBackend->cancelActiveJob();
     }
     if (m_state->debug.isShuttingDown || m_state->debug.isClosing) {
         if (m_state->chrome.runAction) m_state->chrome.runAction->setChecked(false);
@@ -748,8 +747,8 @@ bool MainWindow::onSubmitSlurmJob(const QString& explicitBinaryPath) {
     if (workDir.isEmpty()) workDir = binInfo.absolutePath();
 
     const auto slurmCfg = cfg.slurmSettings();
-    if (auto* slurmBackend = dynamic_cast<gridlock::core::LocalSlurmBackend*>(m_state->debug.hpcBackend)) {
-        slurmBackend->submitDebugJob(slurmCfg.scriptTemplate, absBin, targetArgs, workDir);
+    if (m_state->debug.hpcBackend && m_state->debug.hpcBackend->supportsDebugJobSubmission()) {
+        m_state->debug.hpcBackend->submitDebugJob(slurmCfg.scriptTemplate, absBin, targetArgs, workDir);
         updateDebugToolbarState();
         return true;
     }

@@ -393,10 +393,8 @@ void CheckpointDialog::setCoordinator(IBackendCoordinator* coordinator) {
             this, &CheckpointDialog::syncSessionActionState, Qt::UniqueConnection);
     connect(m_coordinator, &IBackendCoordinator::sessionErrorOccurred,
             this, &CheckpointDialog::syncSessionActionState, Qt::UniqueConnection);
-    if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
-      m_checkpoints = gdb->checkpointsForRank(m_focusedRank);
-      rebuildCheckpointTable();
-    }
+    m_checkpoints = m_coordinator->checkpointsForRank(m_focusedRank);
+    rebuildCheckpointTable();
     m_coordinator->requestCheckpoints(m_focusedRank);
   }
   syncSessionActionState();
@@ -412,8 +410,8 @@ void CheckpointDialog::setFocusedRank(int rank) {
   }
   syncSessionActionState();
   refreshSafetyScan();
-  if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
-    m_checkpoints = gdb->checkpointsForRank(m_focusedRank);
+  if (m_coordinator) {
+    m_checkpoints = m_coordinator->checkpointsForRank(m_focusedRank);
   } else {
     m_checkpoints.clear();
   }

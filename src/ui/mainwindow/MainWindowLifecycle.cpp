@@ -202,7 +202,8 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
     teardownMpiQueueRoutes();
     if (m_state->debug.pluginManager && m_state->debug.pluginManager->hostBridge()) m_state->debug.pluginManager->hostBridge()->setCollectiveAnalyzer(nullptr);
     if (m_state->debug.coordinator) {
-        m_state->debug.coordinator->setProperty("gl_tbreak_hit_wired", false);
+        QObject::disconnect(m_state->debug.tbreakHitConn);
+        m_state->debug.tbreakHitConn = {};
         m_state->debug.coordinator->setProperty("gl_inline_eval_bound", false);
         for (QObject* child : {static_cast<QObject*>(this), static_cast<QObject*>(m_state->chrome.variablesDockWidget), static_cast<QObject*>(m_state->chrome.callStackDockWidget),
                                static_cast<QObject*>(m_state->chrome.disassemblyView), static_cast<QObject*>(m_state->chrome.memView), static_cast<QObject*>(m_state->chrome.registerView),
@@ -236,29 +237,16 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
     if (!m_state->debug.isShuttingDown && !m_state->debug.isClosing) { updateDebugToolbarState(); syncExecutionScopeUi(); }
     const QPointer<MainWindow> self(this);
 
-    if (auto* dapCoord = dynamic_cast<DapCoordinator*>(m_state->debug.coordinator)) {
-        const QPointer<DapCoordinator> dapGuard(dapCoord);
-        connect(dapCoord, &DapCoordinator::stateChanged, this, [self, dapGuard](SessionState state) {
-            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing || !dapGuard) return;
-            if (state == SessionState::Disconnected) {
+    if (m_state->debug.coordinator) {
+        connect(m_state->debug.coordinator, &IBackendCoordinator::sessionStateChanged, this, [self](BackendSessionState state) {
+            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+            if (state == BackendSessionState::Disconnected) {
                 self->m_state->debug.debugSessionActive = false; self->updateDebugToolbarState();
                 self->updateStatusTelemetry(QString(), QStringLiteral("IDLE"));
-            } else if (state == SessionState::Launching) { self->updateStatusTelemetry(QString(), QStringLiteral("LAUNCHING"));
-            } else if (state == SessionState::Queued) { self->updateStatusTelemetry(QString(), QStringLiteral("QUEUED"));
-            } else if (state == SessionState::Running) {
-                self->updateStatusTelemetry(QString(), QStringLiteral("RUNNING"));
-                for (int i = 0; i < dapGuard->processCount(); ++i) {
-                    RankState rs = self->m_state->debug.latestStates.contains(i) ? self->m_state->debug.latestStates[i] : RankState{};
-                    rs.rankId = i; rs.currentState = gridlock::RankExecutionState::Running; rs.executionTimer.start(); self->onRankStateChanged(i, rs);
-                }
-            } else if (state == SessionState::Paused) { self->updateStatusTelemetry(QString(), QStringLiteral("PAUSED")); }
-        });
-        connect(dapCoord, &DapCoordinator::executionStopped, this, [self](int rankId, const QString&) {
-            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
-            RankState rs = self->m_state->debug.latestStates.contains(rankId) ? self->m_state->debug.latestStates[rankId] : RankState{};
-            rs.rankId = rankId; rs.currentState = gridlock::RankExecutionState::Stopped;
-            rs.totalRuntimeMs += rs.executionTimer.isValid() ? rs.executionTimer.elapsed() : 0;
-            self->onRankStateChanged(rankId, rs);
+            } else if (state == BackendSessionState::Launching) { self->updateStatusTelemetry(QString(), QStringLiteral("LAUNCHING"));
+            } else if (state == BackendSessionState::Queued) { self->updateStatusTelemetry(QString(), QStringLiteral("QUEUED"));
+            } else if (state == BackendSessionState::Running) { self->updateStatusTelemetry(QString(), QStringLiteral("RUNNING"));
+            } else if (state == BackendSessionState::Paused) { self->updateStatusTelemetry(QString(), QStringLiteral("PAUSED")); }
         });
     }
 
@@ -270,19 +258,19 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
     if (m_state->dialogs.checkpointDialog) m_state->dialogs.checkpointDialog->setCoordinator(m_state->debug.coordinator);
     if (m_state->chrome.executionControlDock) {
         m_state->chrome.executionControlDock->setCoordinator(m_state->debug.coordinator);
-        const auto kind = (dynamic_cast<DapCoordinator*>(m_state->debug.coordinator) != nullptr)
-                              ? gridlock::core::execution::DebuggerBackendKind::LldbDap
+        const auto kind = m_state->debug.coordinator
+                              ? m_state->debug.coordinator->backendKind()
                               : gridlock::core::execution::DebuggerBackendKind::GdbMi3;
         m_state->chrome.executionControlDock->setBackendAndRankSummary(
             kind, m_state->debug.coordinator ? m_state->debug.coordinator->processCount() : 0);
     }
     if (m_state->chrome.expressionEvaluatorWidget && m_state->debug.coordinator && m_state->debug.coordinator->processCount() > 0)
         m_state->chrome.expressionEvaluatorWidget->setAvailableRankCount(m_state->debug.coordinator->processCount());
-    if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
-        connect(gdbCoord, &gridlock::GdbRankCoordinator::rankStateChanged, this, [self](int rankId, const RankState& st) {
+    if (m_state->debug.coordinator) {
+        connect(m_state->debug.coordinator, &IBackendCoordinator::rankStateChanged, this, [self](int rankId, const RankState& st) {
             if (self && !self->m_state->debug.isShuttingDown && !self->m_state->debug.isClosing) self->onRankStateChanged(rankId, st);
         });
-        connect(gdbCoord, &gridlock::GdbRankCoordinator::localsUpdated, this, [self](int rankId, const QJsonArray& locals) {
+        connect(m_state->debug.coordinator, &IBackendCoordinator::localsUpdated, this, [self](int rankId, const QJsonArray& locals) {
             if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
             if (rankId == self->m_state->debug.focusedRank && self->m_state->chrome.variablesDockWidget) self->m_state->chrome.variablesDockWidget->applyLocalsForRank(rankId, locals);
         });
@@ -310,15 +298,13 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
             self->appendProgramOutput(-1, QStringLiteral("[Session Error] %1").arg(errMsg), true); self->flushProgramOutputBatch();
             self->updateStatusTelemetry(QStringLiteral("0x00000000"), QStringLiteral("ATTACH / LAUNCH FAILED"));
         });
-        if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
-            connect(gdbCoord, &gridlock::GdbRankCoordinator::rankProcessCrashed, this,
-                    [self](int rankId, const QString& reason) {
-                        if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
-                        if (self->m_state->chrome.mpiDiagnosticsWidget) self->m_state->chrome.mpiDiagnosticsWidget->onRankProcessCrashed(rankId, reason);
-                        self->appendProgramOutput(rankId, QStringLiteral("[GDB Crash] %1").arg(reason), true);
-                        self->flushProgramOutputBatch();
-                    });
-        }
+        connect(m_state->debug.coordinator, &IBackendCoordinator::rankProcessCrashed, this,
+                [self](int rankId, const QString& reason) {
+                    if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+                    if (self->m_state->chrome.mpiDiagnosticsWidget) self->m_state->chrome.mpiDiagnosticsWidget->onRankProcessCrashed(rankId, reason);
+                    self->appendProgramOutput(rankId, QStringLiteral("[GDB Crash] %1").arg(reason), true);
+                    self->flushProgramOutputBatch();
+                });
         bindCallStackCoordinatorRoutes();
         bindConsoleAndWatchpointRoutes();
         connect(m_state->debug.coordinator, &IBackendCoordinator::breakpointResolved,
@@ -462,104 +448,102 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
                     }
                 });
 
-        // Wire GDB-specific hover, raw MI stream, and SIGFPE handlers when using GDB.
-        if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
-            connect(gdbCoord, &gridlock::GdbRankCoordinator::hoverEvaluationComplete, this, [self](const QString& varName, const QString& result, QPoint globalPos) {
-                if (self && !self->m_state->debug.isShuttingDown && !self->m_state->debug.isClosing && self->getSourceCodeView() && self->m_state->dialogs.plainJaneTooltip)
-                    showPlainJaneTooltip(self->m_state->dialogs.plainJaneTooltip, globalPos,
-                                         QStringLiteral("<b>%1</b>: %2").arg(varName.toHtmlEscaped(), result.toHtmlEscaped()));
-            });
-            connect(gdbCoord, &gridlock::GdbRankCoordinator::hoverEvaluationUnavailable, this,
-                    [self](const QString&, const QString&, QPoint globalPos) {
-                        if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
-                        if (SourceCodeView* sv = self->getSourceCodeView()) {
-                            (void)sv->requestLspSymbolHoverAtLastPos(globalPos);
-                        }
-                    });
-            if (m_state->chrome.gdbConsoleWidget) {
-                connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived, m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::appendGdbOutput, Qt::UniqueConnection);
-                connect(gdbCoord, &gridlock::GdbRankCoordinator::commandSentToGdb, m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::appendGdbInput, Qt::UniqueConnection);
-                connect(m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::completionRequested, gdbCoord, &gridlock::GdbRankCoordinator::requestConsoleCompletions, Qt::UniqueConnection);
-                connect(gdbCoord, &IBackendCoordinator::consoleCompletionsReady, m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::onConsoleCompletionsReady, Qt::UniqueConnection);
-            }
-            connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived, this, [self](int rankId, const QString& output) {
-                if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
-                if (!self->m_state->chrome.gdbConsoleWidget) {
-                    auto& buf = self->m_state->debug.pendingGdbConsoleReplay;
-                    while (buf.size() >= 500) buf.removeFirst();
-                    buf.append({rankId, output, false, false, false});
-                }
-            });
-            connect(gdbCoord, &gridlock::GdbRankCoordinator::commandSentToGdb, this, [self](int rankId, const QString& cmd) {
-                if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
-                if (!self->m_state->chrome.gdbConsoleWidget) {
-                    auto& buf = self->m_state->debug.pendingGdbConsoleReplay;
-                    while (buf.size() >= 500) buf.removeFirst();
-                    buf.append({rankId, cmd, true, false, false});
-                }
-            });
-            connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived, this, [self](int rankId, const QString& output) {
-                if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
-                if (output.contains("reason=\"signal-received\"") && output.contains("signal-name=\"SIGFPE\"")) {
-                    self->setFocusedRank(rankId);
-                    core::hpc::CpuArch arch = self->m_state->chrome.registerView
-                                                  ? self->m_state->chrome.registerView->effectiveArchitecture()
-                                                  : core::hpc::CpuArch::Unknown;
-                    if (arch == core::hpc::CpuArch::Unknown && self->m_state->debug.elfInspector && self->m_state->debug.elfInspector->isValid()) {
-                        arch = core::hpc::RegisterCatalog::architectureFromElfMachine(self->m_state->debug.elfInspector->elfMachine());
+        // Wire polymorphic hover, raw protocol console stream, SIGFPE, and hex memory handlers.
+        connect(m_state->debug.coordinator, &IBackendCoordinator::hoverEvaluationComplete, this, [self](const QString& varName, const QString& result, QPoint globalPos) {
+            if (self && !self->m_state->debug.isShuttingDown && !self->m_state->debug.isClosing && self->getSourceCodeView() && self->m_state->dialogs.plainJaneTooltip)
+                showPlainJaneTooltip(self->m_state->dialogs.plainJaneTooltip, globalPos,
+                                     QStringLiteral("<b>%1</b>: %2").arg(varName.toHtmlEscaped(), result.toHtmlEscaped()));
+        });
+        connect(m_state->debug.coordinator, &IBackendCoordinator::hoverEvaluationUnavailable, this,
+                [self](const QString&, const QString&, QPoint globalPos) {
+                    if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+                    if (SourceCodeView* sv = self->getSourceCodeView()) {
+                        (void)sv->requestLspSymbolHoverAtLastPos(globalPos);
                     }
-                    if (arch == core::hpc::CpuArch::Unknown) arch = core::hpc::CpuArch::X86_64;
-                    QList<std::pair<QString, QString>> ordered =
-                        self->m_state->chrome.registerView ? self->m_state->chrome.registerView->orderedRegisters()
-                                                           : QList<std::pair<QString, QString>>{};
-                    if (ordered.isEmpty()) {
-                        const QJsonArray cachedRegs = self->m_state->debug.cachedRegisterSnapshots.value(rankId);
-                        for (const QJsonValue& rv : cachedRegs) {
-                            const QJsonObject ro = rv.toObject();
-                            ordered.append({ro.value(QStringLiteral("name")).toString(), ro.value(QStringLiteral("value")).toString()});
-                        }
-                    }
-                    std::optional<uint64_t> statusVal = std::nullopt;
-                    for (const auto& [rn, rv] : ordered) {
-                        const QString low = rn.trimmed().toLower();
-                        if (low == QLatin1String("mxcsr") || low == QLatin1String("fpcr")) {
-                            uint64_t parsed = 0ULL;
-                            if (core::hpc::RegisterCatalog::parseScalarValue(rv, &parsed)) statusVal = parsed;
-                            break;
-                        }
-                    }
-                    const auto report = core::analyzers::FloatingPointDiagnostics::parseSigfpeStop(rankId, output, statusVal, arch, ordered);
-                    if (!report.filePath.isEmpty() && report.lineNumber > 0) {
-                        (void)self->openFileAtLine(report.filePath, report.lineNumber);
-                    }
-                    if (report.faultingLane.has_value()) {
-                        self->m_state->debug.cachedSigfpeHighlights.insert(
-                            rankId, {report.faultingLane->registerName, report.faultingLane->laneIndex, report.exceptionSummary});
-                        if (self->m_state->chrome.registerView) {
-                            self->m_state->chrome.registerView->highlightFaultingSimdLane(
-                                report.faultingLane->registerName, report.faultingLane->laneIndex, report.exceptionSummary);
-                        }
-                    }
-                    QString msg = QStringLiteral("SIGFPE (%1) on Rank %2").arg(report.exceptionSummary).arg(rankId);
-                    if (!report.filePath.isEmpty() && report.lineNumber > 0) msg += QStringLiteral(" at %1:%2").arg(report.filePath).arg(report.lineNumber);
-                    if (report.faultingLane.has_value()) msg += QStringLiteral(" [lane %1[%2]=%3]").arg(report.faultingLane->registerName).arg(report.faultingLane->laneIndex).arg(report.faultingLane->formattedValue);
-                    if (self->networkLog()) {
-                        self->networkLog()->appendError(msg + QLatin1Char('\n'));
-                    } else {
-                        auto& buf = self->m_state->debug.pendingMpiNetworkLogReplay;
-                        while (buf.size() >= 500) buf.removeFirst();
-                        buf.append({QString(), msg + QLatin1Char('\n'), true});
-                    }
-                }
-            });
-            connect(gdbCoord, &gridlock::GdbRankCoordinator::memoryDataReady, this, [self](int rankId, qint64 beginAddress, const QString& hexContents) {
-                if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
-                if (!self->m_state->debug.suppressMemViewBroadcast && self->m_state->chrome.memView && rankId == self->m_state->chrome.memView->focusedRank()) {
-                    self->m_state->chrome.memView->setMemoryData(beginAddress, hexContents);
-                    self->m_state->chrome.memView->setSourceModeLabel(QStringLiteral("LIVE RANK %1 (PID %2)").arg(rankId).arg(self->m_state->debug.coordinator ? self->m_state->debug.coordinator->pidForRank(rankId) : 0LL));
-                }
-            });
+                });
+        if (m_state->chrome.gdbConsoleWidget) {
+            connect(m_state->debug.coordinator, &IBackendCoordinator::consoleOutputReceived, m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::appendGdbOutput, Qt::UniqueConnection);
+            connect(m_state->debug.coordinator, &IBackendCoordinator::consoleCommandSent, m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::appendGdbInput, Qt::UniqueConnection);
+            connect(m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::completionRequested, m_state->debug.coordinator, &IBackendCoordinator::requestConsoleCompletions, Qt::UniqueConnection);
+            connect(m_state->debug.coordinator, &IBackendCoordinator::consoleCompletionsReady, m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::onConsoleCompletionsReady, Qt::UniqueConnection);
         }
+        connect(m_state->debug.coordinator, &IBackendCoordinator::consoleOutputReceived, this, [self](int rankId, const QString& output) {
+            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+            if (!self->m_state->chrome.gdbConsoleWidget) {
+                auto& buf = self->m_state->debug.pendingGdbConsoleReplay;
+                while (buf.size() >= 500) buf.removeFirst();
+                buf.append({rankId, output, false, false, false});
+            }
+        });
+        connect(m_state->debug.coordinator, &IBackendCoordinator::consoleCommandSent, this, [self](int rankId, const QString& cmd) {
+            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+            if (!self->m_state->chrome.gdbConsoleWidget) {
+                auto& buf = self->m_state->debug.pendingGdbConsoleReplay;
+                while (buf.size() >= 500) buf.removeFirst();
+                buf.append({rankId, cmd, true, false, false});
+            }
+        });
+        connect(m_state->debug.coordinator, &IBackendCoordinator::consoleOutputReceived, this, [self](int rankId, const QString& output) {
+            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+            if (output.contains("reason=\"signal-received\"") && output.contains("signal-name=\"SIGFPE\"")) {
+                self->setFocusedRank(rankId);
+                core::hpc::CpuArch arch = self->m_state->chrome.registerView
+                                              ? self->m_state->chrome.registerView->effectiveArchitecture()
+                                              : core::hpc::CpuArch::Unknown;
+                if (arch == core::hpc::CpuArch::Unknown && self->m_state->debug.elfInspector && self->m_state->debug.elfInspector->isValid()) {
+                    arch = core::hpc::RegisterCatalog::architectureFromElfMachine(self->m_state->debug.elfInspector->elfMachine());
+                }
+                if (arch == core::hpc::CpuArch::Unknown) arch = core::hpc::CpuArch::X86_64;
+                QList<std::pair<QString, QString>> ordered =
+                    self->m_state->chrome.registerView ? self->m_state->chrome.registerView->orderedRegisters()
+                                                       : QList<std::pair<QString, QString>>{};
+                if (ordered.isEmpty()) {
+                    const QJsonArray cachedRegs = self->m_state->debug.cachedRegisterSnapshots.value(rankId);
+                    for (const QJsonValue& rv : cachedRegs) {
+                        const QJsonObject ro = rv.toObject();
+                        ordered.append({ro.value(QStringLiteral("name")).toString(), ro.value(QStringLiteral("value")).toString()});
+                    }
+                }
+                std::optional<uint64_t> statusVal = std::nullopt;
+                for (const auto& [rn, rv] : ordered) {
+                    const QString low = rn.trimmed().toLower();
+                    if (low == QLatin1String("mxcsr") || low == QLatin1String("fpcr")) {
+                        uint64_t parsed = 0ULL;
+                        if (core::hpc::RegisterCatalog::parseScalarValue(rv, &parsed)) statusVal = parsed;
+                        break;
+                    }
+                }
+                const auto report = core::analyzers::FloatingPointDiagnostics::parseSigfpeStop(rankId, output, statusVal, arch, ordered);
+                if (!report.filePath.isEmpty() && report.lineNumber > 0) {
+                    (void)self->openFileAtLine(report.filePath, report.lineNumber);
+                }
+                if (report.faultingLane.has_value()) {
+                    self->m_state->debug.cachedSigfpeHighlights.insert(
+                        rankId, {report.faultingLane->registerName, report.faultingLane->laneIndex, report.exceptionSummary});
+                    if (self->m_state->chrome.registerView) {
+                        self->m_state->chrome.registerView->highlightFaultingSimdLane(
+                            report.faultingLane->registerName, report.faultingLane->laneIndex, report.exceptionSummary);
+                    }
+                }
+                QString msg = QStringLiteral("SIGFPE (%1) on Rank %2").arg(report.exceptionSummary).arg(rankId);
+                if (!report.filePath.isEmpty() && report.lineNumber > 0) msg += QStringLiteral(" at %1:%2").arg(report.filePath).arg(report.lineNumber);
+                if (report.faultingLane.has_value()) msg += QStringLiteral(" [lane %1[%2]=%3]").arg(report.faultingLane->registerName).arg(report.faultingLane->laneIndex).arg(report.faultingLane->formattedValue);
+                if (self->networkLog()) {
+                    self->networkLog()->appendError(msg + QLatin1Char('\n'));
+                } else {
+                    auto& buf = self->m_state->debug.pendingMpiNetworkLogReplay;
+                    while (buf.size() >= 500) buf.removeFirst();
+                    buf.append({QString(), msg + QLatin1Char('\n'), true});
+                }
+            }
+        });
+        connect(m_state->debug.coordinator, &IBackendCoordinator::memoryDataReady, this, [self](int rankId, qint64 beginAddress, const QString& hexContents) {
+            if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
+            if (!self->m_state->debug.suppressMemViewBroadcast && self->m_state->chrome.memView && rankId == self->m_state->chrome.memView->focusedRank()) {
+                self->m_state->chrome.memView->setMemoryData(beginAddress, hexContents);
+                self->m_state->chrome.memView->setSourceModeLabel(QStringLiteral("LIVE RANK %1 (PID %2)").arg(rankId).arg(self->m_state->debug.coordinator ? self->m_state->debug.coordinator->pidForRank(rankId) : 0LL));
+            }
+        });
         connect(m_state->debug.coordinator, &IBackendCoordinator::programOutputReceived, this, [self](int rank, const QString& text, bool isErr) {
             if (self && !self->m_state->debug.isShuttingDown && !self->m_state->debug.isClosing) self->appendProgramOutput(rank, text, isErr);
         });

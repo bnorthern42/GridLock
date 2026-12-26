@@ -165,8 +165,7 @@ gridlock::core::plugins::PluginManager* MainWindow::pluginManager() {
 void MainWindow::initializePluginSubsystem() {
   if (m_state->debug.pluginManager != nullptr) return;
 
-  auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator);
-  m_state->debug.pluginManager = new gridlock::core::plugins::PluginManager(gdbCoord, this);
+  m_state->debug.pluginManager = new gridlock::core::plugins::PluginManager(m_state->debug.coordinator, this);
   auto* bridge = m_state->debug.pluginManager->hostBridge();
   if (m_state->chrome.keyChordDispatcher) m_state->chrome.keyChordDispatcher->setPluginBridge(bridge);
   bridge->setActiveRank(m_state->debug.focusedRank);
@@ -218,8 +217,8 @@ void MainWindow::initializePluginSubsystem() {
   if (m_state->chrome.editorTabManager != nullptr) {
     auto lookupEditorVarType = [this](const QString& expr) -> QString {
       if (!m_state->chrome.variablesDockWidget || !m_state->chrome.variablesDockWidget->variableModel() || expr.trimmed().isEmpty()) return {};
-      if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator);
-          gdb && gdb->processCount() > 0 && !gdb->getRankState(m_state->debug.focusedRank).isStopped()) {
+      if (m_state->debug.coordinator && m_state->debug.coordinator->processCount() > 0 &&
+          !m_state->debug.coordinator->getRankState(m_state->debug.focusedRank).isStopped()) {
         return {};
       }
       return resolveModelVariableType(m_state->chrome.variablesDockWidget->variableModel(), expr);

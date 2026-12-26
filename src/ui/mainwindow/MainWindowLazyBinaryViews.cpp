@@ -83,45 +83,14 @@ QWidget* MainWindowLazyRegistry::buildLazyRegisterView() {
   QObject::connect(m_state.chrome.registerView, &RegisterView::fpTrapMaskChanged, &m_mw,
                    [this](int rankId, uint32_t trapMask) {
                      if (!m_state.debug.coordinator) return;
-                     const int targetRank = (std::max)(0, rankId);
-                     if (m_state.debug.coordinator->activeEngineName().compare(QLatin1String("gdb"), Qt::CaseInsensitive) != 0) {
-                       if (m_mw.statusBar()) {
-                         m_mw.statusBar()->showMessage(
-                             MainWindow::tr("FP Traps (Rank %1): only supported under GDB/MI3 (unsupported on %2)")
-                                 .arg(targetRank)
-                                 .arg(m_state.debug.coordinator->activeEngineName()),
-                             3500);
-                       }
-                       return;
-                     }
-                     if (trapMask != core::analyzers::kFpTrapNone) {
-                       m_state.debug.coordinator->setSignalDisposition(QStringLiteral("SIGFPE"),
-                                                                       SignalDispositionFlag::StopAndPrint);
-                     }
                      const auto arch = m_state.chrome.registerView
                                            ? m_state.chrome.registerView->effectiveArchitecture()
                                            : core::hpc::CpuArch::X86_64;
-                     const QStringList cmds =
-                         core::analyzers::FloatingPointDiagnostics::buildGdbTrapCommands(trapMask, arch);
-                     if (cmds.isEmpty()) {
-                       if (m_mw.statusBar()) {
-                         m_mw.statusBar()->showMessage(
-                             MainWindow::tr("FP Traps (Rank %1): unsupported architecture (%2)")
-                                 .arg(targetRank)
-                                 .arg(core::hpc::RegisterCatalog::architectureLabel(arch)),
-                             3500);
-                       }
-                       return;
-                     }
-                     for (const QString& cmd : cmds) {
-                       m_state.debug.coordinator->sendDebuggerCommand(targetRank, cmd);
-                     }
-                     if (m_mw.statusBar()) {
-                       m_mw.statusBar()->showMessage(
-                           MainWindow::tr("FP Traps (Rank %1): %2")
-                               .arg(targetRank)
-                               .arg(core::analyzers::FloatingPointDiagnostics::formatTrapMaskSummary(trapMask)),
-                           3500);
+                     QString statusMsg;
+                     (void)m_state.debug.coordinator->applyFloatingPointTrapMask(
+                         (std::max)(0, rankId), trapMask, static_cast<int>(arch), &statusMsg);
+                     if (!statusMsg.isEmpty() && m_mw.statusBar()) {
+                       m_mw.statusBar()->showMessage(statusMsg, 3500);
                      }
                    });
   QObject::connect(m_state.chrome.registerView, &RegisterView::addressActivated, &m_mw, [this](uint64_t addr) {

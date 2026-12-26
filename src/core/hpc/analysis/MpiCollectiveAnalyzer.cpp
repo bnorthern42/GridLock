@@ -139,14 +139,12 @@ void MpiCollectiveAnalyzer::setCoordinator(::IBackendCoordinator* coordinator) {
 
   connect(m_coordinator.data(), &::IBackendCoordinator::stackTraceUpdated,
           this, &MpiCollectiveAnalyzer::updateRankBacktrace);
-  if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
-    connect(gdb, &gridlock::GdbRankCoordinator::rankStateChanged,
-            this, &MpiCollectiveAnalyzer::updateRankExecutionState);
-  } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator.data())) {
-    connect(dap, &DapCoordinator::stateChanged, this, [this](SessionState st) {
-      if (st == SessionState::Running || st == SessionState::Disconnected) reset();
-    });
-  }
+  connect(m_coordinator.data(), &::IBackendCoordinator::rankStateChanged,
+          this, &MpiCollectiveAnalyzer::updateRankExecutionState);
+  connect(m_coordinator.data(), &::IBackendCoordinator::sessionStateChanged, this,
+          [this](BackendSessionState st) {
+            if (st == BackendSessionState::Running || st == BackendSessionState::Disconnected) reset();
+          });
 }
 
 QString MpiCollectiveAnalyzer::extractCanonicalMpiSymbol(const QString& rawSymbol) {

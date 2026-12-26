@@ -34,9 +34,7 @@
 #include <QString>
 #include <QVector>
 
-namespace gridlock {
-class GdbRankCoordinator;
-}  // namespace gridlock
+class IBackendCoordinator;
 
 namespace gridlock::core::plugins {
 
@@ -53,7 +51,7 @@ class PluginHostBridge : public QObject {
   /// @brief Constructs the host bridge and all owned subsystems, optionally binding `coordinator`.
   /// @param coordinator Optional active debugger rank coordinator.
   /// @param parent Optional Qt parent object.
-  explicit PluginHostBridge(gridlock::GdbRankCoordinator* coordinator = nullptr,
+  explicit PluginHostBridge(::IBackendCoordinator* coordinator = nullptr,
                             QObject* parent = nullptr);
 
   /// @brief Clears all subsystems and tears down host bindings.
@@ -141,13 +139,13 @@ class PluginHostBridge : public QObject {
   /// @brief Resets every owned `IPluginSubsystem` to an empty state.
   void clearAllSubsystems();
 
-  /// @brief Rebinds the `GdbRankCoordinator` used by debugger host callbacks.
+  /// @brief Rebinds the `IBackendCoordinator` used by debugger host callbacks.
   /// @param coordinator Coordinator instance, or null to unbind.
-  void setCoordinator(gridlock::GdbRankCoordinator* coordinator);
+  void setCoordinator(::IBackendCoordinator* coordinator);
 
-  /// @brief Returns the currently bound `GdbRankCoordinator`, or null if unbound or destroyed.
+  /// @brief Returns the currently bound `IBackendCoordinator`, or null if unbound or destroyed.
   /// @returns Active coordinator pointer or null.
-  gridlock::GdbRankCoordinator* coordinator() const;
+  ::IBackendCoordinator* coordinator() const;
 
   /// @brief Binds an external `MpiCollectiveAnalyzer` (falling back to the owned analyzer when null).
   /// @param analyzer External collective analyzer or null.
@@ -322,7 +320,7 @@ class PluginHostBridge : public QObject {
   PluginBindingContext m_defaultContext = {};
   gridlock_host_api_t m_hostApi = {};
   mutable std::mutex m_mutex;
-  QPointer<gridlock::GdbRankCoordinator> m_coordinator;
+  QPointer<::IBackendCoordinator> m_coordinator;
   gridlock::core::MpiCollectiveAnalyzer m_ownedCollectiveAnalyzer;
   QPointer<gridlock::core::MpiCollectiveAnalyzer> m_externalCollectiveAnalyzer;
   gridlock::core::MpiQueueAnalyzer m_ownedQueueAnalyzer;

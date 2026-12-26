@@ -5,11 +5,11 @@
 
 #include "PluginHostBridge.hpp"
 
-#include "../hpc/gdb/GdbRankCoordinator.hpp"
+#include "../hpc/IBackendCoordinator.hpp"
 
 namespace gridlock::core::plugins {
 
-PluginHostBridge::PluginHostBridge(gridlock::GdbRankCoordinator* coordinator, QObject* parent)
+PluginHostBridge::PluginHostBridge(::IBackendCoordinator* coordinator, QObject* parent)
     : QObject(parent),
       m_coreSubSystem(this),
       m_bufferStore(this),
@@ -120,7 +120,7 @@ void PluginHostBridge::clearAllSubsystems() {
   }
 }
 
-void PluginHostBridge::setCoordinator(gridlock::GdbRankCoordinator* coordinator) {
+void PluginHostBridge::setCoordinator(::IBackendCoordinator* coordinator) {
   {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_coordinator = coordinator;
@@ -141,7 +141,7 @@ void PluginHostBridge::setCoordinator(gridlock::GdbRankCoordinator* coordinator)
   m_ownedQueueAnalyzer.setCoordinator(coordinator);
 }
 
-gridlock::GdbRankCoordinator* PluginHostBridge::coordinator() const {
+::IBackendCoordinator* PluginHostBridge::coordinator() const {
   std::lock_guard<std::mutex> lock(m_mutex);
   return m_coordinator.data();
 }

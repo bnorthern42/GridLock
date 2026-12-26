@@ -372,8 +372,8 @@ void MainWindow::setFocusedRank(int rank) {
             }
         }
         if (state.isStopped()) {
-            if (state.disassemblyText.isEmpty())
-                if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) gdbCoord->requestDisassemblyFallback(target);
+            if (state.disassemblyText.isEmpty() && m_state->debug.coordinator)
+                m_state->debug.coordinator->requestDisassemblyFallback(target);
             if (m_state->debug.coordinator) m_state->debug.coordinator->requestStackAndThreads(target);
             if (gridlock::mi::isMissingSourceFile(state.currentFile)) {
                 if (pcOk && pcVal != 0ULL) focusDisassemblyFallbackForStop(target, pcVal, state.currentFunction);
@@ -418,8 +418,7 @@ void MainWindow::onRankBreakpointChanged(const QString& file, int line, bool isS
     persistBreakpointMetadataToConfig();
     refreshBreakpointsDock();
     if (m_state->debug.coordinator) {
-        m_state->debug.coordinator->setProperty("gl_pending_bp_rank_key", QString("%1:%2").arg(absPath).arg(line));
-        m_state->debug.coordinator->setProperty("gl_pending_bp_rank_val", rankFilter < 0 ? -1 : rankFilter);
+        m_state->debug.coordinator->setPendingBreakpointRankFilter(absPath, line, rankFilter < 0 ? -1 : rankFilter);
     }
 }
 

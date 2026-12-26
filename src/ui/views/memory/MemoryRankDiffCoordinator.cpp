@@ -5,7 +5,6 @@
 
 #include "MemoryRankDiffCoordinator.hpp"
 
-#include "../../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../../core/hpc/memory/MemoryBoundsValidator.hpp"
 #include "../../../core/mpi/MpiLimits.hpp"
 
@@ -32,7 +31,7 @@ void MemoryRankDiffCoordinator::setBackendCoordinator(::IBackendCoordinator* coo
     disconnect(m_coordinator, nullptr, this, nullptr);
   }
   m_coordinator = coordinator;
-  m_isSingleAdapterDap = (qobject_cast<::DapCoordinator*>(coordinator) != nullptr);
+  m_isSingleAdapterDap = (coordinator != nullptr && coordinator->isSingleAdapterBackend());
   if (m_coordinator) {
     connect(m_coordinator, &::IBackendCoordinator::expressionEvaluated,
             this, &MemoryRankDiffCoordinator::onExpressionEvaluated, Qt::UniqueConnection);

@@ -191,7 +191,7 @@ void MainWindow::setupDocks() {
     m_state->chrome.editorTabManager->tabBar()->setElideMode(Qt::ElideNone);
   }
   connect(m_state->chrome.editorTabManager, &EditorTabManager::toggleBreakpointRequested, this, [this](const QString& loc) {
-    if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) gdbCoord->insertBreakpoint(loc);
+    if (m_state->debug.coordinator) m_state->debug.coordinator->insertBreakpoint(loc);
   });
   connect(m_state->chrome.editorTabManager, &EditorTabManager::breakpointToggled, this,
           [this](const QString& file, int line, bool isSet, const QString& condition) {
@@ -226,28 +226,24 @@ void MainWindow::setupDocks() {
               if (isSet) m_state->debug.resolvedBpAddrByLoc.insert(locKey, bpAddr);
               else m_state->debug.addressBreakpoints.remove(bpAddr);
             }
-            if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
-              gdbCoord->broadcastBreakpoint(absoluteFilePath, line, isSet, condition);
-            } else if (auto* dapCoord = dynamic_cast<DapCoordinator*>(m_state->debug.coordinator)) {
-              if (isSet) dapCoord->setBreakpoint(absoluteFilePath, line, condition);
-              else dapCoord->removeBreakpoint(absoluteFilePath, line);
+            if (m_state->debug.coordinator) {
+              m_state->debug.coordinator->broadcastBreakpoint(absoluteFilePath, line, isSet, condition);
             }
           });
   connect(m_state->chrome.editorTabManager, &EditorTabManager::openExecutionControlRequested, this,
           [this](const QString& f, int ln) { openExecutionControlCenter(f, ln); });
   m_state->chrome.editorTabManager->setDebugHoverActiveQuery([this]() {
-    if (!m_state->debug.debugSessionActive) return false;
-    if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
-      (void)gdbCoord;
-      const auto it = m_state->debug.latestStates.find(m_state->debug.focusedRank);
-      return it != m_state->debug.latestStates.end() && it->second.isStopped();
+    if (!m_state->debug.debugSessionActive || !m_state->debug.coordinator ||
+        !m_state->debug.coordinator->supportsHoverEvaluation()) {
+      return false;
     }
-    return false;
+    const auto it = m_state->debug.latestStates.find(m_state->debug.focusedRank);
+    return it != m_state->debug.latestStates.end() && it->second.isStopped();
   });
   connect(m_state->chrome.editorTabManager, &EditorTabManager::hoverVariableRequested, this,
           [this](const QString& varName, const QPoint& globalPos) {
-            if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
-              gdbCoord->evaluateHoverVariable(m_state->debug.focusedRank, varName, globalPos);
+            if (m_state->debug.coordinator && m_state->debug.coordinator->supportsHoverEvaluation()) {
+              m_state->debug.coordinator->requestHoverEvaluation(m_state->debug.focusedRank, varName, globalPos);
             }
           });
   connect(m_state->chrome.editorTabManager, &EditorTabManager::hideHoverTooltip, this, &MainWindow::hideHoverTooltipPopup);
@@ -425,7 +421,7 @@ void MainWindow::setupDocks() {
   }
 
   connect(m_state->chrome.editorTabManager, &EditorTabManager::pinVariableRequested, this, [this, watchDock](const QString& varName) {
-    if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) gdbCoord->registerWatchVariable(varName);
+    if (m_state->debug.coordinator) m_state->debug.coordinator->registerWatchVariable(varName);
     if (m_state->chrome.differentialGrid) m_state->chrome.differentialGrid->addVariableColumn(varName);
     if (watchDock) { watchDock->show(); watchDock->raise(); }
   });

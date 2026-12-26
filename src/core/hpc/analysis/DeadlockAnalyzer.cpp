@@ -115,16 +115,13 @@ DeadlockAnalyzer::DeadlockAnalyzer(::IBackendCoordinator* coordinator,
   connect(m_backend.data(), &::IBackendCoordinator::stackTraceUpdated, this,
           &DeadlockAnalyzer::updateRankBacktrace);
 
-  // Subscribe to GDB per-rank state changes or DAP session state transitions.
-  if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_backend.data())) {
-    connect(gdb, &gridlock::GdbRankCoordinator::rankStateChanged,
-            this, &DeadlockAnalyzer::onRankStateChanged);
-  } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_backend.data())) {
-    // Clear cached rank stalls when a DAP session resumes execution or disconnects.
-    connect(dap, &DapCoordinator::stateChanged, this, [this](SessionState st) {
-      if (st == SessionState::Running || st == SessionState::Disconnected) reset();
-    });
-  }
+  // Subscribe polymorphically to per-rank state changes and session lifecycle transitions.
+  connect(m_backend.data(), &::IBackendCoordinator::rankStateChanged,
+          this, &DeadlockAnalyzer::onRankStateChanged);
+  connect(m_backend.data(), &::IBackendCoordinator::sessionStateChanged, this,
+          [this](BackendSessionState st) {
+            if (st == BackendSessionState::Running || st == BackendSessionState::Disconnected) reset();
+          });
 }
 
 bool DeadlockAnalyzer::isFinalizeFrame(const QString& rawSymbol) {
@@ -327,8 +324,8 @@ void DeadlockAnalyzer::onRankStateChanged(int rankId,
                                           const gridlock::RankState& state) {
   switch (state.executionState()) {
     case gridlock::RankExecutionState::Stopped:
-      if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_backend.data())) {
-        gdb->requestStackAndThreads(rankId);
+      if (m_backend && !m_backend->isSingleAdapterBackend()) {
+        m_backend->requestStackAndThreads(rankId);
       }
       break;
     case gridlock::RankExecutionState::Running:

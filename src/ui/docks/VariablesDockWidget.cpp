@@ -161,24 +161,16 @@ void VariablesDockWidget::setCoordinator(::IBackendCoordinator* coordinator) {
     if (m_pluginBridge) setPluginHostBridge(m_pluginBridge);
 
     if (m_coordinator) {
-        // Wire GDB state change notifications to variable tree refreshes.
-        if (auto* gdb = dynamic_cast<GdbRankCoordinator*>(m_coordinator.data())) {
-            connect(gdb, &GdbRankCoordinator::rankStateChanged, this, &VariablesDockWidget::onRankStateChanged);
-        } else if (auto* dap = dynamic_cast<DapCoordinator*>(m_coordinator.data())) {
-            // Wire DAP state change and stop events.
-            connect(dap, &DapCoordinator::stateChanged, this, [this](SessionState state) {
-                if (state == SessionState::Paused) {
-                    RankState rs; rs.setExecutionState(RankExecutionState::Stopped);
-                    onRankStateChanged(m_currentRankId, rs);
-                } else if (state == SessionState::Running) {
-                    m_lastRankStates.clear();
-                }
-            });
-            connect(dap, &DapCoordinator::executionStopped, this, [this](int rankId, const QString&) {
+        // Wire polymorphic rank and session state change notifications to variable tree refreshes.
+        connect(m_coordinator.data(), &IBackendCoordinator::rankStateChanged, this, &VariablesDockWidget::onRankStateChanged);
+        connect(m_coordinator.data(), &IBackendCoordinator::sessionStateChanged, this, [this](BackendSessionState state) {
+            if (state == BackendSessionState::Paused) {
                 RankState rs; rs.setExecutionState(RankExecutionState::Stopped);
-                onRankStateChanged(rankId, rs);
-            });
-        }
+                onRankStateChanged(m_currentRankId, rs);
+            } else if (state == BackendSessionState::Running || state == BackendSessionState::Disconnected) {
+                m_lastRankStates.clear();
+            }
+        });
         onProcessCountChanged();
     }
     emit coordinatorBound(m_coordinator.data());

@@ -265,6 +265,7 @@ struct DebugSessionState {
     gridlock::core::plugins::PluginManager* pluginManager = nullptr;
     gridlock::core::mcp::McpServerHost* mcpServerHost = nullptr;
     QList<QMetaObject::Connection> pluginCoordConns;
+    QMetaObject::Connection tbreakHitConn;
     bool pluginSessionActive = false;
     bool inSeek = false;
     bool processingActionPipelineHit = false;

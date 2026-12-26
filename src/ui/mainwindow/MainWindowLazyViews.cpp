@@ -417,10 +417,7 @@ QWidget* MainWindowLazyRegistry::buildLazyOsThreadsView() {
       m_state.chrome.osThreadsView->updateFromDebuggerThreads(rk, m_state.debug.cachedThreads.value(rk));
     }
   });
-  QString activeTraceFile;
-  if (auto* gdbCoord = dynamic_cast<GdbRankCoordinator*>(m_state.debug.coordinator)) {
-    activeTraceFile = gdbCoord->activePthreadTraceFile();
-  }
+  QString activeTraceFile = m_state.debug.coordinator ? m_state.debug.coordinator->activePthreadTraceFile() : QString();
   if (activeTraceFile.isEmpty()) activeTraceFile = m_state.debug.lastNonDebugPthreadTraceFile;
   if (!activeTraceFile.isEmpty()) {
     m_state.chrome.osThreadsView->setTraceFilePath(activeTraceFile);
@@ -477,20 +474,18 @@ QWidget* MainWindowLazyRegistry::buildLazyGdbConsoleWidget() {
     QObject::connect(m_state.debug.coordinator, &IBackendCoordinator::debuggerConsoleOutput,
                      m_state.chrome.gdbConsoleWidget, &GdbConsoleWidget::appendDebuggerConsoleOutput,
                      Qt::UniqueConnection);
-    if (auto* gdbCoord = dynamic_cast<gridlock::GdbRankCoordinator*>(m_state.debug.coordinator)) {
-      QObject::connect(gdbCoord, &gridlock::GdbRankCoordinator::gdbOutputReceived,
-                       m_state.chrome.gdbConsoleWidget, &GdbConsoleWidget::appendGdbOutput,
-                       Qt::UniqueConnection);
-      QObject::connect(gdbCoord, &gridlock::GdbRankCoordinator::commandSentToGdb,
-                       m_state.chrome.gdbConsoleWidget, &GdbConsoleWidget::appendGdbInput,
-                       Qt::UniqueConnection);
-      QObject::connect(m_state.chrome.gdbConsoleWidget, &GdbConsoleWidget::completionRequested,
-                       gdbCoord, &gridlock::GdbRankCoordinator::requestConsoleCompletions,
-                       Qt::UniqueConnection);
-      QObject::connect(gdbCoord, &IBackendCoordinator::consoleCompletionsReady,
-                       m_state.chrome.gdbConsoleWidget, &GdbConsoleWidget::onConsoleCompletionsReady,
-                       Qt::UniqueConnection);
-    }
+    QObject::connect(m_state.debug.coordinator, &IBackendCoordinator::consoleOutputReceived,
+                     m_state.chrome.gdbConsoleWidget, &GdbConsoleWidget::appendGdbOutput,
+                     Qt::UniqueConnection);
+    QObject::connect(m_state.debug.coordinator, &IBackendCoordinator::consoleCommandSent,
+                     m_state.chrome.gdbConsoleWidget, &GdbConsoleWidget::appendGdbInput,
+                     Qt::UniqueConnection);
+    QObject::connect(m_state.chrome.gdbConsoleWidget, &GdbConsoleWidget::completionRequested,
+                     m_state.debug.coordinator, &IBackendCoordinator::requestConsoleCompletions,
+                     Qt::UniqueConnection);
+    QObject::connect(m_state.debug.coordinator, &IBackendCoordinator::consoleCompletionsReady,
+                     m_state.chrome.gdbConsoleWidget, &GdbConsoleWidget::onConsoleCompletionsReady,
+                     Qt::UniqueConnection);
     if (const int liveRanks = m_state.debug.coordinator->processCount(); liveRanks > 0) {
       m_state.chrome.gdbConsoleWidget->ensureRankCount(liveRanks);
     }

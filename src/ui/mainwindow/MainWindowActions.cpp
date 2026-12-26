@@ -54,9 +54,8 @@ bool MainWindow::exportSanitizedMiTrace(const QString& explicitPath) {
 
     QString errMsg;
     bool ok = false;
-    if (auto* gdbCoord = qobject_cast<gridlock::GdbRankCoordinator*>(m_state->debug.coordinator)) {
-        gdbCoord->miTranscriptRecorder().setGridLockVersion(gridlock::core::Version::string());
-        ok = gdbCoord->exportSanitizedMiTraceToFile(targetPath, &errMsg);
+    if (m_state->debug.coordinator && m_state->debug.coordinator->supportsRawMiProtocol()) {
+        ok = m_state->debug.coordinator->exportSanitizedMiTraceToFile(targetPath, &errMsg);
     } else {
         gridlock::core::GdbMiTranscriptRecorder emptyRecorder;
         emptyRecorder.setGridLockVersion(gridlock::core::Version::string());

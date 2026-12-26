@@ -104,24 +104,22 @@ void McpToolRegistry::setCoordinator(::IBackendCoordinator* coordinator) {
                                   m_cachedStacks[rank] = frames;
                                 }
                               }));
-  if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
-    m_coordConns.append(connect(gdb, &gridlock::GdbRankCoordinator::rankStateChanged, this,
-                                [this](int rankId, const gridlock::RankState& st) {
-                                  if (rankId >= 0 && rankId < mpi::kMaxMpiRanks) {
-                                    m_rankStates[rankId] = st;
-                                    if (st.isRunning() || st.isExited()) {
-                                      m_cachedLocals.remove(rankId);
-                                      m_cachedStacks.remove(rankId);
-                                    }
+  m_coordConns.append(connect(m_coordinator.data(), &::IBackendCoordinator::rankStateChanged, this,
+                              [this](int rankId, const gridlock::RankState& st) {
+                                if (rankId >= 0 && rankId < mpi::kMaxMpiRanks) {
+                                  m_rankStates[rankId] = st;
+                                  if (st.isRunning() || st.isExited()) {
+                                    m_cachedLocals.remove(rankId);
+                                    m_cachedStacks.remove(rankId);
                                   }
-                                }));
-    m_coordConns.append(connect(gdb, &gridlock::GdbRankCoordinator::localsUpdated, this,
-                                [this](int rankId, const QJsonArray& locals) {
-                                  if (rankId >= 0 && rankId < mpi::kMaxMpiRanks) {
-                                    m_cachedLocals[rankId] = locals;
-                                  }
-                                }));
-  }
+                                }
+                              }));
+  m_coordConns.append(connect(m_coordinator.data(), &::IBackendCoordinator::localsUpdated, this,
+                              [this](int rankId, const QJsonArray& locals) {
+                                if (rankId >= 0 && rankId < mpi::kMaxMpiRanks) {
+                                  m_cachedLocals[rankId] = locals;
+                                }
+                              }));
 }
 
 void McpToolRegistry::setAnalyzers(DeadlockAnalyzer* deadlockAnalyzer,
@@ -576,10 +574,10 @@ QJsonObject McpToolRegistry::buildMpiQueuesResourcePayload() const {
   if (!m_queueAnalyzer) {
     return QJsonObject{{QStringLiteral("available"), false}};
   }
-  if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
-    const QString prefix = gdb->activePmpiShmPrefix();
+  if (m_coordinator) {
+    const QString prefix = m_coordinator->activePmpiShmPrefix();
     if (!prefix.isEmpty()) {
-      (void)m_queueAnalyzer->ingestSharedMemorySession(prefix, (std::max)(1, gdb->processCount()));
+      (void)m_queueAnalyzer->ingestSharedMemorySession(prefix, (std::max)(1, m_coordinator->processCount()));
     }
   }
   const auto snap = m_queueAnalyzer->snapshot();

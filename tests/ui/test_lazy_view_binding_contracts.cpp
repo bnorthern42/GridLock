@@ -151,21 +151,20 @@ class TestLazyViewBindingContracts : public QObject {
     mw.setCoordinator(nullptr);
   }
 
-  // 3. Coordinator swap resets once-flags (gl_tbreak_hit_wired & gl_inline_eval_bound)
+  // 3. Coordinator swap resets once-flags (tbreakHitConn & gl_inline_eval_bound)
   void testCoordinatorRebindResetsOnceFlags() {
     gridlock::ui::MainWindow mw;
     auto coordA = std::make_unique<gridlock::GdbRankCoordinator>();
     auto coordB = std::make_unique<gridlock::GdbRankCoordinator>();
 
     mw.setCoordinator(coordA.get());
-    coordA->setProperty("gl_tbreak_hit_wired", true);
     coordA->setProperty("gl_inline_eval_bound", true);
 
     mw.setCoordinator(coordB.get());
-    QVERIFY2(!coordA->property("gl_tbreak_hit_wired").toBool(),
-             "Switching coordinators must reset gl_tbreak_hit_wired on the disconnected coordinator");
     QVERIFY2(!coordA->property("gl_inline_eval_bound").toBool(),
              "Switching coordinators must reset gl_inline_eval_bound on the disconnected coordinator");
+    QVERIFY2(!coordA->property("gl_tbreak_hit_wired").isValid(),
+             "Temporary breakpoint connection must use typed QMetaObject::Connection instead of gl_tbreak_hit_wired property");
 
     mw.setCoordinator(nullptr);
   }

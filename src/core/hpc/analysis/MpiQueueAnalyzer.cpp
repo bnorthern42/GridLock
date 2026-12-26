@@ -145,29 +145,29 @@ void MpiQueueAnalyzer::setCoordinator(::IBackendCoordinator* coordinator) {
             markRankPaused(rankId);
           });
 
-  if (auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data())) {
-    connect(gdb, &gridlock::GdbRankCoordinator::rankStateChanged, this,
-            [this, gdb](int rankId, const gridlock::RankState& st) {
-              if (!gdb->activePmpiShmPrefix().isEmpty() && m_shmPrefix != gdb->activePmpiShmPrefix()) {
-                setSharedMemoryPrefix(gdb->activePmpiShmPrefix());
+  connect(m_coordinator.data(), &::IBackendCoordinator::rankStateChanged, this,
+          [this](int rankId, const gridlock::RankState& st) {
+            if (!m_coordinator) return;
+            const QString shmPrefix = m_coordinator->activePmpiShmPrefix();
+            if (!shmPrefix.isEmpty() && m_shmPrefix != shmPrefix) {
+              setSharedMemoryPrefix(shmPrefix);
+            }
+            if (st.isStopped() || st.isFinalizing()) {
+              if (!m_shmPrefix.isEmpty()) {
+                (void)ingestSharedMemorySession(m_shmPrefix, (std::max)(8, m_coordinator->processCount()));
               }
-              if (st.isStopped() || st.isFinalizing()) {
-                if (!m_shmPrefix.isEmpty()) {
-                  (void)ingestSharedMemorySession(m_shmPrefix, (std::max)(8, gdb->processCount()));
-                }
-                if (st.isFinalizing()) markRankFinalizing(rankId);
-                else markRankPaused(rankId);
-              }
-            });
-    connect(gdb, &gridlock::GdbRankCoordinator::pluginExpressionReady, this,
-            [this](int rankId, int token, bool ok, const QString& val) {
-              if (!m_pendingMpirEvalTokens.contains(token)) return;
-              const auto meta = m_pendingMpirEvalTokens.take(token);
-              if (!ok || isNullOrErrorMpirEval(val)) return;
-              const QString prefix = meta.second ? QStringLiteral("UNEXPECTED ") : QStringLiteral("POSTED ");
-              ingestMpirQueueDump(rankId, prefix + val);
-            });
-  }
+              if (st.isFinalizing()) markRankFinalizing(rankId);
+              else markRankPaused(rankId);
+            }
+          });
+  connect(m_coordinator.data(), &::IBackendCoordinator::pluginExpressionReady, this,
+          [this](int rankId, int token, bool ok, const QString& val) {
+            if (!m_pendingMpirEvalTokens.contains(token)) return;
+            const auto meta = m_pendingMpirEvalTokens.take(token);
+            if (!ok || isNullOrErrorMpirEval(val)) return;
+            const QString prefix = meta.second ? QStringLiteral("UNEXPECTED ") : QStringLiteral("POSTED ");
+            ingestMpirQueueDump(rankId, prefix + val);
+          });
 }
 
 void MpiQueueAnalyzer::setElfInspector(const ElfBinaryInspector* inspector) {
@@ -526,11 +526,10 @@ void MpiQueueAnalyzer::ingestMpirQueueDump(int rank, const QString& rawDump) {
 }
 
 void MpiQueueAnalyzer::probeRankViaGdb(int rank) {
-  auto* gdb = dynamic_cast<gridlock::GdbRankCoordinator*>(m_coordinator.data());
-  if (!gdb) return;
-  if (const int t = gdb->requestPluginExpressionEval(rank, QStringLiteral("*MPIR_Recvq_posted_head_ptr")); t > 0)
+  if (!m_coordinator) return;
+  if (const int t = m_coordinator->requestPluginExpressionEval(rank, QStringLiteral("*MPIR_Recvq_posted_head_ptr")); t > 0)
     m_pendingMpirEvalTokens.insert(t, std::make_pair(rank, false));
-  if (const int t = gdb->requestPluginExpressionEval(rank, QStringLiteral("*MPIR_Recvq_unexpected_head_ptr")); t > 0)
+  if (const int t = m_coordinator->requestPluginExpressionEval(rank, QStringLiteral("*MPIR_Recvq_unexpected_head_ptr")); t > 0)
     m_pendingMpirEvalTokens.insert(t, std::make_pair(rank, true));
 }
 

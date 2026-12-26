@@ -66,8 +66,7 @@ class MockCollectiveCoordinator : public gridlock::GdbRankCoordinator {
       : gridlock::GdbRankCoordinator(parent), m_ranks(ranks) {}
 
   void continueExecution(int threadId) override {
-    const QVariant scoped = property("gl_scoped_continue_rank");
-    const int resolved = (threadId > 0) ? (threadId - 1) : (scoped.isValid() ? scoped.toInt() : -1);
+    const int resolved = (threadId > 0) ? (threadId - 1) : scopedContinueRank();
     recordedContinueCalls.append(resolved);
   }
 

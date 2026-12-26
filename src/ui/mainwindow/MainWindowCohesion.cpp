@@ -649,7 +649,8 @@ void MainWindow::shutdownActiveSessionSync() {
         if (m_state->debug.pluginManager && m_state->debug.pluginManager->hostBridge()) m_state->debug.pluginManager->hostBridge()->setCollectiveAnalyzer(nullptr);
     }
     if (m_state->debug.coordinator) {
-        m_state->debug.coordinator->setProperty("gl_tbreak_hit_wired", false);
+        QObject::disconnect(m_state->debug.tbreakHitConn);
+        m_state->debug.tbreakHitConn = {};
         m_state->debug.coordinator->setProperty("gl_inline_eval_bound", false);
         for (QObject* child : {static_cast<QObject*>(this), static_cast<QObject*>(m_state->chrome.variablesDockWidget), static_cast<QObject*>(m_state->chrome.callStackDockWidget),
                                static_cast<QObject*>(m_state->chrome.disassemblyView), static_cast<QObject*>(m_state->chrome.memView), static_cast<QObject*>(m_state->chrome.registerView),

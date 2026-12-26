@@ -336,8 +336,8 @@ void SignalCatchpointDialog::setCoordinator(IBackendCoordinator* coordinator) {
             this, &SignalCatchpointDialog::onSignalDispositionsReady, Qt::UniqueConnection);
     connect(m_coordinator, &IBackendCoordinator::catchpointsUpdated,
             this, &SignalCatchpointDialog::onCatchpointsUpdated, Qt::UniqueConnection);
-    if (auto* gdb = qobject_cast<GdbRankCoordinator*>(m_coordinator)) {
-      if (!gdb->activeCatchpoints().isEmpty()) onCatchpointsUpdated(gdb->activeCatchpoints());
+    if (const auto active = m_coordinator->activeCatchpoints(); !active.isEmpty()) {
+      onCatchpointsUpdated(active);
     }
     m_coordinator->requestSignalDispositions();
   }
