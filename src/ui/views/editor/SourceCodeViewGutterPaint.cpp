@@ -301,12 +301,13 @@ void SourceCodeView::refreshFoldRegions() {
         !m_pluginHighlightResult.folds.empty()) {
         spans = m_pluginHighlightResult.folds;
     } else {
-        auto lang = core::utils::SourceCodeFoldEngine::detectLanguage(m_currentFilePath);
-        if (lang == core::utils::FoldLanguage::PlainText && (m_currentFilePath.isEmpty() || languageMode() == LanguageMode::Cpp)) {
-            lang = core::utils::FoldLanguage::Cpp;
+        services::editor::EditorLanguage effectiveLang = languageMode();
+        if (effectiveLang == services::editor::EditorLanguage::PlainText && m_currentFilePath.isEmpty()) {
+            effectiveLang = services::editor::EditorLanguage::Cpp;
         }
-        const auto srcLang = static_cast<core::editor::FoldSourceLanguage>(lang);
-        spans = core::editor::FoldRangeEngine::extract(m_engine.piece_table(), srcLang);
+        const std::string fileUtf8 = m_currentFilePath.toStdString();
+        spans = services::editor::TreeSitterService::extractFoldSpans(
+            m_engine.piece_table(), effectiveLang, fileUtf8);
     }
     m_engine.fold_tree().set_spans(spans);
 

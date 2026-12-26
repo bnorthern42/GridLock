@@ -224,8 +224,7 @@ bool SourceCodeView::saveToFile(const QString& filePath) {
     const QString target = filePath.isEmpty() ? m_currentFilePath : filePath;
     if (target.isEmpty()) return false;
     if (!m_readOnly && !m_largeFileMode && core::ConfigManager::instance().formatOnSaveEnabled() &&
-        services::editor::CodeFormatterService::detectLanguage(target) !=
-            services::editor::FormatterLanguage::Unsupported) {
+        services::editor::CodeFormatterService::supportsFile(target)) {
         services::editor::FormatOptions opts;
         opts.filePath = target;
         opts.sourceText = toPlainText();

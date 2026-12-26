@@ -60,4 +60,34 @@ class PluginLanguageHighlighter {
       bool enableInjections = true);
 };
 
+/**
+ * @class PluginLanguageAstOutlineAdapter
+ * @brief Bridges an ABI v2.2 `core::plugins::LanguageProviderRegistry` into
+ *        `LanguageAstOutlineRegistry` via `ILanguageAstOutlineProvider` without coupling
+ *        `gridlock_editor_services` to `gridlock_plugins`.
+ */
+class PluginLanguageAstOutlineAdapter final : public ILanguageAstOutlineProvider {
+ public:
+  explicit PluginLanguageAstOutlineAdapter(
+      const core::plugins::LanguageProviderRegistry* registry) noexcept
+      : m_registry(registry) {}
+
+  [[nodiscard]] std::vector<std::string_view> languageIds() const override { return {}; }
+  [[nodiscard]] bool matches(std::string_view filePath,
+                             std::string_view languageId) const override;
+  [[nodiscard]] std::vector<core::editor::AstSymbol> extractSymbols(
+      const core::editor::PieceTable& table,
+      std::string_view utf8Text,
+      std::string_view languageId,
+      std::string_view filePath = {}) const override;
+  [[nodiscard]] std::vector<core::editor::FoldSpan> extractFoldSpans(
+      const core::editor::PieceTable& table,
+      std::string_view utf8Text,
+      std::string_view languageId,
+      std::string_view filePath = {}) const override;
+
+ private:
+  const core::plugins::LanguageProviderRegistry* m_registry = nullptr;
+};
+
 }  // namespace gridlock::services::editor

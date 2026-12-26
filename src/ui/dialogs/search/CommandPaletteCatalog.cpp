@@ -463,8 +463,9 @@ void CommandPaletteDialog::populateFromMainWindow(MainWindow* mainWindow) {
                                            [mw, activeFile, ln]() { if (mw && !activeFile.isEmpty()) detail::openFileInMainWindow(mw.data(), activeFile, ln, true); }});
             }
         } else {
+            const std::string activeFileUtf8 = activeFile.toStdString();
             const auto astSyms = gridlock::services::editor::TreeSitterService::extractSymbols(
-                svGuard->bufferEngine().piece_table(), svGuard->languageMode());
+                svGuard->bufferEngine().piece_table(), svGuard->languageMode(), activeFileUtf8);
             for (const auto& sym : astSyms) {
                 const int ln = static_cast<int>(sym.line) + 1;
                 const QString symName = QString::fromStdString(sym.name);

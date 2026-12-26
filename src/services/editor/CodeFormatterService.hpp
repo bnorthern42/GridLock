@@ -1,16 +1,20 @@
 /**
  * @file CodeFormatterService.hpp
- * @brief Deterministic async C/C++ (`clang-format`) and Fortran (`fprettify`) formatter
- *        with minimal line-diff Piece Table application and `AnchorStore` preservation.
+ * @brief Extensible, trust-gated async external code formatter registry (`ICodeFormatter`,
+ *        `FormatterDescriptor`, `CodeFormatterService`) with minimal line-diff Piece Table
+ *        application and `AnchorStore` preservation.
  */
 
 #pragma once
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -25,6 +29,12 @@ enum class FormatterLanguage : int {
   Rust = 3,
   Zig = 4,
   Odin = 5,
+};
+
+/** @brief Input transport mode used when invoking an external formatter executable. */
+enum class FormatterInputMode : uint8_t {
+  Stdin = 0,        ///< Pipes UTF-8 source on stdin and reads formatted UTF-8 from stdout.
+  InPlaceFile = 1,  ///< Formats a file argument and reads stdout (or updated file content).
 };
 
 struct FormatOptions {
@@ -53,16 +63,85 @@ struct LineDiffHunk {
 };
 
 /**
+ * @struct FormatterDescriptor
+ * @brief Declarative metadata and argument-builder hooks for a registered external code formatter.
+ */
+struct FormatterDescriptor {
+  QString id;  ///< Stable unique ID (e.g. `"clang-format"`, `"fprettify"`, `"rustfmt"`, `"zig-fmt"`, `"odinfmt"`).
+  FormatterLanguage legacyLanguage = FormatterLanguage::Unsupported;
+  QStringList extensions;  ///< Lowercase file extensions (with or without leading `.`, e.g. `{"rs"}`).
+  QString executable;      ///< Default CLI binary name (e.g. `"rustfmt"`, `"zig"`, `"odinfmt"`).
+  QStringList rootMarkers;  ///< Project root markers searched upward when `workspaceRoot` is omitted.
+  FormatterInputMode inputMode = FormatterInputMode::Stdin;
+  bool requiresTrust = true;         ///< Always require trusted workspace when true (even if `workspaceRoot` is empty).
+  bool searchUserToolDirs = false;   ///< Also probe `~/.cargo/bin`, `~/.local/bin`, `/usr/local/bin`, `/usr/bin`.
+  bool spliceSelectionSlice = false;  ///< Splice only selected lines through stdin when tool lacks native range flag.
+
+  /// @brief Optional callback resolving a user/workspace configured executable path.
+  std::function<QString(const QString& filePath, const QString& workspaceRoot)> resolveConfiguredBinary;
+
+  /// @brief Builds CLI arguments for formatting @p options within @p workspaceRoot.
+  std::function<QStringList(const FormatOptions& options, const QString& workspaceRoot)> buildArgs;
+};
+
+/**
+ * @class ICodeFormatter
+ * @brief Polymorphic external formatter abstraction registered in `CodeFormatterService`.
+ */
+class ICodeFormatter {
+ public:
+  virtual ~ICodeFormatter() = default;
+
+  [[nodiscard]] virtual const FormatterDescriptor& descriptor() const noexcept = 0;
+
+  [[nodiscard]] virtual QStringList buildArguments(const FormatOptions& options,
+                                                   const QString& workspaceRoot) const {
+    const auto& desc = descriptor();
+    return desc.buildArgs ? desc.buildArgs(options, workspaceRoot) : QStringList{};
+  }
+
+  [[nodiscard]] virtual QString resolveConfiguredExecutable(const QString& filePath,
+                                                            const QString& workspaceRoot) const {
+    const auto& desc = descriptor();
+    return desc.resolveConfiguredBinary ? desc.resolveConfiguredBinary(filePath, workspaceRoot)
+                                        : QString();
+  }
+};
+
+/**
  * @class CodeFormatterService
- * @brief Runs `clang-format` / `fprettify` off the GUI thread with timeout protection and
- *        applies minimal line-diff hunks atomically to `BufferEngine`.
+ * @brief Thread-safe registry and async runner for external code formatters with trust gating,
+ *        timeout protection, and atomic minimal line-diff `BufferEngine` application.
  */
 class CodeFormatterService {
  public:
-  /// @brief Detects whether `filePath` is formatted via C/C++, Fortran, Rust, Zig, or Odin tools.
+  /// @brief Registers a descriptor-backed formatter (replaces any existing entry with the same `id`).
+  static void registerFormatter(FormatterDescriptor descriptor);
+
+  /// @brief Registers a polymorphic `ICodeFormatter` implementation (replaces same `id`).
+  static void registerFormatter(std::shared_ptr<const ICodeFormatter> formatter);
+
+  /// @brief Unregisters a formatter by `id`; returns true if an entry was removed.
+  static bool unregisterFormatter(const QString& id);
+
+  /// @brief Resolves the highest-priority registered formatter matching `filePath`'s extension.
+  [[nodiscard]] static std::shared_ptr<const ICodeFormatter> findFormatterForFile(
+      const QString& filePath);
+
+  /// @brief Resolves a registered formatter by its unique `id`, or `nullptr`.
+  [[nodiscard]] static std::shared_ptr<const ICodeFormatter> findFormatterById(
+      const QString& id);
+
+  /// @brief Returns a snapshot of all currently registered formatters.
+  [[nodiscard]] static std::vector<std::shared_ptr<const ICodeFormatter>> registeredFormatters();
+
+  /// @brief Returns true when any registered formatter matches `filePath`.
+  [[nodiscard]] static bool supportsFile(const QString& filePath);
+
+  /// @brief Detects the legacy `FormatterLanguage` for `filePath` via the formatter registry.
   [[nodiscard]] static FormatterLanguage detectLanguage(const QString& filePath);
 
-  /// @brief Returns the expected external formatter executable name.
+  /// @brief Returns the registered executable name for `lang`.
   [[nodiscard]] static QString formatterBinaryName(FormatterLanguage lang);
 
   /// @brief Walks upward from `filePath` to nearest `Cargo.toml` to resolve the Rust edition (defaults to `"2021"`).
@@ -78,7 +157,7 @@ class CodeFormatterService {
   static size_t applyFormattedTextToBuffer(core::editor::BufferEngine& engine,
                                            const std::string& formattedUtf8);
 
-  /// @brief Synchronously runs the appropriate formatter with timeout protection.
+  /// @brief Synchronously runs the registered formatter matching `options.filePath` with trust and timeout checks.
   [[nodiscard]] static FormatResult formatSync(const FormatOptions& options);
 
   /// @brief Asynchronously runs the formatter via `QtConcurrent::run` and delivers `callback` on `receiver`'s thread.

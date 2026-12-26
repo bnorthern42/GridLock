@@ -506,4 +506,67 @@ std::vector<QList<QTextLayout::FormatRange>> PluginLanguageHighlighter::buildLin
   return perLine;
 }
 
+bool PluginLanguageAstOutlineAdapter::matches(std::string_view filePath,
+                                              std::string_view languageId) const {
+  if (!m_registry || filePath.empty()) return false;
+  const QString qFile = QString::fromUtf8(filePath.data(), static_cast<qsizetype>(filePath.size()));
+  const QString qLang = QString::fromLatin1(languageId.data(), static_cast<qsizetype>(languageId.size()));
+  return m_registry->hasOutlineProviderFor(qFile, qLang) ||
+         m_registry->hasHighlightProviderFor(qFile, qLang);
+}
+
+std::vector<core::editor::AstSymbol> PluginLanguageAstOutlineAdapter::extractSymbols(
+    const core::editor::PieceTable& table,
+    std::string_view utf8Text,
+    std::string_view languageId,
+    std::string_view filePath) const {
+  if (!m_registry || filePath.empty()) return {};
+  const QString qFile = QString::fromUtf8(filePath.data(), static_cast<qsizetype>(filePath.size()));
+  const QString qLang = QString::fromLatin1(languageId.data(), static_cast<qsizetype>(languageId.size()));
+  if (!m_registry->hasOutlineProviderFor(qFile, qLang)) return {};
+  const auto outRes = m_registry->evaluateOutline(qFile, qLang, utf8Text, 0u);
+  if (!outRes.matched || !outRes.ok) return {};
+
+  std::vector<core::editor::AstSymbol> syms;
+  syms.reserve(outRes.entries.size());
+  const size_t lineCount = table.line_count();
+  for (const auto& entry : outRes.entries) {
+    if (entry.label.isEmpty() || lineCount == 0u) continue;
+    const size_t sLn = (std::min)(static_cast<size_t>(entry.startLine), lineCount - 1u);
+    const size_t eLn = (std::min)(static_cast<size_t>(entry.endLine), lineCount - 1u);
+    const size_t selLn = (std::min)(static_cast<size_t>(entry.selectionLine), lineCount - 1u);
+    core::editor::AstSymbolKind kind = core::editor::AstSymbolKind::Function;
+    switch (entry.kind) {
+      case GRIDLOCK_OUTLINE_METHOD: kind = core::editor::AstSymbolKind::Method; break;
+      case GRIDLOCK_OUTLINE_CLASS: kind = core::editor::AstSymbolKind::Class; break;
+      case GRIDLOCK_OUTLINE_STRUCT: kind = core::editor::AstSymbolKind::Struct; break;
+      case GRIDLOCK_OUTLINE_NAMESPACE:
+      case GRIDLOCK_OUTLINE_HEADING:
+      case GRIDLOCK_OUTLINE_SECTION: kind = core::editor::AstSymbolKind::Namespace; break;
+      default: kind = core::editor::AstSymbolKind::Function; break;
+    }
+    syms.push_back(core::editor::AstSymbol{
+        entry.label.toStdString(), kind, selLn,
+        table.line_range(sLn).start_byte,
+        table.line_range((std::max)(sLn, eLn)).end_byte,
+    });
+  }
+  return syms;
+}
+
+std::vector<core::editor::FoldSpan> PluginLanguageAstOutlineAdapter::extractFoldSpans(
+    const core::editor::PieceTable& table,
+    std::string_view utf8Text,
+    std::string_view languageId,
+    std::string_view filePath) const {
+  (void)table;
+  if (!m_registry || filePath.empty()) return {};
+  const QString qFile = QString::fromUtf8(filePath.data(), static_cast<qsizetype>(filePath.size()));
+  const QString qLang = QString::fromLatin1(languageId.data(), static_cast<qsizetype>(languageId.size()));
+  if (!m_registry->hasHighlightProviderFor(qFile, qLang)) return {};
+  const auto docRes = m_registry->evaluateDocument(qFile, qLang, utf8Text, 0u);
+  if (!docRes.matched || !docRes.ok) return {};
+  return docRes.folds;
+}
+
 }  // namespace gridlock::services::editor

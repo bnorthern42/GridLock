@@ -727,6 +727,73 @@ class TestPluginLangProviders : public QObject {
     QApplication::processEvents();
     QVERIFY(!view.hasPluginHighlightProviderActive());
   }
+
+  void testTreeSitterServiceHonorsAbiV22PluginAdapterForFooExtension() {
+    gridlock::core::plugins::PluginHostBridge bridge;
+    gridlock::core::plugins::PluginBindingContext ctx;
+    ctx.bridge = &bridge;
+    ctx.numericPluginId = 55u;
+    ctx.pluginId = QStringLiteral("test.foo.outline");
+    ctx.workspaceTrusted = true;
+    const gridlock_host_api_t api = bridge.makeHostApi(&ctx);
+
+    MockProviderState st;
+    st.folds = {{0u, 2u, GRIDLOCK_FOLD_HEADING, GRIDLOCK_FOLD_FLAG_NONE}};
+    st.outline = {
+        {-1, 1u, GRIDLOCK_OUTLINE_HEADING, 0u, 2u, 0u, 0u, "FooRoot", "v22"},
+        {0, 2u, GRIDLOCK_OUTLINE_FUNCTION, 1u, 2u, 1u, 0u, "foo_fn", nullptr},
+    };
+
+    const char* exts[] = {".foo"};
+    gridlock_lang_highlight_provider_desc_t hd{};
+    hd.struct_size = static_cast<uint32_t>(sizeof(hd));
+    hd.priority = 10;
+    hd.provider_id_utf8 = "foo.hl";
+    hd.extensions_utf8 = exts;
+    hd.extension_count = 1u;
+    hd.user_data = &st;
+    hd.provide_document_data = &mockHighlightCb;
+
+    gridlock_lang_outline_provider_desc_t od{};
+    od.struct_size = static_cast<uint32_t>(sizeof(od));
+    od.priority = 10;
+    od.provider_id_utf8 = "foo.out";
+    od.extensions_utf8 = exts;
+    od.extension_count = 1u;
+    od.user_data = &st;
+    od.provide_outline = &mockOutlineCb;
+
+    uint64_t hh = 0u, oh = 0u;
+    QCOMPARE(api.lang->register_highlight_provider(api.host_ctx, &hd, &hh), GRIDLOCK_OK);
+    QCOMPARE(api.lang->register_outline_provider(api.host_ctx, &od, &oh), GRIDLOCK_OK);
+
+    auto adapter = std::make_shared<gridlock::services::editor::PluginLanguageAstOutlineAdapter>(
+        bridge.languageProviderRegistry());
+    auto& tsReg = gridlock::services::editor::LanguageAstOutlineRegistry::instance();
+    tsReg.registerProvider(adapter);
+    const auto unreg = qScopeGuard([&]() { tsReg.unregisterProvider(adapter.get()); });
+
+    gridlock::core::editor::BufferEngine fooEng("* FooRoot\n  fn foo_fn\n  end\n");
+    const auto fooSyms = gridlock::services::editor::TreeSitterService::extractSymbols(
+        fooEng.piece_table(), gridlock::services::editor::EditorLanguage::PlainText, "/tmp/a.foo");
+    QCOMPARE(fooSyms.size(), size_t{2u});
+    QCOMPARE(fooSyms[0].name, std::string("FooRoot"));
+    QCOMPARE(fooSyms[1].name, std::string("foo_fn"));
+    QCOMPARE(fooSyms[1].line, size_t{1u});
+
+    const auto fooFolds = gridlock::services::editor::TreeSitterService::extractFoldSpans(
+        fooEng.piece_table(), gridlock::services::editor::EditorLanguage::PlainText, "/tmp/a.foo");
+    QCOMPARE(fooFolds.size(), size_t{1u});
+    QCOMPARE(fooFolds[0].start_line, size_t{0u});
+    QCOMPARE(fooFolds[0].end_line, size_t{2u});
+
+    // Built-in .cpp remains completely unaffected.
+    gridlock::core::editor::BufferEngine cppEng("int alpha() {\n  return 1;\n}\n");
+    const auto cppSyms = gridlock::services::editor::TreeSitterService::extractSymbols(
+        cppEng.piece_table(), gridlock::services::editor::EditorLanguage::Cpp, "/tmp/a.cpp");
+    QCOMPARE(cppSyms.size(), size_t{1u});
+    QCOMPARE(cppSyms[0].name, std::string("alpha"));
+  }
 };
 
 QTEST_MAIN(TestPluginLangProviders)

@@ -635,9 +635,17 @@ std::size_t RustParserImpl::parseGenericNamedItem(std::size_t itemStartIdx,
     ++i;
   }
   std::size_t nextIdx = i;
+  std::size_t modOpenBrace = 0;
+  std::size_t modCloseBrace = 0;
   if (i < end && tok(i).kind == TriviaTokenKind::LBrace) {
     const auto cl = findMatchingDelimiter(m_out.tokens, i);
-    nextIdx = (cl.has_value() && *cl < end) ? (*cl + 1) : end;
+    if (cl.has_value() && *cl < end) {
+      modOpenBrace = i;
+      modCloseBrace = *cl;
+      nextIdx = *cl + 1;
+    } else {
+      nextIdx = end;
+    }
   } else if (i < end && tok(i).kind == TriviaTokenKind::Semicolon) {
     nextIdx = i + 1;
   }
@@ -652,6 +660,9 @@ std::size_t RustParserImpl::parseGenericNamedItem(std::size_t itemStartIdx,
   }
   m_out.items.push_back(RustItemInfo{nid, kind, name, fullSpan, attrsSpan, visSpan, nameSpan,
                                      tok(kwIdx).span});
+  if (kw == "mod" && nid != kInvalidNodeId && modCloseBrace > modOpenBrace) {
+    parseItemList(modOpenBrace + 1, modCloseBrace, nid, static_cast<std::size_t>(-1));
+  }
   return nextIdx;
 }
 

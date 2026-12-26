@@ -509,6 +509,94 @@ class TestCodeFormatter : public QObject {
       QCOMPARE(eng.text(), orig);
     }
   }
+
+  void testCustomFormatterRegistrationWithoutModifyingService() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QTemporaryDir shimDir;
+    QVERIFY(cfgDir.isValid());
+    QVERIFY(wsDir.isValid());
+    QVERIFY(shimDir.isValid());
+
+    const QByteArray prevCfg = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+    qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+    const auto restoreCfg = qScopeGuard([&]() {
+      if (prevCfg.isNull()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+      else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfg);
+    });
+    {
+      QFile cf(cfgDir.filePath(QStringLiteral("config.toml")));
+      QVERIFY(cf.open(QIODevice::WriteOnly | QIODevice::Truncate));
+      cf.write("schema_version = 1\n");
+    }
+    QVERIFY(gridlock::core::ConfigManager::instance()
+                .reloadGlobalConfigStaged(cfgDir.filePath(QStringLiteral("config.toml")))
+                .ok);
+
+    const QString toyId = QStringLiteral("toy-fmt-test");
+    const QString argsLog = shimDir.filePath(QStringLiteral("toy.args"));
+    const QString toyShim = writeExecutableShim(
+        shimDir, QStringLiteral("toyfmt-shim.sh"),
+        QByteArray("#!/bin/sh\n"
+                   "echo \"$*\" > \"") + argsLog.toUtf8() + QByteArray("\"\n"
+                   "sed 's/toy=1/toy = 1/'\n"));
+    QVERIFY(!toyShim.isEmpty());
+
+    QVERIFY(!CodeFormatterService::supportsFile(QStringLiteral("/tmp/demo.toy")));
+
+    gridlock::services::editor::FormatterDescriptor desc;
+    desc.id = toyId;
+    desc.extensions = {QStringLiteral(".toy")};
+    desc.executable = toyShim;
+    desc.rootMarkers = {QStringLiteral("toy.toml")};
+    desc.requiresTrust = true;
+    desc.buildArgs = [](const FormatOptions& opts, const QString&) {
+      return QStringList{QStringLiteral("--toy-stdin"), QFileInfo(opts.filePath).fileName()};
+    };
+
+    CodeFormatterService::registerFormatter(desc);
+    const auto unregGuard = qScopeGuard([&]() {
+      QVERIFY(CodeFormatterService::unregisterFormatter(toyId));
+      QVERIFY(!CodeFormatterService::supportsFile(QStringLiteral("/tmp/demo.toy")));
+    });
+
+    QVERIFY(CodeFormatterService::supportsFile(QStringLiteral("/tmp/demo.toy")));
+    QVERIFY(CodeFormatterService::findFormatterById(toyId) != nullptr);
+
+    const QString toyRoot = wsDir.filePath(QStringLiteral("toy_proj"));
+    QDir().mkpath(toyRoot);
+    const QString toyFile = toyRoot + QStringLiteral("/demo.toy");
+
+    // 1. Untrusted workspace blocks synthetic `.toy` formatter cleanly.
+    {
+      FormatOptions opts;
+      opts.filePath = toyFile;
+      opts.workspaceRoot = toyRoot;
+      opts.sourceText = QStringLiteral("toy=1\n");
+      const FormatResult res = CodeFormatterService::formatSync(opts);
+      QVERIFY(!res.ok);
+      QVERIFY(res.trustBlocked);
+      QVERIFY(!QFileInfo::exists(argsLog));
+    }
+
+    // 2. Trusted workspace invokes synthetic formatter via registry + custom buildArgs.
+    gridlock::core::ConfigManager::instance().trustWorkspace(toyRoot);
+    {
+      FormatOptions opts;
+      opts.filePath = toyFile;
+      opts.workspaceRoot = toyRoot;
+      opts.sourceText = QStringLiteral("toy=1\n");
+      const FormatResult res = CodeFormatterService::formatSync(opts);
+      QVERIFY2(res.ok, qPrintable(res.errorMessage));
+      QCOMPARE(res.formattedText, QStringLiteral("toy = 1\n"));
+      QFile f(argsLog);
+      QVERIFY(f.open(QIODevice::ReadOnly));
+      const QString captured = QString::fromUtf8(f.readAll()).trimmed();
+      QVERIFY2(captured.contains(QStringLiteral("--toy-stdin")) &&
+                   captured.contains(QStringLiteral("demo.toy")),
+               qPrintable(captured));
+    }
+  }
 };
 
 QTEST_MAIN(TestCodeFormatter)

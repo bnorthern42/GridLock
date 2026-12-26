@@ -631,6 +631,14 @@ void EditorViewport::set_sticky_scroll_enabled(bool enabled) {
   viewport()->update();
 }
 
+void EditorViewport::set_sticky_scope_extractor(StickyScopeExtractor extractor) {
+  m_stickyScopeExtractor = std::move(extractor);
+  m_stickyScopesValid = false;
+  m_stickyCacheValid = false;
+  refresh_sticky_headers();
+  if (viewport()) viewport()->update();
+}
+
 void EditorViewport::set_max_sticky_lines(size_t max_lines) {
   m_maxStickyLines = max_lines;
   refresh_sticky_headers();
@@ -646,7 +654,9 @@ void EditorViewport::refresh_sticky_headers() {
   const size_t firstLn = first_visible_line();
   if (m_stickyCacheValid && m_stickyCacheRevision == rev && m_stickyCacheFirstLine == firstLn && m_stickyCacheMaxLines == m_maxStickyLines) return;
   if (!m_stickyScopesValid || m_stickyScopesRevision != rev) {
-    m_cachedStickyScopes = core::editor::StickyScopeResolver::extract_scopes(m_buffer->piece_table());
+    m_cachedStickyScopes = m_stickyScopeExtractor
+                               ? m_stickyScopeExtractor(m_buffer->piece_table())
+                               : core::editor::StickyScopeResolver::extract_scopes(m_buffer->piece_table());
     m_stickyScopesRevision = rev; m_stickyScopesValid = true;
   }
   m_activeStickyHeaders = core::editor::StickyScopeResolver::resolve_from_scopes(m_buffer->piece_table(), m_cachedStickyScopes, firstLn, m_maxStickyLines);

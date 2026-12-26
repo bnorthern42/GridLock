@@ -534,6 +534,12 @@ void TreeSitterService::attach(core::editor::BufferEngine* buffer,
   m_sparseLineSpans.clear();
   if (m_viewport != nullptr) {
     m_viewport->set_prefer_lsp_semantic(m_tsConfig.preferLspSemantic);
+    const QPointer<TreeSitterService> selfGuard(this);
+    m_viewport->set_sticky_scope_extractor(
+        [selfGuard](const core::editor::PieceTable& pt) {
+          return selfGuard ? TreeSitterService::extractScopes(pt, selfGuard->m_language)
+                           : core::editor::StickyScopeResolver::extract_scopes(pt);
+        });
   }
   if (m_viewport != nullptr && m_viewport->verticalScrollBar() != nullptr) {
     m_scrollConn = connect(m_viewport->verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
@@ -559,6 +565,9 @@ void TreeSitterService::detach() {
     m_listenerId = 0;
   }
   { std::scoped_lock lock(m_mutex); m_pendingJob.reset(); }
+  if (m_viewport != nullptr) {
+    m_viewport->set_sticky_scope_extractor({});
+  }
   m_buffer = nullptr;
   m_viewport = nullptr;
   m_appliedLineSpans.clear();
@@ -576,6 +585,14 @@ void TreeSitterService::set_large_file_threshold(size_t bytes) {
 void TreeSitterService::set_language(EditorLanguage language) {
   if (m_language == language) return;
   m_language = language;
+  if (m_viewport != nullptr) {
+    const QPointer<TreeSitterService> selfGuard(this);
+    m_viewport->set_sticky_scope_extractor(
+        [selfGuard](const core::editor::PieceTable& pt) {
+          return selfGuard ? TreeSitterService::extractScopes(pt, selfGuard->m_language)
+                           : core::editor::StickyScopeResolver::extract_scopes(pt);
+        });
+  }
   if (m_buffer != nullptr) enqueue_snapshot();
 }
 
@@ -588,6 +605,12 @@ void TreeSitterService::set_treesitter_config(const core::TreeSitterConfig& cfg)
   m_tsConfig = cfg;
   if (m_viewport != nullptr) {
     m_viewport->set_prefer_lsp_semantic(m_tsConfig.preferLspSemantic);
+    const QPointer<TreeSitterService> selfGuard(this);
+    m_viewport->set_sticky_scope_extractor(
+        [selfGuard](const core::editor::PieceTable& pt) {
+          return selfGuard ? TreeSitterService::extractScopes(pt, selfGuard->m_language)
+                           : core::editor::StickyScopeResolver::extract_scopes(pt);
+        });
   }
   if (m_buffer != nullptr) enqueue_snapshot();
 }

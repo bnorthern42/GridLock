@@ -155,6 +155,7 @@ def define_ui_libs():
         name = "gridlock_editor_services",
         srcs = [
             "src/services/editor/TreeSitterService.cpp",
+            "src/services/editor/LanguageAstOutlineProviders.cpp",
             "src/services/editor/TreeSitterLexer.cpp",
             "src/services/editor/TreeSitterNasmLexer.cpp",
             "src/services/editor/InlineRankLensService.cpp",

@@ -320,6 +320,11 @@ class EditorViewport : public QAbstractScrollArea {
   /** @brief Installs an optional post-pass painter invoked at the end of `paintEvent`. */
   void set_overlay_painter(OverlayPainter painter) { m_overlayPainter = std::move(painter); }
 
+  using StickyScopeExtractor =
+      std::function<std::vector<core::editor::StickyScopeRange>(const core::editor::PieceTable&)>;
+  /** @brief Installs a language-aware sticky scope extractor (defaults to `StickyScopeResolver::extract_scopes`). */
+  void set_sticky_scope_extractor(StickyScopeExtractor extractor);
+
   /** @brief Enables or disables pinned sticky scope headers at the top of the viewport. */
   void set_sticky_scroll_enabled(bool enabled);
   [[nodiscard]] bool sticky_scroll_enabled() const noexcept { return m_stickyScrollEnabled; }
@@ -423,6 +428,7 @@ class EditorViewport : public QAbstractScrollArea {
   bool m_suppressDeltaShift = false;
   core::editor::SelectionSet m_localSelections;
   size_t m_maxStickyLines = core::editor::StickyScopeResolver::kDefaultMaxStickyLines;
+  StickyScopeExtractor m_stickyScopeExtractor;
   std::vector<core::editor::StickyScopeHeader> m_activeStickyHeaders;
   std::vector<core::editor::StickyScopeRange> m_cachedStickyScopes;
   uint64_t m_stickyScopesRevision = 0;

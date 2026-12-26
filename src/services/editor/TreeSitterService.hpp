@@ -11,6 +11,7 @@
 #include "core/editor/PieceTable.hpp"
 #include "core/editor/StickyScopeResolver.hpp"
 #include "core/managers/TreeSitterConfig.hpp"
+#include "services/editor/LanguageAstOutlineProvider.hpp"
 #include "ui/editor/EditorViewport.hpp"
 
 #include <QColor>
@@ -298,43 +299,30 @@ class TreeSitterService : public QObject {
   [[nodiscard]] static bool is_grammar_available(EditorLanguage lang,
                                                  const core::TreeSitterConfig& cfg) noexcept;
 
-  /** @brief Extracts document symbols (functions, methods, classes, structs, namespaces) with 0-based lines & UTF-8 byte spans. */
+  /** @brief Extracts document symbols with 0-based lines and UTF-8 byte spans via `LanguageAstOutlineRegistry`. */
   [[nodiscard]] static std::vector<AstSymbol> extractSymbols(
       const core::editor::PieceTable& table,
-      EditorLanguage language = EditorLanguage::Cpp) {
-    (void)language;
-    return core::editor::extract_ast_symbols(table);
-  }
+      EditorLanguage language = EditorLanguage::Cpp,
+      std::string_view filePath = {});
 
   /** @brief Returns strictly monotonically expanding enclosing AST byte ranges for `byte_offset`. */
   [[nodiscard]] static std::vector<AstByteRange> ancestorsAtByteOffset(
       const core::editor::PieceTable& table,
       size_t byte_offset,
-      EditorLanguage language = EditorLanguage::Cpp) {
-    (void)language;
-    return core::editor::ast_ancestors_at_byte_offset(table, byte_offset);
-  }
+      EditorLanguage language = EditorLanguage::Cpp,
+      std::string_view filePath = {});
 
   /** @brief Extracts enclosing scope ranges (`namespace`, `class`, `struct`, `function`, `for`, `while`). */
   [[nodiscard]] static std::vector<StickyScopeRange> extractScopes(
       const core::editor::PieceTable& table,
-      EditorLanguage language = EditorLanguage::Cpp) {
-    (void)language;
-    return core::editor::StickyScopeResolver::extract_scopes(table);
-  }
+      EditorLanguage language = EditorLanguage::Cpp,
+      std::string_view filePath = {});
 
-  /** @brief Extracts AST, preprocessor (`#if`/`#endif`, `#region`), and multi-line comment fold spans. */
+  /** @brief Extracts AST, preprocessor, comment, and registered provider fold spans. */
   [[nodiscard]] static std::vector<core::editor::FoldSpan> extractFoldSpans(
       const core::editor::PieceTable& table,
-      EditorLanguage language = EditorLanguage::Cpp) {
-    core::editor::FoldSourceLanguage fl = core::editor::FoldSourceLanguage::PlainText;
-    if (language == EditorLanguage::C || language == EditorLanguage::Cpp) {
-      fl = core::editor::FoldSourceLanguage::Cpp;
-    } else if (language == EditorLanguage::Fortran) {
-      fl = core::editor::FoldSourceLanguage::Fortran;
-    }
-    return core::editor::FoldRangeEngine::extract(table, fl);
-  }
+      EditorLanguage language = EditorLanguage::Cpp,
+      std::string_view filePath = {});
 
   /** @brief Convenience overload extracting fold spans from the currently attached `BufferEngine`. */
   [[nodiscard]] std::vector<core::editor::FoldSpan> extractFoldSpans() const;

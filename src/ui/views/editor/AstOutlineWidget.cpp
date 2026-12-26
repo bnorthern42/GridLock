@@ -264,11 +264,10 @@ void AstOutlinePanel::syncFromAttachedView() {
     return;
   }
   const auto lang = m_view->languageMode();
-  if (lang == services::editor::EditorLanguage::C ||
-      lang == services::editor::EditorLanguage::Cpp ||
-      lang == services::editor::EditorLanguage::Fortran) {
-    const auto syms = services::editor::TreeSitterService::extractSymbols(
-        m_view->bufferEngine().piece_table(), lang);
+  const std::string pathUtf8 = path.toStdString();
+  const auto syms = services::editor::TreeSitterService::extractSymbols(
+      m_view->bufferEngine().piece_table(), lang, pathUtf8);
+  if (!syms.empty()) {
     m_model.setAstSymbols(path, rev, syms);
     return;
   }
