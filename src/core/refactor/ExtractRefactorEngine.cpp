@@ -39,7 +39,10 @@ bool isAssignmentOp(const QString& op) {
          op == QLatin1String("<<=") || op == QLatin1String(">>=");
 }
 
-bool isTokenMutated(const std::vector<Token>& toks, size_t idx, size_t rangeEndTok) {
+bool isTokenMutated(const std::vector<Token>& toks,
+                    size_t idx,
+                    size_t rangeEndTok,
+                    bool isRawPointer = false) {
   const auto prev = prevCodeTok(toks, idx);
   if (prev.has_value()) {
     const QString& ps = toks[*prev].text;
@@ -63,6 +66,8 @@ bool isTokenMutated(const std::vector<Token>& toks, size_t idx, size_t rangeEndT
       return true;
     }
     if (ns == QLatin1String("[")) {
+      // Subscripting a raw pointer (`out[i] = ...`) mutates the pointee, not the pointer binding.
+      if (isRawPointer) return false;
       int b = 1;
       size_t k = *nxt + 1;
       while (k < rangeEndTok && b > 0) {
@@ -77,6 +82,7 @@ bool isTokenMutated(const std::vector<Token>& toks, size_t idx, size_t rangeEndT
       continue;
     }
     if (ns == QLatin1String(".") || ns == QLatin1String("->")) {
+      if (isRawPointer && ns == QLatin1String("->")) return false;
       const auto mem = nextCodeTok(toks, *nxt);
       if (!mem.has_value() || *mem >= rangeEndTok) return false;
       if (toks[*mem].kind == TokKind::Ident && isMutatingMethodName(toks[*mem].text)) {
@@ -90,6 +96,12 @@ bool isTokenMutated(const std::vector<Token>& toks, size_t idx, size_t rangeEndT
     }
     return false;
   }
+}
+
+bool hasLeadingConstQualifier(const QString& typeStr) {
+  const QStringList parts = typeStr.trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+  return !parts.isEmpty() && (parts.first() == QLatin1String("const") ||
+                              parts.last() == QLatin1String("const"));
 }
 
 bool isMemberOrNamespaceAccess(const std::vector<Token>& toks, size_t idx) {
@@ -255,13 +267,13 @@ std::expected<FullExtractComputation, RefactorError> runAnalysis(const RefactorC
   const int selBlock = blockAtOffset(blocks, ctx.selection.begin.value);
 
   std::vector<VarDecl> outerVars;
-  collectFunctionParams(toks, fn, &outerVars);
+  collectFunctionParams(toks, fn, &outerVars, isCpp);
   collectLocalDeclsInRange(toks, blocks, fn.bodyOpenByte + 1, ctx.selection.begin.value, selBlock,
-                           &outerVars);
+                           &outerVars, isCpp);
 
   std::vector<VarDecl> innerVars;
   collectLocalDeclsInRange(toks, blocks, ctx.selection.begin.value, ctx.selection.end.value, -1,
-                           &innerVars);
+                           &innerVars, isCpp);
 
   std::unordered_map<std::string, VarDecl> outerMap;
   for (const auto& v : outerVars) outerMap[v.name.toStdString()] = v;
@@ -301,12 +313,13 @@ std::expected<FullExtractComputation, RefactorError> runAnalysis(const RefactorC
       if (isTokenMutated(toks, i, selEndTok)) mutatesMemberField = true;
       continue;
     }
-    if (!outerMap.contains(t.text.toStdString())) continue;
+    const auto outerIt = outerMap.find(t.text.toStdString());
+    if (outerIt == outerMap.end()) continue;
     if (!referencedSet.contains(t.text)) {
       referencedSet.insert(t.text);
       referencedOrder.push_back(t.text);
     }
-    if (isTokenMutated(toks, i, selEndTok)) {
+    if (isTokenMutated(toks, i, selEndTok, outerIt->second.isPtr)) {
       mutatedOuter.insert(t.text);
       const auto nxt = nextCodeTok(toks, i);
       const auto prev = prevCodeTok(toks, i);
@@ -378,9 +391,12 @@ std::expected<FullExtractComputation, RefactorError> runAnalysis(const RefactorC
       }
     } else if (name == returnedOuterVar || isTrivialValueType(decl.baseType)) {
       param.signatureType = decl.baseType;
+    } else if (isCpp) {
+      param.signatureType = hasLeadingConstQualifier(decl.baseType)
+                                ? (decl.baseType + QLatin1Char('&'))
+                                : (QStringLiteral("const ") + decl.baseType + QLatin1Char('&'));
     } else {
-      param.signatureType =
-          isCpp ? (QStringLiteral("const ") + decl.baseType + QLatin1Char('&')) : decl.baseType;
+      param.signatureType = decl.baseType;
     }
     analysis.parameters.push_back(std::move(param));
   }
@@ -481,8 +497,9 @@ PlanResult ExtractRefactorEngine::planExtract(const RefactorContext& ctx,
         an.parameters.cbegin(), an.parameters.cend(),
         [&](const InferredParameter& p) { return p.name == an.returnVariableName; });
     if (!alreadyParam) {
+      const QByteArray zeroInit = isCpp ? QByteArrayLiteral("{};") : QByteArrayLiteral(" = {0};");
       formattedBody = bodyIndent + an.returnVariableDeclaredType.toUtf8() + QByteArrayLiteral(" ") +
-                      an.returnVariableName.toUtf8() + QByteArrayLiteral("{};") + eol + formattedBody;
+                      an.returnVariableName.toUtf8() + zeroInit + eol + formattedBody;
     }
   }
   if (!an.returnVariableName.isEmpty()) {

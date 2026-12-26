@@ -61,134 +61,253 @@ QString normalizeTypeString(const QString& raw) {
   out.replace(QStringLiteral(" <"), QStringLiteral("<"));
   out.replace(QStringLiteral("< "), QStringLiteral("<"));
   out.replace(QStringLiteral(" >"), QStringLiteral(">"));
+  out.replace(QStringLiteral(" ,"), QStringLiteral(","));
   out.replace(QStringLiteral(" *"), QStringLiteral("*"));
   out.replace(QStringLiteral(" &"), QStringLiteral("&"));
   return out.trimmed();
 }
 
-bool parseDeclFragment(const std::vector<Token>& toks,
-                       size_t startTok,
-                       size_t endTok,
-                       int scopeBlock,
-                       bool isEnclosingParam,
+bool isTypeQualifierToken(const QString& t) {
+  return t == QLatin1String("const") || t == QLatin1String("volatile") ||
+         t == QLatin1String("restrict") || t == QLatin1String("__restrict") ||
+         t == QLatin1String("__restrict__");
+}
+
+bool isIgnoredStorageSpecifier(const QString& t) {
+  return t == QLatin1String("static") || t == QLatin1String("mutable") ||
+         t == QLatin1String("register") || t == QLatin1String("constexpr") ||
+         t == QLatin1String("inline") || t == QLatin1String("extern") ||
+         t == QLatin1String("thread_local") || t == QLatin1String("_Thread_local");
+}
+
+bool isForbiddenDeclOperator(const QString& s, bool isCpp) {
+  static const QSet<QString> kForbidden = {
+      QStringLiteral("<="), QStringLiteral(">="), QStringLiteral("=="), QStringLiteral("!="),
+      QStringLiteral("||"), QStringLiteral("++"), QStringLiteral("--"), QStringLiteral("+="),
+      QStringLiteral("-="), QStringLiteral("*="), QStringLiteral("/="), QStringLiteral("%="),
+      QStringLiteral("&="), QStringLiteral("|="), QStringLiteral("^="), QStringLiteral("<<="),
+      QStringLiteral(">>="), QStringLiteral("<<"), QStringLiteral("."), QStringLiteral("->"),
+      QStringLiteral("?"), QStringLiteral("+"), QStringLiteral("-"), QStringLiteral("/"),
+      QStringLiteral("%"), QStringLiteral("!"), QStringLiteral("~"), QStringLiteral("<=>"),
+  };
+  if (kForbidden.contains(s)) return true;
+  return !isCpp && (s == QLatin1String("<") || s == QLatin1String(">") ||
+                    s == QLatin1String(">>") || s == QLatin1String("&&"));
+}
+
+bool isPreprocessorHashAt(QByteArrayView src, std::uint64_t offset) noexcept {
+  if (offset >= static_cast<std::uint64_t>(src.size()) || src[static_cast<qsizetype>(offset)] != '#') return false;
+  for (std::uint64_t p = lineStartOffset(src, offset); p < offset; ++p) {
+    const char ch = src[static_cast<qsizetype>(p)];
+    if (ch != ' ' && ch != '\t') return false;
+  }
+  return true;
+}
+
+std::uint64_t findPreprocessorDirectiveEnd(QByteArrayView src, std::uint64_t hashByte) noexcept {
+  const std::uint64_t n = static_cast<std::uint64_t>(src.size());
+  bool inBlockComment = false;
+  for (std::uint64_t p = hashByte; p < n; ++p) {
+    const char ch = src[static_cast<qsizetype>(p)];
+    if (inBlockComment) {
+      if (ch == '*' && p + 1 < n && src[static_cast<qsizetype>(p + 1)] == '/') { inBlockComment = false; ++p; }
+      continue;
+    }
+    if (ch == '/' && p + 1 < n && src[static_cast<qsizetype>(p + 1)] == '*') { inBlockComment = true; ++p; continue; }
+    if (ch == '\n') {
+      std::uint64_t back = p;
+      if (back > hashByte && src[static_cast<qsizetype>(back - 1)] == '\r') --back;
+      if (back > hashByte && src[static_cast<qsizetype>(back - 1)] == '\\') continue;
+      return p + 1;
+    }
+  }
+  return n;
+}
+
+bool hasBlankLineBetween(QByteArrayView src, std::uint64_t beginByte, std::uint64_t endByte) noexcept {
+  int newlines = 0;
+  for (std::uint64_t p = beginByte; p < endByte && p < static_cast<std::uint64_t>(src.size()); ++p) {
+    const char ch = src[static_cast<qsizetype>(p)];
+    if (ch == '\n') { if (++newlines >= 2) return true; }
+    else if (ch != ' ' && ch != '\t' && ch != '\r') return true;
+  }
+  return false;
+}
+
+bool parseDeclFragment(const std::vector<Token>& toks, size_t startTok, size_t endTok,
+                       int scopeBlock, bool isEnclosingParam, bool isCpp,
                        std::vector<VarDecl>* outDecls) {
   if (startTok >= endTok) return false;
   size_t first = startTok;
   while (first < endTok && isNonCode(toks[first])) ++first;
-  if (first >= endTok) return false;
+  if (first >= endTok || toks[first].kind == TokKind::Number || toks[first].kind == TokKind::String) return false;
+  if (toks[first].kind == TokKind::Symbol && !(isCpp && toks[first].text == QLatin1String("::"))) return false;
   if (toks[first].kind == TokKind::Ident) {
-    const QString& kw = toks[first].text;
-    if (kw == QLatin1String("return") || kw == QLatin1String("delete") ||
-        kw == QLatin1String("throw") || kw == QLatin1String("using") ||
-        kw == QLatin1String("typedef") || kw == QLatin1String("public") ||
-        kw == QLatin1String("private") || kw == QLatin1String("protected") ||
-        kw == QLatin1String("case") || kw == QLatin1String("goto") ||
-        isControlKeyword(kw)) {
-      return false;
-    }
+    static const QSet<QString> kNonDeclStart = {
+        QStringLiteral("return"), QStringLiteral("delete"), QStringLiteral("throw"), QStringLiteral("using"),
+        QStringLiteral("typedef"), QStringLiteral("public"), QStringLiteral("private"), QStringLiteral("protected"),
+        QStringLiteral("case"), QStringLiteral("default"), QStringLiteral("goto"), QStringLiteral("break"),
+        QStringLiteral("continue"), QStringLiteral("co_return"), QStringLiteral("co_yield"), QStringLiteral("static_assert"),
+    };
+    if (kNonDeclStart.contains(toks[first].text) || isControlKeyword(toks[first].text)) return false;
   }
 
-  int angle = 0;
-  int paren = 0;
-  int bracket = 0;
-  size_t declEnd = endTok;
-  for (size_t i = first; i < endTok; ++i) {
-    if (isNonCode(toks[i])) continue;
-    if (toks[i].kind == TokKind::Symbol) {
+  std::vector<std::pair<size_t, size_t>> items;
+  if (isEnclosingParam) {
+    items.emplace_back(first, endTok);
+  } else {
+    int angle = 0, paren = 0, bracket = 0, brace = 0;
+    bool inInit = false;
+    size_t itemStart = first;
+    for (size_t i = first; i < endTok; ++i) {
+      if (isNonCode(toks[i]) || toks[i].kind != TokKind::Symbol) continue;
       const QString& s = toks[i].text;
-      if (s == QLatin1String("<")) ++angle;
-      else if (s == QLatin1String(">") && angle > 0) --angle;
-      else if (s == QLatin1String("(")) {
-        if (angle == 0 && paren == 0 && bracket == 0) {
-          declEnd = i;
-          break;
-        }
-        ++paren;
-      } else if (s == QLatin1String(")") && paren > 0) --paren;
+      if (s == QLatin1String("(")) { if (!inInit && !angle && !paren && !bracket && !brace) inInit = true; ++paren; }
+      else if (s == QLatin1String(")") && paren > 0) --paren;
       else if (s == QLatin1String("[")) ++bracket;
       else if (s == QLatin1String("]") && bracket > 0) --bracket;
-      else if (angle == 0 && paren == 0 && bracket == 0 &&
-               (s == QLatin1String("=") || s == QLatin1String("{"))) {
-        declEnd = i;
-        break;
-      } else if (angle == 0 && paren == 0 && bracket == 0 &&
-                 (s == QLatin1String("+=") || s == QLatin1String("-=") ||
-                  s == QLatin1String("++") || s == QLatin1String("--") ||
-                  s == QLatin1String(".") || s == QLatin1String("->"))) {
-        return false;
+      else if (s == QLatin1String("{")) { if (!inInit && !angle && !paren && !bracket && !brace) inInit = true; ++brace; }
+      else if (s == QLatin1String("}") && brace > 0) --brace;
+      else if (!inInit && isCpp && !paren && !bracket && !brace) {
+        if (s == QLatin1String("<")) ++angle;
+        else if (s == QLatin1String(">") && angle > 0) --angle;
+        else if (s == QLatin1String(">>") && angle >= 2) angle -= 2;
+      }
+      if (!paren && !bracket && !brace && (inInit || !angle)) {
+        if (!inInit && s == QLatin1String("=")) inInit = true;
+        else if (s == QLatin1String(",")) { items.emplace_back(itemStart, i); itemStart = i + 1; inInit = false; angle = 0; }
       }
     }
+    items.emplace_back(itemStart, endTok);
   }
 
-  size_t scan = declEnd;
-  while (scan > first) {
-    --scan;
-    if (isNonCode(toks[scan])) continue;
-    if (toks[scan].kind == TokKind::Symbol && toks[scan].text == QLatin1String("]")) {
-      int b = 1;
-      while (scan > first && b > 0) {
-        --scan;
-        if (toks[scan].kind == TokKind::Symbol) {
-          if (toks[scan].text == QLatin1String("]")) ++b;
-          else if (toks[scan].text == QLatin1String("[")) --b;
+  auto findDeclaratorName = [&](size_t segStart, size_t segEnd, bool allowTypeTokens,
+                                size_t* outDeclEnd, size_t* outNameIdx, int* outArrayDims) -> bool {
+    int angle = 0, paren = 0, bracket = 0;
+    size_t declEnd = segEnd;
+    for (size_t i = segStart; i < segEnd; ++i) {
+      if (isNonCode(toks[i]) || toks[i].kind != TokKind::Symbol) continue;
+      const QString& s = toks[i].text;
+      if (s == QLatin1String("(")) { if (!angle && !paren && !bracket) { declEnd = i; break; } ++paren; }
+      else if (s == QLatin1String(")") && paren > 0) --paren;
+      else if (s == QLatin1String("[")) ++bracket;
+      else if (s == QLatin1String("]") && bracket > 0) --bracket;
+      else if (!angle && !paren && !bracket && (s == QLatin1String("=") || s == QLatin1String("{"))) { declEnd = i; break; }
+      else if (!paren && !bracket) {
+        if (isCpp && allowTypeTokens && s == QLatin1String("<")) ++angle;
+        else if (isCpp && allowTypeTokens && s == QLatin1String(">")) { if (angle == 0) return false; --angle; }
+        else if (isCpp && allowTypeTokens && s == QLatin1String(">>")) { if (angle < 2) return false; angle -= 2; }
+        else if (angle == 0 && isForbiddenDeclOperator(s, isCpp)) return false;
+      }
+    }
+    if (angle != 0 || paren != 0 || bracket != 0) return false;
+    if (!isEnclosingParam && declEnd < segEnd && toks[declEnd].text == QLatin1String("(")) {
+      const auto nxt = nextCodeTok(toks, declEnd);
+      if (nxt.has_value() && toks[*nxt].text == QLatin1String(")")) return false;
+    }
+
+    int arrayDims = 0;
+    size_t scan = declEnd;
+    while (scan > segStart) {
+      --scan;
+      if (isNonCode(toks[scan])) continue;
+      if (toks[scan].kind == TokKind::Symbol && toks[scan].text == QLatin1String("]")) {
+        int b = 1;
+        while (scan > segStart && b > 0) {
+          --scan;
+          if (toks[scan].kind == TokKind::Symbol) {
+            if (toks[scan].text == QLatin1String("]")) ++b;
+            else if (toks[scan].text == QLatin1String("[")) --b;
+          }
         }
+        if (b != 0) return false;
+        ++arrayDims;
+        continue;
       }
-      continue;
+      break;
     }
-    break;
-  }
-  if (scan <= first || toks[scan].kind != TokKind::Ident) return false;
-  const QString varName = toks[scan].text;
-  if (cppKeywords().contains(varName)) return false;
+    if (scan >= declEnd || toks[scan].kind != TokKind::Ident) return false;
+    if ((allowTypeTokens && scan <= segStart) || cppKeywords().contains(toks[scan].text)) return false;
+    *outDeclEnd = declEnd; *outNameIdx = scan; *outArrayDims = arrayDims;
+    return true;
+  };
 
-  bool sawConst = false;
-  bool isRef = false;
-  bool isPtr = false;
-  QStringList typeParts;
-  for (size_t i = first; i < scan; ++i) {
+  size_t item0DeclEnd = 0, item0NameIdx = 0;
+  int item0ArrayDims = 0;
+  if (!findDeclaratorName(items[0].first, items[0].second, true, &item0DeclEnd, &item0NameIdx, &item0ArrayDims)) return false;
+
+  QStringList baseSpecParts, item0PtrParts;
+  bool seenDeclIndirection = false, baseHasTypeToken = false, baseHasConst = false;
+  bool item0IsRef = false, item0IsPtr = false, item0TopConst = false;
+  int angle = 0;
+  for (size_t i = items[0].first; i < item0NameIdx; ++i) {
     if (isNonCode(toks[i])) continue;
     const QString& t = toks[i].text;
-    if (t == QLatin1String("static") || t == QLatin1String("mutable") ||
-        t == QLatin1String("register") || t == QLatin1String("volatile") ||
-        t == QLatin1String("constexpr") || t == QLatin1String("inline") ||
-        t == QLatin1String("extern")) {
+    if (isIgnoredStorageSpecifier(t)) continue;
+    if (toks[i].kind == TokKind::Symbol && isCpp) {
+      if (t == QLatin1String("<")) ++angle;
+      else if (t == QLatin1String(">") && angle > 0) --angle;
+      else if (t == QLatin1String(">>") && angle >= 2) angle -= 2;
+    }
+    if (angle == 0 && (t == QLatin1String("*") || t == QLatin1String("&") || (isCpp && t == QLatin1String("&&")))) {
+      seenDeclIndirection = true;
+      if (t == QLatin1String("*")) { item0IsPtr = true; item0TopConst = false; item0PtrParts.append(t); }
+      else item0IsRef = true;
       continue;
     }
-    if (t == QLatin1String("const")) {
-      sawConst = true;
-      continue;
+    if (!seenDeclIndirection) {
+      if (t == QLatin1String("const")) baseHasConst = true;
+      if (!isTypeQualifierToken(t)) baseHasTypeToken = true;
+      baseSpecParts.append(t);
+    } else {
+      if (!isTypeQualifierToken(t)) return false;
+      if (t == QLatin1String("const")) item0TopConst = true;
+      item0PtrParts.append(t);
     }
-    if (t == QLatin1String("&") || t == QLatin1String("&&")) {
-      isRef = true;
-      continue;
-    }
-    if (t == QLatin1String("*")) {
-      isPtr = true;
-      typeParts.append(t);
-      continue;
-    }
-    typeParts.append(t);
   }
-  const QString baseType = normalizeTypeString(typeParts.join(QLatin1Char(' ')));
-  if (baseType.isEmpty()) return false;
-  if (toks[first].kind == TokKind::Symbol || toks[first].kind == TokKind::Number ||
-      toks[first].kind == TokKind::String) {
-    return false;
-  }
-  if (!isEnclosingParam && declEnd < endTok && toks[declEnd].text == QLatin1String("(")) {
-    const auto nxt = nextCodeTok(toks, declEnd);
-    if (nxt.has_value() && toks[*nxt].text == QLatin1String(")")) return false;
-  }
+  if (!baseHasTypeToken || baseSpecParts.isEmpty()) return false;
 
-  outDecls->push_back(VarDecl{
-      .name = varName,
-      .baseType = baseType,
-      .isDeclaredConst = sawConst,
-      .isEnclosingRefParam = isEnclosingParam && isRef && !sawConst,
-      .isEnclosingPtrParam = isEnclosingParam && isPtr && !sawConst,
-      .declOffset = toks[first].begin,
-      .scopeBlock = scopeBlock,
-  });
+  auto emitDecl = [&](size_t declOffsetTok, const QString& name, const QStringList& ptrParts,
+                      bool isPtr, bool isRef, bool topConstAfterPtr, int arrayDims) {
+    QStringList fullParts = baseSpecParts;
+    fullParts.append(ptrParts);
+    const bool effPtr = isPtr || (arrayDims == 1);
+    if (arrayDims == 1) fullParts.append(QStringLiteral("*"));
+    const QString fullType = normalizeTypeString(fullParts.join(QLatin1Char(' ')));
+    if (fullType.isEmpty()) return;
+    outDecls->push_back(VarDecl{
+        .name = name,
+        .baseType = fullType,
+        .isDeclaredConst = effPtr ? topConstAfterPtr : (baseHasConst || topConstAfterPtr),
+        .isPtr = effPtr,
+        .isEnclosingRefParam = isEnclosingParam && isRef && !baseHasConst,
+        .isEnclosingPtrParam = isEnclosingParam && effPtr && !topConstAfterPtr,
+        .declOffset = toks[declOffsetTok].begin,
+        .scopeBlock = scopeBlock,
+    });
+  };
+
+  emitDecl(items[0].first, toks[item0NameIdx].text, item0PtrParts, item0IsPtr, item0IsRef, item0TopConst, item0ArrayDims);
+  for (size_t idx = 1; idx < items.size(); ++idx) {
+    size_t segStart = items[idx].first;
+    const size_t segEnd = items[idx].second;
+    while (segStart < segEnd && isNonCode(toks[segStart])) ++segStart;
+    if (segStart >= segEnd) continue;
+    size_t subDeclEnd = 0, subNameIdx = 0;
+    int subArrayDims = 0;
+    if (!findDeclaratorName(segStart, segEnd, false, &subDeclEnd, &subNameIdx, &subArrayDims)) continue;
+    QStringList subPtrParts;
+    bool subIsPtr = false, subIsRef = false, subTopConst = false, validPrefix = true;
+    for (size_t i = segStart; i < subNameIdx; ++i) {
+      if (isNonCode(toks[i])) continue;
+      const QString& t = toks[i].text;
+      if (t == QLatin1String("*")) { subIsPtr = true; subTopConst = false; subPtrParts.append(t); }
+      else if (t == QLatin1String("&") || (isCpp && t == QLatin1String("&&"))) subIsRef = true;
+      else if (isTypeQualifierToken(t)) { if (t == QLatin1String("const")) subTopConst = true; subPtrParts.append(t); }
+      else { validPrefix = false; break; }
+    }
+    if (validPrefix) emitDecl(segStart, toks[subNameIdx].text, subPtrParts, subIsPtr, subIsRef, subTopConst, subArrayDims);
+  }
   return true;
 }
 
@@ -219,7 +338,7 @@ void parseClassMembers(const std::vector<Token>& toks,
         }
         if (!looksLikeMethodProto) {
           std::vector<VarDecl> decls;
-          if (parseDeclFragment(toks, stmtStart, i, classBlockIdx, false, &decls)) {
+          if (parseDeclFragment(toks, stmtStart, i, classBlockIdx, false, true, &decls)) {
             for (const auto& d : decls) outMembers->insert(d.name);
           }
         }
@@ -333,7 +452,18 @@ bool isValidIdentifierName(const QString& name) {
 
 bool isTrivialValueType(const QString& rawType) {
   QString t = rawType.trimmed();
-  if (t.endsWith(QLatin1Char('*'))) return true;
+  int angle = 0;
+  for (const QChar ch : t) {
+    if (ch == QLatin1Char('<')) ++angle;
+    else if (ch == QLatin1Char('>') && angle > 0) --angle;
+    else if (angle == 0 && ch == QLatin1Char('*')) return true;
+  }
+  QStringList coreParts;
+  for (const QString& part : t.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+    if (isTypeQualifierToken(part)) continue;
+    coreParts.append(part);
+  }
+  t = coreParts.join(QLatin1Char(' '));
   if (t.startsWith(QStringLiteral("std::"))) t = t.mid(5);
   static const QSet<QString> kTrivial = {
       QStringLiteral("bool"),       QStringLiteral("char"),         QStringLiteral("signed char"),
@@ -574,19 +704,43 @@ std::optional<EnclosingFuncInfo> findEnclosingFunction(QByteArrayView src,
     if (!nameTok.has_value() || toks[*nameTok].kind != TokKind::Ident) continue;
     if (isControlKeyword(toks[*nameTok].text)) continue;
 
-    size_t sigStart = *nameTok;
     size_t limit = (b.parent >= 0) ? (blocks[static_cast<size_t>(b.parent)].openTok + 1) : 0;
+    std::uint64_t minBoundaryByte =
+        (b.parent >= 0) ? (blocks[static_cast<size_t>(b.parent)].openByte + 1) : 0;
+    // Never scan function signatures past preprocessor directives (#include, #define, #pragma, #if*).
+    for (size_t k = limit; k < *nameTok; ++k) {
+      if (toks[k].kind == TokKind::Symbol && toks[k].text == QLatin1String("#") &&
+          isPreprocessorHashAt(src, toks[k].begin)) {
+        const std::uint64_t dirEnd = findPreprocessorDirectiveEnd(src, toks[k].begin);
+        minBoundaryByte = (std::max)(minBoundaryByte, dirEnd);
+        while (k < *nameTok && toks[k].begin < dirEnd) ++k;
+        limit = k;
+        if (k > 0) --k;
+      }
+    }
+
+    size_t sigStart = *nameTok;
     while (sigStart > limit) {
       --sigStart;
       if (isNonCode(toks[sigStart])) continue;
       if (toks[sigStart].kind == TokKind::Symbol &&
           (toks[sigStart].text == QLatin1String(";") || toks[sigStart].text == QLatin1String("{") ||
            toks[sigStart].text == QLatin1String("}") || toks[sigStart].text == QLatin1String(":"))) {
+        minBoundaryByte = (std::max)(minBoundaryByte, toks[sigStart].end);
         ++sigStart;
         break;
       }
     }
     while (sigStart < *nameTok && isNonCode(toks[sigStart])) ++sigStart;
+
+    std::uint64_t declStartByte = lineStartOffset(src, toks[sigStart].begin);
+    for (size_t c = sigStart; c > limit; --c) {
+      const Token& prevTok = toks[c - 1];
+      if (!isNonCode(prevTok)) break;
+      if (prevTok.begin < minBoundaryByte) break;
+      if (hasBlankLineBetween(src, prevTok.end, declStartByte)) break;
+      declStartByte = lineStartOffset(src, prevTok.begin);
+    }
 
     QString qualClass;
     size_t retEnd = *nameTok;
@@ -613,7 +767,7 @@ std::optional<EnclosingFuncInfo> findEnclosingFunction(QByteArrayView src,
 
     EnclosingFuncInfo fn;
     fn.blockIdx = cur;
-    fn.declStartByte = lineStartOffset(src, toks[sigStart].begin);
+    fn.declStartByte = declStartByte;
     fn.bodyOpenByte = b.openByte;
     fn.bodyCloseByte = b.closeByte;
     fn.paramOpenTok = *openParen;
@@ -643,21 +797,23 @@ std::optional<EnclosingFuncInfo> findEnclosingFunction(QByteArrayView src,
 
 void collectFunctionParams(const std::vector<Token>& toks,
                            const EnclosingFuncInfo& fn,
-                           std::vector<VarDecl>* outVars) {
+                           std::vector<VarDecl>* outVars,
+                           bool isCpp) {
   int angle = 0;
   int paren = 0;
   size_t paramStart = fn.paramOpenTok + 1;
   for (size_t i = fn.paramOpenTok + 1; i <= fn.paramCloseTok; ++i) {
     const bool atEnd = (i == fn.paramCloseTok);
     if (!atEnd && !isNonCode(toks[i]) && toks[i].kind == TokKind::Symbol) {
-      if (toks[i].text == QLatin1String("<")) ++angle;
-      else if (toks[i].text == QLatin1String(">") && angle > 0) --angle;
+      if (isCpp && toks[i].text == QLatin1String("<")) ++angle;
+      else if (isCpp && toks[i].text == QLatin1String(">") && angle > 0) --angle;
+      else if (isCpp && toks[i].text == QLatin1String(">>") && angle >= 2) angle -= 2;
       else if (toks[i].text == QLatin1String("(")) ++paren;
       else if (toks[i].text == QLatin1String(")") && paren > 0) --paren;
     }
     if (atEnd || (angle == 0 && paren == 0 && toks[i].kind == TokKind::Symbol &&
                   toks[i].text == QLatin1String(","))) {
-      (void)parseDeclFragment(toks, paramStart, i, fn.blockIdx, true, outVars);
+      (void)parseDeclFragment(toks, paramStart, i, fn.blockIdx, true, isCpp, outVars);
       paramStart = i + 1;
     }
   }
@@ -668,41 +824,62 @@ void collectLocalDeclsInRange(const std::vector<Token>& toks,
                               std::uint64_t rangeBegin,
                               std::uint64_t rangeEnd,
                               int requiredVisibleAtBlock,
-                              std::vector<VarDecl>* outVars) {
+                              std::vector<VarDecl>* outVars,
+                              bool isCpp) {
   size_t stmtStart = 0;
   while (stmtStart < toks.size() && toks[stmtStart].begin < rangeBegin) ++stmtStart;
   size_t i = stmtStart;
+  int parenDepth = 0, bracketDepth = 0;
   while (i < toks.size() && toks[i].end <= rangeEnd) {
-    if (isNonCode(toks[i])) {
-      ++i;
-      continue;
-    }
-    if (toks[i].kind == TokKind::Ident && toks[i].text == QLatin1String("for")) {
+    if (isNonCode(toks[i])) { ++i; continue; }
+    if (parenDepth == 0 && bracketDepth == 0 && toks[i].kind == TokKind::Ident &&
+        toks[i].text == QLatin1String("for")) {
       const auto lp = nextCodeTok(toks, i);
-      if (lp.has_value() && toks[*lp].text == QLatin1String("(")) {
-        size_t k = *lp + 1;
-        while (k < toks.size() && toks[k].end <= rangeEnd &&
-               toks[k].text != QLatin1String(";") && toks[k].text != QLatin1String(":") &&
-               toks[k].text != QLatin1String(")")) {
-          ++k;
-        }
-        if (k < toks.size() && (toks[k].text == QLatin1String(";") || toks[k].text == QLatin1String(":"))) {
-          const int blk = blockAtOffset(blocks, toks[*lp + 1].begin);
-          if (requiredVisibleAtBlock < 0 || isBlockAncestor(blocks, blk, requiredVisibleAtBlock)) {
-            (void)parseDeclFragment(toks, *lp + 1, k, blk, false, outVars);
+      if (lp.has_value() && toks[*lp].end <= rangeEnd && toks[*lp].text == QLatin1String("(")) {
+        int relParen = 0, relBracket = 0, relBrace = 0;
+        std::optional<size_t> firstSep, closeParen;
+        for (size_t k = *lp + 1; k < toks.size() && toks[k].end <= rangeEnd; ++k) {
+          if (isNonCode(toks[k]) || toks[k].kind != TokKind::Symbol) continue;
+          const QString& s = toks[k].text;
+          if (s == QLatin1String("(")) ++relParen;
+          else if (s == QLatin1String(")")) { if (relParen == 0) { closeParen = k; break; } --relParen; }
+          else if (s == QLatin1String("[")) ++relBracket;
+          else if (s == QLatin1String("]") && relBracket > 0) --relBracket;
+          else if (s == QLatin1String("{")) ++relBrace;
+          else if (s == QLatin1String("}") && relBrace > 0) --relBrace;
+          else if (!firstSep.has_value() && !relParen && !relBracket && !relBrace &&
+                   (s == QLatin1String(";") || s == QLatin1String(":"))) {
+            firstSep = k;
           }
         }
+        if (firstSep.has_value() && (*lp + 1) < *firstSep) {
+          const int blk = blockAtOffset(blocks, toks[*lp + 1].begin);
+          if (requiredVisibleAtBlock < 0 || isBlockAncestor(blocks, blk, requiredVisibleAtBlock)) {
+            (void)parseDeclFragment(toks, *lp + 1, *firstSep, blk, false, isCpp, outVars);
+          }
+        }
+        if (!closeParen.has_value()) break;
+        i = *closeParen + 1;
+        stmtStart = i;
+        continue;
       }
     }
     if (toks[i].kind == TokKind::Symbol) {
-      if (toks[i].text == QLatin1String(";")) {
-        const int blk = (stmtStart < toks.size()) ? blockAtOffset(blocks, toks[stmtStart].begin) : -1;
-        if (requiredVisibleAtBlock < 0 || isBlockAncestor(blocks, blk, requiredVisibleAtBlock)) {
-          (void)parseDeclFragment(toks, stmtStart, i, blk, false, outVars);
+      const QString& s = toks[i].text;
+      if (s == QLatin1String("(")) ++parenDepth;
+      else if (s == QLatin1String(")") && parenDepth > 0) --parenDepth;
+      else if (s == QLatin1String("[")) ++bracketDepth;
+      else if (s == QLatin1String("]") && bracketDepth > 0) --bracketDepth;
+      else if (parenDepth == 0 && bracketDepth == 0) {
+        if (s == QLatin1String(";")) {
+          const int blk = (stmtStart < toks.size()) ? blockAtOffset(blocks, toks[stmtStart].begin) : -1;
+          if (requiredVisibleAtBlock < 0 || isBlockAncestor(blocks, blk, requiredVisibleAtBlock)) {
+            (void)parseDeclFragment(toks, stmtStart, i, blk, false, isCpp, outVars);
+          }
+          stmtStart = i + 1;
+        } else if (s == QLatin1String("{") || s == QLatin1String("}")) {
+          stmtStart = i + 1;
         }
-        stmtStart = i + 1;
-      } else if (toks[i].text == QLatin1String("{") || toks[i].text == QLatin1String("}")) {
-        stmtStart = i + 1;
       }
     }
     ++i;

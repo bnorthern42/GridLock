@@ -5,8 +5,12 @@
  */
 
 #include <QByteArray>
+#include <QFile>
 #include <QObject>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QString>
+#include <QTemporaryDir>
 #include <QtTest/QtTest>
 
 #include "core/editor/BufferEngine.hpp"
@@ -57,6 +61,8 @@ class TestExtractRefactorEngine final : public QObject {
   void testClassMethodExtractionInlineAndOutOfLineNoRedundantMemberParams();
   void testInvalidSelectionsUtf8AndCrlfPreservation();
   void testRefactorServiceAndSingleUndoTransactionIntegration();
+  void testPureCExtractForLoopIncludeBoundaryAndConstQualifiers();
+  void testPureCExtractEdgeCasesQualifiersMultilineMacroAndCppTemplates();
 };
 
 void TestExtractRefactorEngine::testFreeFunctionReadOnlyAndMutatedParameters() {
@@ -360,6 +366,265 @@ void TestExtractRefactorEngine::testRefactorServiceAndSingleUndoTransactionInteg
 
   QVERIFY(engine.undo());
   QCOMPARE(engine.text(), original);
+}
+
+void TestExtractRefactorEngine::testPureCExtractForLoopIncludeBoundaryAndConstQualifiers() {
+  const QByteArray src = QByteArrayLiteral(
+      "#include \"c_calc.h\"\n"
+      "\n"
+      "int sum_vals(const int *vals, int count) {\n"
+      "    int total = 0;\n"
+      "    for (int i = 0; i < count; ++i) {\n"
+      "        total += vals[i];\n"
+      "    }\n"
+      "    return total;\n"
+      "}\n");
+  const QByteArray sel = QByteArrayLiteral(
+      "    for (int i = 0; i < count; ++i) {\n"
+      "        total += vals[i];\n"
+      "    }\n");
+
+  const RefactorContext ctx =
+      makeContext(QStringLiteral("/tmp/c_calc.c"), src, QStringLiteral("c"), rangeOf(src, sel));
+  ExtractOptions opts;
+  opts.functionName = QStringLiteral("accumulate_vals");
+
+  const auto analysis = ExtractRefactorEngine::analyze(ctx, opts, false);
+  QVERIFY2(analysis.has_value(),
+           qPrintable(analysis.has_value() ? QString() : analysis.error().message));
+
+  bool sawCount = false;
+  bool sawVals = false;
+  bool sawLoopI = false;
+  QString valsSig;
+  for (const auto& p : analysis->parameters) {
+    if (p.name == QLatin1String("count")) sawCount = true;
+    if (p.name == QLatin1String("vals")) {
+      sawVals = true;
+      valsSig = p.signatureType;
+    }
+    if (p.name == QLatin1String("i")) sawLoopI = true;
+  }
+  QVERIFY2(sawCount, "count must remain a parameter (for-loop cond `i < count` must not declare count)");
+  QVERIFY2(sawVals, "vals must be inferred as a parameter");
+  QVERIFY2(!sawLoopI, "for-loop-local `int i` must not be hoisted into parameters");
+  QCOMPARE(valsSig, QStringLiteral("const int*"));
+
+  const PlanResult plan = ExtractRefactorEngine::planExtract(ctx, opts, false);
+  QVERIFY2(plan.has_value(), qPrintable(plan.has_value() ? QString() : plan.error().message));
+  const auto applied = RefactorValidator::applyDocumentEdit(plan->documents.front(), ctx.document);
+  QVERIFY(applied.has_value());
+
+  const qsizetype includePos = applied->indexOf("#include \"c_calc.h\"");
+  const qsizetype helperPos = applied->indexOf("int accumulate_vals(");
+  const qsizetype sumPos = applied->indexOf("int sum_vals(");
+  QVERIFY(includePos == 0);
+  QVERIFY2(helperPos > includePos,
+           qPrintable(QStringLiteral("Extracted helper inserted before #include:\n%1")
+                          .arg(QString::fromUtf8(*applied))));
+  QVERIFY(helperPos < sumPos);
+  QVERIFY2(applied->contains("const int* vals"), qPrintable(QString::fromUtf8(*applied)));
+  QVERIFY2(!applied->contains("(int* vals") && !applied->contains(", int* vals"),
+           qPrintable(QString::fromUtf8(*applied)));
+  QVERIFY2(applied->contains("int count"), qPrintable(QString::fromUtf8(*applied)));
+
+  const QString gcc = QStandardPaths::findExecutable(QStringLiteral("gcc"));
+  if (!gcc.isEmpty()) {
+    QTemporaryDir tmpDir;
+    QVERIFY(tmpDir.isValid());
+    {
+      QFile hdr(tmpDir.filePath(QStringLiteral("c_calc.h")));
+      QVERIFY(hdr.open(QIODevice::WriteOnly | QIODevice::Text));
+      hdr.write("int sum_vals(const int *vals, int count);\n");
+    }
+    const QString cPath = tmpDir.filePath(QStringLiteral("c_calc.c"));
+    const QString oPath = tmpDir.filePath(QStringLiteral("c_calc.o"));
+    {
+      QFile cf(cPath);
+      QVERIFY(cf.open(QIODevice::WriteOnly | QIODevice::Text));
+      cf.write(*applied);
+    }
+    QProcess cc;
+    cc.setProcessChannelMode(QProcess::MergedChannels);
+    cc.start(gcc, {QStringLiteral("-std=c17"), QStringLiteral("-Wall"), QStringLiteral("-Wextra"),
+                   QStringLiteral("-Werror"), QStringLiteral("-c"), cPath, QStringLiteral("-o"), oPath});
+    QVERIFY(cc.waitForFinished(15000));
+    QVERIFY2(cc.exitCode() == 0,
+             qPrintable(QStringLiteral("gcc -std=c17 failed:\n%1\n--- Source ---\n%2")
+                            .arg(QString::fromUtf8(cc.readAll()), QString::fromUtf8(*applied))));
+  }
+}
+
+void TestExtractRefactorEngine::testPureCExtractEdgeCasesQualifiersMultilineMacroAndCppTemplates() {
+  // 1. Outer-declared loop index `for (i = 0; i < count; ++i)` keeps both `i` and `count` as params.
+  {
+    const QByteArray src = QByteArrayLiteral(
+        "int scan(const int *vals, int count) {\n"
+        "  int i = 0;\n"
+        "  int sum = 0;\n"
+        "  for (i = 0; i < count; ++i) {\n"
+        "    sum += vals[i];\n"
+        "  }\n"
+        "  return sum + i;\n"
+        "}\n");
+    const QByteArray sel = QByteArrayLiteral(
+        "  for (i = 0; i < count; ++i) {\n"
+        "    sum += vals[i];\n"
+        "  }\n");
+    const RefactorContext ctx =
+        makeContext(QStringLiteral("/tmp/outer_i.c"), src, QStringLiteral("c"), rangeOf(src, sel));
+    const auto analysis =
+        ExtractRefactorEngine::analyze(ctx, ExtractOptions{QStringLiteral("scan_loop")}, false);
+    QVERIFY(analysis.has_value());
+    QSet<QString> names;
+    for (const auto& p : analysis->parameters) names.insert(p.name);
+    QVERIFY(names.contains(QStringLiteral("i")));
+    QVERIFY(names.contains(QStringLiteral("count")));
+    QVERIFY(names.contains(QStringLiteral("vals")));
+  }
+
+  // 2. Multi-declarator `for (int i = 0, n = count; i < n; ++i)`: i and n stay local, count is param.
+  {
+    const QByteArray src = QByteArrayLiteral(
+        "int sum_n(const int *vals, int count) {\n"
+        "  int total = 0;\n"
+        "  for (int i = 0, n = count; i < n; ++i) {\n"
+        "    total += vals[i];\n"
+        "  }\n"
+        "  return total;\n"
+        "}\n");
+    const QByteArray sel = QByteArrayLiteral(
+        "  for (int i = 0, n = count; i < n; ++i) {\n"
+        "    total += vals[i];\n"
+        "  }\n");
+    const RefactorContext ctx =
+        makeContext(QStringLiteral("/tmp/multi_for.c"), src, QStringLiteral("c"), rangeOf(src, sel));
+    const auto analysis =
+        ExtractRefactorEngine::analyze(ctx, ExtractOptions{QStringLiteral("sum_loop")}, false);
+    QVERIFY(analysis.has_value());
+    QSet<QString> names;
+    for (const auto& p : analysis->parameters) names.insert(p.name);
+    QVERIFY(names.contains(QStringLiteral("count")));
+    QVERIFY(!names.contains(QStringLiteral("i")));
+    QVERIFY(!names.contains(QStringLiteral("n")));
+  }
+
+  // 3. Pointer qualifier preservation matrix (const, volatile, restrict, array decay, mutable out).
+  {
+    const QByteArray src = QByteArrayLiteral(
+        "#include <stddef.h>\n"
+        "#define FOO(x) \\\n"
+        "  ((x) + 1)\n"
+        "\n"
+        "/* Sums qualified buffers */\n"
+        "int qual_test(int const *p1, int * const p2, const int * const p3,\n"
+        "              volatile int *v, const int arr[], const double *matrix,\n"
+        "              const char *const *argv, int * restrict out, size_t n) {\n"
+        "  int acc = 0;\n"
+        "  for (size_t i = 0; i < n; ++i) {\n"
+        "    int val = FOO(p1[i] + p2[i] + p3[i] + v[i] + arr[i] + (int)matrix[i] + (int)argv[i][0]);\n"
+        "    out[i] = val;\n"
+        "    acc += val;\n"
+        "  }\n"
+        "  return acc;\n"
+        "}\n");
+    const QByteArray sel = QByteArrayLiteral(
+        "  for (size_t i = 0; i < n; ++i) {\n"
+        "    int val = FOO(p1[i] + p2[i] + p3[i] + v[i] + arr[i] + (int)matrix[i] + (int)argv[i][0]);\n"
+        "    out[i] = val;\n"
+        "    acc += val;\n"
+        "  }\n");
+    const RefactorContext ctx =
+        makeContext(QStringLiteral("/tmp/qual.c"), src, QStringLiteral("c"), rangeOf(src, sel));
+    const auto analysis =
+        ExtractRefactorEngine::analyze(ctx, ExtractOptions{QStringLiteral("qual_loop")}, false);
+    QVERIFY2(analysis.has_value(),
+             qPrintable(analysis.has_value() ? QString() : analysis.error().message));
+    QHash<QString, QString> sigByName;
+    for (const auto& p : analysis->parameters) sigByName.insert(p.name, p.signatureType);
+
+    QCOMPARE(sigByName.value(QStringLiteral("p1")), QStringLiteral("int const*"));
+    QCOMPARE(sigByName.value(QStringLiteral("p2")), QStringLiteral("int* const"));
+    QCOMPARE(sigByName.value(QStringLiteral("p3")), QStringLiteral("const int* const"));
+    QCOMPARE(sigByName.value(QStringLiteral("v")), QStringLiteral("volatile int*"));
+    QCOMPARE(sigByName.value(QStringLiteral("arr")), QStringLiteral("const int*"));
+    QCOMPARE(sigByName.value(QStringLiteral("matrix")), QStringLiteral("const double*"));
+    QCOMPARE(sigByName.value(QStringLiteral("argv")), QStringLiteral("const char* const*"));
+    QCOMPARE(sigByName.value(QStringLiteral("out")), QStringLiteral("int* restrict"));
+    QCOMPARE(sigByName.value(QStringLiteral("n")), QStringLiteral("size_t"));
+    QVERIFY(!sigByName.contains(QStringLiteral("i")));
+    QVERIFY(!sigByName.contains(QStringLiteral("val")));
+
+    const PlanResult plan =
+        ExtractRefactorEngine::planExtract(ctx, ExtractOptions{QStringLiteral("qual_loop")}, false);
+    QVERIFY(plan.has_value());
+    const auto applied = RefactorValidator::applyDocumentEdit(plan->documents.front(), ctx.document);
+    QVERIFY(applied.has_value());
+
+    // Extracted helper must appear AFTER the complete multi-line #define and BEFORE the doc comment on qual_test.
+    const qsizetype macroEndPos = applied->indexOf("((x) + 1)");
+    const qsizetype helperPos = applied->indexOf("int qual_loop(");
+    const qsizetype docPos = applied->indexOf("/* Sums qualified buffers */");
+    const qsizetype qualFnPos = applied->indexOf("int qual_test(");
+    QVERIFY(macroEndPos > 0);
+    QVERIFY2(helperPos > macroEndPos, qPrintable(QString::fromUtf8(*applied)));
+    QVERIFY2(helperPos < docPos && docPos < qualFnPos, qPrintable(QString::fromUtf8(*applied)));
+
+    const QString gcc = QStandardPaths::findExecutable(QStringLiteral("gcc"));
+    if (!gcc.isEmpty()) {
+      QTemporaryDir tmpDir;
+      QVERIFY(tmpDir.isValid());
+      const QString cPath = tmpDir.filePath(QStringLiteral("qual.c"));
+      const QString oPath = tmpDir.filePath(QStringLiteral("qual.o"));
+      {
+        QFile cf(cPath);
+        QVERIFY(cf.open(QIODevice::WriteOnly | QIODevice::Text));
+        cf.write(*applied);
+      }
+      QProcess cc;
+      cc.setProcessChannelMode(QProcess::MergedChannels);
+      cc.start(gcc, {QStringLiteral("-std=c17"), QStringLiteral("-Wall"), QStringLiteral("-Wextra"),
+                     QStringLiteral("-Werror"), QStringLiteral("-c"), cPath, QStringLiteral("-o"), oPath});
+      QVERIFY(cc.waitForFinished(15000));
+      QVERIFY2(cc.exitCode() == 0,
+               qPrintable(QStringLiteral("gcc -std=c17 failed:\n%1\n--- Source ---\n%2")
+                              .arg(QString::fromUtf8(cc.readAll()), QString::fromUtf8(*applied))));
+    }
+  }
+
+  // 4. C++ regression check: template local declarations still parse cleanly alongside for-loops.
+  {
+    const QByteArray cppSrc = QByteArrayLiteral(
+        "#include <utility>\n"
+        "#include <vector>\n"
+        "\n"
+        "int count_items(int limit) {\n"
+        "  std::vector<int> v;\n"
+        "  std::vector<std::pair<int, int>> pairs;\n"
+        "  for (int i = 0; i < limit; ++i) {\n"
+        "    v.push_back(i);\n"
+        "    pairs.push_back({i, i});\n"
+        "  }\n"
+        "  return static_cast<int>(v.size() + pairs.size());\n"
+        "}\n");
+    const QByteArray sel = QByteArrayLiteral(
+        "  for (int i = 0; i < limit; ++i) {\n"
+        "    v.push_back(i);\n"
+        "    pairs.push_back({i, i});\n"
+        "  }\n");
+    const RefactorContext ctx =
+        makeContext(QStringLiteral("/tmp/vec.cpp"), cppSrc, QStringLiteral("cpp"), rangeOf(cppSrc, sel));
+    const auto analysis =
+        ExtractRefactorEngine::analyze(ctx, ExtractOptions{QStringLiteral("fillVec")}, true);
+    QVERIFY(analysis.has_value());
+    QHash<QString, QString> sigByName;
+    for (const auto& p : analysis->parameters) sigByName.insert(p.name, p.signatureType);
+    QCOMPARE(sigByName.value(QStringLiteral("limit")), QStringLiteral("int"));
+    QCOMPARE(sigByName.value(QStringLiteral("v")), QStringLiteral("std::vector<int>&"));
+    QCOMPARE(sigByName.value(QStringLiteral("pairs")),
+             QStringLiteral("std::vector<std::pair<int, int>>&"));
+    QVERIFY(!sigByName.contains(QStringLiteral("i")));
+  }
 }
 
 QTEST_MAIN(TestExtractRefactorEngine)

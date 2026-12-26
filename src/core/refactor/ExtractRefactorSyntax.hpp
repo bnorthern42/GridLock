@@ -46,6 +46,7 @@ struct VarDecl {
   QString name;
   QString baseType;
   bool isDeclaredConst = false;
+  bool isPtr = false;
   bool isEnclosingRefParam = false;
   bool isEnclosingPtrParam = false;
   std::uint64_t declOffset = 0;
@@ -101,13 +102,15 @@ struct EnclosingFuncInfo {
 
 void collectFunctionParams(const std::vector<Token>& toks,
                            const EnclosingFuncInfo& fn,
-                           std::vector<VarDecl>* outVars);
+                           std::vector<VarDecl>* outVars,
+                           bool isCpp = true);
 
 void collectLocalDeclsInRange(const std::vector<Token>& toks,
                               const std::vector<BraceBlock>& blocks,
                               std::uint64_t rangeBegin,
                               std::uint64_t rangeEnd,
                               int requiredVisibleAtBlock,
-                              std::vector<VarDecl>* outVars);
+                              std::vector<VarDecl>* outVars,
+                              bool isCpp = true);
 
 }  // namespace gridlock::core::refactor::extract_detail
