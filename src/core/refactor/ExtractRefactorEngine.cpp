@@ -608,17 +608,21 @@ ExtractFunctionAction::ExtractFunctionAction(bool isCpp, ExtractPlacement defaul
 ActionDescriptor ExtractFunctionAction::descriptor() const {
   return ActionDescriptor{
       .id = QString(kActionId),
-      .title = m_isCpp ? QStringLiteral("Extract Function / Method...")
-                       : QStringLiteral("Extract Function..."),
+      .title = m_isCpp ? QStringLiteral("&Extract Function / Method...")
+                       : QStringLiteral("&Extract Function..."),
       .category = QStringLiteral("Refactor"),
       .requirement = AnalysisRequirement::SyntaxTree,
       .supportsMultiFile = false,
-      .inputSpec = ActionInputSpec{ActionInputKind::ExtractFunction,
+      .inputSpec = ActionInputSpec{ActionInputKind::ExtractFunctionDialog,
                                    m_isCpp ? QStringLiteral("Extract Function / Method...")
                                            : QStringLiteral("Extract Function..."),
                                    QStringLiteral("New function / subroutine name:"),
                                    QStringLiteral("extracted"),
                                    QStringLiteral("refactorExtractFnPromptDialog")},
+      .menuObjectName = QStringLiteral("refactorAction_extract_function"),
+      .accessibleName = m_isCpp ? QStringLiteral("Extract Function / Method")
+                                : QStringLiteral("Extract Function"),
+      .defaultShortcut = {},
   };
 }
 
@@ -633,6 +637,22 @@ PlanResult ExtractFunctionAction::plan(const RefactorContext& ctx,
   opts.placement = m_defaultPlacement;
   if (const auto* extractArgs = std::get_if<ExtractFunctionArgs>(&args)) {
     opts.functionName = extractArgs->functionName;
+    if (extractArgs->placement.has_value()) {
+      switch (*extractArgs->placement) {
+        case 1:
+          opts.placement = ExtractPlacement::FreeFunction;
+          break;
+        case 2:
+          opts.placement = ExtractPlacement::InlineMethod;
+          break;
+        case 3:
+          opts.placement = ExtractPlacement::OutOfLineMethod;
+          break;
+        default:
+          opts.placement = ExtractPlacement::Auto;
+          break;
+      }
+    }
   } else if (std::holds_alternative<NoArgs>(args)) {
     opts.functionName = QStringLiteral("extracted");
   } else {

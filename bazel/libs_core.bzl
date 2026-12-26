@@ -173,6 +173,7 @@ def define_core_libs():
             "src/core/refactor/languages/LineCommentAction.cpp",
             "src/core/refactor/languages/BlockCommentAction.cpp",
             "src/core/refactor/languages/ScopedRefactorAction.cpp",
+            "src/core/refactor/languages/CppGeneratorActions.cpp",
             "src/core/refactor/languages/CRefactorProvider.cpp",
             "src/core/refactor/languages/CppRefactorProvider.cpp",
             "src/core/refactor/languages/FortranRefactorProvider.cpp",

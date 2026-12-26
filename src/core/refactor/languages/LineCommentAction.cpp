@@ -122,6 +122,10 @@ ActionDescriptor LineCommentAction::descriptor() const {
       .category = QStringLiteral("Source"),
       .requirement = AnalysisRequirement::Text,
       .supportsMultiFile = false,
+      .inputSpec = {},
+      .menuObjectName = {},
+      .accessibleName = m_title,
+      .defaultShortcut = QStringLiteral("Ctrl+/"),
   };
 }
 

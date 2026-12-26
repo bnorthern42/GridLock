@@ -50,7 +50,10 @@ std::vector<ActionStatus> RefactorService::listActions(const RefactorContext& ct
   out.reserve(actions.size());
   for (const auto& action : actions) {
     if (!action) continue;
-    out.push_back(ActionStatus{action->descriptor(), evaluateWithReadOnlyGuard(*action, ctx)});
+    ActionDescriptor desc = action->descriptor();
+    const QString dynamicTitle = action->displayTitle(ctx);
+    if (!dynamicTitle.isEmpty()) desc.title = dynamicTitle;
+    out.push_back(ActionStatus{std::move(desc), evaluateWithReadOnlyGuard(*action, ctx)});
   }
   return out;
 }
@@ -117,6 +120,10 @@ PlanResult RefactorService::planAction(
                           const DocumentId& docId) -> std::optional<DocumentSnapshot> {
     if (ctx.document.id.isValid() && docId == ctx.document.id) {
       return ctx.document;
+    }
+    if (ctx.companionDocument.has_value() && ctx.companionDocument->id.isValid() &&
+        docId == ctx.companionDocument->id) {
+      return *ctx.companionDocument;
     }
     if (extraSnapshots) {
       return extraSnapshots(docId);

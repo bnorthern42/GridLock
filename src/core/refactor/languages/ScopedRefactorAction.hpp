@@ -27,6 +27,7 @@ namespace gridlock::core::refactor {
 class ScopedRefactorAction final : public IRefactorAction {
  public:
   using AvailFn = std::function<Availability(const RefactorContext&)>;
+  using TitleFn = std::function<QString(const RefactorContext&)>;
   using PlanFn = std::function<PlanResult(std::string_view sourceUtf8,
                                           const RefactorContext& ctx,
                                           const ActionArguments& args,
@@ -35,10 +36,12 @@ class ScopedRefactorAction final : public IRefactorAction {
   ScopedRefactorAction(ActionDescriptor desc,
                        QString requiredLanguageId,
                        AvailFn availFn,
-                       PlanFn planFn);
+                       PlanFn planFn,
+                       TitleFn titleFn = {});
   ~ScopedRefactorAction() override = default;
 
   [[nodiscard]] ActionDescriptor descriptor() const override;
+  [[nodiscard]] QString displayTitle(const RefactorContext& ctx) const override;
   [[nodiscard]] Availability availability(const RefactorContext& ctx) const override;
   [[nodiscard]] PlanResult plan(const RefactorContext& ctx,
                                 const ActionArguments& args,
@@ -58,6 +61,7 @@ class ScopedRefactorAction final : public IRefactorAction {
   QString m_requiredLanguageId;
   AvailFn m_availFn;
   PlanFn m_planFn;
+  TitleFn m_titleFn;
 };
 
 }  // namespace gridlock::core::refactor

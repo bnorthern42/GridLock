@@ -719,20 +719,21 @@ void TestRefactorEditorIntegration::testRefactorGenerateSubmenuAtomicUndoAndComm
   }
   hdrView.setReadOnly(false);
 
-  // Unsupported language (.zig) disables all 5 with non-empty tooltips.
+  // Non-C/C++ language (.zig) uses ZigRefactorProvider without leaking C++ class generators.
   SourceCodeView zigView;
   zigView.setCurrentFile(tmpDir.filePath(QStringLiteral("sample.zig")));
   zigView.setSourceCode(QStringLiteral("pub fn main() void {}\n"));
   QMenu zigMenu;
   EditorRefactorController::populateRefactorMenu(&zigMenu, &zigView);
-  for (const QString& id : {QStringLiteral("refactorAction_extract_function"),
-                            QStringLiteral("refactorAction_generate_constructor"),
+  for (const QString& id : {QStringLiteral("refactorAction_generate_constructor"),
                             QStringLiteral("refactorAction_generate_special_members"),
                             QStringLiteral("refactorAction_generate_comparison"),
                             QStringLiteral("refactorAction_move_header_source")}) {
-    QAction* a = findAction(zigMenu, id);
-    QVERIFY2(a != nullptr && !a->isEnabled() && !a->toolTip().isEmpty(), qPrintable(id));
+    QVERIFY2(findAction(zigMenu, id) == nullptr, qPrintable(id));
   }
+  QAction* zigComment =
+      findAction(zigMenu, QStringLiteral("refactorAction_refactor.toggle_line_comment"));
+  QVERIFY(zigComment != nullptr && zigComment->isEnabled());
 
   // 2. Generator + multi-file HeaderSourceMover apply via WorkspaceEditTransaction with 1-step undo.
   const RefactorContext ctorCtx = EditorRefactorController::buildContext(&hdrView);

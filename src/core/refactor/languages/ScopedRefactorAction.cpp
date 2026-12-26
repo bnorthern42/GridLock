@@ -15,13 +15,19 @@ namespace gridlock::core::refactor {
 ScopedRefactorAction::ScopedRefactorAction(ActionDescriptor desc,
                                            QString requiredLanguageId,
                                            AvailFn availFn,
-                                           PlanFn planFn)
+                                           PlanFn planFn,
+                                           TitleFn titleFn)
     : m_desc(std::move(desc)),
       m_requiredLanguageId(requiredLanguageId.trimmed().toLower()),
       m_availFn(std::move(availFn)),
-      m_planFn(std::move(planFn)) {}
+      m_planFn(std::move(planFn)),
+      m_titleFn(std::move(titleFn)) {}
 
 ActionDescriptor ScopedRefactorAction::descriptor() const { return m_desc; }
+
+QString ScopedRefactorAction::displayTitle(const RefactorContext& ctx) const {
+  return m_titleFn ? m_titleFn(ctx) : m_desc.title;
+}
 
 Availability ScopedRefactorAction::availability(const RefactorContext& ctx) const {
   if (ctx.readOnly) {

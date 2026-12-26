@@ -12,12 +12,16 @@
 #include <QFile>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QObject>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
+
+#include <stop_token>
 
 #include "core/lsp/WorkspaceEditApplier.hpp"
 #include "core/managers/ThemeManager.hpp"
@@ -54,6 +58,7 @@ class TestRefactorE2E final : public QObject {
   void testEndToEndExtractConstructorSpecialMembersComparisonUndoRedo();
   void testEndToEndHeaderSourceRoundTripAndStaleRevisionAbort();
   void testRefactorDialogsDarkAndLightThemeSmoke();
+  void testMigratedCppGeneratorActionsViaRefactorServiceAndMenu();
 };
 
 void TestRefactorE2E::testEndToEndExtractConstructorSpecialMembersComparisonUndoRedo() {
@@ -339,6 +344,200 @@ void TestRefactorE2E::testRefactorDialogsDarkAndLightThemeSmoke() {
   QVERIFY(previewHtmlDark != previewHtmlLight);
   QVERIFY(previewDark.contains(QStringLiteral(":focus")));
   QVERIFY(previewLight.contains(QStringLiteral(":focus")));
+}
+
+void TestRefactorE2E::testMigratedCppGeneratorActionsViaRefactorServiceAndMenu() {
+  QTemporaryDir tmpDir;
+  QVERIFY(tmpDir.isValid());
+  const QString hdrPath = tmpDir.filePath(QStringLiteral("Box.hpp"));
+  const QString srcPath = tmpDir.filePath(QStringLiteral("Box.cpp"));
+  const QString cPath = tmpDir.filePath(QStringLiteral("calc.c"));
+  const QString cHdrPath = tmpDir.filePath(QStringLiteral("calc.h"));
+
+  const QString hdrOrig = QStringLiteral(
+      "#pragma once\n"
+      "class Box {\n"
+      " public:\n"
+      "  int area(int scale = 1) const {\n"
+      "    int prod = m_w * m_h;\n"
+      "    return prod * scale;\n"
+      "  }\n"
+      " private:\n"
+      "  int m_w = 2;\n"
+      "  int m_h = 3;\n"
+      "};\n");
+  const QString srcOrig = QStringLiteral("#include \"Box.hpp\"\n");
+  const QString cOrig = QStringLiteral(
+      "#include \"calc.h\"\n"
+      "int compute(int a, int b) {\n"
+      "  int sum = a + b;\n"
+      "  return sum * 2;\n"
+      "}\n");
+  const QString cHdrOrig = QStringLiteral("#pragma once\nint compute(int a, int b);\n");
+
+  for (const auto& [path, text] : std::vector<std::pair<QString, QString>>{
+           {hdrPath, hdrOrig}, {srcPath, srcOrig}, {cPath, cOrig}, {cHdrPath, cHdrOrig}}) {
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(text.toUtf8());
+  }
+
+  SourceCodeView hdrView;
+  hdrView.resize(720, 320);
+  hdrView.setCurrentFile(hdrPath);
+  hdrView.setSourceCode(hdrOrig);
+  hdrView.setSelectionRange(5, 4, 5, 25);  // `int prod = m_w * m_h;`
+
+  SourceCodeView srcView;
+  srcView.setCurrentFile(srcPath);
+  srcView.setSourceCode(srcOrig);
+  gridlock::core::WorkspaceEditApplier::registerOpenBuffer(srcPath, &srcView.bufferEngine());
+  auto unregSrc = qScopeGuard([&]() {
+    gridlock::core::WorkspaceEditApplier::unregisterOpenBuffer(&srcView.bufferEngine());
+  });
+
+  const RefactorService svc(EditorRefactorController::sharedRegistry());
+
+  // 1. C++ context lists all 5 migrated actions with count == 1 and declarative ActionInputSpec.
+  const RefactorContext cppCtx = EditorRefactorController::buildContext(&hdrView);
+  QVERIFY(cppCtx.companionDocument.has_value());
+  QCOMPARE(cppCtx.companionDocument->id.filePath, srcPath);
+
+  const std::vector<ActionStatus> cppActions = svc.listActions(cppCtx);
+  const QStringList expectedCppIds = {
+      StandardActionIds::kExtractFunctionActionId.toString(),
+      StandardActionIds::kGenerateConstructorActionId.toString(),
+      StandardActionIds::kGenerateSpecialMembersActionId.toString(),
+      StandardActionIds::kGenerateComparisonActionId.toString(),
+      StandardActionIds::kMoveHeaderSourceActionId.toString(),
+  };
+  for (const QString& id : expectedCppIds) {
+    int count = 0;
+    for (const ActionStatus& st : cppActions) {
+      if (st.descriptor.id == id) {
+        ++count;
+        QVERIFY2(st.availability.isAvailable(), qPrintable(id + ": " + st.availability.reason));
+      }
+    }
+    QCOMPARE(count, 1);
+  }
+
+  // Verify C context exposes Extract Function & Move Header/Source (count == 1) and no C++ class generators.
+  SourceCodeView cView;
+  cView.setCurrentFile(cPath);
+  cView.setSourceCode(cOrig);
+  cView.setSelectionRange(3, 2, 3, 20);
+  const RefactorContext cCtx = EditorRefactorController::buildContext(&cView);
+  const std::vector<ActionStatus> cActions = svc.listActions(cCtx);
+  auto countId = [](const std::vector<ActionStatus>& list, QStringView id) {
+    int n = 0;
+    for (const auto& s : list) {
+      if (s.descriptor.id == id) ++n;
+    }
+    return n;
+  };
+  QCOMPARE(countId(cActions, StandardActionIds::kExtractFunctionActionId), 1);
+  QCOMPARE(countId(cActions, StandardActionIds::kMoveHeaderSourceActionId), 1);
+  QCOMPARE(countId(cActions, StandardActionIds::kGenerateConstructorActionId), 0);
+  QCOMPARE(countId(cActions, StandardActionIds::kGenerateSpecialMembersActionId), 0);
+  QCOMPARE(countId(cActions, StandardActionIds::kGenerateComparisonActionId), 0);
+
+  // 2. Plan, readOnly guard, stop_token cancellation, and single-step undo for all 5 actions via RefactorService.
+  struct Case {
+    QStringView id;
+    ActionArguments args;
+    QString expectedSnippet;
+    bool isMultiFile;
+  };
+  const std::vector<Case> cases = {
+      {StandardActionIds::kExtractFunctionActionId, ExtractFunctionArgs{QStringLiteral("mulDims")},
+       QStringLiteral("mulDims("), false},
+      {StandardActionIds::kGenerateConstructorActionId, NoArgs{},
+       QStringLiteral("Box(int w, int h)"), false},
+      {StandardActionIds::kGenerateSpecialMembersActionId, NoArgs{},
+       QStringLiteral("~Box() = default;"), false},
+      {StandardActionIds::kGenerateComparisonActionId, NoArgs{},
+       QStringLiteral("operator<=>"), false},
+      {StandardActionIds::kMoveHeaderSourceActionId, NoArgs{},
+       QStringLiteral("int Box::area(int scale) const {"), true},
+  };
+
+  for (const Case& tc : cases) {
+    if (tc.isMultiFile) {
+      hdrView.setCursorPosition(4, 7);  // on `area(`
+    } else {
+      hdrView.setSelectionRange(5, 4, 5, 25);
+    }
+    const RefactorContext ctx = EditorRefactorController::buildContext(&hdrView);
+
+    // Pre-cancelled stop_token must abort with RefactorErrorCode::Cancelled.
+    std::stop_source stopSrc;
+    stopSrc.request_stop();
+    const PlanResult cancelled = svc.planAction(ctx, tc.id, tc.args, stopSrc.get_token());
+    QVERIFY(!cancelled.has_value());
+    QCOMPARE(cancelled.error().code, RefactorErrorCode::Cancelled);
+
+    // Read-only context must be rejected cleanly.
+    RefactorContext roCtx = ctx;
+    roCtx.readOnly = true;
+    QCOMPARE(svc.checkAvailability(roCtx, tc.id).state, AvailabilityState::ReadOnly);
+    const PlanResult roPlan = svc.planAction(roCtx, tc.id, tc.args);
+    QVERIFY(!roPlan.has_value());
+    QCOMPARE(roPlan.error().code, RefactorErrorCode::Unsupported);
+
+    // Real plan + atomic apply + single-step undo.
+    const PlanResult planned = svc.planAction(ctx, tc.id, tc.args);
+    QVERIFY2(planned.has_value(),
+             qPrintable(tc.id.toString() + ": " + (planned.has_value() ? QString() : planned.error().message)));
+    QCOMPARE(planned->documents.size(), tc.isMultiFile ? size_t{2} : size_t{1});
+    QVERIFY(EditorRefactorController::applyPlanWithOptionalPreview(*planned, &hdrView, nullptr,
+                                                                   nullptr, false));
+    if (tc.isMultiFile) {
+      QVERIFY(srcView.toPlainText().contains(tc.expectedSnippet));
+      hdrView.undo();
+      srcView.undo();
+      QCOMPARE(hdrView.toPlainText(), hdrOrig);
+      QCOMPARE(srcView.toPlainText(), srcOrig);
+    } else {
+      QVERIFY2(hdrView.toPlainText().contains(tc.expectedSnippet),
+               qPrintable(tc.id.toString() + "\n" + hdrView.toPlainText()));
+      hdrView.undo();
+      QCOMPARE(hdrView.toPlainText(), hdrOrig);
+    }
+  }
+
+  // 3. Menu population has zero duplicate objectNames/labels, non-empty accessibleName, and dynamic move label.
+  hdrView.setSelectionRange(5, 4, 5, 25);
+  QMenu cppMenu;
+  EditorRefactorController::populateRefactorMenu(&cppMenu, &hdrView);
+  QSet<QString> seenObjNames;
+  QSet<QString> seenLabels;
+  QString moveLabelFromHdr;
+  for (QAction* act : cppMenu.actions()) {
+    if (!act || act->isSeparator()) continue;
+    QVERIFY2(!seenObjNames.contains(act->objectName()), qPrintable(act->objectName()));
+    seenObjNames.insert(act->objectName());
+    QString cleanLabel = act->text();
+    cleanLabel.remove(QLatin1Char('&'));
+    QVERIFY2(!seenLabels.contains(cleanLabel), qPrintable(cleanLabel));
+    seenLabels.insert(cleanLabel);
+    if (act->objectName() == QLatin1String("refactorAction_move_header_source")) {
+      moveLabelFromHdr = cleanLabel;
+      QVERIFY(!act->property("accessibleName").toString().isEmpty());
+    }
+  }
+  QCOMPARE(moveLabelFromHdr, QStringLiteral("Move Definition to Source"));
+
+  QMenu srcMenu;
+  EditorRefactorController::populateRefactorMenu(&srcMenu, &srcView);
+  QString moveLabelFromSrc;
+  for (QAction* act : srcMenu.actions()) {
+    if (act && act->objectName() == QLatin1String("refactorAction_move_header_source")) {
+      moveLabelFromSrc = act->text();
+      moveLabelFromSrc.remove(QLatin1Char('&'));
+    }
+  }
+  QCOMPARE(moveLabelFromSrc, QStringLiteral("Move Definition to Header"));
 }
 
 QTEST_MAIN(TestRefactorE2E)

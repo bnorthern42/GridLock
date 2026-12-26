@@ -505,8 +505,9 @@ class TestGitDetachablePanes final : public QObject {
     tabMgr->openFile(txtPath);
     QApplication::processEvents();
     emit refactorMenu->aboutToShow();
-    ctorAct = findByObj(refactorMenu, QStringLiteral("refactorAction_generate_constructor"));
-    QVERIFY(ctorAct && !ctorAct->isEnabled() && !ctorAct->toolTip().isEmpty());
+    QVERIFY(findByObj(refactorMenu, QStringLiteral("refactorAction_generate_constructor")) == nullptr);
+    QAction* fallbackAct = findByObj(refactorMenu, QStringLiteral("refactorAction_toggle_line_comment"));
+    QVERIFY(fallbackAct && !fallbackAct->isEnabled() && !fallbackAct->toolTip().isEmpty());
 
     // 3. Window menu tracks last-focused/active detachable pane even when focus shifts to menu bar
     //    or central editor, and triggers Move / Pop Out / Redock All cleanly.

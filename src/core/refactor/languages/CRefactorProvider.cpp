@@ -5,13 +5,15 @@
 
 #include "CRefactorProvider.hpp"
 #include "../ExtractRefactorEngine.hpp"
+#include "CppGeneratorActions.hpp"
 #include "LineCommentAction.hpp"
 
 namespace gridlock::core::refactor {
 
 CRefactorProvider::CRefactorProvider() {
-  m_actions.push_back(std::make_shared<LineCommentAction>(QByteArrayLiteral("//")));
   m_actions.push_back(std::make_shared<ExtractFunctionAction>(false, ExtractPlacement::FreeFunction));
+  m_actions.push_back(makeMoveHeaderSourceAction(QStringLiteral("c")));
+  m_actions.push_back(std::make_shared<LineCommentAction>(QByteArrayLiteral("//")));
 }
 
 QString CRefactorProvider::languageId() const { return QStringLiteral("c"); }

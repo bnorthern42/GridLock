@@ -23,6 +23,10 @@ namespace StandardActionIds {
 inline constexpr QStringView kRenameLocalActionId = u"refactor.rename_local";
 inline constexpr QStringView kExtractVariableActionId = u"refactor.extract_variable";
 inline constexpr QStringView kExtractFunctionActionId = u"refactor.extract_function";
+inline constexpr QStringView kGenerateConstructorActionId = u"refactor.generate_constructor";
+inline constexpr QStringView kGenerateSpecialMembersActionId = u"refactor.generate_special_members";
+inline constexpr QStringView kGenerateComparisonActionId = u"refactor.generate_comparison";
+inline constexpr QStringView kMoveHeaderSourceActionId = u"refactor.move_header_source";
 }  // namespace StandardActionIds
 
 /** @brief Minimum level of code analysis required to plan a refactoring action. */
@@ -43,6 +47,10 @@ enum class ActionInputKind : std::uint8_t {
   CustomIdentifier,
   TargetFilePath,
   ChangeSignature,
+  ExtractFunctionDialog,
+  ConstructorPicker,
+  SpecialMembersPicker,
+  ComparisonPicker,
 };
 
 /** @brief Declarative prompt metadata allowing UI controllers to prompt without action-ID switches. */
@@ -70,6 +78,9 @@ struct ActionDescriptor {
   AnalysisRequirement requirement = AnalysisRequirement::Text;
   bool supportsMultiFile = false;
   ActionInputSpec inputSpec = {};
+  QString menuObjectName = {};
+  QString accessibleName = {};
+  QString defaultShortcut = {};
 
   bool operator==(const ActionDescriptor&) const noexcept = default;
 };
@@ -80,6 +91,8 @@ struct RefactorContext {
   LanguageContext language;
   ByteRange selection;
   bool readOnly = false;
+  /** @brief Optional read-only paired file snapshot (for example `.hpp` <-> `.cpp` moves). */
+  std::optional<DocumentSnapshot> companionDocument = std::nullopt;
 };
 
 /** @brief Empty argument payload for actions requiring no extra user input. */
@@ -102,8 +115,38 @@ struct RenameArgs {
 /** @brief Arguments for extract-function actions. */
 struct ExtractFunctionArgs {
   QString functionName;
+  /** @brief Optional placement override (0=Auto, 1=FreeFunction, 2=InlineMethod, 3=OutOfLineMethod). */
+  std::optional<std::uint8_t> placement = std::nullopt;
 
   bool operator==(const ExtractFunctionArgs&) const noexcept = default;
+};
+
+/** @brief Arguments for C++ constructor generation actions. */
+struct GenerateConstructorArgs {
+  std::vector<QString> selectedFieldNames;
+  std::optional<bool> markExplicit = std::nullopt;
+
+  bool operator==(const GenerateConstructorArgs&) const noexcept = default;
+};
+
+/** @brief Arguments for C++ Rule of 5 special member generation actions. */
+struct GenerateSpecialMembersArgs {
+  std::vector<QString> memberIds;  ///< `"destructor"`, `"copy_ctor"`, `"copy_assign"`, `"move_ctor"`, `"move_assign"`.
+  QString mode = QStringLiteral("default");  ///< `"default"`, `"delete"`, or `"stub"`.
+  bool virtualDestructor = false;
+  bool noexceptMoves = true;
+
+  bool operator==(const GenerateSpecialMembersArgs&) const noexcept = default;
+};
+
+/** @brief Arguments for C++ comparison operator generation actions. */
+struct GenerateComparisonArgs {
+  std::vector<QString> operatorIds;  ///< `"spaceship"`, `"equal"`, `"not_equal"`.
+  std::vector<QString> selectedFieldNames;
+  bool preferDefaulted = true;
+  std::optional<bool> cpp20Override = std::nullopt;
+
+  bool operator==(const GenerateComparisonArgs&) const noexcept = default;
 };
 
 /** @brief Arguments for extract-variable actions. */
@@ -150,7 +193,10 @@ using ActionArguments = std::variant<NoArgs,
                                      ExtractFunctionArgs,
                                      ExtractVariableArgs,
                                      CustomActionArgs,
-                                     ChangeSignatureArgs>;
+                                     ChangeSignatureArgs,
+                                     GenerateConstructorArgs,
+                                     GenerateSpecialMembersArgs,
+                                     GenerateComparisonArgs>;
 
 /**
  * @class IRefactorAction
@@ -168,6 +214,12 @@ class IRefactorAction {
 
   /** @brief Returns static identity, UI title, category, and analysis requirements. */
   [[nodiscard]] virtual ActionDescriptor descriptor() const = 0;
+
+  /** @brief Returns an optional context-sensitive display title (defaults to `descriptor().title`). */
+  [[nodiscard]] virtual QString displayTitle(const RefactorContext& ctx) const {
+    (void)ctx;
+    return descriptor().title;
+  }
 
   /** @brief Evaluates whether this action is currently available for @p ctx. */
   [[nodiscard]] virtual Availability availability(const RefactorContext& ctx) const = 0;

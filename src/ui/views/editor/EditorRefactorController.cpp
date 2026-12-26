@@ -13,7 +13,6 @@
 #include "../../../core/lsp/LspClientRegistry.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
-#include "../../../core/refactor/ExtractRefactorEngine.hpp"
 #include "../../../core/refactor/ast/PatchSet.hpp"
 #include "../../../core/refactor/languages/BuiltinRefactorProviders.hpp"
 #include "../../../core/refactor/languages/LineCommentAction.hpp"
@@ -58,15 +57,14 @@ void reportStatus(SourceCodeView* view, const QString& msg, QString* outStatusMe
   }
 }
 
-core::refactor::Availability checkExtractAvailability(const core::refactor::RefactorContext& ctx);
-core::refactor::Availability checkConstructorAvailability(const core::refactor::RefactorContext& ctx);
-core::refactor::Availability checkSpecialMembersAvailability(
-    const core::refactor::RefactorContext& ctx);
-core::refactor::Availability checkComparisonAvailability(const core::refactor::RefactorContext& ctx);
-core::refactor::Availability checkHeaderSourceMoveAvailability(
-    const core::refactor::RefactorContext& ctx,
-    const QString& currentFile,
-    QString* outLabel);
+std::optional<core::refactor::DocumentSnapshot> loadSnapshotForPath(
+    const QString& filePath,
+    const core::refactor::LanguageContext& lang);
+std::optional<core::refactor::ActionArguments> promptRichDialogArguments(
+    core::refactor::ActionInputKind kind,
+    const SourceCodeView* view,
+    QWidget* dialogParent,
+    QString* outStatusMessage);
 void resolveAssemblyDialectAndTriple(const SourceCodeView* view,
                                      const QString& path,
                                      const QString& rawSuffix,
@@ -300,6 +298,18 @@ RefactorContext EditorRefactorController::buildContext(const SourceCodeView* vie
   ctx.selection = ByteRange{ByteOffset{static_cast<std::uint64_t>(primary.start_byte())},
                             ByteOffset{static_cast<std::uint64_t>(primary.end_byte())}};
   ctx.readOnly = view->isReadOnly();
+  const QString path = view->currentFile().trimmed();
+  if (!path.isEmpty()) {
+    const QString ext = QFileInfo(path).suffix().trimmed().toLower();
+    if (editor_refactor_detail::isHeaderExtension(ext) ||
+        editor_refactor_detail::isSourceExtension(ext)) {
+      const QString pairedPath = findPairedHeaderOrSource(path);
+      if (!pairedPath.isEmpty()) {
+        ctx.companionDocument =
+            editor_refactor_detail::loadSnapshotForPath(pairedPath, ctx.language);
+      }
+    }
+  }
   return ctx;
 }
 
@@ -378,52 +388,11 @@ void EditorRefactorController::populateRefactorMenu(
     return act;
   };
 
-  // 1. Local C/C++ Refactor & Generate engines.
-  addGatedAction(QObject::tr("&Extract Function / Method..."),
-                 QStringLiteral("refactorAction_extract_function"),
-                 editor_refactor_detail::checkExtractAvailability(ctx), [guardedView, guardedParent]() {
-                   if (guardedView) (void)runExtractFunction(guardedView, guardedParent);
-                 });
-
-  addGatedAction(QObject::tr("Generate &Constructor..."),
-                 QStringLiteral("refactorAction_generate_constructor"),
-                 editor_refactor_detail::checkConstructorAvailability(ctx),
-                 [guardedView, guardedParent]() {
-                   if (guardedView) (void)runGenerateConstructor(guardedView, guardedParent);
-                 });
-
-  addGatedAction(QObject::tr("Generate &Special Members (Rule of 5)..."),
-                 QStringLiteral("refactorAction_generate_special_members"),
-                 editor_refactor_detail::checkSpecialMembersAvailability(ctx),
-                 [guardedView, guardedParent]() {
-                   if (guardedView) (void)runGenerateSpecialMembers(guardedView, guardedParent);
-                 });
-
-  addGatedAction(QObject::tr("Generate C&omparison Operators..."),
-                 QStringLiteral("refactorAction_generate_comparison"),
-                 editor_refactor_detail::checkComparisonAvailability(ctx),
-                 [guardedView, guardedParent]() {
-                   if (guardedView) (void)runGenerateComparisonOperators(guardedView, guardedParent);
-                 });
-
-  QString moveLabel;
-  const Availability moveAvail = editor_refactor_detail::checkHeaderSourceMoveAvailability(
-      ctx, view->currentFile(), &moveLabel);
-  if (!moveLabel.contains(QLatin1Char('&'))) {
-    moveLabel.prepend(QLatin1Char('&'));
-  }
-  addGatedAction(moveLabel, QStringLiteral("refactorAction_move_header_source"), moveAvail,
-                 [guardedView, guardedParent]() {
-                   if (guardedView) (void)runMoveHeaderSource(guardedView, guardedParent);
-                 });
-
-  // 2. Dynamic provider actions from RefactorService (Toggle Line Comment, Polyglot/ASM refactors).
-  //    Group by structured AST ActionKind categories (Extract/Inline/Change Signature/Move/Organize/
-  //    Convert/Generate/Rename) when present, leaving existing C/C++/Fortran/ASM menus unchanged.
-  targetMenu->addSeparator();
+  // 1. Dynamic provider actions from RefactorService (C/C++ generators & extractors,
+  //    Toggle Line Comment, Fortran/Polyglot/ASM refactors). Group by structured AST
+  //    ActionKind categories when present, leaving C/C++/Fortran/ASM menus flat.
   const std::vector<ActionStatus> actions = service.listActions(ctx);
   bool addedServiceAction = false;
-  const bool isCOrCpp = editor_refactor_detail::isCOrCppLanguage(ctx.language);
   bool hasStructuredCategories = false;
   for (const ActionStatus& status : actions) {
     if (core::refactor::ast::isStructuredActionCategory(status.descriptor.category)) {
@@ -433,16 +402,24 @@ void EditorRefactorController::populateRefactorMenu(
   }
   QString lastSectionCategory;
   for (const ActionStatus& status : actions) {
-    if (isCOrCpp && status.descriptor.id == ExtractFunctionAction::kActionId) continue;
     if (hasStructuredCategories && !status.descriptor.category.isEmpty() &&
         status.descriptor.category != lastSectionCategory) {
       targetMenu->addSection(status.descriptor.category);
       lastSectionCategory = status.descriptor.category;
     }
     QAction* act = targetMenu->addAction(status.descriptor.title);
-    act->setObjectName(QStringLiteral("refactorAction_") + status.descriptor.id);
-    if (status.descriptor.id == LineCommentAction::kActionId) {
-      act->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Slash));
+    const QString objName = status.descriptor.menuObjectName.isEmpty()
+                                ? (QStringLiteral("refactorAction_") + status.descriptor.id)
+                                : status.descriptor.menuObjectName;
+    act->setObjectName(objName);
+    QString accessible = status.descriptor.accessibleName;
+    if (accessible.isEmpty()) {
+      accessible = status.descriptor.title;
+      accessible.remove(QLatin1Char('&'));
+    }
+    act->setProperty("accessibleName", accessible);
+    if (!status.descriptor.defaultShortcut.isEmpty()) {
+      act->setShortcut(QKeySequence(status.descriptor.defaultShortcut));
     }
     act->setEnabled(status.availability.isAvailable());
     if (!status.availability.reason.isEmpty()) act->setToolTip(status.availability.reason);
@@ -459,13 +436,14 @@ void EditorRefactorController::populateRefactorMenu(
     const Availability commentAvail = service.checkAvailability(ctx, LineCommentAction::kActionId);
     QAction* act = targetMenu->addAction(QObject::tr("Toggle Line Comment"));
     act->setObjectName(QStringLiteral("refactorAction_toggle_line_comment"));
+    act->setProperty("accessibleName", QObject::tr("Toggle Line Comment"));
     act->setEnabled(false);
     act->setToolTip(commentAvail.reason.isEmpty()
                         ? QObject::tr("No refactoring provider registered for this language.")
                         : commentAvail.reason);
   }
 
-  // 3. Capability-gated LSP actions evaluated via LspRefactorAdapter.
+  // 2. Capability-gated LSP actions evaluated via LspRefactorAdapter.
   targetMenu->addSeparator();
   LspRefactorAdapter localAdapter;
   const LspRefactorAdapter* adapter = adapterOverride;
@@ -656,7 +634,31 @@ std::optional<ActionArguments> EditorRefactorController::buildArgumentsFromInput
     case ActionInputKind::ExtractVariable:
       return ActionArguments{ExtractVariableArgs{val}};
     case ActionInputKind::ExtractFunction:
+    case ActionInputKind::ExtractFunctionDialog:
       return ActionArguments{ExtractFunctionArgs{val}};
+    case ActionInputKind::ConstructorPicker: {
+      GenerateConstructorArgs ctorArgs;
+      for (const QString& part : val.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        if (const QString field = part.trimmed(); !field.isEmpty()) {
+          ctorArgs.selectedFieldNames.push_back(field);
+        }
+      }
+      return ActionArguments{std::move(ctorArgs)};
+    }
+    case ActionInputKind::SpecialMembersPicker: {
+      GenerateSpecialMembersArgs smArgs;
+      if (!val.isEmpty()) smArgs.mode = val.toLower();
+      return ActionArguments{std::move(smArgs)};
+    }
+    case ActionInputKind::ComparisonPicker: {
+      GenerateComparisonArgs cmpArgs;
+      for (const QString& part : val.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        if (const QString op = part.trimmed().toLower(); !op.isEmpty()) {
+          cmpArgs.operatorIds.push_back(op);
+        }
+      }
+      return ActionArguments{std::move(cmpArgs)};
+    }
     case ActionInputKind::CustomIdentifier:
     case ActionInputKind::TargetFilePath:
       return ActionArguments{CustomActionArgs{val}};
@@ -694,6 +696,13 @@ std::optional<ActionArguments> EditorRefactorController::promptArgumentsForDescr
     QWidget* dialogParent) {
   if (!desc.inputSpec.requiresPrompt()) {
     return ActionArguments{NoArgs{}};
+  }
+  if (desc.inputSpec.kind == ActionInputKind::ExtractFunctionDialog ||
+      desc.inputSpec.kind == ActionInputKind::ConstructorPicker ||
+      desc.inputSpec.kind == ActionInputKind::SpecialMembersPicker ||
+      desc.inputSpec.kind == ActionInputKind::ComparisonPicker) {
+    return editor_refactor_detail::promptRichDialogArguments(
+        desc.inputSpec.kind, view, dialogParent, nullptr);
   }
   QWidget* host = dialogParent ? dialogParent : const_cast<SourceCodeView*>(view);
   const ActionInputSpec& spec = desc.inputSpec;
@@ -735,15 +744,37 @@ bool EditorRefactorController::runServiceActionWithPrompt(
   const std::vector<ActionStatus> statuses = service.listActions(ctx);
   for (const ActionStatus& st : statuses) {
     if (st.descriptor.id != actionId) continue;
-    const auto args = promptArgumentsForDescriptor(st.descriptor, view, dialogParent);
-    if (!args.has_value()) {
-      editor_refactor_detail::reportStatus(view, QObject::tr("Refactoring cancelled."),
-                                           outStatusMessage);
+    if (!st.availability.isAvailable()) {
+      editor_refactor_detail::reportStatus(view, st.availability.reason, outStatusMessage);
       return false;
+    }
+    std::optional<ActionArguments> args;
+    if (st.descriptor.inputSpec.kind == ActionInputKind::ExtractFunctionDialog ||
+        st.descriptor.inputSpec.kind == ActionInputKind::ConstructorPicker ||
+        st.descriptor.inputSpec.kind == ActionInputKind::SpecialMembersPicker ||
+        st.descriptor.inputSpec.kind == ActionInputKind::ComparisonPicker) {
+      QString promptStatus;
+      args = editor_refactor_detail::promptRichDialogArguments(
+          st.descriptor.inputSpec.kind, view, dialogParent, &promptStatus);
+      if (!args.has_value()) {
+        editor_refactor_detail::reportStatus(
+            view, promptStatus.isEmpty() ? QObject::tr("Refactoring cancelled.") : promptStatus,
+            outStatusMessage);
+        return false;
+      }
+    } else {
+      args = promptArgumentsForDescriptor(st.descriptor, view, dialogParent);
+      if (!args.has_value()) {
+        editor_refactor_detail::reportStatus(view, QObject::tr("Refactoring cancelled."),
+                                             outStatusMessage);
+        return false;
+      }
     }
     return executeServiceAction(view, actionId, *args, dialogParent, outStatusMessage, &reg);
   }
-  return executeServiceAction(view, actionId, NoArgs{}, dialogParent, outStatusMessage, &reg);
+  const Availability avail = service.checkAvailability(ctx, actionId);
+  editor_refactor_detail::reportStatus(view, avail.reason, outStatusMessage);
+  return false;
 }
 
 QVector<core::LspCodeActionItem> EditorRefactorController::mergeLiveLspAndAstActions(
