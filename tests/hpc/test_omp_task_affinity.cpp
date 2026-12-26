@@ -6,6 +6,7 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../src/core/hpc/openmp/OmpdInspector.hpp"
 #include "../../src/core/hpc/openmp/ThreadAffinityProbe.hpp"
 
@@ -228,6 +229,78 @@ private slots:
         QCOMPARE(badSnap.tasks.size(), 1);
         QCOMPARE(badSnap.tasks[0].dependencies.size(), 1);
         QCOMPARE(badSnap.tasks[0].dependencies[0].blockerTaskId, 0ULL);
+    }
+
+    void testGdbTargetIdLwpFlowsToOpenMpAffinityWithoutLogicalFallback() {
+        using namespace gridlock::core::hpc;
+
+        // 1. Live GDB/MI target-id LWP must flow into OmpdInspector and ThreadAffinityProbe
+        //    even when GDB also reports a clean thread `name` without "(LWP ...)".
+        gridlock::GdbRankCoordinator coord;
+        coord.initializeMockSession(1);
+        QVector<ThreadEntry> parsedThreads;
+        QObject::connect(&coord, &gridlock::GdbRankCoordinator::threadsUpdated, &coord,
+                         [&](int, const QVector<ThreadEntry>& threads) { parsedThreads = threads; });
+
+#ifdef __linux__
+        const qint64 livePid = static_cast<qint64>(::getpid());
+        const qint64 liveTid = static_cast<qint64>(::syscall(SYS_gettid));
+#else
+        const qint64 livePid = 4242;
+        const qint64 liveTid = 1094746;
+#endif
+        coord.processGdbOutput(
+            0,
+            QStringLiteral("203^done,threads=["
+                           "{id=\"2\",target-id=\"Thread 0x7ffff7d2c6c0 (LWP %1)\",name=\"hpc_c_omp_paral\","
+                           "frame={level=\"0\",addr=\"0x0000000000401200\",func=\"work._omp_fn.0\","
+                           "file=\"omp_parallel.c\",line=\"24\"},state=\"stopped\"}],current-thread-id=\"2\"\n")
+                .arg(liveTid));
+        QCOMPARE(parsedThreads.size(), 1);
+        QCOMPARE(parsedThreads[0].threadId, 2);
+        QCOMPARE(parsedThreads[0].name, QStringLiteral("hpc_c_omp_paral"));
+        QCOMPARE(parsedThreads[0].targetId, QStringLiteral("Thread 0x7ffff7d2c6c0 (LWP %1)").arg(liveTid));
+        QCOMPARE(parsedThreads[0].osTid, static_cast<int64_t>(liveTid));
+
+        StackFrameEntry f0;
+        f0.level = 0;
+        f0.function = QStringLiteral("work._omp_fn.0");
+        f0.file = QStringLiteral("omp_parallel.c");
+        f0.line = 24;
+        f0.address = 0x401200ULL;
+        QHash<int, QVector<StackFrameEntry>> stacks;
+        stacks.insert(2, {f0});
+
+        OmpdInspector inspector;
+        const OmpdSnapshot snap = inspector.inspectFromDebuggerThreads(parsedThreads, stacks, true);
+        QCOMPARE(snap.regions.size(), 1);
+        QCOMPARE(snap.regions[0].teams.size(), 1);
+        QCOMPARE(snap.regions[0].teams[0].threads.size(), 1);
+        QCOMPARE(snap.regions[0].teams[0].threads[0].debuggerThreadId, 2);
+        QCOMPARE(snap.regions[0].teams[0].threads[0].osTid, liveTid);
+
+#ifdef __linux__
+        const AffinityReport report = ThreadAffinityProbe::probeSnapshot(livePid, snap);
+        QVERIFY(report.hasAffinityData);
+        const auto* aff = report.findByOsTid(liveTid);
+        QVERIFY(aff != nullptr);
+        QVERIFY(aff->activeCpu >= 0);
+        QVERIFY(!aff->allowedCpus.isEmpty());
+        QVERIFY(aff->status != OmpAffinityStatus::Unknown);
+#else
+        Q_UNUSED(livePid);
+#endif
+
+        // 2. A thread with only a clean name and no targetId/osTid must yield osTid == 0 (never logical threadId).
+        ThreadEntry cleanOnly;
+        cleanOnly.threadId = 2;
+        cleanOnly.name = QStringLiteral("hpc_c_omp_paral");
+        cleanOnly.state = QStringLiteral("stopped");
+        const OmpdSnapshot cleanSnap = inspector.inspectFromDebuggerThreads({cleanOnly}, stacks, true);
+        QCOMPARE(cleanSnap.regions.size(), 1);
+        QCOMPARE(cleanSnap.regions[0].teams.size(), 1);
+        QCOMPARE(cleanSnap.regions[0].teams[0].threads.size(), 1);
+        QCOMPARE(cleanSnap.regions[0].teams[0].threads[0].osTid, 0);
     }
 };
 

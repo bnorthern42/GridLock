@@ -447,11 +447,16 @@ void TestGdbCoordinator::testRocgdbMockMiParsingAndPendingKernelBreakpoint() {
                        "file=\"/tmp/gridlock_rocm_probe.cpp\",fullname=\"/tmp/gridlock_rocm_probe.cpp\",line=\"62\","
                        "arch=\"amdgcn:gfx1101\"},state=\"stopped\"}],current-thread-id=\"7\"\n"));
     QCOMPARE(lastThreads.size(), 3);
+    QCOMPARE(lastThreads[0].threadId, 1);
     QCOMPARE(lastThreads[0].name, QStringLiteral("gridlock_rocm_p"));
+    QCOMPARE(lastThreads[0].targetId, QStringLiteral("Thread 0x7ffff7dcd8c0 (LWP 3537494)"));
+    QCOMPARE(lastThreads[0].osTid, int64_t{3537494});
     QVERIFY(!lastThreads[0].isCurrent);
     QCOMPARE(lastThreads[1].name, QStringLiteral("AMDGPU Wave 1:1:1:1 (0,0,0)/0 [vectorScale-5c6e]"));
+    QCOMPARE(lastThreads[1].osTid, int64_t{0});
     QVERIFY(lastThreads[1].isCurrent);
     QCOMPARE(lastThreads[2].name, QStringLiteral("AMDGPU Wave 1:1:1:2 (1,0,0)/0 [vectorScale-5c6e]"));
+    QCOMPARE(lastThreads[2].osTid, int64_t{0});
     QVERIFY(!lastThreads[2].isCurrent);
 
     // 7. Parse kernel locals and async SIMD lane switch (`lane 5` -> `=thread-selected,id="7",lane-id="5"`).
@@ -471,6 +476,67 @@ void TestGdbCoordinator::testRocgdbMockMiParsingAndPendingKernelBreakpoint() {
     QCOMPARE(coord.activeLaneForRank(0), 5);
     QVERIFY(sentCmds.contains(QStringLiteral("201-stack-list-variables --simple-values")));
     QVERIFY(sentCmds.contains(QStringLiteral("-data-list-register-values r")));
+}
+
+void TestGdbCoordinator::testThreadInfoLwpOsTidAndParserEdgeCases() {
+    // 1. parseOsTidFromTargetId positive and negative edge cases.
+    QCOMPARE(parseOsTidFromTargetId(u"Thread 0x7ffff7d2c6c0 (LWP 1094746)"), int64_t{1094746});
+    QCOMPARE(parseOsTidFromTargetId(u"LWP 42"), int64_t{42});
+    QCOMPARE(parseOsTidFromTargetId(u"TID 1124780"), int64_t{1124780});
+    QCOMPARE(parseOsTidFromTargetId(u"lwp 77"), int64_t{77});
+    QCOMPARE(parseOsTidFromTargetId(u"LWP123"), int64_t{123});
+    QCOMPARE(parseOsTidFromTargetId(u"FOOLWP 9"), int64_t{0});
+    QCOMPARE(parseOsTidFromTargetId(u"_TID 9"), int64_t{0});
+    QCOMPARE(parseOsTidFromTargetId(u"LWP 42abc"), int64_t{0});
+    QCOMPARE(parseOsTidFromTargetId(u""), int64_t{0});
+    QCOMPARE(parseOsTidFromTargetId(u"LWP 0"), int64_t{0});
+    QCOMPARE(parseOsTidFromTargetId(u"LWP -5"), int64_t{0});
+    QCOMPARE(parseOsTidFromTargetId(u"LWP 9223372036854775808"), int64_t{0});
+    QCOMPARE(parseOsTidFromTargetId(u"LWP 99999999999999999999999"), int64_t{0});
+    QCOMPARE(parseOsTidFromTargetId(u"process 12345"), int64_t{0});
+    QCOMPARE(parseOsTidFromTargetId(u"AMDGPU Wave 1:1:1:1 (0,0,0)/0"), int64_t{0});
+
+    // 2. resolveThreadEntryOsTid precedence: explicit osTid -> targetId -> name -> topFrameSummary -> 0.
+    ThreadEntry explicitTid;
+    explicitTid.threadId = 2;
+    explicitTid.osTid = 555001;
+    explicitTid.targetId = QStringLiteral("Thread 0x1 (LWP 999)");
+    QCOMPARE(resolveThreadEntryOsTid(explicitTid), int64_t{555001});
+
+    ThreadEntry fromTargetId;
+    fromTargetId.threadId = 2;
+    fromTargetId.name = QStringLiteral("hpc_c_omp_paral");
+    fromTargetId.targetId = QStringLiteral("Thread 0x7ffff7d2c6c0 (LWP 1094746)");
+    QCOMPARE(resolveThreadEntryOsTid(fromTargetId), int64_t{1094746});
+
+    ThreadEntry fromLegacyName;
+    fromLegacyName.threadId = 2;
+    fromLegacyName.name = QStringLiteral("Thread 2 (LWP 9002)");
+    QCOMPARE(resolveThreadEntryOsTid(fromLegacyName), int64_t{9002});
+
+    ThreadEntry unknownOnly;
+    unknownOnly.threadId = 2;
+    unknownOnly.name = QStringLiteral("hpc_c_omp_paral");
+    unknownOnly.topFrameSummary = QStringLiteral("work @ main.c:12");
+    QCOMPARE(resolveThreadEntryOsTid(unknownOnly), int64_t{0});
+
+    // 3. GDB/MI -thread-info preserves targetId and osTid while keeping threadId and clean name intact.
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(1);
+    QVector<ThreadEntry> captured;
+    connect(&coord, &gridlock::GdbRankCoordinator::threadsUpdated, &coord,
+            [&](int, const QVector<ThreadEntry>& threads) { captured = threads; });
+    coord.processGdbOutput(
+        0,
+        QStringLiteral("203^done,threads=["
+                       "{id=\"2\",target-id=\"Thread 0x7ffff7d2c6c0 (LWP 1094746)\",name=\"hpc_c_omp_paral\","
+                       "frame={level=\"0\",addr=\"0x401200\",func=\"work\",file=\"omp.c\",line=\"24\"},"
+                       "state=\"stopped\"}],current-thread-id=\"2\"\n"));
+    QCOMPARE(captured.size(), 1);
+    QCOMPARE(captured[0].threadId, 2);
+    QCOMPARE(captured[0].name, QStringLiteral("hpc_c_omp_paral"));
+    QCOMPARE(captured[0].targetId, QStringLiteral("Thread 0x7ffff7d2c6c0 (LWP 1094746)"));
+    QCOMPARE(captured[0].osTid, int64_t{1094746});
 }
 
 /**

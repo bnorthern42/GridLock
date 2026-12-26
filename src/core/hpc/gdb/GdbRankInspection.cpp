@@ -362,6 +362,9 @@ bool GdbRankCoordinator::handleMiStackOrThreadRecord(int rankId, const QString& 
       const auto nm = nameRe.match(headerPart), tm = targetIdRe.match(headerPart);
       const QString rawName = (nm.hasMatch() && !nm.captured(1).isEmpty()) ? detail::unescapeMiValue(nm.captured(1)) : QString();
       const QString targetId = (tm.hasMatch() && !tm.captured(1).isEmpty()) ? detail::unescapeMiValue(tm.captured(1)) : QString();
+      entry.targetId = targetId;
+      entry.osTid = parseOsTidFromTargetId(targetId);
+      if (entry.osTid <= 0 && !rawName.isEmpty()) entry.osTid = parseOsTidFromTargetId(rawName);
       const QString frameArch = archRe.match(framePart).hasMatch() ? archRe.match(framePart).captured(1) : QString();
       const bool isGpuWave = targetId.startsWith(QStringLiteral("AMDGPU ")) || targetId.startsWith(QStringLiteral("CUDA ")) ||
                              frameArch.startsWith(QStringLiteral("amdgcn"));

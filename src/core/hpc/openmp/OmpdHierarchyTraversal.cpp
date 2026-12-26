@@ -184,11 +184,7 @@ OmpBarrierState classifyOmptState(ompd_word_t state, QString* outLabel) {
 }
 
 qint64 extractOsTid(const ThreadEntry& th) {
-    static const QRegularExpression kLwpRe(QStringLiteral("(?:LWP|TID)\\s*(\\d+)"),
-                                           QRegularExpression::CaseInsensitiveOption);
-    if (const auto m = kLwpRe.match(th.name); m.hasMatch()) return m.captured(1).toLongLong();
-    if (const auto m = kLwpRe.match(th.topFrameSummary); m.hasMatch()) return m.captured(1).toLongLong();
-    return static_cast<qint64>(th.threadId);
+    return static_cast<qint64>(resolveThreadEntryOsTid(th));
 }
 
 void pickFirstUserFrame(const QVector<StackFrameEntry>& frames, OmpThreadInfo& out) {
@@ -626,10 +622,13 @@ OmpdSnapshot OmpdInspector::inspectFromOmpdAddressSpace(const OmpdTargetContext&
     for (const ThreadEntry& th : ctx.threads) {
         const qint64 osTid = extractOsTid(th);
         ompd_thread_handle_t* threadHandle = nullptr;
-        ompd_rc_t thRc = abi.get_thread_handle(aspace, kOmpdThreadIdLwp, sizeof(osTid), &osTid, &threadHandle);
-        if (thRc != ompd_rc_ok || !threadHandle) {
-            const uint64_t fallbackId = static_cast<uint64_t>(osTid);
-            thRc = abi.get_thread_handle(aspace, kOmpdThreadIdPthread, sizeof(fallbackId), &fallbackId, &threadHandle);
+        ompd_rc_t thRc = ompd_rc_error;
+        if (osTid > 0) {
+            thRc = abi.get_thread_handle(aspace, kOmpdThreadIdLwp, sizeof(osTid), &osTid, &threadHandle);
+            if (thRc != ompd_rc_ok || !threadHandle) {
+                const uint64_t fallbackId = static_cast<uint64_t>(osTid);
+                thRc = abi.get_thread_handle(aspace, kOmpdThreadIdPthread, sizeof(fallbackId), &fallbackId, &threadHandle);
+            }
         }
         if (thRc != ompd_rc_ok || !threadHandle) continue;
 

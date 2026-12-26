@@ -66,6 +66,7 @@ private slots:
      * @brief Verifies deterministic ROCm rocgdb MI3 parsing (pending kernel bkpt, AMDGPU waves/lanes, registers).
      */
     void testRocgdbMockMiParsingAndPendingKernelBreakpoint();
+    void testThreadInfoLwpOsTidAndParserEdgeCases();
 
     /**
      * @brief Compiles and debugs a live HIP kernel under rocgdb when AMD GPU (/dev/kfd + hipcc + rocgdb) is present.

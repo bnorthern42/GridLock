@@ -6,12 +6,14 @@
 #include <sys/types.h>
 
 #include <cstdint>
+#include <limits>
 
 #include <QByteArray>
 #include <QJsonArray>
 #include <QMetaType>
 #include <QObject>
 #include <QString>
+#include <QStringView>
 #include <QVariantList>
 #include <QVector>
 
@@ -42,11 +44,74 @@ struct ThreadEntry {
   QString state;
   /// @brief Summary of the thread's top frame (`func @ file:line`).
   QString topFrameSummary;
+  /// @brief Raw debugger target descriptor (for example `"Thread 0x7ffff7d2c6c0 (LWP 1094746)"`).
+  QString targetId;
+  /// @brief Kernel/OS thread ID (Linux LWP / TID) when known; `0` if unavailable.
+  int64_t osTid = 0;
   /// @brief 1-based debugger thread identifier.
   int threadId = 1;
   /// @brief True when this thread is currently selected in the debugger.
   bool isCurrent = false;
 };
+
+/// @brief Parse a positive kernel/OS thread ID (LWP / TID) from a debugger target-id or thread descriptor.
+/// @details Matches case-insensitive word-bounded `(?:LWP|TID)\s*(\d+)` in linear time,
+///          rejecting `0`, negative values, trailing identifier characters, and `int64_t` overflow.
+inline int64_t parseOsTidFromTargetId(QStringView raw) {
+  const qsizetype n = raw.size();
+  auto isWordChar = [](QChar c) -> bool { return c.isLetterOrNumber() || c == u'_'; };
+  auto toUpperAscii = [](QChar c) -> char16_t {
+    const char16_t u = c.unicode();
+    return (u >= u'a' && u <= u'z') ? static_cast<char16_t>(u - u'a' + u'A') : u;
+  };
+
+  for (qsizetype i = 0; i + 3 < n; ++i) {
+    if (i > 0 && isWordChar(raw[i - 1])) continue;
+    const char16_t c0 = toUpperAscii(raw[i]);
+    const char16_t c1 = toUpperAscii(raw[i + 1]);
+    const char16_t c2 = toUpperAscii(raw[i + 2]);
+    const bool isLwp = (c0 == u'L' && c1 == u'W' && c2 == u'P');
+    const bool isTid = (c0 == u'T' && c1 == u'I' && c2 == u'D');
+    if (!isLwp && !isTid) continue;
+
+    qsizetype j = i + 3;
+    while (j < n && raw[j].isSpace()) ++j;
+    if (j >= n) continue;
+    const qsizetype digitStart = j;
+    while (j < n && raw[j].unicode() >= u'0' && raw[j].unicode() <= u'9') ++j;
+    if (j == digitStart) continue;
+    if (j < n && (raw[j].isLetter() || raw[j] == u'_')) continue;
+
+    constexpr int64_t kMax = std::numeric_limits<int64_t>::max();
+    int64_t value = 0;
+    bool overflow = false;
+    for (qsizetype k = digitStart; k < j; ++k) {
+      const int digit = static_cast<int>(raw[k].unicode() - u'0');
+      if (value > (kMax - digit) / 10) {
+        overflow = true;
+        break;
+      }
+      value = value * 10 + digit;
+    }
+    if (!overflow && value > 0) return value;
+  }
+  return 0;
+}
+
+/// @brief Resolve the kernel/OS thread ID for a ThreadEntry without falling back to logical threadId.
+inline int64_t resolveThreadEntryOsTid(const ThreadEntry& th) {
+  if (th.osTid > 0) return th.osTid;
+  if (!th.targetId.isEmpty()) {
+    if (const int64_t parsed = parseOsTidFromTargetId(th.targetId); parsed > 0) return parsed;
+  }
+  if (!th.name.isEmpty()) {
+    if (const int64_t parsed = parseOsTidFromTargetId(th.name); parsed > 0) return parsed;
+  }
+  if (!th.topFrameSummary.isEmpty()) {
+    if (const int64_t parsed = parseOsTidFromTargetId(th.topFrameSummary); parsed > 0) return parsed;
+  }
+  return 0;
+}
 
 /// @brief Scoped bitmask flags controlling GDB POSIX signal handling (`stop`, `print`, `pass`).
 enum class SignalDispositionFlag : uint8_t {

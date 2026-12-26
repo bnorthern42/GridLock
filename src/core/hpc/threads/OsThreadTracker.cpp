@@ -284,27 +284,34 @@ int OsThreadTracker::pollTraceFile(const QString& traceFilePath, qint64* offsetI
 }
 
 void OsThreadTracker::ingestDebuggerThreads(int rank, const QVector<ThreadEntry>& threads) {
-  static const QRegularExpression kLwpRe(QStringLiteral(R"(\bLWP\s+(\d+)\b)"),
-                                         QRegularExpression::CaseInsensitiveOption);
   static const QRegularExpression kPtHexRe(QStringLiteral(R"(\bThread\s+0x([0-9a-fA-F]+)\b)"),
                                            QRegularExpression::CaseInsensitiveOption);
 
   for (const auto& entry : threads) {
-    int64_t tid = entry.threadId;
-    if (const auto m = kLwpRe.match(entry.name); m.hasMatch()) {
-      bool ok = false;
-      const int64_t parsed = m.captured(1).toLongLong(&ok);
-      if (ok && parsed > 0) tid = parsed;
+    uint64_t pt = 0ULL;
+    auto extractPthreadHex = [&](const QString& text) {
+      if (pt != 0ULL || text.isEmpty()) return;
+      if (const auto pm = kPtHexRe.match(text); pm.hasMatch()) {
+        bool ok = false;
+        const uint64_t parsed = pm.captured(1).toULongLong(&ok, 16);
+        if (ok && parsed != 0ULL) pt = parsed;
+      }
+    };
+    extractPthreadHex(entry.targetId);
+    extractPthreadHex(entry.name);
+
+    int64_t tid = resolveThreadEntryOsTid(entry);
+    if (tid <= 0 && pt != 0ULL) {
+      const auto it = m_pthreadToTid.constFind(ObjKey{rank, pt});
+      if (it != m_pthreadToTid.constEnd() && it.value() > 0) tid = it.value();
     }
+    if (tid <= 0) tid = entry.threadId;
+
     OsThreadRecord& rec = ensureThread(rank, tid);
     rec.debuggerThreadId = entry.threadId;
-    if (const auto pm = kPtHexRe.match(entry.name); pm.hasMatch()) {
-      bool ok = false;
-      const uint64_t pt = pm.captured(1).toULongLong(&ok, 16);
-      if (ok && pt != 0ULL) {
-        rec.pthreadId = pt;
-        m_pthreadToTid.insert(ObjKey{rank, pt}, tid);
-      }
+    if (pt != 0ULL) {
+      rec.pthreadId = pt;
+      m_pthreadToTid.insert(ObjKey{rank, pt}, tid);
     }
     if (rec.name.isEmpty() && !entry.name.trimmed().isEmpty()) {
       rec.name = entry.name.trimmed();

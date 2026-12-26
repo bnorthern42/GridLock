@@ -79,15 +79,7 @@ QString firstUserFrameLocation(const QVector<StackFrameEntry>& frames,
 }
 
 qint64 parseOsTidFromThread(const ThreadEntry& th) {
-    static const QRegularExpression kLwpRe(QStringLiteral("(?:LWP|TID)\\s*(\\d+)"),
-                                           QRegularExpression::CaseInsensitiveOption);
-    if (const auto m = kLwpRe.match(th.name); m.hasMatch()) {
-        return m.captured(1).toLongLong();
-    }
-    if (const auto m = kLwpRe.match(th.topFrameSummary); m.hasMatch()) {
-        return m.captured(1).toLongLong();
-    }
-    return static_cast<qint64>(th.threadId);
+    return static_cast<qint64>(resolveThreadEntryOsTid(th));
 }
 
 void populateFallbackIcvs(OmpdSnapshot& snap) {

@@ -644,6 +644,8 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
       for (const QJsonValue& tv : rawThreads) {
         const QJsonObject tObj = tv.toObject();
         ThreadEntry th; th.threadId = tObj["id"].toInt(1); th.name = tObj["name"].toString(QStringLiteral("main"));
+        th.osTid = parseOsTidFromTargetId(th.name);
+        if (th.osTid <= 0) { const qint64 rawId = tObj["id"].toInteger(0); if (rawId > 0) th.osTid = static_cast<int64_t>(rawId); }
         th.state = QStringLiteral("stopped"); th.isCurrent = (th.threadId == curThread);
         threads.append(th);
       }

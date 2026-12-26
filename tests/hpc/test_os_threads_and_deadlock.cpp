@@ -4,6 +4,7 @@
  *        and OsThreadsView.
  */
 
+#include "../../src/core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../src/core/hpc/threads/DeadlockDetector.hpp"
 #include "../../src/core/hpc/threads/GridlockPthreadTrace.h"
 #include "../../src/core/hpc/threads/OsThreadTracker.hpp"
@@ -218,6 +219,48 @@ class TestOsThreadsAndDeadlock final : public QObject {
     QVERIFY(chip != nullptr);
     chip->click();
     QCOMPARE(focusSpy.count(), 1);
+  }
+
+  void testGdbTargetIdLwpDeduplicatesWithLdPreloadKernelTid() {
+    OsThreadTracker tracker;
+    // LD_PRELOAD trace record arrives first for real kernel TID 1124780.
+    QVERIFY(tracker.ingestTraceLine(
+        QStringLiteral("E 1000 0 1124780 2 7ffff7d2c6c0 1124780 0 0 0 hpc_c_omp_paral")));
+    QCOMPARE(tracker.threads().size(), 1);
+
+    // GDB -thread-info arrives with logical id="1", real LWP 1124780 in target-id, and clean name.
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(1);
+    QVector<ThreadEntry> gdbThreads;
+    QObject::connect(&coord, &gridlock::GdbRankCoordinator::threadsUpdated, &coord,
+                     [&](int, const QVector<ThreadEntry>& threads) { gdbThreads = threads; });
+    coord.processGdbOutput(
+        0,
+        QStringLiteral("203^done,threads=["
+                       "{id=\"1\",target-id=\"Thread 0x7ffff7d2c6c0 (LWP 1124780)\",name=\"hpc_c_omp_paral\","
+                       "frame={level=\"0\",addr=\"0x0000000000401100\",func=\"main\","
+                       "file=\"omp_parallel.c\",line=\"10\"},state=\"stopped\"}],current-thread-id=\"1\"\n"));
+    QCOMPARE(gdbThreads.size(), 1);
+
+    tracker.ingestDebuggerThreads(0, gdbThreads);
+
+    const auto rows = tracker.threads();
+    QCOMPARE(rows.size(), 1);
+    QCOMPARE(rows[0].osTid, 1124780);
+    QCOMPARE(rows[0].debuggerThreadId, 1);
+    QCOMPARE(rows[0].pthreadId, 0x7ffff7d2c6c0ULL);
+    QCOMPARE(rows[0].frameFunction, QStringLiteral("main"));
+
+    // Reverse arrival order: GDB -thread-info arrives first, LD_PRELOAD arrives second.
+    OsThreadTracker reverseTracker;
+    reverseTracker.ingestDebuggerThreads(0, gdbThreads);
+    QVERIFY(reverseTracker.ingestTraceLine(
+        QStringLiteral("E 1000 0 1124780 2 7ffff7d2c6c0 1124780 0 0 0 hpc_c_omp_paral")));
+    const auto revRows = reverseTracker.threads();
+    QCOMPARE(revRows.size(), 1);
+    QCOMPARE(revRows[0].osTid, 1124780);
+    QCOMPARE(revRows[0].debuggerThreadId, 1);
+    QCOMPARE(revRows[0].pthreadId, 0x7ffff7d2c6c0ULL);
   }
 };
 
