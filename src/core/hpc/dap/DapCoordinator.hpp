@@ -318,6 +318,10 @@ class DapCoordinator : public IBackendCoordinator {
   void removeSymbolicBreakpoint(const QString& symbol) override;
   /// @brief Enables or disables a symbolic function breakpoint and resyncs DAP `setFunctionBreakpoints`.
   void setSymbolicBreakpointEnabled(const QString& symbol, bool enabled) override;
+  /// @brief Returns true when @p symbol is already registered in DAP symbolic breakpoints.
+  [[nodiscard]] bool hasSymbolicBreakpoint(const QString& symbol) const override {
+    return m_symbolicBreakpoints.contains(normalizeSymbolicName(symbol));
+  }
   /// @brief Installs or removes an instruction-address breakpoint via DAP `setInstructionBreakpoints`.
   void setAddressBreakpoint(uint64_t address, bool enabled, int rankFilter = -1) override;
   /// @brief Clears all tracked breakpoints across source files.

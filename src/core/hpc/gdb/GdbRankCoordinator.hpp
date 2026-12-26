@@ -185,6 +185,8 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void removeSymbolicBreakpoint(const QString& symbol) override;
   /// @brief Enables or disables a symbolic breakpoint across ranks.
   void setSymbolicBreakpointEnabled(const QString& symbol, bool enabled) override;
+  /// @brief Returns true when @p symbol is already tracked in pending or resolved rank tables.
+  [[nodiscard]] bool hasSymbolicBreakpoint(const QString& symbol) const override;
   /// @brief Attaches or clears `-break-commands` hit scripts for `filePath:line`.
   void setBreakpointCommands(const QString& filePath, int line, const QStringList& commands) override;
   /// @brief Returns breakpoints materialized by `rbreak` regex expansion.
@@ -591,15 +593,21 @@ class GdbRankCoordinator : public IBackendCoordinator {
           }
         }
         const QString fnName = fnM.hasMatch() ? fnM.captured(1).trimmed() : QString();
+        const int parenIdx = fnName.indexOf(QLatin1Char('('));
+        const QString fnBase = (parenIdx > 0) ? fnName.left(parenIdx).trimmed() : fnName;
+        const QString symOrig = (!pendingRaw.isEmpty() && !resolved.isAddressBreakpoint && resolved.requestedLine <= 0)
+                                    ? normalizeSymbolicName(pendingRaw)
+                                    : QString();
         for (const auto& pb : m_pendingBreakpoints) {
-          if (pb.symbol.trimmed().isEmpty()) continue;
-          const QString sym = pb.symbol.trimmed();
-          if ((!pendingRaw.isEmpty() && pendingRaw == sym) || (!fnName.isEmpty() && fnName == sym)) {
+          const QString sym = normalizeSymbolicName(pb.symbol);
+          if (sym.isEmpty()) continue;
+          if ((!symOrig.isEmpty() && symOrig == sym) ||
+              (!fnName.isEmpty() && (fnName == sym || (!sym.contains(QLatin1Char('(')) && fnBase == sym)))) {
             m_symbolicBreakpointIds[rankId][sym].insert(bkptId);
           }
         }
-        if ((fPath.isEmpty() || bkptLn <= 0) && !pendingRaw.isEmpty()) {
-          m_symbolicBreakpointIds[rankId][pendingRaw].insert(bkptId);
+        if (!symOrig.isEmpty()) {
+          m_symbolicBreakpointIds[rankId][symOrig].insert(bkptId);
         }
         if (isTemp) {
           m_rankTemporaryBkptIds[rankId].insert(bkptId);
@@ -628,10 +636,15 @@ class GdbRankCoordinator : public IBackendCoordinator {
         emit breakpointRecordCreated(rankId, fPath, bkptLn, bkptId, isTemp);
         if (!isRankValidForGen(rankId, sessionGen)) return true;
         const QString bkptBase = QFileInfo(fPath).fileName();
+        const bool alreadyDisabled = line.contains(QStringLiteral("enabled=\"n\""));
         const auto pendingCopy = m_pendingBreakpoints;
-        for (const auto& bp : pendingCopy) if (bkptLn > 0 && bp.line == bkptLn && QFileInfo(bp.file).fileName() == bkptBase) {
+        for (const auto& bp : pendingCopy) {
+          const QString bpSym = normalizeSymbolicName(bp.symbol);
+          const bool matchLine = (bpSym.isEmpty() && bkptLn > 0 && bp.line == bkptLn && QFileInfo(bp.file).fileName() == bkptBase);
+          const bool matchSym = (!bpSym.isEmpty() && m_symbolicBreakpointIds.value(rankId).value(bpSym).contains(bkptId));
+          if (!matchLine && !matchSym) continue;
           if (bp.ignoreCount > 0) writeCmd(rankId, QString("-break-after %1 %2\n").arg(bkptId).arg(bp.ignoreCount));
-          if (!bp.enabled) writeCmd(rankId, QString("-break-disable %1\n").arg(bkptId));
+          if (!bp.enabled && !alreadyDisabled) writeCmd(rankId, QString("-break-disable %1\n").arg(bkptId));
           if (!bp.commands.isEmpty()) writeCmd(rankId, formatBreakCommandsMi(bkptId, bp.commands));
           if (!isRankValidForGen(rankId, sessionGen)) return true;
         }

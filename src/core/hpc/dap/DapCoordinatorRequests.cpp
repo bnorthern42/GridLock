@@ -222,7 +222,7 @@ void DapCoordinator::setSymbolicBreakpoint(const QString& symbol,
                                            bool pending) {
   Q_UNUSED(rankFilter);
   Q_UNUSED(pending);
-  const QString clean = symbol.trimmed();
+  const QString clean = normalizeSymbolicName(symbol);
   if (clean.isEmpty()) return;
   SymbolicBreakpointSpec spec = m_symbolicBreakpoints.value(clean);
   spec.condition = condition.trimmed();
@@ -234,7 +234,7 @@ void DapCoordinator::setSymbolicBreakpoint(const QString& symbol,
 }
 
 void DapCoordinator::removeSymbolicBreakpoint(const QString& symbol) {
-  const QString clean = symbol.trimmed();
+  const QString clean = normalizeSymbolicName(symbol);
   if (clean.isEmpty() || !m_symbolicBreakpoints.contains(clean)) return;
   m_symbolicBreakpoints.remove(clean);
   if (m_state == SessionState::Running || m_state == SessionState::Paused || m_state == SessionState::Queued) {
@@ -243,7 +243,7 @@ void DapCoordinator::removeSymbolicBreakpoint(const QString& symbol) {
 }
 
 void DapCoordinator::setSymbolicBreakpointEnabled(const QString& symbol, bool enabled) {
-  const QString clean = symbol.trimmed();
+  const QString clean = normalizeSymbolicName(symbol);
   if (clean.isEmpty() || !m_symbolicBreakpoints.contains(clean)) return;
   m_symbolicBreakpoints[clean].enabled = enabled;
   if (m_state == SessionState::Running || m_state == SessionState::Paused || m_state == SessionState::Queued) {

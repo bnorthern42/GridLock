@@ -133,6 +133,53 @@ class TestSymbolicBreakpoints : public QObject {
     QVERIFY(sent.contains(QStringLiteral("R1:-break-delete 11")));
   }
 
+  void testFnPrefixNormalizationAndResolvedSymbolMiIdTracking() {
+    // 1. UI `[fn] ` display prefix must be stripped cleanly in BreakpointManager and MI formatting.
+    QCOMPARE(gridlock::core::BreakpointManager::formatSymbolicBreakInsertMi(QStringLiteral("[fn] main")).trimmed(),
+             QStringLiteral("-break-insert -f 'main'"));
+
+    gridlock::core::BreakpointManager mgr;
+    QVERIFY(mgr.addSymbolicBreakpoint(QStringLiteral("[fn] main")));
+    QCOMPARE(mgr.symbolicBreakpoints().size(), 1);
+    QCOMPARE(mgr.symbolicBreakpoints().first().symbol, QStringLiteral("main"));
+    QVERIFY(mgr.setSymbolicBreakpointEnabled(QStringLiteral("[fn] main"), false));
+    QVERIFY(!mgr.symbolicBreakpoints().first().enabled);
+    QVERIFY(mgr.removeSymbolicBreakpoint(QStringLiteral("[fn] main")));
+    QVERIFY(mgr.symbolicBreakpoints().isEmpty());
+
+    // 2. Config-launched GDB MI responses (where m_pendingBreakpoints is empty, func="main()",
+    //    and file/line resolved immediately, or multi-location addr="<MULTIPLE>") must still record
+    //    parent GDB breakpoint IDs under the symbol key without touching unrelated line breakpoints.
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(1);
+    coord.processGdbOutput(
+        0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"/tmp/a.cpp\",line=\"10\",args=[]}\n"));
+    coord.processGdbOutput(
+        0, QStringLiteral("^done,bkpt={number=\"1\",type=\"breakpoint\",disp=\"keep\",enabled=\"y\",addr=\"0x0000000000401100\",func=\"main()\",file=\"a.cpp\",fullname=\"/tmp/a.cpp\",line=\"12\",original-location=\"/tmp/a.cpp:12\"}\n"));
+    coord.processGdbOutput(
+        0, QStringLiteral("^done,bkpt={number=\"2\",type=\"breakpoint\",disp=\"keep\",enabled=\"y\",addr=\"0x0000000000401126\",func=\"main()\",file=\"a.cpp\",fullname=\"/tmp/a.cpp\",line=\"10\",original-location=\"main\"}\n"));
+    coord.processGdbOutput(
+        0, QStringLiteral("^done,bkpt={number=\"4\",type=\"breakpoint\",disp=\"keep\",enabled=\"y\",addr=\"<MULTIPLE>\",original-location=\"ns::foo\",locations=[{number=\"4.1\",enabled=\"y\",addr=\"0x401200\",func=\"ns::foo(int)\",fullname=\"/tmp/a.cpp\",line=\"20\"},{number=\"4.2\",enabled=\"y\",addr=\"0x401240\",func=\"ns::foo(double)\",fullname=\"/tmp/a.cpp\",line=\"30\"}]}\n"));
+
+    QStringList sent;
+    connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb,
+            [&](int rank, const QString& cmd) { sent.append(QStringLiteral("R%1:%2").arg(rank).arg(cmd.trimmed())); });
+
+    coord.setSymbolicBreakpointEnabled(QStringLiteral("[fn] main"), false);
+    QCOMPARE(sent, QStringList{QStringLiteral("R0:-break-disable 2")});
+
+    sent.clear();
+    coord.setSymbolicBreakpointEnabled(QStringLiteral("ns::foo"), false);
+    QCOMPARE(sent, QStringList{QStringLiteral("R0:-break-disable 4")});
+
+    sent.clear();
+    coord.setSymbolicBreakpointEnabled(QStringLiteral("main"), true);
+    coord.setSymbolicBreakpointEnabled(QStringLiteral("ns::foo"), true);
+    QVERIFY(sent.contains(QStringLiteral("R0:-break-enable 2")));
+    QVERIFY(sent.contains(QStringLiteral("R0:-break-enable 4")));
+    QVERIFY(!sent.contains(QStringLiteral("R0:-break-enable 1")));
+  }
+
   void testWatchCreationMonotonicTokensPastIndex100AndClearPreservesWatchpoints() {
     gridlock::GdbRankCoordinator coord;
     coord.initializeMockSession(1);

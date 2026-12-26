@@ -408,6 +408,16 @@ class IBackendCoordinator : public QObject {
   }
   /// @brief Installs function-symbol regex breakpoints via GDB `rbreak <regexPattern>`.
   virtual void insertRegexBreakpoint(const QString& regexPattern) { Q_UNUSED(regexPattern); }
+  /// @brief Trims whitespace and strips any leading `[fn] ` UI display prefix from a symbol name.
+  [[nodiscard]] static QString normalizeSymbolicName(const QString& rawSymbol) {
+    QString s = rawSymbol.trimmed();
+    while (s.startsWith(QLatin1String("[fn]"), Qt::CaseInsensitive)) {
+      const QString rest = s.mid(4);
+      if (!rest.isEmpty() && !rest.at(0).isSpace()) break;
+      s = rest.trimmed();
+    }
+    return s;
+  }
   /// @brief Installs a symbolic/pending function breakpoint (`-break-insert -f`).
   virtual void setSymbolicBreakpoint(const QString& symbol,
                                      const QString& condition = QString(),
@@ -420,6 +430,11 @@ class IBackendCoordinator : public QObject {
   /// @brief Enables or disables a symbolic function breakpoint across ranks.
   virtual void setSymbolicBreakpointEnabled(const QString& symbol, bool enabled) {
     Q_UNUSED(symbol); Q_UNUSED(enabled);
+  }
+  /// @brief Returns true when @p symbol is already tracked (pending or resolved) by this coordinator.
+  [[nodiscard]] virtual bool hasSymbolicBreakpoint(const QString& symbol) const {
+    Q_UNUSED(symbol);
+    return true;
   }
   /// @brief Attaches or clears automated GDB hit commands for `filePath:line`.
   virtual void setBreakpointCommands(const QString& filePath, int line, const QStringList& commands) {

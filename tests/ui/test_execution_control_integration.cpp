@@ -12,9 +12,12 @@
 #include "core/execution_control/EventPointRegistry.hpp"
 #include "core/execution_control/TimepointTracker.hpp"
 #include "core/hpc/IBackendCoordinator.hpp"
+#include "core/hpc/gdb/GdbRankCoordinator.hpp"
+#include "core/managers/BreakpointManager.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "ui/dialogs/debugger/CheckpointDialog.hpp"
 #include "ui/dialogs/debugger/EventPointEditorDialog.hpp"
+#include "ui/docks/BreakpointsDockWidget.hpp"
 #include "ui/docks/ExecutionControlDock.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
@@ -736,6 +739,154 @@ class TestExecutionControlIntegration : public QObject {
     err.clear();
     QVERIFY(!mw.applyCliAutomationOptions(0, 0, {}, fakeCore, {}, &err));
     QVERIFY2(err.contains(QStringLiteral("unsupported"), Qt::CaseInsensitive), qPrintable(err));
+  }
+
+  void testSymbolicBreakpointEnableDisableDispatchesGdbMi() {
+    QTemporaryDir isoCfg;
+    QTemporaryDir wsDir;
+    QVERIFY(isoCfg.isValid() && wsDir.isValid());
+
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const QString prevCfgDir = cfg.hasConfigDirectoryOverride() ? cfg.configDirectory() : QString();
+    const QString prevWs = cfg.workspacePath();
+    cfg.setConfigDirectoryOverride(isoCfg.path());
+    cfg.setWorkspace(wsDir.path());
+
+    auto& reg = EventPointRegistry::instance();
+    auto& bpMgr = gridlock::core::BreakpointManager::instance();
+    reg.clear();
+    bpMgr.clearSymbolicBreakpoints();
+    bpMgr.clearLogpoints();
+
+    const auto cleanup = qScopeGuard([&]() {
+      reg.clear();
+      bpMgr.clearSymbolicBreakpoints();
+      bpMgr.clearLogpoints();
+      cfg.setWorkspace(prevWs);
+      cfg.setConfigDirectoryOverride(prevCfgDir);
+    });
+
+    const QString srcFile = wsDir.filePath(QStringLiteral("main.cpp"));
+    {
+      QFile f(srcFile);
+      QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+      f.write("int solver_kernel() { return 7; }\nint main() {\n  return solver_kernel();\n}\n");
+    }
+
+    gridlock::GdbRankCoordinator coord;
+    coord.initializeMockSession(2);
+    for (int r = 0; r < 2; ++r) {
+      coord.processGdbOutput(
+          r, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"%1\",line=\"2\",args=[]}\n")
+                 .arg(srcFile));
+    }
+
+    QStringList sentMi;
+    connect(&coord, &gridlock::GdbRankCoordinator::commandSentToGdb, &coord,
+            [&sentMi](int rank, const QString& cmd) {
+              sentMi.append(QStringLiteral("R%1:%2").arg(rank).arg(cmd.trimmed()));
+            });
+
+    gridlock::ui::MainWindow mw;
+    mw.setCoordinator(&coord);
+
+    // Seed an unrelated line breakpoint (#1 on both ranks) that must never be touched by symbolic toggles.
+    coord.setBreakpoint(srcFile, 3);
+    for (int r = 0; r < 2; ++r) {
+      coord.processGdbOutput(
+          r, QStringLiteral("^done,bkpt={number=\"1\",type=\"breakpoint\",disp=\"keep\",enabled=\"y\",addr=\"0x0000000000401150\",func=\"main()\",file=\"main.cpp\",fullname=\"%1\",line=\"3\",original-location=\"%1:3\"}\n")
+                 .arg(srcFile));
+    }
+
+    // Seed an active SymbolicBreakpoint (`[fn] main` -> `main`) mapped to GDB #2 on rank 0 and #5 on rank 1.
+    coord.setSymbolicBreakpoint(QStringLiteral("main"), QString(), -1, true);
+    coord.processGdbOutput(
+        0, QStringLiteral("^done,bkpt={number=\"2\",type=\"breakpoint\",disp=\"keep\",enabled=\"y\",addr=\"0x0000000000401126\",func=\"main()\",file=\"main.cpp\",fullname=\"%1\",line=\"2\",original-location=\"main\"}\n")
+               .arg(srcFile));
+    coord.processGdbOutput(
+        1, QStringLiteral("^done,bkpt={number=\"5\",type=\"breakpoint\",disp=\"keep\",enabled=\"y\",addr=\"0x0000000000401126\",func=\"main()\",file=\"main.cpp\",fullname=\"%1\",line=\"2\",original-location=\"main\"}\n")
+               .arg(srcFile));
+
+    EventPointSpec symSpec;
+    symSpec.type = EventPointType::SymbolicBreakpoint;
+    symSpec.symbol = QStringLiteral("[fn] main");
+    symSpec.target = QStringLiteral("[fn] main");
+    symSpec.pending = true;
+    symSpec.enabled = true;
+    symSpec.actions = {EventAction::suspend()};
+    const uint64_t symEpId = reg.addEventPoint(symSpec);
+    QVERIFY(symEpId != 0);
+
+    // 1. Toggle Enabled -> false via ECC / EventPointRegistry: must send -break-disable 2 / 5 once per rank.
+    sentMi.clear();
+    QVERIFY(reg.setEventPointEnabled(symEpId, false));
+    QVERIFY(!reg.eventPoint(symEpId)->enabled);
+    QCOMPARE(sentMi.count(QStringLiteral("R0:-break-disable 2")), 1);
+    QCOMPARE(sentMi.count(QStringLiteral("R1:-break-disable 5")), 1);
+    QVERIFY(!sentMi.contains(QStringLiteral("R0:-break-disable 1")));
+    QVERIFY(!sentMi.contains(QStringLiteral("R1:-break-disable 1")));
+    for (const QString& c : std::as_const(sentMi)) {
+      QVERIFY2(!c.contains(QStringLiteral("[fn]")), qPrintable(c));
+    }
+
+    // 2. Toggle Enabled -> true via ECC / EventPointRegistry: must send -break-enable 2 / 5 once per rank.
+    sentMi.clear();
+    QVERIFY(reg.setEventPointEnabled(symEpId, true));
+    QVERIFY(reg.eventPoint(symEpId)->enabled);
+    QCOMPARE(sentMi.count(QStringLiteral("R0:-break-enable 2")), 1);
+    QCOMPARE(sentMi.count(QStringLiteral("R1:-break-enable 5")), 1);
+    QVERIFY(!sentMi.contains(QStringLiteral("R0:-break-enable 1")));
+    QVERIFY(!sentMi.contains(QStringLiteral("R1:-break-enable 1")));
+
+    // 3. Toggling via BreakpointsDockWidget also sends -break-disable / -break-enable once and syncs ECC.
+    auto* bpDock = mw.findChild<gridlock::ui::BreakpointsDockWidget*>();
+    QVERIFY(bpDock != nullptr);
+    sentMi.clear();
+    emit bpDock->symbolicBreakpointToggled(QStringLiteral("[fn] main"), false);
+    QVERIFY(!reg.eventPoint(symEpId)->enabled);
+    QCOMPARE(sentMi.count(QStringLiteral("R0:-break-disable 2")), 1);
+    QCOMPARE(sentMi.count(QStringLiteral("R1:-break-disable 5")), 1);
+
+    sentMi.clear();
+    emit bpDock->symbolicBreakpointToggled(QStringLiteral("[fn] main"), true);
+    QVERIFY(reg.eventPoint(symEpId)->enabled);
+    QCOMPARE(sentMi.count(QStringLiteral("R0:-break-enable 2")), 1);
+    QCOMPARE(sentMi.count(QStringLiteral("R1:-break-enable 5")), 1);
+
+    // 4. Pre-launch / pending SymbolicBreakpoint disabled before session launch must NOT insert enabled.
+    gridlock::GdbRankCoordinator preCoord;
+    mw.setCoordinator(&preCoord);
+    preCoord.setSymbolicBreakpoint(QStringLiteral("solver_kernel"), QString(), -1, true);
+
+    EventPointSpec pendSpec;
+    pendSpec.type = EventPointType::SymbolicBreakpoint;
+    pendSpec.symbol = QStringLiteral("solver_kernel");
+    pendSpec.target = QStringLiteral("solver_kernel");
+    pendSpec.pending = true;
+    pendSpec.enabled = true;
+    pendSpec.actions = {EventAction::suspend()};
+    const uint64_t pendEpId = reg.addEventPoint(pendSpec);
+    QVERIFY(pendEpId != 0);
+
+    // Disable before session launch.
+    QVERIFY(reg.setEventPointEnabled(pendEpId, false));
+    QVERIFY(!reg.eventPoint(pendEpId)->enabled);
+
+    QStringList preSent;
+    connect(&preCoord, &gridlock::GdbRankCoordinator::commandSentToGdb, &preCoord,
+            [&preSent](int rank, const QString& cmd) {
+              preSent.append(QStringLiteral("R%1:%2").arg(rank).arg(cmd.trimmed()));
+            });
+    preCoord.initializeMockSession(1);
+    preCoord.processGdbOutput(
+        0, QStringLiteral("*stopped,reason=\"breakpoint-hit\",frame={addr=\"0x401000\",func=\"main\",fullname=\"%1\",line=\"2\",args=[]}\n")
+               .arg(srcFile));
+    preSent.clear();
+    preCoord.flushCachedBreakpoints(0);
+    QVERIFY2(!preSent.contains(QStringLiteral("R0:-break-insert -f 'solver_kernel'")),
+             qPrintable(preSent.join(QStringLiteral(" | "))));
+    QVERIFY2(preSent.contains(QStringLiteral("R0:-break-insert -d -f 'solver_kernel'")),
+             qPrintable(preSent.join(QStringLiteral(" | "))));
   }
 };
 

@@ -67,24 +67,36 @@ void MainWindow::setupBreakpointsDock() {
   auto& bpMgr = gridlock::core::BreakpointManager::instance();
   connect(&bpMgr, &gridlock::core::BreakpointManager::breakpointsChanged, this, &MainWindow::refreshBreakpointsDock);
   connect(m_state->chrome.breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointAddRequested, this, [this](const QString& sym) {
+    const QString cleanSym = gridlock::core::BreakpointManager::normalizeSymbolName(sym);
+    if (cleanSym.isEmpty()) return;
     auto& mgr = gridlock::core::BreakpointManager::instance();
-    if (mgr.addSymbolicBreakpoint(sym)) {
+    if (mgr.addSymbolicBreakpoint(cleanSym)) {
       mgr.saveToConfig();
-      if (m_state->debug.coordinator) m_state->debug.coordinator->setSymbolicBreakpoint(sym, QString(), -1, true);
+      if (m_state->debug.coordinator) m_state->debug.coordinator->setSymbolicBreakpoint(cleanSym, QString(), -1, true);
     }
   });
   connect(m_state->chrome.breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointRemoveRequested, this, [this](const QString& sym) {
+    const QString cleanSym = gridlock::core::BreakpointManager::normalizeSymbolName(sym);
+    if (cleanSym.isEmpty()) return;
     auto& mgr = gridlock::core::BreakpointManager::instance();
-    if (mgr.removeSymbolicBreakpoint(sym)) {
+    if (mgr.removeSymbolicBreakpoint(cleanSym)) {
       mgr.saveToConfig();
-      if (m_state->debug.coordinator) m_state->debug.coordinator->removeSymbolicBreakpoint(sym);
+      if (m_state->debug.coordinator) m_state->debug.coordinator->removeSymbolicBreakpoint(cleanSym);
     }
   });
   connect(m_state->chrome.breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointToggled, this, [this](const QString& sym, bool en) {
+    const QString cleanSym = gridlock::core::BreakpointManager::normalizeSymbolName(sym);
+    if (cleanSym.isEmpty()) return;
     auto& mgr = gridlock::core::BreakpointManager::instance();
-    if (mgr.setSymbolicBreakpointEnabled(sym, en)) {
+    bool updated = false;
+    {
+      QScopedValueRollback<bool> guard(m_state->debug.restoringEventPoints, true);
+      updated = mgr.setSymbolicBreakpointEnabled(cleanSym, en);
+    }
+    if (updated) {
       mgr.saveToConfig();
-      if (m_state->debug.coordinator) m_state->debug.coordinator->setSymbolicBreakpointEnabled(sym, en);
+      if (m_state->debug.coordinator) m_state->debug.coordinator->setSymbolicBreakpointEnabled(cleanSym, en);
+      refreshBreakpointsDock();
     }
   });
   connect(m_state->chrome.breakpointsDockWidget, &BreakpointsDockWidget::lineBreakpointNavigateRequested, this, [this](const QString& file, int line) {
@@ -274,7 +286,8 @@ void MainWindow::setupExecutionControlDock() {
                 refreshBreakpointsDock();
               }
             } else if (spec.type == EventPointType::SymbolicBreakpoint) {
-              const QString sym = spec.symbol.trimmed();
+              const QString sym = gridlock::core::BreakpointManager::normalizeSymbolName(
+                  spec.symbol.trimmed().isEmpty() ? spec.target : spec.symbol);
               if (!sym.isEmpty()) {
                 (void)gridlock::core::BreakpointManager::instance().removeSymbolicBreakpoint(sym);
                 if (m_state->debug.coordinator) m_state->debug.coordinator->removeSymbolicBreakpoint(sym);
@@ -298,7 +311,7 @@ void MainWindow::setupExecutionControlDock() {
               }
             }
           });
-  auto syncEventPointToBreakpointsUi = [this](uint64_t epId) {
+  auto syncEventPointToBreakpointsUi = [this](uint64_t epId, bool isUpdate) {
     if (m_state->debug.restoringEventPoints || m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
     const auto opt = gridlock::core::execution::EventPointRegistry::instance().eventPoint(epId);
     if (!opt.has_value()) return;
@@ -325,6 +338,7 @@ void MainWindow::setupExecutionControlDock() {
       meta.enabled = ep.enabled;
       if (!logMsg.isEmpty()) meta.logMessage = logMsg;
       if (canonPath != absPath) m_state->debug.breakpointRankMeta[canonPath][ep.line] = meta;
+      bool toggledViaOpenView = false;
       if (m_state->chrome.editorTabManager) {
         for (SourceCodeView* sv : m_state->chrome.editorTabManager->viewsForFile(absPath)) {
           if (!sv) continue;
@@ -335,6 +349,7 @@ void MainWindow::setupExecutionControlDock() {
           }
           if (sv->isBreakpointEnabledForLine(ep.line) != ep.enabled) {
             sv->setBreakpointEnabled(ep.line, ep.enabled);
+            toggledViaOpenView = true;
           }
           if (sv->breakpointCondition(ep.line) != meta.condition ||
               sv->breakpointIgnoreCountForLine(ep.line) != meta.ignoreCount ||
@@ -343,24 +358,57 @@ void MainWindow::setupExecutionControlDock() {
           }
         }
       }
-      refreshBreakpointsDock();
-    } else if (ep.type == EventPointType::SymbolicBreakpoint && !ep.symbol.trimmed().isEmpty()) {
-      auto& bpMgr = gridlock::core::BreakpointManager::instance();
-      bool exists = false;
-      for (const auto& existing : bpMgr.symbolicBreakpoints()) {
-        if (existing.symbol == ep.symbol.trimmed()) { exists = true; break; }
+      if (!toggledViaOpenView && isUpdate) {
+        persistBreakpointMetadataToConfig();
+        if (m_state->debug.coordinator) {
+          m_state->debug.coordinator->setBreakpointEnabled(absPath, ep.line, ep.enabled);
+        }
       }
-      if (!exists) {
-        (void)bpMgr.addSymbolicBreakpoint(ep.symbol.trimmed(), ep.scope.toLegacyRankFilter(), ep.condition, ep.pending);
-      }
-      (void)bpMgr.setSymbolicBreakpointEnabled(ep.symbol.trimmed(), ep.enabled);
       refreshBreakpointsDock();
+    } else if (ep.type == EventPointType::SymbolicBreakpoint) {
+      const QString cleanSym = gridlock::core::BreakpointManager::normalizeSymbolName(
+          ep.symbol.trimmed().isEmpty() ? ep.target : ep.symbol);
+      if (!cleanSym.isEmpty()) {
+        auto& bpMgr = gridlock::core::BreakpointManager::instance();
+        bool exists = false;
+        for (const auto& existing : bpMgr.symbolicBreakpoints()) {
+          if (existing.symbol == cleanSym) { exists = true; break; }
+        }
+        if (!exists) {
+          (void)bpMgr.addSymbolicBreakpoint(cleanSym, ep.scope.toLegacyRankFilter(), ep.condition, ep.pending);
+        }
+        (void)bpMgr.setSymbolicBreakpointEnabled(cleanSym, ep.enabled);
+        bpMgr.saveToConfig();
+        if (m_state->debug.coordinator) {
+          if (isUpdate && ep.enabled && !m_state->debug.coordinator->hasSymbolicBreakpoint(cleanSym)) {
+            auto normalizedSpec = ep;
+            normalizedSpec.symbol = cleanSym;
+            EventPointEditorDialog::syncSpecToCoordinator(normalizedSpec, m_state->debug.coordinator);
+          } else if (isUpdate || !ep.enabled) {
+            m_state->debug.coordinator->setSymbolicBreakpointEnabled(cleanSym, ep.enabled);
+          }
+        }
+        refreshBreakpointsDock();
+      }
+    } else if (ep.type == EventPointType::Tracepoint && ep.file.trimmed().isEmpty() &&
+               !ep.symbol.trimmed().isEmpty()) {
+      const QString cleanSym = gridlock::core::BreakpointManager::normalizeSymbolName(ep.symbol);
+      if (!cleanSym.isEmpty() && m_state->debug.coordinator && (isUpdate || !ep.enabled)) {
+        m_state->debug.coordinator->setSymbolicBreakpointEnabled(cleanSym, ep.enabled);
+      }
+    } else if (ep.type == EventPointType::MpiEvent && !ep.mpiSymbolFilter.trimmed().isEmpty()) {
+      const QString cleanSym = gridlock::core::BreakpointManager::normalizeSymbolName(ep.mpiSymbolFilter);
+      if (!cleanSym.isEmpty() && m_state->debug.coordinator && (isUpdate || !ep.enabled)) {
+        m_state->debug.coordinator->setSymbolicBreakpointEnabled(cleanSym, ep.enabled);
+      }
     }
   };
   connect(&gridlock::core::execution::EventPointRegistry::instance(),
-          &gridlock::core::execution::EventPointRegistry::eventPointAdded, this, syncEventPointToBreakpointsUi);
+          &gridlock::core::execution::EventPointRegistry::eventPointAdded, this,
+          [syncEventPointToBreakpointsUi](uint64_t epId) { syncEventPointToBreakpointsUi(epId, false); });
   connect(&gridlock::core::execution::EventPointRegistry::instance(),
-          &gridlock::core::execution::EventPointRegistry::eventPointUpdated, this, syncEventPointToBreakpointsUi);
+          &gridlock::core::execution::EventPointRegistry::eventPointUpdated, this,
+          [syncEventPointToBreakpointsUi](uint64_t epId) { syncEventPointToBreakpointsUi(epId, true); });
   connect(&gridlock::core::execution::EventPointRegistry::instance(),
           &gridlock::core::execution::EventPointRegistry::registryChanged, this, [this]() {
             if (!m_state->debug.restoringEventPoints && !m_state->debug.isShuttingDown && !m_state->debug.isClosing) {

@@ -74,7 +74,7 @@ void GdbRankCoordinator::clearBreakpoints() {
 }
 
 void GdbRankCoordinator::setSymbolicBreakpoint(const QString& symbol, const QString& condition, int rankFilter, bool pending) {
-  const QString cleanSym = symbol.trimmed();
+  const QString cleanSym = normalizeSymbolicName(symbol);
   const core::BreakInsertFlags symFlags = pending ? core::BreakInsertFlag::Pending : core::BreakInsertFlag::None;
   const QString cmd = core::BreakpointManager::formatSymbolicBreakInsertMi(cleanSym, condition, 0, symFlags);
   if (cmd.isEmpty()) return;
@@ -115,7 +115,7 @@ void GdbRankCoordinator::setSymbolicBreakpoint(const QString& symbol, const QStr
 }
 
 void GdbRankCoordinator::removeSymbolicBreakpoint(const QString& symbol) {
-  const QString cleanSym = symbol.trimmed();
+  const QString cleanSym = normalizeSymbolicName(symbol);
   if (cleanSym.isEmpty()) return;
   m_pendingBreakpoints.erase(
       std::remove_if(m_pendingBreakpoints.begin(), m_pendingBreakpoints.end(),
@@ -139,10 +139,10 @@ void GdbRankCoordinator::removeSymbolicBreakpoint(const QString& symbol) {
 }
 
 void GdbRankCoordinator::setSymbolicBreakpointEnabled(const QString& symbol, bool enabled) {
-  const QString cleanSym = symbol.trimmed();
+  const QString cleanSym = normalizeSymbolicName(symbol);
   if (cleanSym.isEmpty()) return;
   for (auto& bp : m_pendingBreakpoints) {
-    if (!bp.symbol.isEmpty() && bp.symbol == cleanSym) bp.enabled = enabled;
+    if (!bp.symbol.isEmpty() && normalizeSymbolicName(bp.symbol) == cleanSym) bp.enabled = enabled;
   }
   const QString verb = enabled ? QStringLiteral("-break-enable") : QStringLiteral("-break-disable");
   const uint64_t sessionGen = m_sessionGeneration;
@@ -152,13 +152,33 @@ void GdbRankCoordinator::setSymbolicBreakpointEnabled(const QString& symbol, boo
     const int r = static_cast<int>(i);
     QSet<int> ids = m_symbolicBreakpointIds.value(r).value(cleanSym);
     for (auto it = m_processes[i]->state.breakpoints.constBegin(); it != m_processes[i]->state.breakpoints.constEnd(); ++it) {
-      if (it.value() == cleanSym) ids.insert(it.key());
+      if (normalizeSymbolicName(it.value()) == cleanSym) ids.insert(it.key());
     }
-    for (int id : ids) {
+    QList<int> sortedIds = ids.values();
+    std::sort(sortedIds.begin(), sortedIds.end());
+    for (int id : sortedIds) {
       if (!isRankValidForGen(r, sessionGen)) return;
       queueOrWriteCmd(r, QStringLiteral("%1 %2\n").arg(verb).arg(id));
     }
   }
+}
+
+bool GdbRankCoordinator::hasSymbolicBreakpoint(const QString& symbol) const {
+  const QString cleanSym = normalizeSymbolicName(symbol);
+  if (cleanSym.isEmpty()) return false;
+  for (const auto& bp : m_pendingBreakpoints) {
+    if (!bp.symbol.isEmpty() && normalizeSymbolicName(bp.symbol) == cleanSym) return true;
+  }
+  for (auto it = m_symbolicBreakpointIds.constBegin(); it != m_symbolicBreakpointIds.constEnd(); ++it) {
+    if (!it.value().value(cleanSym).isEmpty()) return true;
+  }
+  for (const auto& rp : m_processes) {
+    if (!rp) continue;
+    for (auto it = rp->state.breakpoints.constBegin(); it != rp->state.breakpoints.constEnd(); ++it) {
+      if (normalizeSymbolicName(it.value()) == cleanSym) return true;
+    }
+  }
+  return false;
 }
 
 void GdbRankCoordinator::flushCachedBreakpoints(int rankId) {

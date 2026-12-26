@@ -59,6 +59,9 @@ class BreakpointManager : public QObject {
   /// @brief Returns the shared process-wide @ref BreakpointManager instance.
   static BreakpointManager& instance();
 
+  /// @brief Trims whitespace and strips any leading `[fn] ` UI display prefix from @p rawSymbol.
+  [[nodiscard]] static QString normalizeSymbolName(const QString& rawSymbol);
+
   /// @brief Formats a GDB/MI `-break-insert` command string for a symbolic breakpoint.
   /// @param symbol Symbol name to break on.
   /// @param condition Optional boolean condition expression.

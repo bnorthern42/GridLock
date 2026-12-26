@@ -23,8 +23,12 @@ void syncSymbolicToEventRegistry(const QString& sym, int rankFilter, const QStri
   execution::EventPointFilter f;
   f.type = execution::EventPointType::SymbolicBreakpoint;
   for (const auto& existing : reg.query(f)) {
-    if (existing.symbol == sym) {
+    const QString exSym = BreakpointManager::normalizeSymbolName(
+        existing.symbol.trimmed().isEmpty() ? existing.target : existing.symbol);
+    if (exSym == sym) {
       auto updated = existing;
+      updated.symbol = sym;
+      if (BreakpointManager::normalizeSymbolName(updated.target) == sym) updated.target = sym;
       updated.scope = execution::TriggerScope::fromLegacyRankFilter(rankFilter);
       updated.condition = cond;
       updated.pending = pending;
@@ -50,7 +54,9 @@ void removeSymbolicFromEventRegistry(const QString& sym) {
   execution::EventPointFilter f;
   f.type = execution::EventPointType::SymbolicBreakpoint;
   for (const auto& existing : reg.query(f)) {
-    if (existing.symbol == sym) (void)reg.removeEventPoint(existing.id);
+    const QString exSym = BreakpointManager::normalizeSymbolName(
+        existing.symbol.trimmed().isEmpty() ? existing.target : existing.symbol);
+    if (exSym == sym) (void)reg.removeEventPoint(existing.id);
   }
 }
 
@@ -127,11 +133,15 @@ BreakpointManager& BreakpointManager::instance() {
   return inst;
 }
 
+QString BreakpointManager::normalizeSymbolName(const QString& rawSymbol) {
+  return IBackendCoordinator::normalizeSymbolicName(rawSymbol);
+}
+
 QString BreakpointManager::formatSymbolicBreakInsertMi(const QString& symbol,
                                                        const QString& condition,
                                                        int ignoreCount,
                                                        BreakInsertFlags insertFlags) {
-  const QString cleanSym = symbol.trimmed();
+  const QString cleanSym = normalizeSymbolName(symbol);
   if (cleanSym.isEmpty() || cleanSym.contains(QChar('\0')) ||
       cleanSym.contains(QLatin1Char('\n')) || cleanSym.contains(QLatin1Char('\r'))) {
     return QString();
@@ -152,7 +162,7 @@ bool BreakpointManager::addSymbolicBreakpoint(const QString& symbol,
                                               int rankFilter,
                                               const QString& condition,
                                               bool pending) {
-  const QString cleanSym = symbol.trimmed();
+  const QString cleanSym = normalizeSymbolName(symbol);
   if (cleanSym.isEmpty() || cleanSym.contains(QChar('\0')) ||
       cleanSym.contains(QLatin1Char('\n')) || cleanSym.contains(QLatin1Char('\r'))) {
     return false;
@@ -184,7 +194,7 @@ bool BreakpointManager::addSymbolicBreakpoint(const QString& symbol,
 }
 
 bool BreakpointManager::removeSymbolicBreakpoint(const QString& symbol) {
-  const QString cleanSym = symbol.trimmed();
+  const QString cleanSym = normalizeSymbolName(symbol);
   if (cleanSym.isEmpty()) return false;
   const auto before = m_symbolicBreakpoints.size();
   m_symbolicBreakpoints.erase(
@@ -198,7 +208,7 @@ bool BreakpointManager::removeSymbolicBreakpoint(const QString& symbol) {
 }
 
 bool BreakpointManager::setSymbolicBreakpointEnabled(const QString& symbol, bool enabled) {
-  const QString cleanSym = symbol.trimmed();
+  const QString cleanSym = normalizeSymbolName(symbol);
   for (auto& bc : m_symbolicBreakpoints) {
     if (bc.symbol == cleanSym) {
       if (bc.enabled == enabled) return true;
@@ -371,8 +381,11 @@ void BreakpointManager::loadFromConfig(const QString& targetExecutable) {
       m_logpoints.append(bc);
       syncLogpointToEventRegistry(bc);
     } else if (!bc.symbol.trimmed().isEmpty()) {
-      m_symbolicBreakpoints.append(bc);
-      syncSymbolicToEventRegistry(bc.symbol, bc.rankFilter, bc.condition, bc.pending, bc.enabled);
+      BreakpointConfig norm = bc;
+      norm.symbol = normalizeSymbolName(bc.symbol);
+      if (norm.symbol.isEmpty()) continue;
+      m_symbolicBreakpoints.append(norm);
+      syncSymbolicToEventRegistry(norm.symbol, norm.rankFilter, norm.condition, norm.pending, norm.enabled);
     }
   }
   emit breakpointsChanged();
