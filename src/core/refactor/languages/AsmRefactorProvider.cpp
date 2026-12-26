@@ -6,9 +6,11 @@
 #include "AsmRefactorProvider.hpp"
 #include "AsmRefactorActions.hpp"
 #include "LineCommentAction.hpp"
+#include "../asm/AsmRefactorEngine.hpp"
 
 #include <QFileInfo>
 
+#include <functional>
 #include <memory>
 #include <utility>
 
@@ -150,13 +152,228 @@ class AsmToggleCommentAction final : public IRefactorAction {
   std::shared_ptr<const LineCommentAction> m_aarch64Gas;
 };
 
+class AsmLambdaAction final : public IRefactorAction {
+ public:
+  using AvailFn = std::function<Availability(const RefactorContext&, AsmDialect)>;
+  using PlanFn = std::function<std::expected<ast::PatchSet, RefactorError>(
+      std::string_view, const RefactorContext&, AsmDialect, bool, const ActionArguments&)>;
+
+  AsmLambdaAction(ActionDescriptor desc, AvailFn availFn, PlanFn planFn)
+      : m_desc(std::move(desc)), m_avail(std::move(availFn)), m_plan(std::move(planFn)) {}
+
+  [[nodiscard]] ActionDescriptor descriptor() const override { return m_desc; }
+
+  [[nodiscard]] Availability availability(const RefactorContext& ctx) const override {
+    const Availability base = LineCommentAction::validateSelectionContext(ctx);
+    if (!base.isAvailable()) return base;
+    const LanguageContext lang = effectiveLanguage(ctx);
+    const AsmDialect dialect = AsmRefactorProvider::resolveDialect(lang, ctx.document.id.filePath);
+    if (dialect == AsmDialect::Unknown) {
+      return Availability{
+          AvailabilityState::Ambiguous,
+          QStringLiteral("Assembly dialect is ambiguous; specify NASM, GAS x86-64, AArch64, or ARM32.")};
+    }
+    return m_avail ? m_avail(ctx, dialect) : Availability{AvailabilityState::Available, {}};
+  }
+
+  [[nodiscard]] PlanResult plan(const RefactorContext& ctx,
+                                const ActionArguments& args,
+                                std::stop_token stop = {}) const override {
+    if (stop.stop_requested()) {
+      return std::unexpected(RefactorError{RefactorErrorCode::Cancelled, QStringLiteral("Cancelled.")});
+    }
+    const Availability av = availability(ctx);
+    if (!av.isAvailable()) {
+      const RefactorErrorCode code =
+          (av.state == AvailabilityState::InvalidSelection) ? RefactorErrorCode::InvalidSelection
+          : (av.state == AvailabilityState::Ambiguous || av.state == AvailabilityState::Unsafe)
+              ? RefactorErrorCode::SemanticConflict
+              : RefactorErrorCode::Unsupported;
+      return std::unexpected(RefactorError{code, av.reason});
+    }
+    const LanguageContext lang = effectiveLanguage(ctx);
+    const AsmDialect dialect = AsmRefactorProvider::resolveDialect(lang, ctx.document.id.filePath);
+    const bool isPreprocessed =
+        lang.preprocessed || ctx.document.language.preprocessed ||
+        QFileInfo(ctx.document.id.filePath).suffix() == QLatin1String("S");
+    const QByteArray bytes = ctx.document.materializeUtf8();
+    auto res = m_plan(std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())),
+                      ctx, dialect, isPreprocessed, args);
+    if (!res.has_value()) return std::unexpected(res.error());
+    return res->toRefactorPlan();
+  }
+
+ private:
+  ActionDescriptor m_desc;
+  AvailFn m_avail;
+  PlanFn m_plan;
+};
+
 }  // namespace
 
 AsmRefactorProvider::AsmRefactorProvider() {
+  using namespace asm_engine;
+  using namespace ast;
+
   m_actions.push_back(std::make_shared<AsmToggleCommentAction>());
   m_actions.push_back(createAsmBlockCommentAction());
   m_actions.push_back(createAsmRenameLabelAction());
   m_actions.push_back(createAsmExtractEquateAction());
+
+  auto add = [&](QStringView id, QString title, ActionKind kind, bool multiFile,
+                 AsmLambdaAction::AvailFn avail, AsmLambdaAction::PlanFn planner) {
+    m_actions.push_back(std::make_shared<AsmLambdaAction>(
+        ActionDescriptor{id.toString(), std::move(title), actionKindCategoryName(kind),
+                         AnalysisRequirement::SyntaxTree, multiFile},
+        std::move(avail), std::move(planner)));
+  };
+
+  auto requireSelection = [](const RefactorContext& ctx, AsmDialect) -> Availability {
+    if (ctx.selection.isEmpty()) {
+      return Availability{AvailabilityState::InvalidSelection,
+                          QStringLiteral("Select one or more assembly lines first.")};
+    }
+    return Availability{AvailabilityState::Available, {}};
+  };
+
+  add(kAsmInlineEquateActionId, QStringLiteral("Inline Equate / Constant"), ActionKind::Inline,
+      false, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments&) {
+        return planAsmInlineEquate(src, ctx.document.id, ctx.document.revision, d, pp,
+                                   SyntaxSpan::fromByteRange(ctx.selection));
+      });
+
+  add(kAsmConvertDataWidthActionId, QStringLiteral("Convert Data Directive Width..."), ActionKind::Convert,
+      false, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments& args) {
+        std::string target;
+        if (const auto* c = std::get_if<CustomActionArgs>(&args)) target = c->payload.trimmed().toStdString();
+        return planAsmConvertDataWidth(src, ctx.document.id, ctx.document.revision, d, pp,
+                                       SyntaxSpan::fromByteRange(ctx.selection), target);
+      });
+
+  add(kAsmExtractRodataActionId, QStringLiteral("Extract Data / String to .rodata..."), ActionKind::Extract,
+      false, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments& args) {
+        std::string lbl;
+        if (const auto* c = std::get_if<CustomActionArgs>(&args)) lbl = c->payload.trimmed().toStdString();
+        return planAsmExtractToRodata(src, ctx.document.id, ctx.document.revision, d, pp,
+                                      SyntaxSpan::fromByteRange(ctx.selection), lbl);
+      });
+
+  add(kAsmOrganizeDirectivesActionId, QStringLiteral("Organize Header Directives"), ActionKind::Organize,
+      false, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments&) {
+        return planAsmOrganizeDirectives(src, ctx.document.id, ctx.document.revision, d, pp);
+      });
+
+  add(kAsmMoveRoutineToFileActionId, QStringLiteral("Move Routine to Sibling File..."), ActionKind::Move,
+      true, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments& args) {
+        QString stem = QStringLiteral("helpers");
+        if (const auto* c = std::get_if<CustomActionArgs>(&args); c && !c->payload.trimmed().isEmpty()) {
+          stem = c->payload.trimmed();
+        }
+        return planAsmMoveRoutineToFile(src, ctx.document.id, ctx.document.revision, d, pp,
+                                        SyntaxSpan::fromByteRange(ctx.selection), stem);
+      });
+
+  add(kAsmExtractSubroutineActionId, QStringLiteral("Extract Subroutine..."), ActionKind::Extract,
+      false, requireSelection,
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments& args) {
+        std::string name = "extracted_sub";
+        if (const auto* f = std::get_if<ExtractFunctionArgs>(&args); f && !f->functionName.trimmed().isEmpty()) {
+          name = f->functionName.trimmed().toStdString();
+        }
+        return planAsmExtractSubroutine(src, ctx.document.id, ctx.document.revision, d, pp,
+                                        SyntaxSpan::fromByteRange(ctx.selection), name);
+      });
+
+  add(kAsmInlineSubroutineActionId, QStringLiteral("Inline Subroutine Call"), ActionKind::Inline,
+      false, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments&) {
+        return planAsmInlineSubroutine(src, ctx.document.id, ctx.document.revision, d, pp,
+                                       SyntaxSpan::fromByteRange(ctx.selection));
+      });
+
+  add(kAsmInvertBranchActionId, QStringLiteral("Invert Branch & Swap Block"), ActionKind::Convert,
+      false, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments&) {
+        return planAsmInvertBranch(src, ctx.document.id, ctx.document.revision, d, pp,
+                                   SyntaxSpan::fromByteRange(ctx.selection));
+      });
+
+  add(kAsmRenameRegisterActionId, QStringLiteral("Rename Register in Live Range..."), ActionKind::Rename,
+      false, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments& args) {
+        std::string targetReg;
+        if (const auto* r = std::get_if<RenameArgs>(&args)) targetReg = r->newName.trimmed().toStdString();
+        return planAsmRenameRegister(src, ctx.document.id, ctx.document.revision, d, pp,
+                                     SyntaxSpan::fromByteRange(ctx.selection), targetReg);
+      });
+
+  add(kAsmGeneratePrologueEpilogueActionId, QStringLiteral("Generate Callee-Saved Prologue/Epilogue"),
+      ActionKind::Generate, false, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments&) {
+        return planAsmGeneratePrologueEpilogue(src, ctx.document.id, ctx.document.revision, d, pp,
+                                               SyntaxSpan::fromByteRange(ctx.selection));
+      });
+
+  add(kAsmExtractStackSlotAliasActionId, QStringLiteral("Extract Stack-Frame Slot Alias..."),
+      ActionKind::Extract, false, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments& args) {
+        std::string alias = "STACK_SLOT";
+        if (const auto* c = std::get_if<CustomActionArgs>(&args); c && !c->payload.trimmed().isEmpty()) {
+          alias = c->payload.trimmed().toStdString();
+        }
+        return planAsmExtractStackSlotAlias(src, ctx.document.id, ctx.document.revision, d, pp,
+                                            SyntaxSpan::fromByteRange(ctx.selection), alias);
+      });
+
+  add(kAsmExtractMacroActionId, QStringLiteral("Extract Macro..."), ActionKind::Extract,
+      false, requireSelection,
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments& args) {
+        std::string name = "HELPER_MACRO";
+        if (const auto* c = std::get_if<CustomActionArgs>(&args); c && !c->payload.trimmed().isEmpty()) {
+          name = c->payload.trimmed().toStdString();
+        }
+        return planAsmExtractMacro(src, ctx.document.id, ctx.document.revision, d, pp,
+                                   SyntaxSpan::fromByteRange(ctx.selection), name);
+      });
+
+  add(kAsmInlineMacroActionId, QStringLiteral("Inline Simple Macro"), ActionKind::Inline,
+      false, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments&) {
+        return planAsmInlineMacro(src, ctx.document.id, ctx.document.revision, d, pp,
+                                  SyntaxSpan::fromByteRange(ctx.selection));
+      });
+
+  add(kAsmConvertAttIntelActionId, QStringLiteral("Convert AT&T <-> Intel Syntax (GAS x86-64)"),
+      ActionKind::Convert, false,
+      [](const RefactorContext&, AsmDialect d) -> Availability {
+        if (d != AsmDialect::X86Gas) {
+          return Availability{AvailabilityState::Unsupported,
+                              QStringLiteral("AT&T <-> Intel conversion applies only to GAS x86-64 files.")};
+        }
+        return Availability{AvailabilityState::Available, {}};
+      },
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments& args) {
+        bool toIntel = !QString::fromUtf8(src.data(), static_cast<qsizetype>(src.size()))
+                            .contains(QStringLiteral(".intel_syntax"), Qt::CaseInsensitive);
+        if (const auto* c = std::get_if<CustomActionArgs>(&args)) {
+          const QString p = c->payload.trimmed().toLower();
+          if (p == QLatin1String("intel")) toIntel = true;
+          else if (p == QLatin1String("att")) toIntel = false;
+        }
+        return planAsmConvertAttIntel(src, ctx.document.id, ctx.document.revision, d, pp,
+                                      SyntaxSpan::fromByteRange(ctx.selection), toIntel);
+      });
+
+  add(kAsmFormatAlignActionId, QStringLiteral("Format / Column Align Assembly"), ActionKind::Organize,
+      false, nullptr,
+      [](std::string_view src, const RefactorContext& ctx, AsmDialect d, bool pp, const ActionArguments&) {
+        return planAsmFormatAlign(src, ctx.document.id, ctx.document.revision, d, pp);
+      });
 }
 
 QString AsmRefactorProvider::languageId() const { return QStringLiteral("asm"); }

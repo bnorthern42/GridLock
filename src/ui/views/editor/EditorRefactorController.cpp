@@ -548,20 +548,38 @@ void EditorRefactorController::populateRefactorMenu(
                                            QObject::tr("New constant / variable name:"), defName);
         if (!name.has_value()) return;
         args = ExtractVariableArgs{*name};
-      } else if (actionId == PolyglotRefactorProvider::kExtractFunctionActionId) {
+      } else if (actionId == PolyglotRefactorProvider::kExtractFunctionActionId ||
+                 actionId == QStringLiteral("asm.extract_subroutine")) {
         const auto name = promptIdentifier(QStringLiteral("refactorExtractFnPromptDialog"),
-                                           QObject::tr("New function / procedure name:"),
+                                           QObject::tr("New function / subroutine name:"),
                                            QStringLiteral("extracted"));
         if (!name.has_value()) return;
         args = ExtractFunctionArgs{*name};
       } else if (actionId == QStringLiteral("rust.move_item_to_module") ||
                  actionId == QStringLiteral("zig.move_decl_to_file") ||
-                 actionId == QStringLiteral("odin.move_decl_to_file")) {
+                 actionId == QStringLiteral("odin.move_decl_to_file") ||
+                 actionId == QStringLiteral("asm.move_routine_to_file")) {
         const auto modName = promptIdentifier(QStringLiteral("refactorMoveModulePromptDialog"),
                                               QObject::tr("Target sibling module / file stem:"),
                                               QStringLiteral("helpers"));
         if (!modName.has_value()) return;
         args = CustomActionArgs{*modName};
+      } else if (actionId == QStringLiteral("asm.rename_register")) {
+        const auto regName = promptIdentifier(QStringLiteral("refactorAsmRenameRegDialog"),
+                                              QObject::tr("Target register name:"),
+                                              QStringLiteral("r9"));
+        if (!regName.has_value()) return;
+        args = RenameArgs{*regName};
+      } else if (actionId == QStringLiteral("asm.extract_stack_slot_alias") ||
+                 actionId == QStringLiteral("asm.extract_macro") ||
+                 actionId == QStringLiteral("asm.extract_rodata")) {
+        const QString def = (actionId == QStringLiteral("asm.extract_macro"))
+                                ? QStringLiteral("HELPER_MACRO")
+                                : QStringLiteral("SLOT_ALIAS");
+        const auto sym = promptIdentifier(QStringLiteral("refactorAsmSymbolDialog"),
+                                          QObject::tr("New assembly symbol name:"), def);
+        if (!sym.has_value()) return;
+        args = CustomActionArgs{*sym};
       }
       (void)EditorRefactorController::executeServiceAction(guardedView, actionId, args, host);
     });

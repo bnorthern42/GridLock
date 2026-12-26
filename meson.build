@@ -337,6 +337,16 @@ core_src_files = [
   'src/core/refactor/odin/OdinImportsAndControlFlow.cpp',
   'src/core/refactor/odin/OdinIdiomsAndGenerators.cpp',
   'src/core/refactor/odin/OdinRefactorProvider.cpp',
+  'src/core/refactor/asm/AsmLexer.cpp',
+  'src/core/refactor/asm/AsmParser.cpp',
+  'src/core/refactor/asm/AsmParserOperands.cpp',
+  'src/core/refactor/asm/AsmIsaTables.cpp',
+  'src/core/refactor/asm/AsmCfgLiveness.cpp',
+  'src/core/refactor/asm/AsmRefactorRenameData.cpp',
+  'src/core/refactor/asm/AsmRefactorDataAndMove.cpp',
+  'src/core/refactor/asm/AsmRefactorControlAbi.cpp',
+  'src/core/refactor/asm/AsmRefactorAbiAndMacros.cpp',
+  'src/core/refactor/asm/AsmRefactorSyntaxAndFormat.cpp',
   'src/core/refactor/languages/LineCommentAction.cpp',
   'src/core/refactor/languages/BlockCommentAction.cpp',
   'src/core/refactor/languages/PolyglotLexicalUtils.cpp',
@@ -2240,6 +2250,28 @@ test_odin_refactor_engine = executable('test_odin_refactor_engine',
   build_by_default : false,
 )
 test('test_odin_refactor_engine', test_odin_refactor_engine,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_asm_refactor_engine = executable('test_asm_refactor_engine',
+  ['tests/core/test_asm_refactor_engine.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_asm_refactor_engine.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_asm_refactor_engine', test_asm_refactor_engine,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_asm_refactor_gates = executable('test_asm_refactor_gates',
+  ['tests/core/test_asm_refactor_gates.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_asm_refactor_gates.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_asm_refactor_gates', test_asm_refactor_gates,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 
