@@ -7,6 +7,7 @@
 #include "AsmRefactorActions.hpp"
 #include "LineCommentAction.hpp"
 #include "ScopedRefactorAction.hpp"
+#include "../asm/AsmDialectProfile.hpp"
 #include "../asm/AsmRefactorEngine.hpp"
 
 #include <QFileInfo>
@@ -77,12 +78,9 @@ LanguageContext effectiveLanguage(const RefactorContext& ctx) {
 class AsmToggleCommentAction final : public IRefactorAction {
  public:
   AsmToggleCommentAction()
-      : m_x86Gas(std::make_shared<LineCommentAction>(QByteArrayLiteral("#"))),
-        m_x86NasmMasm(std::make_shared<LineCommentAction>(QByteArrayLiteral(";"))),
-        m_arm32Gas(std::make_shared<LineCommentAction>(QByteArrayLiteral("@"))),
-        m_aarch64Gas(std::make_shared<LineCommentAction>(QByteArrayLiteral("//"))) {}
+      : m_descriptor(LineCommentAction(QByteArrayLiteral("#")).descriptor()) {}
 
-  [[nodiscard]] ActionDescriptor descriptor() const override { return m_x86Gas->descriptor(); }
+  [[nodiscard]] ActionDescriptor descriptor() const override { return m_descriptor; }
 
   [[nodiscard]] Availability availability(const RefactorContext& ctx) const override {
     const Availability base = LineCommentAction::validateSelectionContext(ctx);
@@ -91,7 +89,7 @@ class AsmToggleCommentAction final : public IRefactorAction {
     }
     const LanguageContext lang = effectiveLanguage(ctx);
     const AsmDialect dialect = AsmRefactorProvider::resolveDialect(lang, ctx.document.id.filePath);
-    if (dialect == AsmDialect::Unknown) {
+    if (!asm_engine::IAsmDialectProfile::forDialect(dialect)) {
       return Availability{
           AvailabilityState::Ambiguous,
           QStringLiteral("Assembly comment prefix is ambiguous; specify an explicit dialect and "
@@ -115,36 +113,18 @@ class AsmToggleCommentAction final : public IRefactorAction {
 
     const LanguageContext lang = effectiveLanguage(ctx);
     const AsmDialect dialect = AsmRefactorProvider::resolveDialect(lang, ctx.document.id.filePath);
-    const LineCommentAction* delegate = delegateForDialect(dialect);
-    if (!delegate) {
+    const std::optional<QByteArray> prefix = AsmRefactorProvider::commentPrefixForDialect(dialect);
+    if (!prefix.has_value()) {
       return std::unexpected(RefactorError{
           RefactorErrorCode::SemanticConflict,
           QStringLiteral("Assembly dialect could not be mapped to a comment action.")});
     }
-    return delegate->plan(ctx, args, stop);
+    const LineCommentAction delegate(*prefix);
+    return delegate.plan(ctx, args, stop);
   }
 
  private:
-  [[nodiscard]] const LineCommentAction* delegateForDialect(AsmDialect dialect) const noexcept {
-    switch (dialect) {
-      case AsmDialect::X86Gas:
-        return m_x86Gas.get();
-      case AsmDialect::X86NasmMasm:
-        return m_x86NasmMasm.get();
-      case AsmDialect::Arm32Gas:
-        return m_arm32Gas.get();
-      case AsmDialect::AArch64Gas:
-        return m_aarch64Gas.get();
-      case AsmDialect::Unknown:
-        return nullptr;
-    }
-    return nullptr;
-  }
-
-  std::shared_ptr<const LineCommentAction> m_x86Gas;
-  std::shared_ptr<const LineCommentAction> m_x86NasmMasm;
-  std::shared_ptr<const LineCommentAction> m_arm32Gas;
-  std::shared_ptr<const LineCommentAction> m_aarch64Gas;
+  ActionDescriptor m_descriptor;
 };
 
 }  // namespace
@@ -167,7 +147,7 @@ AsmRefactorProvider::AsmRefactorProvider() {
     auto wrappedAvail = [avail = std::move(avail)](const RefactorContext& ctx) -> Availability {
       const LanguageContext lang = effectiveLanguage(ctx);
       const AsmDialect dialect = AsmRefactorProvider::resolveDialect(lang, ctx.document.id.filePath);
-      if (dialect == AsmDialect::Unknown) {
+      if (!IAsmDialectProfile::forDialect(dialect)) {
         return Availability{
             AvailabilityState::Ambiguous,
             QStringLiteral("Assembly dialect is ambiguous; specify NASM, GAS x86-64, AArch64, or ARM32.")};
@@ -339,7 +319,8 @@ AsmRefactorProvider::AsmRefactorProvider() {
   add(kAsmConvertAttIntelActionId, QStringLiteral("Convert AT&T <-> Intel Syntax (GAS x86-64)"),
       ActionKind::Convert, false, {},
       [](const RefactorContext&, AsmDialect d) -> Availability {
-        if (d != AsmDialect::X86Gas) {
+        const IAsmDialectProfile* profile = IAsmDialectProfile::forDialect(d);
+        if (!profile || !profile->supportsAttIntelConversion()) {
           return Availability{AvailabilityState::Unsupported,
                               QStringLiteral("AT&T <-> Intel conversion applies only to GAS x86-64 files.")};
         }
@@ -433,19 +414,11 @@ AsmDialect AsmRefactorProvider::resolveDialect(const LanguageContext& lang, QStr
 
 std::optional<QByteArray> AsmRefactorProvider::commentPrefixForDialect(
     AsmDialect dialect) noexcept {
-  switch (dialect) {
-    case AsmDialect::X86Gas:
-      return QByteArrayLiteral("#");
-    case AsmDialect::X86NasmMasm:
-      return QByteArrayLiteral(";");
-    case AsmDialect::Arm32Gas:
-      return QByteArrayLiteral("@");
-    case AsmDialect::AArch64Gas:
-      return QByteArrayLiteral("//");
-    case AsmDialect::Unknown:
-      return std::nullopt;
-  }
-  return std::nullopt;
+  const asm_engine::IAsmDialectProfile* profile =
+      asm_engine::IAsmDialectProfile::forDialect(dialect);
+  if (!profile) return std::nullopt;
+  const std::string_view p = profile->commentPrefix();
+  return QByteArray(p.data(), static_cast<qsizetype>(p.size()));
 }
 
 }  // namespace gridlock::core::refactor

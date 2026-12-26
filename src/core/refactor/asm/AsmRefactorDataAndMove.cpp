@@ -4,6 +4,7 @@
  *        and Move Routine to Sibling File planners.
  */
 
+#include "AsmDialectProfile.hpp"
 #include "AsmRefactorEngine.hpp"
 
 #include "../ast/CodeFormatHelpers.hpp"
@@ -63,34 +64,6 @@ namespace {
   return false;
 }
 
-[[nodiscard]] std::uint32_t directiveWidthBytes(std::string_view low, bool isNasm) noexcept {
-  if (isNasm) {
-    if (low == "db") return 1;
-    if (low == "dw") return 2;
-    if (low == "dd") return 4;
-    if (low == "dq") return 8;
-    return 0;
-  }
-  if (low == ".byte") return 1;
-  if (low == ".hword" || low == ".short" || low == ".2byte") return 2;
-  if (low == ".word" || low == ".long" || low == ".4byte") return 4;
-  if (low == ".quad" || low == ".8byte") return 8;
-  return 0;
-}
-
-[[nodiscard]] std::string nextWidthDirective(std::uint32_t curWidth, bool isNasm) {
-  if (isNasm) {
-    if (curWidth == 1) return "dw";
-    if (curWidth == 2) return "dd";
-    if (curWidth == 4) return "dq";
-    return "db";
-  }
-  if (curWidth == 1) return ".hword";
-  if (curWidth == 2) return ".long";
-  if (curWidth == 4) return ".quad";
-  return ".byte";
-}
-
 }  // namespace
 
 std::expected<ast::PatchSet, RefactorError> planAsmConvertDataWidth(
@@ -101,12 +74,12 @@ std::expected<ast::PatchSet, RefactorError> planAsmConvertDataWidth(
     bool isPreprocessed,
     ast::SyntaxSpan selection,
     std::string_view targetDirective) {
-  if (dialect == AsmDialect::Unknown) {
+  const IAsmDialectProfile* profile = IAsmDialectProfile::forDialect(dialect);
+  if (!profile) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot convert data directive width."));
   }
   const AsmProgram prog = parseAsm(source, dialect, isPreprocessed);
-  const bool isNasm = (dialect == AsmDialect::X86NasmMasm);
   const auto [selLine, selCol] = prog.stream.lineColAt(selection.start);
   (void)selCol;
 
@@ -123,9 +96,10 @@ std::expected<ast::PatchSet, RefactorError> planAsmConvertDataWidth(
   }
 
   const std::string newDir =
-      trimSv(targetDirective).empty() ? nextWidthDirective(target->widthBytes, isNasm)
-                                      : asciiLower(trimSv(targetDirective));
-  const std::uint32_t newWidth = directiveWidthBytes(newDir, isNasm);
+      trimSv(targetDirective).empty()
+          ? std::string(profile->nextDataWidthDirective(target->widthBytes))
+          : asciiLower(trimSv(targetDirective));
+  const std::uint32_t newWidth = profile->numericDataWidthBytes(newDir);
   if (newWidth == 0) {
     return err(RefactorErrorCode::InvalidArguments,
                QStringLiteral("Unsupported target data directive '%1'.").arg(QString::fromStdString(newDir)));
@@ -162,7 +136,8 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractToRodata(
     bool isPreprocessed,
     ast::SyntaxSpan selection,
     std::string_view labelName) {
-  if (dialect == AsmDialect::Unknown) {
+  const IAsmDialectProfile* profile = IAsmDialectProfile::forDialect(dialect);
+  if (!profile) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot extract to .rodata."));
   }
@@ -192,18 +167,17 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractToRodata(
           ? (target->labelName.empty() ? ast::generateFreshName("rodata_const", occupied) : target->labelName)
           : std::string(trimSv(labelName));
 
-  const bool isNasm = (dialect == AsmDialect::X86NasmMasm);
   const std::string_view eol = ast::detectLineEnding(source);
   const AsmLineRecord& lnRec = prog.stream.lines[target->lineIndex];
   const std::string dataBody = std::string(trimSv(target->span.slice(source)));
 
   std::string roBlock;
   roBlock += std::string(eol);
-  roBlock += isNasm ? "section .rodata" : ".section .rodata";
+  roBlock += std::string(profile->sectionDirective(/*isRodata=*/true));
   roBlock += std::string(eol);
   roBlock += chosenLabel + ":" + std::string(eol);
   roBlock += "    " + dataBody + std::string(eol);
-  roBlock += isNasm ? "section .text" : ".text";
+  roBlock += std::string(profile->sectionDirective(/*isRodata=*/false));
   roBlock += std::string(eol);
 
   std::vector<ast::SpanEdit> edits;
@@ -227,7 +201,7 @@ std::expected<ast::PatchSet, RefactorError> planAsmOrganizeDirectives(
     const DocumentRevision& rev,
     AsmDialect dialect,
     bool isPreprocessed) {
-  if (dialect == AsmDialect::Unknown) {
+  if (!IAsmDialectProfile::forDialect(dialect)) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot organize directives."));
   }
@@ -312,7 +286,8 @@ std::expected<ast::PatchSet, RefactorError> planAsmMoveRoutineToFile(
     bool isPreprocessed,
     ast::SyntaxSpan selection,
     const QString& targetFileStem) {
-  if (dialect == AsmDialect::Unknown) {
+  const IAsmDialectProfile* profile = IAsmDialectProfile::forDialect(dialect);
+  if (!profile) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot move routine."));
   }
@@ -358,20 +333,20 @@ std::expected<ast::PatchSet, RefactorError> planAsmMoveRoutineToFile(
     }
   }
 
-  const bool isNasm = (dialect == AsmDialect::X86NasmMasm);
   const std::string_view eol = ast::detectLineEnding(source);
   const std::uint64_t rStart = prog.stream.lines[r.startLine].start;
   const std::uint64_t rEnd = prog.stream.lines[r.endLine].eolEnd;
   const std::string routineText(source.substr(rStart, rEnd - rStart));
 
   const QFileInfo fi(docId.filePath);
-  const QString ext = fi.suffix().isEmpty() ? (isNasm ? QStringLiteral("nasm") : QStringLiteral("s"))
-                                            : fi.suffix();
+  const std::string_view defExt = profile->defaultFileExtension();
+  const QString ext = fi.suffix().isEmpty()
+                          ? QString::fromUtf8(defExt.data(), static_cast<qsizetype>(defExt.size()))
+                          : fi.suffix();
   const QString targetPath = fi.dir().filePath(stem.endsWith("." + ext) ? stem : (stem + "." + ext));
 
   std::vector<ast::SpanEdit> srcEdits;
-  const std::string externLine =
-      (isNasm ? ("extern " + r.name) : (".extern " + r.name)) + std::string(eol);
+  const std::string externLine = profile->formatExternDirective(r.name) + std::string(eol);
   srcEdits.push_back(ast::SpanEdit{ast::SyntaxSpan{0, 0, 0, 0}, externLine});
   srcEdits.push_back(ast::SpanEdit{ast::SyntaxSpan{rStart, rEnd, r.startLine, 0}, ""});
 
@@ -383,9 +358,9 @@ std::expected<ast::PatchSet, RefactorError> planAsmMoveRoutineToFile(
   }
 
   std::string targetContent;
-  targetContent += isNasm ? "section .text" : ".text";
+  targetContent += std::string(profile->sectionDirective(/*isRodata=*/false));
   targetContent += std::string(eol);
-  targetContent += (isNasm ? ("global " + r.name) : (".global " + r.name)) + std::string(eol);
+  targetContent += profile->formatGlobalDirective(r.name) + std::string(eol);
   targetContent += routineText;
 
   ast::FileEdit createTarget;

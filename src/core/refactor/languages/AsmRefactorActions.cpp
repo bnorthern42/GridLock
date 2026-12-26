@@ -8,6 +8,7 @@
 #include "AsmRefactorProvider.hpp"
 #include "BlockCommentAction.hpp"
 #include "LineCommentAction.hpp"
+#include "../asm/AsmDialectProfile.hpp"
 #include "../asm/AsmRefactorEngine.hpp"
 
 #include <QFileInfo>
@@ -56,11 +57,13 @@ class AsmToggleBlockCommentAction final : public IRefactorAction {
     if (!base.isAvailable()) return base;
     const AsmDialect dialect =
         AsmRefactorProvider::resolveDialect(effectiveAsmLanguage(ctx), ctx.document.id.filePath);
-    if (dialect == AsmDialect::Unknown) {
+    const asm_engine::IAsmDialectProfile* profile =
+        asm_engine::IAsmDialectProfile::forDialect(dialect);
+    if (!profile) {
       return Availability{AvailabilityState::Ambiguous,
                           QStringLiteral("Assembly dialect is ambiguous; block comment unavailable.")};
     }
-    if (dialect == AsmDialect::X86NasmMasm) {
+    if (!profile->supportsBlockComments()) {
       return Availability{AvailabilityState::Unsupported,
                           QStringLiteral("NASM uses ';' line comments only; C block comments are unsupported.")};
     }
@@ -102,7 +105,7 @@ class AsmRenameLabelAction final : public IRefactorAction {
     if (!base.isAvailable()) return base;
     const LanguageContext lang = effectiveAsmLanguage(ctx);
     const AsmDialect dialect = AsmRefactorProvider::resolveDialect(lang, ctx.document.id.filePath);
-    if (dialect == AsmDialect::Unknown) {
+    if (!asm_engine::IAsmDialectProfile::forDialect(dialect)) {
       return Availability{AvailabilityState::Ambiguous,
                           QStringLiteral("Assembly dialect is ambiguous; cannot safely rename labels.")};
     }
@@ -177,7 +180,7 @@ class AsmExtractEquateAction final : public IRefactorAction {
     if (!base.isAvailable()) return base;
     const AsmDialect dialect =
         AsmRefactorProvider::resolveDialect(effectiveAsmLanguage(ctx), ctx.document.id.filePath);
-    if (dialect == AsmDialect::Unknown) {
+    if (!asm_engine::IAsmDialectProfile::forDialect(dialect)) {
       return Availability{AvailabilityState::Ambiguous,
                           QStringLiteral("Assembly dialect is ambiguous; cannot extract equate.")};
     }

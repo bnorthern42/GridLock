@@ -1,9 +1,10 @@
 /**
  * @file AsmParser.cpp
- * @brief Structured Assembly parser populating Prompt 657 `ast::AstArena` and typed IR
- *        (sections, labels, directives, macros, data definitions, structured operands, routines).
+ * @brief Structured Assembly parser populating single-source typed IR (`AsmProgram`) for
+ *        sections, labels, directives, macros, data definitions, structured operands, and routines.
  */
 
+#include "AsmDialectProfile.hpp"
 #include "AsmParser.hpp"
 #include "AsmParserInternal.hpp"
 
@@ -14,7 +15,6 @@
 namespace gridlock::core::refactor::asm_engine {
 
 using detail::asciiLower;
-using detail::isDataKeyword;
 using detail::isSectionCodeByName;
 using detail::parseSingleOperand;
 using detail::splitAttMnemonicSuffix;
@@ -37,14 +37,10 @@ bool AsmProgram::hasOpaqueInLines(std::uint32_t startLine, std::uint32_t endLine
 
 AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreprocessed) {
   AsmProgram prog;
-  prog.arena = ast::AstArena(std::string(source));
+  prog.source = std::string(source);
   prog.stream = lexAssembly(source, dialect, isPreprocessed);
   prog.dialect = dialect;
   prog.isPreprocessed = isPreprocessed;
-
-  const ast::NodeId rootId = prog.arena.addNode(
-      ast::AstNodeKind::Module,
-      ast::SyntaxSpan{0, static_cast<std::uint64_t>(source.size()), 0, 0});
 
   // Default implicit `.text` section until an explicit section directive appears.
   AsmSection defaultSec;
@@ -52,11 +48,11 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
   defaultSec.isCode = true;
   defaultSec.startLine = 0;
   defaultSec.endLine = prog.stream.lines.empty() ? 0 : prog.stream.lines.back().lineIndex;
-  defaultSec.nodeId = prog.arena.addNode(ast::AstNodeKind::ImplOrBlock,
-                                         ast::SyntaxSpan{0, 0, 0, 0}, rootId);
   prog.sections.push_back(defaultSec);
 
-  const bool isNasm = (dialect == AsmDialect::X86NasmMasm);
+  const IAsmDialectProfile* profile = IAsmDialectProfile::forDialect(dialect);
+  const bool isNasm = profile ? profile->isNasmStyle() : false;
+  const bool semiSeparator = profile ? profile->lexerOptions().semicolonStmtSeparator : true;
   std::size_t curSecIdx = 0;
   std::string curParentLabel;
   std::vector<std::size_t> macroStack;
@@ -66,9 +62,8 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
 
   const auto& toks = prog.stream.tokens;
 
-  auto curParentNode = [&]() -> ast::NodeId {
-    if (!macroStack.empty()) return prog.macros[macroStack.back()].nodeId;
-    return prog.sections[curSecIdx].nodeId;
+  auto isDataKw = [&](std::string_view kw, std::uint32_t& w, bool& isStr, bool& isRes) noexcept {
+    return profile && profile->isDataKeyword(kw, w, isStr, isRes);
   };
 
   auto curMacroIdx = [&]() -> std::int32_t {
@@ -106,7 +101,6 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
       dir.span = toks[line.tokenBegin].span;
       dir.isOpaque = true;
       dir.stmtIndex = prog.statements.size();
-      dir.nodeId = prog.arena.addNode(ast::AstNodeKind::Unknown, dir.span, curParentNode());
       prog.directives.push_back(std::move(dir));
       prog.statements.push_back(AsmStatement{AsmStatementKind::Preprocessor,
                                              prog.directives.size() - 1, line.lineIndex,
@@ -119,7 +113,7 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
     std::vector<std::pair<std::size_t, std::size_t>> subStmts;
     std::size_t subStart = line.tokenBegin;
     for (std::size_t ti = line.tokenBegin; ti < line.tokenEnd; ++ti) {
-      if (!isNasm && toks[ti].kind == AsmTokenKind::Semicolon) {
+      if (semiSeparator && toks[ti].kind == AsmTokenKind::Semicolon) {
         if (ti > subStart) subStmts.push_back({subStart, ti});
         subStart = ti + 1;
       }
@@ -177,8 +171,6 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
           lbl.fullQualifiedName = lbl.name;
           if (macroStack.empty()) curParentLabel = lbl.name;
         }
-        lbl.nodeId = prog.arena.addNode(ast::AstNodeKind::FnDecl, lbl.span, curParentNode());
-        if (prog.arena.isValid(lbl.nodeId)) prog.arena.nodeMut(lbl.nodeId).nameSpan = lbl.nameSpan;
 
         const AsmSymbolRole occRole =
             (lbl.kind == AsmLabelKind::NasmMacroLocal) ? AsmSymbolRole::MacroLocal : AsmSymbolRole::LabelDef;
@@ -216,7 +208,6 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
           dir.span = stmtSpan;
           dir.isOpaque = stmtOpaque;
           dir.stmtIndex = prog.statements.size();
-          dir.nodeId = prog.arena.addNode(ast::AstNodeKind::ConstDecl, stmtSpan, curParentNode());
           addOcc(AsmSymbolRole::EquateDef, dir.symbolName, dir.symbolSpan, line.lineIndex, false, -1, true, stmtOpaque);
           prog.directives.push_back(std::move(dir));
           prog.statements.push_back(AsmStatement{AsmStatementKind::Directive, prog.directives.size() - 1,
@@ -226,7 +217,7 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
         std::uint32_t w = 0;
         bool isStr = false;
         bool isRes = false;
-        if (isDataKeyword(secondLow, true, w, isStr, isRes)) {
+        if (isDataKw(secondLow, w, isStr, isRes)) {
           inlineDataLabel = std::string(toks[sBegin].text(source));
           addOcc(AsmSymbolRole::LabelDef, inlineDataLabel, toks[sBegin].span, line.lineIndex, false, -1, true, stmtOpaque);
           ++sBegin;
@@ -259,7 +250,6 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
             }
           }
         }
-        m.nodeId = prog.arena.addNode(ast::AstNodeKind::ImplOrBlock, stmtSpan, curParentNode());
         prog.macros.push_back(std::move(m));
         macroStack.push_back(prog.macros.size() - 1);
         AsmDirective dir;
@@ -306,7 +296,7 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
       std::uint32_t dataW = 0;
       bool dataStr = false;
       bool dataRes = false;
-      if (isDataKeyword(kwLow, isNasm, dataW, dataStr, dataRes)) {
+      if (isDataKw(kwLow, dataW, dataStr, dataRes)) {
         AsmDataDef d;
         d.labelName = inlineDataLabel;
         d.directive = std::string(toks[sBegin].text(source));
@@ -345,7 +335,6 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
           }
         }
         flushItem(itemStart, sEnd);
-        d.nodeId = prog.arena.addNode(ast::AstNodeKind::VarDecl, stmtSpan, curParentNode());
         prog.dataDefs.push_back(std::move(d));
         prog.statements.push_back(AsmStatement{AsmStatementKind::Data, prog.dataDefs.size() - 1,
                                                line.lineIndex, curSecIdx, stmtSpan, stmtOpaque, curMacroIdx()});
@@ -381,7 +370,6 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
           sec.startLine = line.lineIndex;
           sec.endLine = prog.stream.lines.back().lineIndex;
           sec.span = stmtSpan;
-          sec.nodeId = prog.arena.addNode(ast::AstNodeKind::ImplOrBlock, stmtSpan, rootId);
           prog.sections.push_back(std::move(sec));
           curSecIdx = prog.sections.size() - 1;
           dir.symbolName = secName;
@@ -450,11 +438,6 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
         } else if (kwLow == ".arch" || kwLow == ".cpu" || kwLow == "bits" || kwLow == "cpu") {
           dir.kind = AsmDirectiveKind::ArchCpuBits;
         }
-        dir.nodeId = prog.arena.addNode(
-            (dir.kind == AsmDirectiveKind::Include || dir.kind == AsmDirectiveKind::Extern)
-                ? ast::AstNodeKind::Import
-                : ast::AstNodeKind::ConstDecl,
-            stmtSpan, curParentNode());
         prog.directives.push_back(std::move(dir));
         prog.statements.push_back(AsmStatement{AsmStatementKind::Directive, prog.directives.size() - 1,
                                                line.lineIndex, curSecIdx, stmtSpan, stmtOpaque, curMacroIdx()});
@@ -476,16 +459,14 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
       const std::string mnLow = asciiLower(ins.mnemonic);
       if (ins.syntaxMode == AsmSyntaxMode::GasAtt) {
         splitAttMnemonicSuffix(mnLow, ins.baseMnemonic, ins.attSuffix);
-      } else if (dialect == AsmDialect::AArch64Gas && mnLow.starts_with("b.") && mnLow.size() > 2) {
+      } else if (profile && profile->supportsDotConditionBranch() &&
+                 mnLow.starts_with("b.") && mnLow.size() > 2) {
         ins.baseMnemonic = "b";
         ins.condSuffix = mnLow.substr(2);
       } else {
         ins.baseMnemonic = mnLow;
       }
-      if ((dialect == AsmDialect::AArch64Gas || dialect == AsmDialect::Arm32Gas) &&
-          (mnLow == "adds" || mnLow == "subs" || mnLow == "ands" || mnLow == "bics" ||
-           mnLow == "cmp" || mnLow == "cmn" || mnLow == "tst" || mnLow == "teq" ||
-           mnLow == "movs" || mnLow == "orrs" || mnLow == "eors")) {
+      if (profile && profile->isFlagSettingMnemonic(mnLow)) {
         ins.setsFlags = true;
       }
 
@@ -494,7 +475,7 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
       int paren = 0, brack = 0, brace = 0;
       auto flushOperand = [&](std::size_t a, std::size_t b) {
         if (a >= b) return;
-        AsmOperand op = parseSingleOperand(source, toks, a, b, dialect, ins.syntaxMode);
+        AsmOperand op = parseSingleOperand(source, toks, a, b, profile, ins.syntaxMode);
         if (op.isNumericBranchTarget) {
           addOcc(AsmSymbolRole::NumericRef, op.symbolName, op.symbolSpan, line.lineIndex,
                  false, op.numericTargetId, op.numericForward, stmtOpaque);
@@ -526,8 +507,8 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
       }
       flushOperand(opStart, sEnd);
 
-      // Detect AArch64 post-indexed writeback `ldr x1, [x0], #16`.
-      if (dialect == AsmDialect::AArch64Gas && ins.operands.size() >= 3) {
+      // Detect post-indexed memory writeback (e.g., AArch64 `ldr x1, [x0], #16`).
+      if (profile && profile->supportsPostIndexMemWriteback() && ins.operands.size() >= 3) {
         for (std::size_t oi = 0; oi + 1 < ins.operands.size(); ++oi) {
           if (ins.operands[oi].kind == AsmOperandKind::Memory &&
               !ins.operands[oi].hasPreIndexWriteback &&
@@ -537,15 +518,6 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
         }
       }
 
-      const ast::AstNodeKind nKind =
-          (ins.baseMnemonic == "ret" || (ins.baseMnemonic == "bx" && !ins.operands.empty() &&
-                                         asciiLower(ins.operands[0].regName) == "lr"))
-              ? ast::AstNodeKind::ReturnStmt
-          : (ins.baseMnemonic == "call" || ins.baseMnemonic == "bl" || ins.baseMnemonic == "blr" ||
-             ins.baseMnemonic == "blx")
-              ? ast::AstNodeKind::CallExpr
-              : ast::AstNodeKind::Unknown;
-      ins.nodeId = prog.arena.addNode(nKind, stmtSpan, curParentNode());
       prog.instructions.push_back(std::move(ins));
       prog.statements.push_back(AsmStatement{AsmStatementKind::Instruction, prog.instructions.size() - 1,
                                              line.lineIndex, curSecIdx, stmtSpan, stmtOpaque, curMacroIdx()});
@@ -564,7 +536,6 @@ AsmProgram parseAsm(std::string_view source, AsmDialect dialect, bool isPreproce
     r.startLine = lbl.lineIndex;
     r.stmtBegin = lbl.stmtIndex;
     r.sectionIndex = lbl.sectionIndex;
-    r.nodeId = lbl.nodeId;
     r.isGlobal = globalSymbols.contains(lbl.name);
     r.hasTypeFunction = funcTypeSymbols.contains(lbl.name);
     if (const auto it = sizeEndLine.find(lbl.name); it != sizeEndLine.end()) {

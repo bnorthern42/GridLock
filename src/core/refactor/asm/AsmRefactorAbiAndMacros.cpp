@@ -4,6 +4,7 @@
  *        AAPCS32), stack-frame slot aliasing, and Extract/Inline Macro planners.
  */
 
+#include "AsmDialectProfile.hpp"
 #include "AsmRefactorEngine.hpp"
 
 #include <algorithm>
@@ -66,8 +67,8 @@ namespace {
   const auto [sLine, sCol] = prog.stream.lineColAt(sel.start);
   (void)sCol;
   std::uint64_t endByte = sel.end;
-  if (endByte > sel.start && endByte > 0 && endByte <= prog.arena.source().size() &&
-      prog.arena.source()[endByte - 1] == '\n') {
+  if (endByte > sel.start && endByte > 0 && endByte <= prog.source.size() &&
+      prog.source[endByte - 1] == '\n') {
     --endByte;
   }
   const auto [eLine, eCol] = prog.stream.lineColAt(endByte);
@@ -84,7 +85,8 @@ std::expected<ast::PatchSet, RefactorError> planAsmGeneratePrologueEpilogue(
     AsmDialect dialect,
     bool isPreprocessed,
     ast::SyntaxSpan selection) {
-  if (dialect == AsmDialect::Unknown) {
+  const IAsmDialectProfile* profile = IAsmDialectProfile::forDialect(dialect);
+  if (!profile) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot generate prologue/epilogue."));
   }
@@ -99,12 +101,8 @@ std::expected<ast::PatchSet, RefactorError> planAsmGeneratePrologueEpilogue(
 
   const AsmRoutine& rout = prog.routines[*routIdx];
   const AsmRoutineCfg cfg = buildRoutineCfg(prog, *routIdx);
-  const AsmAbiProfile abi = abiProfileFor(dialect);
-
-  RegBitSet toSave = cfg.clobberedRegs & abi.calleeSaved;
-  if (abi.stackPointer != kInvalidReg) toSave.clear(abi.stackPointer);
-  if (abi.linkRegister != kInvalidReg) toSave.clear(abi.linkRegister);
-  if (dialect == AsmDialect::AArch64Gas) toSave.clear(29);
+  const AsmAbiProfile abi = profile->abiProfile();
+  const RegBitSet toSave = profile->filterCalleeSavedForPrologue(cfg.clobberedRegs);
 
   const std::vector<std::string> saveRegs = formatRegisterSet(toSave, dialect);
   if (saveRegs.empty() && !cfg.hasCall) {
@@ -118,7 +116,7 @@ std::expected<ast::PatchSet, RefactorError> planAsmGeneratePrologueEpilogue(
     const AsmStatement& st = prog.statements[si];
     if (st.kind != AsmStatementKind::Instruction) continue;
     const AsmInstruction& ins = prog.instructions[st.detailIndex];
-    if (analyzeInstructionEffect(ins, dialect).isReturn) retInsns.push_back(&ins);
+    if (profile->analyzeInstructionEffect(ins).isReturn) retInsns.push_back(&ins);
   }
   if (retInsns.empty()) {
     return err(RefactorErrorCode::SemanticConflict,
@@ -127,89 +125,21 @@ std::expected<ast::PatchSet, RefactorError> planAsmGeneratePrologueEpilogue(
   }
 
   const std::string_view eol = ast::detectLineEnding(source);
-  const bool isAtt = (dialect == AsmDialect::X86Gas &&
-                      prog.stream.lines[rout.startLine].syntaxMode == AsmSyntaxMode::GasAtt);
+  const bool touchesPlatform = (cfg.clobberedRegs & abi.platformReserved).any();
+  const AsmPrologueEpilogueResult emitted = profile->emitPrologueEpilogue(
+      saveRegs, cfg.hasCall, touchesPlatform, prog.stream.lines[rout.startLine].syntaxMode, eol);
 
-  std::string prologue;
-  std::string epilogue;
-  bool replaceRetWithPopPc = false;
   ast::PatchSet patch;
-
-  if (dialect == AsmDialect::X86NasmMasm || dialect == AsmDialect::X86Gas) {
-    const bool needsAlignPad = cfg.hasCall && ((saveRegs.size() % 2u) == 0u);
-    for (const std::string& reg : saveRegs) {
-      prologue += isAtt ? ("    pushq %" + reg) : ("    push " + reg);
-      prologue += std::string(eol);
-    }
-    if (needsAlignPad) {
-      prologue += isAtt ? "    subq $8, %rsp" : "    sub rsp, 8";
-      prologue += std::string(eol);
-      epilogue += isAtt ? "    addq $8, %rsp" : "    add rsp, 8";
-      epilogue += std::string(eol);
-      patch.warnings.push_back(
-          QStringLiteral("Added 8-byte rsp alignment padding for System V AMD64 16-byte call alignment."));
-    }
-    for (auto it = saveRegs.rbegin(); it != saveRegs.rend(); ++it) {
-      epilogue += isAtt ? ("    popq %" + *it) : ("    pop " + *it);
-      epilogue += std::string(eol);
-    }
-  } else if (dialect == AsmDialect::AArch64Gas) {
-    std::vector<std::pair<std::string, std::string>> pairs;
-    if (cfg.hasCall) pairs.push_back({"x29", "x30"});
-    for (std::size_t i = 0; i < saveRegs.size(); i += 2) {
-      if (i + 1 < saveRegs.size()) pairs.push_back({saveRegs[i], saveRegs[i + 1]});
-      else pairs.push_back({saveRegs[i], "xzr"});
-    }
-    const std::size_t totalBytes = pairs.size() * 16u;
-    if (!pairs.empty()) {
-      prologue += "    stp " + pairs[0].first + ", " + pairs[0].second + ", [sp, #-" +
-                  std::to_string(totalBytes) + "]!" + std::string(eol);
-      for (std::size_t i = 1; i < pairs.size(); ++i) {
-        prologue += "    stp " + pairs[i].first + ", " + pairs[i].second + ", [sp, #" +
-                    std::to_string(i * 16u) + "]" + std::string(eol);
-      }
-      if (cfg.hasCall) prologue += "    mov x29, sp" + std::string(eol);
-      for (std::size_t i = pairs.size(); i > 1; --i) {
-        const std::size_t k = i - 1;
-        epilogue += "    ldp " + pairs[k].first + ", " + pairs[k].second + ", [sp, #" +
-                    std::to_string(k * 16u) + "]" + std::string(eol);
-      }
-      epilogue += "    ldp " + pairs[0].first + ", " + pairs[0].second + ", [sp], #" +
-                  std::to_string(totalBytes) + std::string(eol);
-    }
-    if ((cfg.clobberedRegs & abi.platformReserved).any()) {
-      patch.warnings.push_back(QStringLiteral("Routine modifies AAPCS64 platform register x18 (not saved automatically)."));
-    }
-  } else if (dialect == AsmDialect::Arm32Gas) {
-    std::vector<std::string> pushList = saveRegs;
-    if (cfg.hasCall) pushList.push_back("lr");
-    if ((pushList.size() % 2u) != 0u) {
-      patch.warnings.push_back(
-          QStringLiteral("AAPCS32 stack requires 8-byte alignment across public calls (odd register count pushed)."));
-    }
-    prologue = "    push {" + joinVec(pushList, ", ") + "}" + std::string(eol);
-    if (cfg.hasCall) {
-      std::vector<std::string> popList = saveRegs;
-      popList.push_back("pc");
-      epilogue = "    pop {" + joinVec(popList, ", ") + "}" + std::string(eol);
-      replaceRetWithPopPc = true;
-    } else {
-      epilogue = "    pop {" + joinVec(saveRegs, ", ") + "}" + std::string(eol);
-    }
-    if ((cfg.clobberedRegs & abi.platformReserved).any()) {
-      patch.warnings.push_back(QStringLiteral("Routine modifies AAPCS32 platform register r9 (not saved automatically)."));
-    }
-  }
-
+  patch.warnings = emitted.warnings;
   std::vector<ast::SpanEdit> edits;
   const std::uint64_t proPos = prog.stream.lines[rout.startLine].eolEnd;
-  edits.push_back(ast::SpanEdit{ast::SyntaxSpan{proPos, proPos, rout.startLine, 0}, prologue});
+  edits.push_back(ast::SpanEdit{ast::SyntaxSpan{proPos, proPos, rout.startLine, 0}, emitted.prologue});
   for (const AsmInstruction* retIns : retInsns) {
     const AsmLineRecord& rl = prog.stream.lines[retIns->lineIndex];
-    if (replaceRetWithPopPc) {
-      edits.push_back(ast::SpanEdit{ast::SyntaxSpan{rl.start, rl.eolEnd, retIns->lineIndex, 0}, epilogue});
+    if (emitted.replaceRetWithPopPc) {
+      edits.push_back(ast::SpanEdit{ast::SyntaxSpan{rl.start, rl.eolEnd, retIns->lineIndex, 0}, emitted.epilogue});
     } else {
-      edits.push_back(ast::SpanEdit{ast::SyntaxSpan{rl.start, rl.start, retIns->lineIndex, 0}, epilogue});
+      edits.push_back(ast::SpanEdit{ast::SyntaxSpan{rl.start, rl.start, retIns->lineIndex, 0}, emitted.epilogue});
     }
   }
 
@@ -229,7 +159,8 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractStackSlotAlias(
     bool isPreprocessed,
     ast::SyntaxSpan selection,
     std::string_view aliasName) {
-  if (dialect == AsmDialect::Unknown) {
+  const IAsmDialectProfile* profile = IAsmDialectProfile::forDialect(dialect);
+  if (!profile) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot extract stack slot alias."));
   }
@@ -268,14 +199,11 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractStackSlotAlias(
   const bool negDisp = !rawDisp.empty() && rawDisp[0] == '-';
   const std::string absDisp = negDisp ? rawDisp.substr(1) : rawDisp;
   const AsmRoutine& rout = prog.routines[*routIdx];
-  const bool isNasm = (dialect == AsmDialect::X86NasmMasm);
   const std::string_view eol = ast::detectLineEnding(source);
 
   std::vector<ast::SpanEdit> edits;
   const std::uint64_t defPos = prog.stream.lines[rout.startLine].start;
-  const std::string defLine =
-      isNasm ? (std::string(nameSv) + " equ " + absDisp + std::string(eol))
-             : (".equ " + std::string(nameSv) + ", " + absDisp + std::string(eol));
+  const std::string defLine = profile->formatEquate(nameSv, absDisp) + std::string(eol);
   edits.push_back(ast::SpanEdit{ast::SyntaxSpan{defPos, defPos, rout.startLine, 0}, defLine});
 
   for (std::size_t si = rout.stmtBegin; si < rout.stmtEnd; ++si) {
@@ -311,7 +239,8 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractMacro(
     bool isPreprocessed,
     ast::SyntaxSpan selection,
     std::string_view macroName) {
-  if (dialect == AsmDialect::Unknown) {
+  const IAsmDialectProfile* profile = IAsmDialectProfile::forDialect(dialect);
+  if (!profile) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot extract macro."));
   }
@@ -333,16 +262,13 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractMacro(
   const std::uint64_t selStartByte = prog.stream.lines[startLine].start;
   const std::uint64_t selEndByte = prog.stream.lines[endLine].eolEnd;
   std::string body(source.substr(selStartByte, selEndByte - selStartByte));
-  const bool isNasm = (dialect == AsmDialect::X86NasmMasm);
   const std::string_view eol = ast::detectLineEnding(source);
 
   std::unordered_map<std::string, std::string> localRemap;
   for (const AsmLabelDef& lbl : prog.labels) {
     if (lbl.lineIndex < startLine || lbl.lineIndex > endLine) continue;
-    if (isNasm && lbl.kind == AsmLabelKind::NasmLocal) {
-      localRemap[lbl.name] = "%%" + lbl.name.substr(1);
-    } else if (!isNasm && lbl.kind == AsmLabelKind::GasDotL) {
-      localRemap[lbl.name] = lbl.name + "_\\@";
+    if (const auto remapped = profile->remapMacroLocalLabel(lbl)) {
+      localRemap[lbl.name] = *remapped;
     }
   }
   if (!localRemap.empty()) {
@@ -359,14 +285,7 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractMacro(
     }
   }
 
-  std::string macroDef;
-  if (isNasm) {
-    macroDef = "%macro " + std::string(nameSv) + " 0" + std::string(eol) + body + "%endmacro" +
-               std::string(eol) + std::string(eol);
-  } else {
-    macroDef = ".macro " + std::string(nameSv) + std::string(eol) + body + ".endm" +
-               std::string(eol) + std::string(eol);
-  }
+  const std::string macroDef = profile->formatMacroWrapper(nameSv, body, eol);
   const std::string invokeLine = "    " + std::string(nameSv) + std::string(eol);
 
   std::vector<ast::SpanEdit> edits;
@@ -389,7 +308,7 @@ std::expected<ast::PatchSet, RefactorError> planAsmInlineMacro(
     AsmDialect dialect,
     bool isPreprocessed,
     ast::SyntaxSpan selection) {
-  if (dialect == AsmDialect::Unknown) {
+  if (!IAsmDialectProfile::forDialect(dialect)) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot inline macro."));
   }

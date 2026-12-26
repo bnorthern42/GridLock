@@ -5,6 +5,7 @@
  *        (SysV AMD64 / AAPCS64 / AAPCS32), Stack-Frame Slot Alias, and Extract/Inline Macro.
  */
 
+#include "AsmDialectProfile.hpp"
 #include "AsmRefactorEngine.hpp"
 
 #include "../ast/CodeFormatHelpers.hpp"
@@ -23,17 +24,6 @@ namespace {
   while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' || sv.front() == '\r')) sv.remove_prefix(1);
   while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t' || sv.back() == '\r')) sv.remove_suffix(1);
   return sv;
-}
-
-[[nodiscard]] std::string commentPrefix(AsmDialect d) {
-  switch (d) {
-    case AsmDialect::X86NasmMasm: return ";";
-    case AsmDialect::X86Gas: return "#";
-    case AsmDialect::AArch64Gas: return "//";
-    case AsmDialect::Arm32Gas: return "@";
-    case AsmDialect::Unknown: return "#";
-  }
-  return "#";
 }
 
 [[nodiscard]] std::string joinVec(const std::vector<std::string>& v, std::string_view sep) {
@@ -75,8 +65,8 @@ namespace {
   const auto [sLine, sCol] = prog.stream.lineColAt(sel.start);
   (void)sCol;
   std::uint64_t endByte = sel.end;
-  if (endByte > sel.start && endByte > 0 && endByte <= prog.arena.source().size() &&
-      prog.arena.source()[endByte - 1] == '\n') {
+  if (endByte > sel.start && endByte > 0 && endByte <= prog.source.size() &&
+      prog.source[endByte - 1] == '\n') {
     --endByte;
   }
   const auto [eLine, eCol] = prog.stream.lineColAt(endByte);
@@ -94,7 +84,8 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractSubroutine(
     bool isPreprocessed,
     ast::SyntaxSpan selection,
     std::string_view subroutineName) {
-  if (dialect == AsmDialect::Unknown) {
+  const IAsmDialectProfile* profile = IAsmDialectProfile::forDialect(dialect);
+  if (!profile) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot extract subroutine."));
   }
@@ -144,8 +135,7 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractSubroutine(
   }
 
   const std::string_view eol = ast::detectLineEnding(source);
-  const std::string cmt = commentPrefix(dialect);
-  const AsmAbiProfile abi = abiProfileFor(dialect);
+  const std::string cmt(profile->commentPrefix());
 
   // Build structured header comment with exact live-in, live-out, and clobbered sets.
   std::string subBlock;
@@ -159,18 +149,9 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractSubroutine(
   const std::uint64_t selEndByte = prog.stream.lines[endLine].eolEnd;
   subBlock += std::string(source.substr(selStartByte, selEndByte - selStartByte));
 
-  const bool isAtt = (dialect == AsmDialect::X86Gas &&
-                      prog.stream.lines[startLine].syntaxMode == AsmSyntaxMode::GasAtt);
-  const std::string retInstr =
-      (dialect == AsmDialect::Arm32Gas) ? "    bx lr"
-      : isAtt                           ? "    retq"
-                                        : "    ret";
-  subBlock += retInstr + std::string(eol);
+  subBlock += profile->formatRetInstruction(prog.stream.lines[startLine].syntaxMode) + std::string(eol);
 
-  const std::string callInstr =
-      (dialect == AsmDialect::AArch64Gas || dialect == AsmDialect::Arm32Gas)
-          ? ("    bl " + std::string(subName) + std::string(eol))
-          : ("    call " + std::string(subName) + std::string(eol));
+  const std::string callInstr = profile->formatCallInstruction(subName) + std::string(eol);
 
   const std::uint64_t insertAfterByte = prog.stream.lines[rout.endLine].eolEnd;
   std::vector<ast::SpanEdit> edits;
@@ -186,30 +167,9 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractSubroutine(
   if (liveness.flagsLiveIn || liveness.flagsLiveOut) {
     patch.warnings.push_back(QStringLiteral("Condition flags are live across the extracted subroutine boundary."));
   }
-  if (abi.redZoneBytes > 0) {
-    if (!cfg.hasCall) {
-      patch.warnings.push_back(
-          QStringLiteral("Inserting 'call' turns leaf routine '%1' into non-leaf: System V AMD64 128-byte red zone "
-                         "and 16-byte rsp alignment must be verified.")
-              .arg(QString::fromStdString(rout.name)));
-    }
-    if (liveness.usesStackRelative) {
-      patch.warnings.push_back(
-          QStringLiteral("Extracted block uses rsp-relative addressing; pushing the 8-byte return address shifts "
-                         "rsp offsets inside '%1' by +8.")
-              .arg(QString::fromUtf8(subName.data(), static_cast<qsizetype>(subName.size()))));
-    }
-  } else if (dialect == AsmDialect::AArch64Gas) {
-    patch.warnings.push_back(QStringLiteral("Inserting 'bl' clobbers x30 (lr); save/restore x29, x30 in caller."));
-    if (liveness.touchesPlatformRegister) {
-      patch.warnings.push_back(QStringLiteral("Selection references AAPCS64 platform-reserved register x18."));
-    }
-  } else if (dialect == AsmDialect::Arm32Gas) {
-    patch.warnings.push_back(QStringLiteral("Inserting 'bl' clobbers lr (r14); save/restore lr in caller."));
-    if (liveness.touchesPlatformRegister) {
-      patch.warnings.push_back(QStringLiteral("Selection references AAPCS32 platform register r9."));
-    }
-  }
+  profile->appendExtractSubroutineWarnings(rout.name, subName, cfg.hasCall,
+                                           liveness.usesStackRelative,
+                                           liveness.touchesPlatformRegister, patch.warnings);
   if (liveness.hasUnknownOpcode) {
     patch.warnings.push_back(QStringLiteral("Selection contains unrecognized opcode(s); liveness is conservative."));
   }
@@ -225,7 +185,7 @@ std::expected<ast::PatchSet, RefactorError> planAsmInlineSubroutine(
     AsmDialect dialect,
     bool isPreprocessed,
     ast::SyntaxSpan selection) {
-  if (dialect == AsmDialect::Unknown) {
+  if (!IAsmDialectProfile::forDialect(dialect)) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot inline subroutine."));
   }
@@ -367,7 +327,7 @@ std::expected<ast::PatchSet, RefactorError> planAsmInvertBranch(
     AsmDialect dialect,
     bool isPreprocessed,
     ast::SyntaxSpan selection) {
-  if (dialect == AsmDialect::Unknown) {
+  if (!IAsmDialectProfile::forDialect(dialect)) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot invert branch."));
   }
@@ -465,7 +425,7 @@ std::expected<ast::PatchSet, RefactorError> planAsmRenameRegister(
     bool isPreprocessed,
     ast::SyntaxSpan selection,
     std::string_view targetRegName) {
-  if (dialect == AsmDialect::Unknown) {
+  if (!IAsmDialectProfile::forDialect(dialect)) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot rename register."));
   }

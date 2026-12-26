@@ -8,6 +8,7 @@
 #include "core/refactor/RefactorService.hpp"
 #include "core/refactor/RefactorValidator.hpp"
 #include "core/refactor/asm/AsmCfgLiveness.hpp"
+#include "core/refactor/asm/AsmDialectProfile.hpp"
 #include "core/refactor/asm/AsmIsaTables.hpp"
 #include "core/refactor/asm/AsmParser.hpp"
 #include "core/refactor/asm/AsmRefactorEngine.hpp"
@@ -87,7 +88,8 @@ class TestAsmRefactorEngine final : public QObject {
         ".loop:\n"
         "    jmp func_a.loop\n";
     const AsmProgram nasmProg = parseAsm(nasm, AsmDialect::X86NasmMasm, false);
-    QVERIFY(nasmProg.arena.nodeCount() > 5);
+    QVERIFY(nasmProg.statements.size() > 5);
+    QCOMPARE(nasmProg.source, nasm);
     QVERIFY(!nasmProg.stream.hasUnterminatedConstruct);
 
     bool sawMsgStr = false;
@@ -876,6 +878,43 @@ class TestAsmRefactorEngine final : public QObject {
         spanOf(liveFlagsSrc, "    cmp rdi, rsi\n"), "do_cmp");
     QVERIFY2(lfPlan.has_value(), qPrintable(lfPlan.has_value() ? QString() : lfPlan.error().message));
     QVERIFY(hasWarningContaining(*lfPlan, "flags"));
+  }
+
+  void testAsmDialectProfileDispatchAndSingleSourceProgram() {
+    QVERIFY(IAsmDialectProfile::forDialect(AsmDialect::Unknown) == nullptr);
+    QVERIFY(!AsmRefactorProvider::commentPrefixForDialect(AsmDialect::Unknown).has_value());
+
+    const IAsmDialectProfile* nasm = IAsmDialectProfile::forDialect(AsmDialect::X86NasmMasm);
+    const IAsmDialectProfile* gasX86 = IAsmDialectProfile::forDialect(AsmDialect::X86Gas);
+    const IAsmDialectProfile* a64 = IAsmDialectProfile::forDialect(AsmDialect::AArch64Gas);
+    const IAsmDialectProfile* arm32 = IAsmDialectProfile::forDialect(AsmDialect::Arm32Gas);
+    QVERIFY(nasm != nullptr && gasX86 != nullptr && a64 != nullptr && arm32 != nullptr);
+
+    QCOMPARE(nasm->commentPrefix(), std::string_view(";"));
+    QVERIFY(!nasm->supportsBlockComments());
+    QCOMPARE(nasm->formatEquate("SZ", "64"), std::string("SZ equ 64"));
+    QCOMPARE(nasm->defaultSyntaxMode(), AsmSyntaxMode::IntelNasm);
+
+    QCOMPARE(gasX86->commentPrefix(), std::string_view("#"));
+    QVERIFY(gasX86->supportsBlockComments());
+    QVERIFY(gasX86->supportsAttIntelConversion());
+    QCOMPARE(gasX86->formatEquate("SZ", "64"), std::string(".equ SZ, 64"));
+
+    QCOMPARE(a64->commentPrefix(), std::string_view("//"));
+    QVERIFY(a64->supportsDotConditionBranch());
+    QVERIFY(a64->supportsPostIndexMemWriteback());
+    QCOMPARE(a64->invertBranchMnemonic("b.eq"), std::optional<std::string>("b.ne"));
+
+    QCOMPARE(arm32->commentPrefix(), std::string_view("@"));
+    QVERIFY(arm32->lexerOptions().supportsArmLiteralPool);
+    QCOMPARE(arm32->formatRetInstruction(AsmSyntaxMode::GasArm32), std::string("    bx lr"));
+
+    // Verify single-source AsmProgram owns source text cleanly without shadow AstArena.
+    const std::string src = "section .text\nfn_ok:\n    ret\n";
+    const AsmProgram prog = parseAsm(src, AsmDialect::X86NasmMasm, false);
+    QCOMPARE(prog.source, src);
+    QVERIFY(!prog.labels.empty());
+    QCOMPARE(prog.textOf(prog.labels[0].nameSpan), std::string_view("fn_ok"));
   }
 };
 

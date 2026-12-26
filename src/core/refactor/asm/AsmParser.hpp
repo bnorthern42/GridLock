@@ -1,13 +1,12 @@
 /**
  * @file AsmParser.hpp
- * @brief Structured Assembly AST into Prompt 657 `ast::AstArena` plus typed IR for sections,
- *        labels (global, NASM `.local`, `%%macro`, GAS `.L*`, numeric `0:`..`9:`), directives,
- *        macros, data definitions, structured operands, and routine boundaries.
+ * @brief Single-source-of-truth typed Assembly IR for sections, labels (global, NASM `.local`,
+ *        `%%macro`, GAS `.L*`, numeric `0:`..`9:`), directives, macros, data definitions,
+ *        structured operands, and routine boundaries.
  */
 
 #pragma once
 
-#include "../ast/AstArena.hpp"
 #include "AsmTokens.hpp"
 
 #include <cstddef>
@@ -88,7 +87,6 @@ struct AsmSection {
   std::uint32_t startLine = 0;
   std::uint32_t endLine = 0;
   ast::SyntaxSpan span;
-  ast::NodeId nodeId = ast::kInvalidNodeId;
 };
 
 struct AsmLabelDef {
@@ -103,7 +101,6 @@ struct AsmLabelDef {
   std::size_t stmtIndex = 0;
   ast::SyntaxSpan span;
   ast::SyntaxSpan nameSpan;
-  ast::NodeId nodeId = ast::kInvalidNodeId;
   bool isOpaque = false;
 };
 
@@ -119,7 +116,6 @@ struct AsmDirective {
   std::uint32_t lineIndex = 0;
   std::size_t stmtIndex = 0;
   ast::SyntaxSpan span;
-  ast::NodeId nodeId = ast::kInvalidNodeId;
   bool isOpaque = false;
   bool isMutableEquate = false;
 };
@@ -134,7 +130,6 @@ struct AsmMacroDef {
   ast::SyntaxSpan headerSpan;
   ast::SyntaxSpan bodySpan;
   ast::SyntaxSpan fullSpan;
-  ast::NodeId nodeId = ast::kInvalidNodeId;
   bool isNasm = false;
   bool hasDynamicPaste = false;
   bool hasControlFlow = false;
@@ -160,7 +155,6 @@ struct AsmDataDef {
   std::uint32_t lineIndex = 0;
   std::size_t stmtIndex = 0;
   ast::SyntaxSpan span;
-  ast::NodeId nodeId = ast::kInvalidNodeId;
 };
 
 struct AsmSymbolRefSpan {
@@ -218,7 +212,6 @@ struct AsmInstruction {
   std::size_t stmtIndex = 0;
   ast::SyntaxSpan span;
   ast::SyntaxSpan mnemonicSpan;
-  ast::NodeId nodeId = ast::kInvalidNodeId;
   bool isOpaque = false;
   std::int32_t inMacroIndex = -1;
 };
@@ -241,7 +234,6 @@ struct AsmRoutine {
   std::size_t stmtBegin = 0;
   std::size_t stmtEnd = 0;
   std::size_t sectionIndex = 0;
-  ast::NodeId nodeId = ast::kInvalidNodeId;
   bool isGlobal = false;
   bool hasTypeFunction = false;
   bool hasSizeDirective = false;
@@ -264,7 +256,7 @@ struct AsmSymbolOccurrence {
 };
 
 struct AsmProgram {
-  ast::AstArena arena;
+  std::string source;
   AsmTokenStream stream;
   AsmDialect dialect = AsmDialect::Unknown;
   bool isPreprocessed = false;
@@ -278,6 +270,9 @@ struct AsmProgram {
   std::vector<AsmRoutine> routines;
   std::vector<AsmSymbolOccurrence> occurrences;
 
+  [[nodiscard]] std::string_view textOf(const ast::SyntaxSpan& sp) const noexcept {
+    return sp.slice(source);
+  }
   [[nodiscard]] std::optional<std::size_t> routineAtLine(std::uint32_t line) const noexcept;
   [[nodiscard]] bool hasOpaqueInLines(std::uint32_t startLine, std::uint32_t endLine) const noexcept;
 };
@@ -285,7 +280,7 @@ struct AsmProgram {
 /** @brief Parses integer literals (decimal, `0x`, `0b`, `0o`, NASM `...h`). */
 [[nodiscard]] std::optional<std::int64_t> parseAsmIntLiteral(std::string_view text) noexcept;
 
-/** @brief Parses an Assembly document into an `ast::AstArena` + typed `AsmProgram`. */
+/** @brief Parses an Assembly document into a single-source typed `AsmProgram`. */
 [[nodiscard]] AsmProgram parseAsm(std::string_view source,
                                   AsmDialect dialect,
                                   bool isPreprocessed = false);

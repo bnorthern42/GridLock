@@ -14,53 +14,6 @@ namespace gridlock::core::refactor::asm_engine {
 
 namespace {
 
-[[nodiscard]] bool isKnownRegNameQuick(std::string_view raw, AsmDialect dialect) noexcept {
-  const std::string low = detail::asciiLower(raw);
-  if (dialect == AsmDialect::AArch64Gas) {
-    if (low == "sp" || low == "wsp" || low == "xzr" || low == "wzr" || low == "fp" || low == "lr") return true;
-    if ((low.size() == 2 || low.size() == 3) &&
-        (low[0] == 'x' || low[0] == 'w' || low[0] == 'v' || low[0] == 'q' ||
-         low[0] == 'd' || low[0] == 's' || low[0] == 'h' || low[0] == 'b')) {
-      int v = 0;
-      const auto res = std::from_chars(low.data() + 1, low.data() + low.size(), v);
-      return res.ec == std::errc{} && res.ptr == low.data() + low.size() && v >= 0 && v <= 31;
-    }
-    return false;
-  }
-  if (dialect == AsmDialect::Arm32Gas) {
-    if (low == "sb" || low == "sl" || low == "fp" || low == "ip" ||
-        low == "sp" || low == "lr" || low == "pc") return true;
-    if ((low.size() == 2 || low.size() == 3) &&
-        (low[0] == 'r' || low[0] == 's' || low[0] == 'd' || low[0] == 'q')) {
-      int v = 0;
-      const auto res = std::from_chars(low.data() + 1, low.data() + low.size(), v);
-      return res.ec == std::errc{} && res.ptr == low.data() + low.size() && v >= 0 && v <= 31;
-    }
-    return false;
-  }
-  static constexpr std::array<std::string_view, 48> kX86 = {
-      "ah",  "al",  "ax",  "bh",  "bl",  "bp",  "bpl", "bx",  "ch",  "cl",  "cs",  "cx",
-      "dh",  "di",  "dil", "dl",  "ds",  "dx",  "eax", "ebp", "ebx", "ecx", "edi", "edx",
-      "eip", "es",  "esi", "esp", "fs",  "gs",  "rax", "rbp", "rbx", "rcx", "rdi", "rdx",
-      "rip", "rsi", "rsp", "si",  "sil", "sp",  "spl", "ss",  "st0", "st1", "st2", "st3",
-  };
-  if (std::binary_search(kX86.begin(), kX86.end(), std::string_view(low))) return true;
-  if (low.size() >= 2 && low.size() <= 4 && low[0] == 'r') {
-    std::string_view num = std::string_view(low).substr(1);
-    if (!num.empty() && (num.back() == 'd' || num.back() == 'w' || num.back() == 'b')) num.remove_suffix(1);
-    int v = 0;
-    const auto res = std::from_chars(num.data(), num.data() + num.size(), v);
-    if (res.ec == std::errc{} && res.ptr == num.data() + num.size() && v >= 8 && v <= 15) return true;
-  }
-  if (low.size() >= 4 && (low[0] == 'x' || low[0] == 'y' || low[0] == 'z') &&
-      low[1] == 'm' && low[2] == 'm') {
-    int v = 0;
-    const auto res = std::from_chars(low.data() + 3, low.data() + low.size(), v);
-    if (res.ec == std::errc{} && res.ptr == low.data() + low.size() && v >= 0 && v <= 31) return true;
-  }
-  return false;
-}
-
 [[nodiscard]] bool isSizeHintWord(std::string_view low) noexcept {
   return low == "byte" || low == "word" || low == "dword" || low == "qword" ||
          low == "oword" || low == "xmmword" || low == "ymmword" || low == "zmmword" ||
@@ -101,37 +54,6 @@ std::string_view trimSv(std::string_view sv) noexcept {
   while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' || sv.front() == '\r')) sv.remove_prefix(1);
   while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t' || sv.back() == '\r')) sv.remove_suffix(1);
   return sv;
-}
-
-bool isDataKeyword(std::string_view low,
-                   bool isNasm,
-                   std::uint32_t& widthOut,
-                   bool& isStrOut,
-                   bool& isReserveOut) noexcept {
-  widthOut = 0;
-  isStrOut = false;
-  isReserveOut = false;
-  if (isNasm) {
-    if (low == "db") { widthOut = 1; return true; }
-    if (low == "dw") { widthOut = 2; return true; }
-    if (low == "dd") { widthOut = 4; return true; }
-    if (low == "dq") { widthOut = 8; return true; }
-    if (low == "dt") { widthOut = 10; return true; }
-    if (low == "do" || low == "dy" || low == "dz") { widthOut = 16; return true; }
-    if (low == "resb") { widthOut = 1; isReserveOut = true; return true; }
-    if (low == "resw") { widthOut = 2; isReserveOut = true; return true; }
-    if (low == "resd") { widthOut = 4; isReserveOut = true; return true; }
-    if (low == "resq") { widthOut = 8; isReserveOut = true; return true; }
-    if (low == "times") { widthOut = 1; isReserveOut = true; return true; }
-    return false;
-  }
-  if (low == ".byte") { widthOut = 1; return true; }
-  if (low == ".hword" || low == ".short" || low == ".2byte") { widthOut = 2; return true; }
-  if (low == ".word" || low == ".long" || low == ".int" || low == ".4byte") { widthOut = 4; return true; }
-  if (low == ".quad" || low == ".8byte" || low == ".xword") { widthOut = 8; return true; }
-  if (low == ".ascii" || low == ".asciz" || low == ".string") { isStrOut = true; return true; }
-  if (low == ".zero" || low == ".space" || low == ".skip" || low == ".fill") { isReserveOut = true; return true; }
-  return false;
 }
 
 bool isSectionCodeByName(std::string_view name) noexcept {
@@ -177,7 +99,7 @@ AsmOperand parseSingleOperand(std::string_view src,
                               const std::vector<AsmToken>& toks,
                               std::size_t begin,
                               std::size_t end,
-                              AsmDialect dialect,
+                              const IAsmDialectProfile* profile,
                               AsmSyntaxMode mode) {
   AsmOperand op;
   if (begin >= end) return op;
@@ -185,12 +107,19 @@ AsmOperand parseSingleOperand(std::string_view src,
                             toks[begin].span.line, toks[begin].span.col};
   op.rawText = std::string(trimSv(op.span.slice(src)));
 
+  const bool isNasm = profile ? profile->isNasmStyle() : false;
+  const bool supportsLiteralPool =
+      profile ? profile->lexerOptions().supportsArmLiteralPool : false;
+  auto isRegToken = [profile](std::string_view raw) -> bool {
+    return profile && profile->isKnownRegisterToken(raw);
+  };
+
   auto recordSym = [&](const AsmToken& t) {
     const std::string_view txt = t.text(src);
     if (txt.empty()) return;
-    if (isKnownRegNameQuick(txt, dialect) || isSizeHintWord(asciiLower(txt))) return;
+    if (isRegToken(txt) || isSizeHintWord(asciiLower(txt))) return;
     const bool isQualNasm =
-        (dialect == AsmDialect::X86NasmMasm && txt.find('.') != std::string_view::npos && txt[0] != '.');
+        (isNasm && txt.find('.') != std::string_view::npos && txt[0] != '.');
     op.extraSymbols.push_back(AsmSymbolRefSpan{std::string(txt), t.span, isQualNasm});
   };
 
@@ -218,7 +147,7 @@ AsmOperand parseSingleOperand(std::string_view src,
     return op;
   }
 
-  if (dialect == AsmDialect::Arm32Gas && toks[begin].kind == AsmTokenKind::Equals && begin + 1 < end) {
+  if (supportsLiteralPool && toks[begin].kind == AsmTokenKind::Equals && begin + 1 < end) {
     op.kind = AsmOperandKind::LiteralPool;
     op.symbolName = std::string(toks[begin + 1].text(src));
     op.symbolSpan = toks[begin + 1].span;
@@ -272,7 +201,7 @@ AsmOperand parseSingleOperand(std::string_view src,
     if (rbr + 1 < end && toks[rbr + 1].kind == AsmTokenKind::Bang) op.hasPreIndexWriteback = true;
     for (std::size_t i = lbr + 1; i < rbr; ++i) {
       const AsmToken& t = toks[i];
-      if (t.kind == AsmTokenKind::Identifier && isKnownRegNameQuick(t.text(src), dialect)) {
+      if (t.kind == AsmTokenKind::Identifier && isRegToken(t.text(src))) {
         const std::string low = asciiLower(t.text(src));
         if (low == "rip" || low == "pc") op.isRipOrPcRelative = true;
         const bool hasScaleAfter = (i + 2 < rbr && toks[i + 1].kind == AsmTokenKind::Star &&
@@ -374,7 +303,7 @@ AsmOperand parseSingleOperand(std::string_view src,
       op.immValue = parseAsmIntLiteral(t.text(src));
       return op;
     }
-    if (t.kind == AsmTokenKind::Identifier && isKnownRegNameQuick(t.text(src), dialect)) {
+    if (t.kind == AsmTokenKind::Identifier && isRegToken(t.text(src))) {
       op.kind = AsmOperandKind::Register;
       op.regName = std::string(t.text(src));
       op.regSpan = t.span;
@@ -424,7 +353,7 @@ AsmOperand parseSingleOperand(std::string_view src,
     }
     if (toks[i].kind == AsmTokenKind::Identifier || toks[i].kind == AsmTokenKind::LocalLabel ||
         toks[i].kind == AsmTokenKind::MacroLocal) {
-      if (op.symbolName.empty() && !isKnownRegNameQuick(toks[i].text(src), dialect) &&
+      if (op.symbolName.empty() && !isRegToken(toks[i].text(src)) &&
           !isSizeHintWord(asciiLower(toks[i].text(src)))) {
         op.symbolName = std::string(toks[i].text(src));
         op.symbolSpan = toks[i].span;

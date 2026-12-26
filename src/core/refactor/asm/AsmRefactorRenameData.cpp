@@ -5,6 +5,7 @@
  *        header directive organization, and safe Move Routine to Sibling File.
  */
 
+#include "AsmDialectProfile.hpp"
 #include "AsmRefactorEngine.hpp"
 
 #include "../ast/CodeFormatHelpers.hpp"
@@ -88,7 +89,8 @@ std::expected<ast::PatchSet, RefactorError> planAsmRenameSymbolOrLabel(
     ast::SyntaxSpan selection,
     std::string_view newName,
     const SiblingFilesMap* siblingFiles) {
-  if (dialect == AsmDialect::Unknown) {
+  const IAsmDialectProfile* profile = IAsmDialectProfile::forDialect(dialect);
+  if (!profile) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot safely rename labels."));
   }
@@ -98,7 +100,7 @@ std::expected<ast::PatchSet, RefactorError> planAsmRenameSymbolOrLabel(
   }
 
   const AsmProgram prog = parseAsm(source, dialect, isPreprocessed);
-  const bool isNasm = (dialect == AsmDialect::X86NasmMasm);
+  const bool isNasm = profile->isNasmStyle();
 
   // Locate target occurrence or label def at selection (also allow selecting `1:` including `:`).
   const AsmSymbolOccurrence* targetOcc = nullptr;
@@ -422,7 +424,8 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractEquate(
     ast::SyntaxSpan selection,
     std::string_view constName,
     bool replaceAllDuplicates) {
-  if (dialect == AsmDialect::Unknown) {
+  const IAsmDialectProfile* profile = IAsmDialectProfile::forDialect(dialect);
+  if (!profile) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot extract equate."));
   }
@@ -456,16 +459,7 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractEquate(
     }
   }
 
-  std::string rawVal(rawSel);
-  std::string replacement(nameSv);
-  if (dialect == AsmDialect::X86Gas && rawVal.size() > 1 && rawVal[0] == '$') {
-    rawVal.erase(rawVal.begin());
-    replacement = "$" + std::string(nameSv);
-  } else if ((dialect == AsmDialect::AArch64Gas || dialect == AsmDialect::Arm32Gas) &&
-             rawVal.size() > 1 && rawVal[0] == '#') {
-    rawVal.erase(rawVal.begin());
-    replacement = "#" + std::string(nameSv);
-  }
+  const auto [rawVal, replacement] = profile->normalizeEquateSelection(rawSel, nameSv);
 
   // Find clean header insertion offset above nearest section/routine preceding selection.
   std::uint64_t insertPos = 0;
@@ -475,7 +469,7 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractEquate(
       insertPos = prog.stream.lines[d.lineIndex].start;
     }
   }
-  if (insertPos == 0 && dialect != AsmDialect::X86NasmMasm) {
+  if (insertPos == 0 && !profile->isNasmStyle()) {
     for (const AsmLabelDef& lbl : prog.labels) {
       if (lbl.span.start >= ts) break;
       if (lbl.kind == AsmLabelKind::Global) insertPos = prog.stream.lines[lbl.lineIndex].start;
@@ -483,10 +477,7 @@ std::expected<ast::PatchSet, RefactorError> planAsmExtractEquate(
   }
 
   const std::string_view eol = ast::detectLineEnding(source);
-  const std::string defLine =
-      (dialect == AsmDialect::X86NasmMasm)
-          ? (std::string(nameSv) + " equ " + rawVal + std::string(eol))
-          : (".equ " + std::string(nameSv) + ", " + rawVal + std::string(eol));
+  const std::string defLine = profile->formatEquate(nameSv, rawVal) + std::string(eol);
 
   std::vector<ast::SpanEdit> edits;
   edits.push_back(ast::SpanEdit{ast::SyntaxSpan{insertPos, insertPos, 0, 0}, defLine});
@@ -520,7 +511,7 @@ std::expected<ast::PatchSet, RefactorError> planAsmInlineEquate(
     AsmDialect dialect,
     bool isPreprocessed,
     ast::SyntaxSpan selection) {
-  if (dialect == AsmDialect::Unknown) {
+  if (!IAsmDialectProfile::forDialect(dialect)) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot inline equate."));
   }

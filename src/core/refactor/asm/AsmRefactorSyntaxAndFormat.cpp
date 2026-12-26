@@ -4,6 +4,7 @@
  *        dialect-safe Assembly column formatter preserving `.S` `#` directives at col 0.
  */
 
+#include "AsmDialectProfile.hpp"
 #include "AsmRefactorEngine.hpp"
 
 #include <algorithm>
@@ -117,14 +118,14 @@ namespace {
 }
 
 [[nodiscard]] std::optional<std::string> convertInstructionAttToIntel(
-    const AsmInstruction& ins, std::string& warningOut) {
+    const AsmInstruction& ins, const IAsmDialectProfile& profile, std::string& warningOut) {
   const std::string low = asciiLower(ins.mnemonic);
   if (low == "retq") return std::string("ret");
   if (low == "cltq") return std::string("cdqe");
   if (low == "cqto") return std::string("cqo");
   if (low == "cltd") return std::string("cdq");
 
-  const InstrEffect eff = analyzeInstructionEffect(ins, AsmDialect::X86Gas);
+  const InstrEffect eff = profile.analyzeInstructionEffect(ins);
   if (eff.isUnknownOpcode) {
     warningOut = "Skipped unrecognized AT&T opcode '" + ins.mnemonic + "' on line " +
                  std::to_string(ins.lineIndex + 1) + ".";
@@ -168,14 +169,14 @@ namespace {
 }
 
 [[nodiscard]] std::optional<std::string> convertInstructionIntelToAtt(
-    const AsmInstruction& ins, std::string& warningOut) {
+    const AsmInstruction& ins, const IAsmDialectProfile& profile, std::string& warningOut) {
   const std::string low = asciiLower(ins.mnemonic);
   if (low == "ret") return std::string("retq");
   if (low == "cdqe") return std::string("cltq");
   if (low == "cqo") return std::string("cqto");
   if (low == "cdq") return std::string("cltd");
 
-  const InstrEffect eff = analyzeInstructionEffect(ins, AsmDialect::X86Gas);
+  const InstrEffect eff = profile.analyzeInstructionEffect(ins);
   if (eff.isUnknownOpcode) {
     warningOut = "Skipped unrecognized Intel opcode '" + ins.mnemonic + "' on line " +
                  std::to_string(ins.lineIndex + 1) + ".";
@@ -193,7 +194,7 @@ namespace {
   if (suffix == '\0') {
     for (const AsmOperand& op : ins.operands) {
       if (op.kind == AsmOperandKind::Register) {
-        if (const auto r = lookupRegister(op.regName, AsmDialect::X86Gas)) {
+        if (const auto r = profile.lookupRegister(op.regName)) {
           suffix = attSuffixForRegWidth(r->width);
           if (suffix != '\0') break;
         }
@@ -241,7 +242,8 @@ std::expected<ast::PatchSet, RefactorError> planAsmConvertAttIntel(
     bool isPreprocessed,
     ast::SyntaxSpan selection,
     bool toIntel) {
-  if (dialect != AsmDialect::X86Gas) {
+  const IAsmDialectProfile* profile = IAsmDialectProfile::forDialect(dialect);
+  if (!profile || !profile->supportsAttIntelConversion()) {
     return err(RefactorErrorCode::Unsupported,
                QStringLiteral("AT&T <-> Intel syntax conversion applies only to GAS x86-64 files."));
   }
@@ -308,8 +310,8 @@ std::expected<ast::PatchSet, RefactorError> planAsmConvertAttIntel(
     if (!toIntel && ins.syntaxMode != AsmSyntaxMode::GasIntelNoprefix) continue;
 
     std::string warn;
-    const auto converted = toIntel ? convertInstructionAttToIntel(ins, warn)
-                                   : convertInstructionIntelToAtt(ins, warn);
+    const auto converted = toIntel ? convertInstructionAttToIntel(ins, *profile, warn)
+                                   : convertInstructionIntelToAtt(ins, *profile, warn);
     if (!warn.empty()) patch.warnings.push_back(QString::fromStdString(warn));
     if (converted.has_value()) {
       edits.push_back(ast::SpanEdit{ins.span, *converted});
@@ -331,7 +333,7 @@ std::expected<ast::PatchSet, RefactorError> planAsmFormatAlign(
     const DocumentRevision& rev,
     AsmDialect dialect,
     bool isPreprocessed) {
-  if (dialect == AsmDialect::Unknown) {
+  if (!IAsmDialectProfile::forDialect(dialect)) {
     return err(RefactorErrorCode::SemanticConflict,
                QStringLiteral("Assembly dialect is ambiguous; cannot format file."));
   }
