@@ -6,6 +6,10 @@
  */
 
 #include "ExecutionTargetSettingsWidget.hpp"
+#include "../../../core/process/ProcessTypes.hpp"
+
+#include <cstdint>
+#include <memory>
 
 class QCheckBox;
 class QComboBox;
@@ -23,6 +27,7 @@ class LxdLxcTargetSettingsWidget final : public ExecutionTargetSettingsWidget {
 
  public:
   explicit LxdLxcTargetSettingsWidget(QWidget* parent = nullptr);
+  ~LxdLxcTargetSettingsWidget() override;
 
   void setWorkspaceTrusted(bool trusted) override;
   void loadFromConfig(const core::LaunchConfiguration& cfg) override;
@@ -31,10 +36,13 @@ class LxdLxcTargetSettingsWidget final : public ExecutionTargetSettingsWidget {
  private:
   void updateModeVisibility();
   void onProbeLxdLxc();
+  void probeNextCandidate(const QStringList& candidates, int index, uint64_t gen);
+  void cancelActiveProbe(bool reportCanceled);
 
   QComboBox* m_modeCombo = nullptr;
   QLabel* m_availBadge = nullptr;
   QPushButton* m_probeBtn = nullptr;
+  QPushButton* m_cancelProbeBtn = nullptr;
   QLineEdit* m_instanceEdit = nullptr;
   QWidget* m_lxdScopeRowWidget = nullptr;
   QLineEdit* m_remoteEdit = nullptr;
@@ -46,6 +54,8 @@ class LxdLxcTargetSettingsWidget final : public ExecutionTargetSettingsWidget {
   QLineEdit* m_extraFlagsEdit = nullptr;
   QComboBox* m_debugModeCombo = nullptr;
   QSpinBox* m_debugPortSpin = nullptr;
+  std::shared_ptr<core::process::ProcessHandle> m_activeProbeHandle;
+  uint64_t m_probeGeneration = 0;
   bool m_loading = false;
 };
 

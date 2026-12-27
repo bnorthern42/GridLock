@@ -6,6 +6,10 @@
  */
 
 #include "ExecutionTargetSettingsWidget.hpp"
+#include "../../../core/process/ProcessTypes.hpp"
+
+#include <cstdint>
+#include <memory>
 
 class QCheckBox;
 class QComboBox;
@@ -24,6 +28,7 @@ class ContainerTargetSettingsWidget final : public ExecutionTargetSettingsWidget
 
  public:
   explicit ContainerTargetSettingsWidget(QWidget* parent = nullptr);
+  ~ContainerTargetSettingsWidget() override;
 
   void setWorkspaceTrusted(bool trusted) override;
   void loadFromConfig(const core::LaunchConfiguration& cfg) override;
@@ -33,10 +38,13 @@ class ContainerTargetSettingsWidget final : public ExecutionTargetSettingsWidget
   void updateSourceModeVisibility();
   void addMountRow(const QString& hostPath, const QString& containerPath, bool readOnly);
   void onProbeRuntime();
+  void probeNextCandidate(const QStringList& candidates, int index, uint64_t gen);
+  void cancelActiveProbe(bool reportCanceled);
 
   QComboBox* m_runtimeCombo = nullptr;
   QLabel* m_availBadge = nullptr;
   QPushButton* m_probeBtn = nullptr;
+  QPushButton* m_cancelProbeBtn = nullptr;
   QComboBox* m_sourceModeCombo = nullptr;
   QLineEdit* m_imageEdit = nullptr;
   QWidget* m_dockerfileRowWidget = nullptr;
@@ -54,6 +62,8 @@ class ContainerTargetSettingsWidget final : public ExecutionTargetSettingsWidget
   QCheckBox* m_runBuildInsideCheck = nullptr;
   QComboBox* m_debugServerCombo = nullptr;
   QSpinBox* m_debugPortSpin = nullptr;
+  std::shared_ptr<core::process::ProcessHandle> m_activeProbeHandle;
+  uint64_t m_probeGeneration = 0;
   bool m_loading = false;
 };
 

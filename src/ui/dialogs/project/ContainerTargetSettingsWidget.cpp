@@ -6,6 +6,7 @@
 #include "ContainerTargetSettingsWidget.hpp"
 
 #include "../../../core/execution/ContainerExecutionTarget.hpp"
+#include "../../../core/process/TrustedProcessRunner.hpp"
 #include "ProjectDialogStyle.hpp"
 
 #include <QAbstractItemView>
@@ -16,6 +17,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -54,9 +56,15 @@ ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
   m_probeBtn->setAccessibleName(tr("Probe container runtime availability"));
   m_probeBtn->setEnabled(false);
 
+  m_cancelProbeBtn = new QPushButton(tr("Cancel"), this);
+  m_cancelProbeBtn->setObjectName(QStringLiteral("containerTargetCancelProbeBtn"));
+  m_cancelProbeBtn->setAccessibleName(tr("Cancel container runtime probe"));
+  m_cancelProbeBtn->setVisible(false);
+
   rtRow->addWidget(m_runtimeCombo, 1);
   rtRow->addWidget(m_availBadge);
   rtRow->addWidget(m_probeBtn);
+  rtRow->addWidget(m_cancelProbeBtn);
   form->addRow(tr("Runtime:"), rtRow);
 
   // Source mode + image tag
@@ -178,6 +186,10 @@ ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
   form->addRow(tr("Build / Debug:"), dbgRow);
 
   connect(m_probeBtn, &QPushButton::clicked, this, &ContainerTargetSettingsWidget::onProbeRuntime);
+  connect(m_cancelProbeBtn, &QPushButton::clicked, this, [this]() { cancelActiveProbe(true); });
+  connect(m_runtimeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+    if (!m_loading && m_activeProbeHandle) cancelActiveProbe(false);
+  });
   connect(m_sourceModeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
     updateSourceModeVisibility();
     if (!m_loading) {
@@ -203,10 +215,14 @@ ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
   updateSourceModeVisibility();
 }
 
+ContainerTargetSettingsWidget::~ContainerTargetSettingsWidget() {
+  cancelActiveProbe(false);
+}
+
 void ContainerTargetSettingsWidget::setWorkspaceTrusted(bool trusted) {
   ExecutionTargetSettingsWidget::setWorkspaceTrusted(trusted);
   if (m_probeBtn) {
-    m_probeBtn->setEnabled(trusted);
+    m_probeBtn->setEnabled(trusted && !m_activeProbeHandle);
     m_probeBtn->setToolTip(trusted ? tr("Check whether Docker or Podman is installed")
                                    : tr("Trust this workspace to probe container runtimes"));
   }
@@ -230,17 +246,121 @@ void ContainerTargetSettingsWidget::addMountRow(const QString& hostPath,
   m_mountsTable->setItem(row, kColRo, roItem);
 }
 
+void ContainerTargetSettingsWidget::cancelActiveProbe(bool reportCanceled) {
+  ++m_probeGeneration;
+  if (m_activeProbeHandle) {
+    auto handle = std::move(m_activeProbeHandle);
+    handle->cancel();
+  }
+  if (m_cancelProbeBtn) m_cancelProbeBtn->setVisible(false);
+  if (m_probeBtn) m_probeBtn->setEnabled(m_workspaceTrusted);
+  if (reportCanceled) {
+    if (m_availBadge) {
+      m_availBadge->setText(tr("Canceled"));
+      m_availBadge->setToolTip(tr("Container runtime probe canceled."));
+    }
+    emit statusMessageChanged(tr("Container runtime probe canceled."), false);
+  }
+}
+
 void ContainerTargetSettingsWidget::onProbeRuntime() {
   if (!m_workspaceTrusted) {
     emit statusMessageChanged(tr("Trust this workspace before probing Docker or Podman."), true);
     return;
   }
-  core::execution::ContainerExecutionTarget provider;
-  const auto res = provider.checkAvailabilityForRuntime(
-      m_runtimeCombo->currentData().toString(), m_workspaceRoot);
-  m_availBadge->setText(res.available ? tr("Ready (%1)").arg(res.resolvedTool) : tr("Unavailable"));
-  m_availBadge->setToolTip(res.detail);
-  emit statusMessageChanged(res.detail, !res.available);
+  cancelActiveProbe(false);
+
+  const QString reqRuntime = m_runtimeCombo ? m_runtimeCombo->currentData().toString().trimmed().toLower()
+                                            : QStringLiteral("auto");
+  QStringList candidates;
+  if (reqRuntime == QLatin1String("docker")) {
+    candidates = {QStringLiteral("docker")};
+  } else if (reqRuntime == QLatin1String("podman")) {
+    candidates = {QStringLiteral("podman")};
+  } else {
+    candidates = {QStringLiteral("docker"), QStringLiteral("podman")};
+  }
+
+  if (m_probeBtn) m_probeBtn->setEnabled(false);
+  if (m_cancelProbeBtn) m_cancelProbeBtn->setVisible(true);
+  if (m_availBadge) {
+    m_availBadge->setText(tr("Probing..."));
+    m_availBadge->setToolTip(tr("Probing container runtime availability..."));
+  }
+
+  const uint64_t gen = ++m_probeGeneration;
+  probeNextCandidate(candidates, 0, gen);
+}
+
+void ContainerTargetSettingsWidget::probeNextCandidate(const QStringList& candidates,
+                                                       int index,
+                                                       uint64_t gen) {
+  if (gen != m_probeGeneration || index < 0 || index >= candidates.size()) return;
+
+  const QString tool = candidates.at(index);
+  core::process::ProcessRequest req;
+  req.program = tool;
+  req.args = {QStringLiteral("--version")};
+  req.workspaceRoot = m_workspaceRoot;
+  req.trustPolicy = core::process::ProcessTrustPolicy::WorkspaceTrustedRequired;
+  req.timeoutMs = 3000;
+
+  core::process::IProcessRunner& runner =
+      m_processRunner ? *m_processRunner : core::process::TrustedProcessRunner::sharedDefault();
+  const QPointer<ContainerTargetSettingsWidget> guard(this);
+  m_activeProbeHandle = runner.runAsync(
+      req, [guard, candidates, index, gen, tool](core::process::ProcessResult res) {
+        if (!guard || guard->m_probeGeneration != gen) return;
+
+        if (res.canceled) {
+          guard->m_activeProbeHandle.reset();
+          if (guard->m_cancelProbeBtn) guard->m_cancelProbeBtn->setVisible(false);
+          if (guard->m_probeBtn) guard->m_probeBtn->setEnabled(guard->m_workspaceTrusted);
+          return;
+        }
+        if (res.trustBlocked) {
+          guard->m_activeProbeHandle.reset();
+          if (guard->m_cancelProbeBtn) guard->m_cancelProbeBtn->setVisible(false);
+          if (guard->m_probeBtn) guard->m_probeBtn->setEnabled(guard->m_workspaceTrusted);
+          const QString msg = res.errorString.trimmed().isEmpty()
+                                  ? tr("Workspace is untrusted; trust workspace to probe Docker/Podman.")
+                                  : res.errorString.trimmed();
+          if (guard->m_availBadge) {
+            guard->m_availBadge->setText(tr("Untrusted"));
+            guard->m_availBadge->setToolTip(msg);
+          }
+          emit guard->statusMessageChanged(msg, true);
+          return;
+        }
+        if (res.succeeded()) {
+          guard->m_activeProbeHandle.reset();
+          if (guard->m_cancelProbeBtn) guard->m_cancelProbeBtn->setVisible(false);
+          if (guard->m_probeBtn) guard->m_probeBtn->setEnabled(guard->m_workspaceTrusted);
+          const QString firstLine =
+              QString::fromUtf8(res.stdoutBytes).trimmed().section(QLatin1Char('\n'), 0, 0);
+          const QString detail = firstLine.isEmpty() ? tr("%1 available").arg(tool) : firstLine;
+          if (guard->m_availBadge) {
+            guard->m_availBadge->setText(tr("Ready (%1)").arg(tool));
+            guard->m_availBadge->setToolTip(detail);
+          }
+          emit guard->statusMessageChanged(detail, false);
+          return;
+        }
+        if (index + 1 < candidates.size()) {
+          guard->probeNextCandidate(candidates, index + 1, gen);
+          return;
+        }
+
+        guard->m_activeProbeHandle.reset();
+        if (guard->m_cancelProbeBtn) guard->m_cancelProbeBtn->setVisible(false);
+        if (guard->m_probeBtn) guard->m_probeBtn->setEnabled(guard->m_workspaceTrusted);
+        const QString msg = tr("No supported container runtime found (%1).").arg(candidates.join(QStringLiteral(", ")));
+        if (guard->m_availBadge) {
+          guard->m_availBadge->setText(tr("Unavailable"));
+          guard->m_availBadge->setToolTip(msg);
+        }
+        emit guard->statusMessageChanged(msg, true);
+      });
 }
 
 void ContainerTargetSettingsWidget::loadFromConfig(const core::LaunchConfiguration& cfg) {

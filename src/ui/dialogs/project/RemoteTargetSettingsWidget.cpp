@@ -204,7 +204,9 @@ void RemoteTargetSettingsWidget::onTestConnection() {
   m_connStatusLabel->setText(tr("Testing SSH connection..."));
 
   QPointer<RemoteTargetSettingsWidget> guard(this);
-  m_activeTestHandle = core::process::TrustedProcessRunner::sharedDefault().runAsync(
+  core::process::IProcessRunner& runner =
+      m_processRunner ? *m_processRunner : core::process::TrustedProcessRunner::sharedDefault();
+  m_activeTestHandle = runner.runAsync(
       req, [guard](core::process::ProcessResult res) {
         if (!guard) return;
         guard->m_activeTestHandle.reset();

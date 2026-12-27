@@ -6,6 +6,7 @@
 #include "LxdLxcTargetSettingsWidget.hpp"
 
 #include "../../../core/execution/LxdLxcExecutionTarget.hpp"
+#include "../../../core/process/TrustedProcessRunner.hpp"
 
 #include <algorithm>
 
@@ -15,6 +16,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -43,9 +45,15 @@ LxdLxcTargetSettingsWidget::LxdLxcTargetSettingsWidget(QWidget* parent)
   m_probeBtn->setAccessibleName(tr("Probe LXD or LXC availability"));
   m_probeBtn->setEnabled(false);
 
+  m_cancelProbeBtn = new QPushButton(tr("Cancel"), this);
+  m_cancelProbeBtn->setObjectName(QStringLiteral("lxdTargetCancelProbeBtn"));
+  m_cancelProbeBtn->setAccessibleName(tr("Cancel LXD or LXC probe"));
+  m_cancelProbeBtn->setVisible(false);
+
   modeRow->addWidget(m_modeCombo, 1);
   modeRow->addWidget(m_availBadge);
   modeRow->addWidget(m_probeBtn);
+  modeRow->addWidget(m_cancelProbeBtn);
   form->addRow(tr("Mode:"), modeRow);
 
   m_instanceEdit = new QLineEdit(this);
@@ -116,7 +124,9 @@ LxdLxcTargetSettingsWidget::LxdLxcTargetSettingsWidget(QWidget* parent)
   form->addRow(tr("Debug Mode:"), dbgRow);
 
   connect(m_probeBtn, &QPushButton::clicked, this, &LxdLxcTargetSettingsWidget::onProbeLxdLxc);
+  connect(m_cancelProbeBtn, &QPushButton::clicked, this, [this]() { cancelActiveProbe(true); });
   connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+    if (!m_loading && m_activeProbeHandle) cancelActiveProbe(false);
     updateModeVisibility();
     if (!m_loading) {
       emit settingsChanged();
@@ -132,10 +142,14 @@ LxdLxcTargetSettingsWidget::LxdLxcTargetSettingsWidget(QWidget* parent)
   updateModeVisibility();
 }
 
+LxdLxcTargetSettingsWidget::~LxdLxcTargetSettingsWidget() {
+  cancelActiveProbe(false);
+}
+
 void LxdLxcTargetSettingsWidget::setWorkspaceTrusted(bool trusted) {
   ExecutionTargetSettingsWidget::setWorkspaceTrusted(trusted);
   if (m_probeBtn) {
-    m_probeBtn->setEnabled(trusted);
+    m_probeBtn->setEnabled(trusted && !m_activeProbeHandle);
     m_probeBtn->setToolTip(trusted ? tr("Check whether lxc or lxc-attach is installed")
                                    : tr("Trust this workspace to probe LXD/LXC"));
   }
@@ -147,16 +161,115 @@ void LxdLxcTargetSettingsWidget::updateModeVisibility() {
   if (m_pushBinaryCheck) m_pushBinaryCheck->setVisible(isLxd);
 }
 
+void LxdLxcTargetSettingsWidget::cancelActiveProbe(bool reportCanceled) {
+  ++m_probeGeneration;
+  if (m_activeProbeHandle) {
+    auto handle = std::move(m_activeProbeHandle);
+    handle->cancel();
+  }
+  if (m_cancelProbeBtn) m_cancelProbeBtn->setVisible(false);
+  if (m_probeBtn) m_probeBtn->setEnabled(m_workspaceTrusted);
+  if (reportCanceled) {
+    if (m_availBadge) {
+      m_availBadge->setText(tr("Canceled"));
+      m_availBadge->setToolTip(tr("LXD/LXC probe canceled."));
+    }
+    emit statusMessageChanged(tr("LXD/LXC probe canceled."), false);
+  }
+}
+
 void LxdLxcTargetSettingsWidget::onProbeLxdLxc() {
   if (!m_workspaceTrusted) {
     emit statusMessageChanged(tr("Trust this workspace before probing LXD/LXC."), true);
     return;
   }
-  core::execution::LxdLxcExecutionTarget provider;
-  const auto res = provider.checkAvailabilityForMode(m_modeCombo->currentData().toString(), m_workspaceRoot);
-  m_availBadge->setText(res.available ? tr("Ready (%1)").arg(res.resolvedTool) : tr("Unavailable"));
-  m_availBadge->setToolTip(res.detail);
-  emit statusMessageChanged(res.detail, !res.available);
+  cancelActiveProbe(false);
+
+  const bool isLxc =
+      m_modeCombo && (m_modeCombo->currentData().toString().trimmed().toLower() == QLatin1String("lxc"));
+  const QStringList candidates = isLxc ? QStringList{QStringLiteral("lxc-attach")}
+                                       : QStringList{QStringLiteral("lxc"), QStringLiteral("lxc-attach")};
+
+  if (m_probeBtn) m_probeBtn->setEnabled(false);
+  if (m_cancelProbeBtn) m_cancelProbeBtn->setVisible(true);
+  if (m_availBadge) {
+    m_availBadge->setText(tr("Probing..."));
+    m_availBadge->setToolTip(tr("Probing LXD/LXC availability..."));
+  }
+
+  const uint64_t gen = ++m_probeGeneration;
+  probeNextCandidate(candidates, 0, gen);
+}
+
+void LxdLxcTargetSettingsWidget::probeNextCandidate(const QStringList& candidates,
+                                                    int index,
+                                                    uint64_t gen) {
+  if (gen != m_probeGeneration || index < 0 || index >= candidates.size()) return;
+
+  const QString tool = candidates.at(index);
+  core::process::ProcessRequest req;
+  req.program = tool;
+  req.args = {QStringLiteral("--version")};
+  req.workspaceRoot = m_workspaceRoot;
+  req.trustPolicy = core::process::ProcessTrustPolicy::WorkspaceTrustedRequired;
+  req.timeoutMs = 3000;
+
+  core::process::IProcessRunner& runner =
+      m_processRunner ? *m_processRunner : core::process::TrustedProcessRunner::sharedDefault();
+  const QPointer<LxdLxcTargetSettingsWidget> guard(this);
+  m_activeProbeHandle = runner.runAsync(
+      req, [guard, candidates, index, gen, tool](core::process::ProcessResult res) {
+        if (!guard || guard->m_probeGeneration != gen) return;
+
+        if (res.canceled) {
+          guard->m_activeProbeHandle.reset();
+          if (guard->m_cancelProbeBtn) guard->m_cancelProbeBtn->setVisible(false);
+          if (guard->m_probeBtn) guard->m_probeBtn->setEnabled(guard->m_workspaceTrusted);
+          return;
+        }
+        if (res.trustBlocked) {
+          guard->m_activeProbeHandle.reset();
+          if (guard->m_cancelProbeBtn) guard->m_cancelProbeBtn->setVisible(false);
+          if (guard->m_probeBtn) guard->m_probeBtn->setEnabled(guard->m_workspaceTrusted);
+          const QString msg = res.errorString.trimmed().isEmpty()
+                                  ? tr("Workspace is untrusted; trust workspace to probe LXD/LXC.")
+                                  : res.errorString.trimmed();
+          if (guard->m_availBadge) {
+            guard->m_availBadge->setText(tr("Untrusted"));
+            guard->m_availBadge->setToolTip(msg);
+          }
+          emit guard->statusMessageChanged(msg, true);
+          return;
+        }
+        if (res.succeeded()) {
+          guard->m_activeProbeHandle.reset();
+          if (guard->m_cancelProbeBtn) guard->m_cancelProbeBtn->setVisible(false);
+          if (guard->m_probeBtn) guard->m_probeBtn->setEnabled(guard->m_workspaceTrusted);
+          const QString firstLine =
+              QString::fromUtf8(res.stdoutBytes).trimmed().section(QLatin1Char('\n'), 0, 0);
+          const QString detail = firstLine.isEmpty() ? tr("%1 available").arg(tool) : firstLine;
+          if (guard->m_availBadge) {
+            guard->m_availBadge->setText(tr("Ready (%1)").arg(tool));
+            guard->m_availBadge->setToolTip(detail);
+          }
+          emit guard->statusMessageChanged(detail, false);
+          return;
+        }
+        if (index + 1 < candidates.size()) {
+          guard->probeNextCandidate(candidates, index + 1, gen);
+          return;
+        }
+
+        guard->m_activeProbeHandle.reset();
+        if (guard->m_cancelProbeBtn) guard->m_cancelProbeBtn->setVisible(false);
+        if (guard->m_probeBtn) guard->m_probeBtn->setEnabled(guard->m_workspaceTrusted);
+        const QString msg = tr("Neither lxc (LXD) nor lxc-attach (LXC) was found on PATH.");
+        if (guard->m_availBadge) {
+          guard->m_availBadge->setText(tr("Unavailable"));
+          guard->m_availBadge->setToolTip(msg);
+        }
+        emit guard->statusMessageChanged(msg, true);
+      });
 }
 
 void LxdLxcTargetSettingsWidget::loadFromConfig(const core::LaunchConfiguration& cfg) {

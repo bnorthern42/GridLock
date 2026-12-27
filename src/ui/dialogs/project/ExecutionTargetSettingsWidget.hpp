@@ -10,6 +10,10 @@
 #include <QString>
 #include <QWidget>
 
+namespace gridlock::core::process {
+class IProcessRunner;
+}
+
 namespace gridlock::ui {
 
 /// @brief Base widget for target-specific forms embedded in `LaunchConfigDialog`.
@@ -25,6 +29,9 @@ class ExecutionTargetSettingsWidget : public QWidget {
 
   /// @brief Updates trust-gated probe and remote test button states.
   virtual void setWorkspaceTrusted(bool trusted) { m_workspaceTrusted = trusted; }
+
+  /// @brief Optional process runner override for async probes (defaults to `TrustedProcessRunner::sharedDefault()`).
+  virtual void setProcessRunner(core::process::IProcessRunner* runner) { m_processRunner = runner; }
 
   /// @brief Populates controls from @p cfg.
   virtual void loadFromConfig(const core::LaunchConfiguration& cfg) = 0;
@@ -45,6 +52,7 @@ class ExecutionTargetSettingsWidget : public QWidget {
  protected:
   QString m_workspaceRoot;
   bool m_workspaceTrusted = false;
+  core::process::IProcessRunner* m_processRunner = nullptr;
 };
 
 }  // namespace gridlock::ui
