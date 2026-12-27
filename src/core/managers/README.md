@@ -7,8 +7,8 @@ Application-wide persistence (`config.toml` `schema_version = 1`, XDG `state.tom
 ### Configuration, XDG State & Live Autoreload
 - `ConfigManager.hpp`, `ConfigManager.cpp`, `ConfigTomlState.hpp`:
   - Singleton facade, Pimpl `ConfigTomlState` (isolating `<toml++/toml.h>`), and typed settings PODs (`DebuggerSettings`, `HpcSettings`, `SshSettings`, `SlurmSettings`, `TerminalSettings`, `ProjectSettings`, `BreakpointConfig`).
-- `ConfigManagerToml.cpp`, `ConfigManagerTomlTools.cpp`:
-  - Global `config.toml` `schema_version = 1` bootstrap (`XDG_CONFIG_HOME` / `GRIDLOCK_TEST_CONFIG_DIR`), `saveGlobalConfig()`, toolchain paths, syntax colors, `[ui]` routing, `TerminalSettings`, plugin trust (`trusted_workspaces`, `[plugins.trusted_workspace_binaries]`), EventPoints, theme swatch overrides, Caliper, and inlay hints.
+- `ConfigManagerToml.cpp`, `ConfigManagerTomlAccessors.cpp`, `ConfigManagerTomlTools.cpp`:
+  - Global `config.toml` `schema_version = 1` bootstrap, atomic persistence, template generation, and staged hot-reload (`ConfigManagerToml.cpp`); global debugger/syntax-color/toolchain/`[ui]`/`[toolbar]`/`[terminal]` accessors (`ConfigManagerTomlAccessors.cpp`); and plugin trust (`trusted_workspaces`, `[plugins.trusted_workspace_binaries]`), EventPoints, theme swatch overrides, Caliper, and inlay hints (`ConfigManagerTomlTools.cpp`).
 - `ConfigManagerState.cpp`:
   - XDG `stateDirectory()` / `cacheDirectory()` path resolution (`state.toml`, `gdb_history`, pruned `acss/`, `terminal_themes/`, `plugin_cache`, `clangd_xdg/`) with isolated test-override support.
 - `ConfigManagerWorkspace.cpp`, `ConfigManagerPreferences.cpp`:
