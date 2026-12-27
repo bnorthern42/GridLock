@@ -9,8 +9,8 @@ Polymorphic Language Server Protocol (LSP 3.17) client registry unifying `clangd
   - Polymorphic `ILspClient` interface and core protocol structs (`LspDiagnostic`, `LspLocation`, `LspCompletionItem`, `LspCodeActionItem`, hover, references, rename, formatting).
 - `LspClientRegistry.hpp`, `LspClientRegistry.cpp`:
   - Central `LspClientRegistry` routing source files by extension/filename to registered `ILspClient` backends without procedural `if/else` chains in UI code.
-- `WorkspaceEditApplier.hpp`, `WorkspaceEditApplier.cpp`, `WorkspaceEditParser.cpp`:
-  - LSP 3.17 `textDocument/codeAction` builders/parsers and transactional `WorkspaceEditApplier` supporting both `changes` and `documentChanges` (`CreateFile`, `RenameFile`, `DeleteFile`) with open-buffer registry sync and workspace containment checks.
+- `WorkspaceEditApplier.hpp`, `WorkspaceEditApplierInternal.hpp`, `WorkspaceEditApplier.cpp`, `WorkspaceEditResourceOps.cpp`, `WorkspaceEditParser.cpp`:
+  - LSP 3.17 `textDocument/codeAction` builders/parsers and transactional `WorkspaceEditApplier` supporting both fast-path text edits (`WorkspaceEditApplier.cpp`) and ordered resource operations (`CreateFile`, `RenameFile`, `DeleteFile` with rollback journal in `WorkspaceEditResourceOps.cpp`), open-buffer registry sync, and workspace containment checks.
 - `LspHierarchyTypes.hpp`, `LspHierarchyTypes.cpp`:
   - LSP 3.17 Call Hierarchy (`prepareCallHierarchy`, `incomingCalls`, `outgoingCalls`) and Type Hierarchy builders and parsers (`LspCallHierarchyItem`, `LspCallHierarchyEdge`).
 - `LspInlayHintTypes.hpp`, `LspInlayHintTypes.cpp`:

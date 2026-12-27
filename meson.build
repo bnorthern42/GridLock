@@ -409,6 +409,7 @@ core_src_files = [
   'src/core/lsp/LspSemanticTokenTypes.cpp',
   'src/core/lsp/LspSignatureHelpTypes.cpp',
   'src/core/lsp/WorkspaceEditApplier.cpp',
+  'src/core/lsp/WorkspaceEditResourceOps.cpp',
   'src/core/lsp/WorkspaceEditParser.cpp',
   'src/core/project/BuildProfileManager.cpp',
   'src/core/project/providers/ProjectFileSnapshot.cpp',
