@@ -541,23 +541,6 @@ void EditorRefactorController::populateRefactorMenu(
   (void)RefactorMenuBuilder::buildMenu(targetMenu, items, menuOpts);
 }
 
-QMenu* EditorRefactorController::attachEditMenuRefactorSubmenu(
-    QMenu* editMenu,
-    std::function<SourceCodeView*()> activeViewProvider,
-    QWidget* dialogParent) {
-  if (!editMenu) return nullptr;
-  QMenu* refactorSub = editMenu->addMenu(QObject::tr("&Refactor / Generate"));
-  refactorSub->setObjectName(QStringLiteral("menuEditRefactor"));
-  refactorSub->setToolTipsVisible(true);
-  const QPointer<QWidget> guardedParent(dialogParent);
-  QObject::connect(refactorSub, &QMenu::aboutToShow, refactorSub,
-                   [refactorSub, provider = std::move(activeViewProvider), guardedParent]() {
-                     SourceCodeView* sv = provider ? provider() : nullptr;
-                     EditorRefactorController::populateRefactorMenu(refactorSub, sv, guardedParent);
-                   });
-  return refactorSub;
-}
-
 QVector<RefactorCommandEntry> EditorRefactorController::commandPaletteEntries(
     std::function<SourceCodeView*()> activeViewProvider,
     QWidget* dialogParent) {

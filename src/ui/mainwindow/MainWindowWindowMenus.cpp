@@ -239,13 +239,16 @@ void MainWindow::setupWindowMenu(QMenuBar* menuBar) {
     redockAllAct->setToolTip(anyFloating ? tr("Return all floating tool panes to the main window.")
                                          : tr("No floating panes are currently open."));
 
-    // --- Section 2: Workspace Perspectives ---
+    // --- Section 2: Workspace Perspectives, Zen & Layout ---
     windowMenu->addSeparator();
-    auto* perspGroup = new QActionGroup(windowMenu);
+    QMenu* perspSub = windowMenu->addMenu(tr("Workspace &Perspective"));
+    perspSub->setObjectName(QStringLiteral("menuWindowWorkspacePerspective"));
+    perspSub->setToolTipsVisible(true);
+    auto* perspGroup = new QActionGroup(perspSub);
     perspGroup->setExclusive(true);
     auto addPerspectiveAct = [&](const QString& label, const QString& objName,
                                  WorkspacePerspective persp, const QString& tip) {
-      QAction* act = windowMenu->addAction(label);
+      QAction* act = perspSub->addAction(label);
       act->setObjectName(objName);
       act->setCheckable(true);
       act->setChecked(m_state->zen.workspacePerspective == persp);
@@ -261,7 +264,6 @@ void MainWindow::setupWindowMenu(QMenuBar* menuBar) {
                       WorkspacePerspective::Binary,
                       tr("Switch to the disassembly, CFG, and decompiler layout."));
 
-    windowMenu->addSeparator();
     QAction* zenAct = windowMenu->addAction(tr("&Zen Mode"));
     zenAct->setObjectName(QStringLiteral("actionWindowZenMode"));
     zenAct->setCheckable(true);
@@ -272,43 +274,46 @@ void MainWindow::setupWindowMenu(QMenuBar* menuBar) {
     zenAct->setStatusTip(zenTip);
     connect(zenAct, &QAction::triggered, this, &MainWindow::toggleZenMode);
 
-    // --- Section 3: Layout & Tool Windows ---
-    windowMenu->addSeparator();
     QAction* resetLayoutAct =
         windowMenu->addAction(tr("Reset &Layout"), this, &MainWindow::resetDefaultWindowLayout);
     resetLayoutAct->setObjectName(QStringLiteral("actionWindowResetLayout"));
     resetLayoutAct->setToolTip(tr("Restore default dock positions, split ratios, and panel visibility."));
 
-    QMenu* panelsSub = windowMenu->addMenu(tr("Pa&nels && Tool Windows"));
-    panelsSub->setObjectName(QStringLiteral("menuWindowPanels"));
-    panelsSub->setToolTipsVisible(true);
+    // --- Section 3: Tool Windows & Panels (3 sibling depth-1 submenus) ---
+    windowMenu->addSeparator();
+    auto isDebugHpcBottomPane = [](const QString& paneId) -> bool {
+      return paneId.startsWith(QLatin1String("debug.")) ||
+             paneId.startsWith(QLatin1String("memory.")) ||
+             paneId.startsWith(QLatin1String("mpi.")) ||
+             paneId.startsWith(QLatin1String("threads."));
+    };
 
-    int addedSidebar = 0;
-    int addedBottom = 0;
     if (m_state->chrome.gitPaneLayoutController) {
       const QStringList paneIds = m_state->chrome.gitPaneLayoutController->listPanes();
       QVector<DetachablePaneHost*> sidebarHosts;
-      QVector<DetachablePaneHost*> bottomHosts;
+      QVector<DetachablePaneHost*> debugHpcHosts;
+      QVector<DetachablePaneHost*> workspaceToolHosts;
       for (const QString& id : paneIds) {
         if (id.startsWith(QStringLiteral("git.")) && id != QLatin1String("git.dock")) continue;
         DetachablePaneHost* h = m_state->chrome.gitPaneLayoutController->paneHost(id);
         if (!h) continue;
         if (h->isManagedDock()) {
-          sidebarHosts.push_back(h);
+          if (h->externalDockWidget()) sidebarHosts.push_back(h);
+        } else if (isDebugHpcBottomPane(id)) {
+          debugHpcHosts.push_back(h);
         } else {
-          bottomHosts.push_back(h);
+          workspaceToolHosts.push_back(h);
         }
       }
 
-      for (DetachablePaneHost* h : sidebarHosts) {
+      auto addSidebarDockAction = [this](QMenu* target, DetachablePaneHost* h) {
         QDockWidget* dock = h->externalDockWidget();
-        if (!dock) continue;
+        if (!dock) return;
         const QPointer<QDockWidget> dockGuard(dock);
-        QAction* act = panelsSub->addAction(h->title());
+        QAction* act = target->addAction(h->title());
         act->setObjectName(QStringLiteral("actionWindowPanel_") + h->paneId());
         act->setCheckable(true);
-        const bool visible = isDockTrulyVisible(dock);
-        act->setChecked(visible);
+        act->setChecked(isDockTrulyVisible(dock));
         act->setToolTip(tr("Show or hide the %1 tool window.").arg(h->title()));
         connect(act, &QAction::triggered, this, [this, dockGuard](bool checked) {
           if (!dockGuard) return;
@@ -321,16 +326,11 @@ void MainWindow::setupWindowMenu(QMenuBar* menuBar) {
           syncDockHeaderVisibility();
           syncViewMenuCheckStates();
         });
-        ++addedSidebar;
-      }
+      };
 
-      if (addedSidebar > 0 && !bottomHosts.isEmpty()) {
-        panelsSub->addSeparator();
-      }
-
-      for (DetachablePaneHost* h : bottomHosts) {
+      auto addBottomPaneAction = [this](QMenu* target, DetachablePaneHost* h) {
         const QPointer<DetachablePaneHost> paneGuard(h);
-        QAction* act = panelsSub->addAction(h->title());
+        QAction* act = target->addAction(h->title());
         act->setObjectName(QStringLiteral("actionWindowPanel_") + h->paneId());
         act->setCheckable(true);
         bool active = false;
@@ -370,19 +370,33 @@ void MainWindow::setupWindowMenu(QMenuBar* menuBar) {
             }
           }
         });
-        ++addedBottom;
-      }
+      };
+
+      auto populateGroup = [&](const QString& title, const QString& objName,
+                               const QVector<DetachablePaneHost*>& hosts, auto addItemFn) {
+        if (hosts.isEmpty()) return;
+        if (hosts.size() == 1) {
+          addItemFn(windowMenu, hosts.first());
+          return;
+        }
+        QMenu* sub = windowMenu->addMenu(title);
+        sub->setObjectName(objName);
+        sub->setToolTipsVisible(true);
+        for (DetachablePaneHost* h : hosts) addItemFn(sub, h);
+      };
+
+      populateGroup(tr("&Sidebar Docks"), QStringLiteral("menuWindowSidebarDocks"),
+                    sidebarHosts, addSidebarDockAction);
+      populateGroup(tr("Debug && &HPC Panels"), QStringLiteral("menuWindowDebugHpcPanels"),
+                    debugHpcHosts, addBottomPaneAction);
+      populateGroup(tr("&Workspace && Tool Panels"), QStringLiteral("menuWindowWorkspaceToolPanels"),
+                    workspaceToolHosts, addBottomPaneAction);
     }
 
-    if (addedSidebar == 0 && addedBottom == 0) {
-      QAction* noneAct = panelsSub->addAction(tr("No Registered Panels"));
-      noneAct->setEnabled(false);
-    }
-
-    panelsSub->addSeparator();
+    windowMenu->addSeparator();
     QAction* cfgPanelsAct =
-        panelsSub->addAction(tr("Configure Docks && &Panels..."), this,
-                             &MainWindow::openDocksAndPanelsPreferences);
+        windowMenu->addAction(tr("Configure Docks && &Panels..."), this,
+                              &MainWindow::openDocksAndPanelsPreferences);
     cfgPanelsAct->setObjectName(QStringLiteral("actionWindowConfigurePanels"));
   });
 }

@@ -258,9 +258,11 @@ class TestGitDockUi final : public QObject {
       QVERIFY2(found, qPrintable(QStringLiteral("Missing Command Palette action: %1").arg(cmdTitle)));
     }
 
-    // File menu exposes Init/Clone Git Repository actions and GitSetupConfigDialog instantiates cleanly.
-    QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionFileInitGitRepo")) != nullptr);
-    QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionFileCloneGitRepo")) != nullptr);
+    // VCS menu canonically exposes Init/Clone Repository (deduplicated from File menu) and GitSetupConfigDialog instantiates cleanly.
+    QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionVcsInitRepo")) != nullptr);
+    QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionVcsCloneRepo")) != nullptr);
+    QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionFileInitGitRepo")) == nullptr);
+    QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionFileCloneGitRepo")) == nullptr);
     gridlock::ui::GitSetupConfigDialog setupDlg(QString(), 0, &mw);
     QCOMPARE(setupDlg.tabWidget()->count(), 3);
     gridlock::ui::GitPatchEmailDialog patchDlg(QString(), 0, &mw);
@@ -455,18 +457,29 @@ class TestGitDockUi final : public QObject {
     QCOMPARE(vcsMenu->title(), QStringLiteral("VC&S"));
 
     int separatorCount = 0;
-    int actionCount = 0;
+    int directCount = 0;
+    int leafActionCount = 0;
     for (QAction* act : vcsMenu->actions()) {
       QVERIFY(act != nullptr);
       if (act->isSeparator()) {
         ++separatorCount;
       } else {
-        ++actionCount;
+        ++directCount;
         QVERIFY(!act->text().contains(QLatin1Char('_')));
+        if (QMenu* sub = act->menu()) {
+          for (QAction* subAct : sub->actions()) {
+            if (!subAct || subAct->isSeparator()) continue;
+            ++leafActionCount;
+            QVERIFY(!subAct->text().contains(QLatin1Char('_')));
+          }
+        } else {
+          ++leafActionCount;
+        }
       }
     }
-    QVERIFY2(separatorCount >= 5, "VCS menu must group Git actions with horizontal separators");
-    QVERIFY2(actionCount >= 18, "VCS menu must expose grouped Git dock, setup, staging, branch, history, worktree, and plumbing actions");
+    QVERIFY2(separatorCount >= 2, "VCS menu must group top-level Git actions with horizontal separators");
+    QVERIFY2(directCount <= 12, "VCS top-level menu must remain compact (<= 12 direct items)");
+    QVERIFY2(leafActionCount >= 18, "VCS menu must expose grouped Git dock, setup, staging, branch, history, worktree, and plumbing actions");
 
     // Non-git workspace disables repo-dependent actions and enables Init Repository.
     (void)mw.switchWorkspaceDirectory(nonRepoDir.path());
@@ -495,44 +508,30 @@ class TestGitDockUi final : public QObject {
       QVERIFY(dlgInitBtn && dlgInitBtn->isEnabled());
     }
 
-    // Git repository workspace enables repo-dependent actions and greys out Init Repository
-    // in both VCS and File menus (at repo root and in nested subfolders).
+    // Git repository workspace enables repo-dependent actions (including inside submenus)
+    // and greys out Init Repository in VCS -> Repository Setup (at repo root and nested subfolders).
     auto* fileMenu = mw.findChild<QMenu*>(QStringLiteral("menuFile"));
     QVERIFY(fileMenu != nullptr);
-    QAction* fileInitAct = nullptr;
-    for (QAction* a : fileMenu->actions()) {
-      if (a && a->objectName() == QLatin1String("actionFileInitGitRepo")) {
-        fileInitAct = a;
-        break;
-      }
-    }
-    QVERIFY(fileInitAct != nullptr);
-    emit fileMenu->aboutToShow();
-    QVERIFY(fileInitAct->isEnabled());
+    QVERIFY(fileMenu->findChild<QAction*>(QStringLiteral("actionFileInitGitRepo")) == nullptr);
 
     if (!QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
       (void)mw.switchWorkspaceDirectory(repoDir.path());
       emit vcsMenu->aboutToShow();
-      emit fileMenu->aboutToShow();
       QVERIFY(fetchAct->isEnabled());
       QVERIFY(startBisectAct->isEnabled());
       QVERIFY(initRepoAct->isVisible());
       QVERIFY(!initRepoAct->isEnabled());
       QVERIFY(initRepoAct->toolTip().contains(QStringLiteral("already exists"), Qt::CaseInsensitive));
-      QVERIFY(!fileInitAct->isEnabled());
-      QVERIFY(fileInitAct->toolTip().contains(QStringLiteral("already exists"), Qt::CaseInsensitive));
       QVERIFY(!dockInitBtn->isEnabled());
       QVERIFY(dockInitBtn->toolTip().contains(QStringLiteral("already exists"), Qt::CaseInsensitive));
 
-      // Nested subfolder inside the repo also greys out File -> Init Repo & VCS -> Init Repo.
+      // Nested subfolder inside the repo also greys out VCS -> Repository Setup -> Init Repository.
       const QString nestedDir = QDir(repoDir.path()).filePath(QStringLiteral("nested/sub"));
       QVERIFY(QDir().mkpath(nestedDir));
       (void)mw.switchWorkspaceDirectory(nestedDir);
-      emit fileMenu->aboutToShow();
       emit vcsMenu->aboutToShow();
-      QVERIFY(!fileInitAct->isEnabled());
       QVERIFY(!initRepoAct->isEnabled());
-      QVERIFY(fileInitAct->toolTip().contains(QStringLiteral("already exists"), Qt::CaseInsensitive));
+      QVERIFY(initRepoAct->toolTip().contains(QStringLiteral("already exists"), Qt::CaseInsensitive));
 
       gridlock::ui::GitSetupConfigDialog repoSetupDlg(repoDir.path());
       auto* dlgInitBtn = repoSetupDlg.findChild<QPushButton*>(QStringLiteral("gitInitRunBtn"));
@@ -576,10 +575,8 @@ class TestGitDockUi final : public QObject {
       // Switching back to a non-Git folder re-enables Init Repository cleanly.
       (void)mw.switchWorkspaceDirectory(nonRepoDir.path());
       emit vcsMenu->aboutToShow();
-      emit fileMenu->aboutToShow();
       QVERIFY(initRepoAct->isVisible());
       QVERIFY(initRepoAct->isEnabled());
-      QVERIFY(fileInitAct->isEnabled());
       QVERIFY(dockInitBtn->isEnabled());
     }
   }

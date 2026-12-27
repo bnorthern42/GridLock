@@ -58,11 +58,131 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
         if (act->parent() == viewMenu) delete act;
       }
     }
-    for (const char* subObj : {"menuViewToolbars", "menuViewDocks", "menuViewBottomPanels"}) {
+    for (const char* subObj : {"menuViewToolbars", "menuViewDocks", "menuViewBottomPanels",
+                               "menuViewEditorSplits", "menuViewModes", "menuViewOverlays"}) {
       if (auto* oldSub = viewMenu->findChild<QMenu*>(QString::fromLatin1(subObj), Qt::FindDirectChildrenOnly)) {
         delete oldSub;
       }
     }
+
+    // Navigation & quick search (Command Palette already resides at top of #menuView)
+    QAction* goToSymAct = viewMenu->addAction(tr("Go to S&ymbol in Editor..."), this, [this]() { openCommandPalette(QStringLiteral("@")); });
+    goToSymAct->setObjectName(QStringLiteral("actionGoToSymbol"));
+    goToSymAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
+    auto* navBackAct = viewMenu->addAction(tr("Navigate &Back"), this, &MainWindow::navigateBack);
+    navBackAct->setObjectName(QStringLiteral("actionNavigateBack"));
+    navBackAct->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Left));
+    auto* navFwdAct = viewMenu->addAction(tr("Navigate For&ward"), this, &MainWindow::navigateForward);
+    navFwdAct->setObjectName(QStringLiteral("actionNavigateForward"));
+    navFwdAct->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Right));
+
+    viewMenu->addSeparator();
+    QMenu* splitsMenu = viewMenu->addMenu(tr("Editor &Splits"));
+    splitsMenu->setObjectName(QStringLiteral("menuViewEditorSplits"));
+    auto* splitRightAct = splitsMenu->addAction(tr("Split Editor &Right"), this, [this]() {
+      if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->splitEditor(Qt::Horizontal);
+    });
+    splitRightAct->setObjectName(QStringLiteral("actionSplitEditorRight"));
+    splitRightAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Backslash));
+    auto* splitDownAct = splitsMenu->addAction(tr("Split Editor &Down"), this, [this]() {
+      if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->splitEditor(Qt::Vertical);
+    });
+    splitDownAct->setObjectName(QStringLiteral("actionSplitEditorDown"));
+    splitsMenu->addAction(tr("Close &Split"), this, [this]() {
+      if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->closeSplit();
+    });
+    m_state->chrome.toggleDisassemblySplitAction = splitsMenu->addAction(tr("Toggle Disassembl&y Split"), this, &MainWindow::toggleDisassemblySplit);
+    m_state->chrome.toggleDisassemblySplitAction->setObjectName(QStringLiteral("view.toggle_disassembly_split"));
+    m_state->chrome.toggleDisassemblySplitAction->setCheckable(true);
+    m_state->chrome.toggleDisassemblySplitAction->setChecked(m_state->zen.disassemblySplitPinned);
+    m_state->chrome.toggleDisassemblySplitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_D));
+
+    QMenu* viewModeMenu = viewMenu->addMenu(tr("View &Mode"));
+    viewModeMenu->setObjectName(QStringLiteral("menuViewModes"));
+    auto* vmGroup = new QActionGroup(viewModeMenu);
+    vmGroup->setExclusive(true);
+    auto addVmAct = [&](const QString& text, const QString& obj, EditorViewMode mode, const QKeySequence& ks = {}) {
+      QAction* a = viewModeMenu->addAction(text);
+      a->setObjectName(obj);
+      a->setCheckable(true);
+      a->setChecked(m_state->zen.editorViewMode == mode);
+      if (!ks.isEmpty()) a->setShortcut(ks);
+      vmGroup->addAction(a);
+      connect(a, &QAction::triggered, this, [this, mode]() { setEditorViewMode(mode); });
+    };
+    addVmAct(tr("View Mode: &Source Only"), QStringLiteral("actionViewModeSource"), EditorViewMode::SourceOnly);
+    addVmAct(tr("View Mode: Split Source + &Assembly"), QStringLiteral("actionViewModeSplit"), EditorViewMode::SplitSourceAsm);
+    addVmAct(tr("View Mode: Assembly / &CFG Only"), QStringLiteral("actionViewModeAsmCfg"),
+             EditorViewMode::AsmCfgOnly, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_3));
+    addVmAct(tr("View Mode: &Decompiler Only"), QStringLiteral("actionViewModeDecompiler"),
+             EditorViewMode::DecompilerOnly, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_4));
+    addVmAct(tr("View Mode: &Binary (CFG + Decompiler)"), QStringLiteral("actionViewModeBinary"), EditorViewMode::BinaryHex);
+
+    QMenu* overlaysMenu = viewMenu->addMenu(tr("Editor &Overlays && Hints"));
+    overlaysMenu->setObjectName(QStringLiteral("menuViewOverlays"));
+    QAction* lensAct = overlaysMenu->addAction(tr("&Inline Rank Value Lenses"));
+    lensAct->setObjectName(QStringLiteral("actionToggleInlineRankLenses"));
+    lensAct->setCheckable(true);
+    lensAct->setChecked(m_state->debug.inlineRankLensService.isEnabled());
+    connect(lensAct, &QAction::toggled, this, [this](bool on) {
+      m_state->debug.inlineRankLensService.setEnabled(on);
+      refreshInlineRankLenses();
+    });
+
+    QAction* inlayAct = overlaysMenu->addAction(tr("Show LSP &Inlay Hints"));
+    inlayAct->setObjectName(QStringLiteral("actionToggleInlayHints"));
+    inlayAct->setCheckable(true);
+    inlayAct->setChecked(gridlock::core::ConfigManager::instance().inlayHintsEnabled());
+    connect(inlayAct, &QAction::toggled, this, [](bool on) {
+      gridlock::core::ConfigManager::instance().setInlayHintsEnabled(on);
+    });
+    gridlock::core::ConfigManager::instance().registerInlayHintsListener(
+        inlayAct, [inlayAct](bool on) {
+          if (inlayAct->isChecked() != on) {
+            const QSignalBlocker b(inlayAct);
+            inlayAct->setChecked(on);
+          }
+        });
+
+    QAction* stickyAct = overlaysMenu->addAction(tr("Sticky Scope &Headers"));
+    stickyAct->setObjectName(QStringLiteral("actionToggleStickyScroll"));
+    stickyAct->setCheckable(true);
+    stickyAct->setChecked(
+        QSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat)
+            .value(QStringLiteral("editor.sticky_scroll"), true)
+            .toBool());
+    connect(stickyAct, &QAction::toggled, this, [this](bool on) {
+      QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+      s.setValue(QStringLiteral("editor.sticky_scroll"), on);
+      s.sync();
+      if (m_state->chrome.editorTabManager) {
+        for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) {
+          if (sv && sv->editorViewport()) sv->editorViewport()->set_sticky_scroll_enabled(on);
+        }
+      } else if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
+        sv->editorViewport()->set_sticky_scroll_enabled(on);
+      }
+    });
+    QAction* gitBlameAct = overlaysMenu->addAction(tr("Show Git Blame"));
+    gitBlameAct->setObjectName(QStringLiteral("actionToggleGitBlameGutter"));
+    const QPointer<QAction> gitBlameGuard(gitBlameAct);
+    auto syncViewGitBlameLabel = [this, gitBlameGuard]() {
+      if (!gitBlameGuard) return;
+      const SourceCodeView* sv = getSourceCodeView();
+      const bool visible = sv && sv->isGitBlameGutterVisible();
+      gitBlameGuard->setText(visible ? tr("Hide Git Blame") : tr("Show Git Blame"));
+    };
+    syncViewGitBlameLabel();
+    m_state->chrome.viewMenuGitBlameConn = connect(viewMenu, &QMenu::aboutToShow, this, syncViewGitBlameLabel);
+    connect(overlaysMenu, &QMenu::aboutToShow, this, syncViewGitBlameLabel);
+    connect(gitBlameAct, &QAction::triggered, this, [this, syncViewGitBlameLabel]() {
+      if (SourceCodeView* sv = getSourceCodeView()) {
+        sv->toggleGitBlameGutter();
+      }
+      syncViewGitBlameLabel();
+    });
+
+    viewMenu->addSeparator();
     QMenu* toolbarsMenu = viewMenu->addMenu(tr("&Toolbars"));
     toolbarsMenu->setObjectName(QStringLiteral("menuViewToolbars"));
     for (auto* tb : findChildren<QToolBar*>()) {
@@ -107,130 +227,12 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     QAction* gitPanelAct = viewMenu->addAction(tr("&Git Panel"), this, [this]() { openGitDock(); });
     gitPanelAct->setObjectName(QStringLiteral("actionViewGitPanel"));
     gitPanelAct->setToolTip(tr("Open the Git Notes, Staging, History, Bisect, and Worktrees panel"));
-
-    viewMenu->addSeparator();
-    auto* splitRightAct = viewMenu->addAction(tr("Split Editor &Right"), this, [this]() {
-      if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->splitEditor(Qt::Horizontal);
-    });
-    splitRightAct->setObjectName(QStringLiteral("actionSplitEditorRight"));
-    splitRightAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Backslash));
-    auto* splitDownAct = viewMenu->addAction(tr("Split Editor &Down"), this, [this]() {
-      if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->splitEditor(Qt::Vertical);
-    });
-    splitDownAct->setObjectName(QStringLiteral("actionSplitEditorDown"));
-    viewMenu->addAction(tr("Close &Split"), this, [this]() {
-      if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->closeSplit();
-    });
-    m_state->chrome.toggleDisassemblySplitAction = viewMenu->addAction(tr("Toggle Disassembl&y Split"), this, &MainWindow::toggleDisassemblySplit);
-    m_state->chrome.toggleDisassemblySplitAction->setObjectName(QStringLiteral("view.toggle_disassembly_split"));
-    m_state->chrome.toggleDisassemblySplitAction->setCheckable(true);
-    m_state->chrome.toggleDisassemblySplitAction->setChecked(m_state->zen.disassemblySplitPinned);
-    m_state->chrome.toggleDisassemblySplitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_D));
     m_state->chrome.zenModeAction = viewMenu->addAction(tr("&ZEN Editing Mode"), this, &MainWindow::toggleZenMode);
     m_state->chrome.zenModeAction->setObjectName(QStringLiteral("view.toggle_zen_mode"));
     m_state->chrome.zenModeAction->setCheckable(true);
     m_state->chrome.zenModeAction->setChecked(m_state->zen.zenModeActive);
     m_state->chrome.zenModeAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Z));
     m_state->chrome.zenModeAction->setToolTip(tr("Distraction-free full-viewport editing mode (Esc to restore)"));
-    auto* navBackAct = viewMenu->addAction(tr("Navigate &Back"), this, &MainWindow::navigateBack);
-    navBackAct->setObjectName(QStringLiteral("actionNavigateBack"));
-    navBackAct->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Left));
-    auto* navFwdAct = viewMenu->addAction(tr("Navigate For&ward"), this, &MainWindow::navigateForward);
-    navFwdAct->setObjectName(QStringLiteral("actionNavigateForward"));
-    navFwdAct->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Right));
-
-    viewMenu->addSeparator();
-    auto* vmGroup = new QActionGroup(viewMenu);
-    vmGroup->setExclusive(true);
-    auto addVmAct = [&](const QString& text, const QString& obj, EditorViewMode mode, const QKeySequence& ks = {}) {
-      QAction* a = viewMenu->addAction(text);
-      a->setObjectName(obj);
-      a->setCheckable(true);
-      a->setChecked(m_state->zen.editorViewMode == mode);
-      if (!ks.isEmpty()) a->setShortcut(ks);
-      vmGroup->addAction(a);
-      connect(a, &QAction::triggered, this, [this, mode]() { setEditorViewMode(mode); });
-    };
-    addVmAct(tr("View Mode: &Source Only"), QStringLiteral("actionViewModeSource"), EditorViewMode::SourceOnly);
-    addVmAct(tr("View Mode: Split Source + &Assembly"), QStringLiteral("actionViewModeSplit"), EditorViewMode::SplitSourceAsm);
-    addVmAct(tr("View Mode: Assembly / &CFG Only"), QStringLiteral("actionViewModeAsmCfg"),
-             EditorViewMode::AsmCfgOnly, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_3));
-    addVmAct(tr("View Mode: &Decompiler Only"), QStringLiteral("actionViewModeDecompiler"),
-             EditorViewMode::DecompilerOnly, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_4));
-    addVmAct(tr("View Mode: &Binary (CFG + Decompiler)"), QStringLiteral("actionViewModeBinary"), EditorViewMode::BinaryHex);
-
-    viewMenu->addSeparator();
-    QAction* goToSymAct = viewMenu->addAction(tr("Go to S&ymbol in Editor..."), this, [this]() { openCommandPalette(QStringLiteral("@")); });
-    goToSymAct->setObjectName(QStringLiteral("actionGoToSymbol"));
-    goToSymAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
-
-    QAction* lensAct = viewMenu->addAction(tr("&Inline Rank Value Lenses"));
-    lensAct->setObjectName(QStringLiteral("actionToggleInlineRankLenses"));
-    lensAct->setCheckable(true);
-    lensAct->setChecked(m_state->debug.inlineRankLensService.isEnabled());
-    connect(lensAct, &QAction::toggled, this, [this](bool on) {
-      m_state->debug.inlineRankLensService.setEnabled(on);
-      refreshInlineRankLenses();
-    });
-
-    QAction* inlayAct = viewMenu->addAction(tr("Show LSP &Inlay Hints"));
-    inlayAct->setObjectName(QStringLiteral("actionToggleInlayHints"));
-    inlayAct->setCheckable(true);
-    inlayAct->setChecked(gridlock::core::ConfigManager::instance().inlayHintsEnabled());
-    connect(inlayAct, &QAction::toggled, this, [](bool on) {
-      gridlock::core::ConfigManager::instance().setInlayHintsEnabled(on);
-    });
-    gridlock::core::ConfigManager::instance().registerInlayHintsListener(
-        inlayAct, [inlayAct](bool on) {
-          if (inlayAct->isChecked() != on) {
-            const QSignalBlocker b(inlayAct);
-            inlayAct->setChecked(on);
-          }
-        });
-
-    QAction* stickyAct = viewMenu->addAction(tr("Sticky Scope &Headers"));
-    stickyAct->setObjectName(QStringLiteral("actionToggleStickyScroll"));
-    stickyAct->setCheckable(true);
-    stickyAct->setChecked(
-        QSettings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat)
-            .value(QStringLiteral("editor.sticky_scroll"), true)
-            .toBool());
-    connect(stickyAct, &QAction::toggled, this, [this](bool on) {
-      QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
-      s.setValue(QStringLiteral("editor.sticky_scroll"), on);
-      s.sync();
-      if (m_state->chrome.editorTabManager) {
-        for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) {
-          if (sv && sv->editorViewport()) sv->editorViewport()->set_sticky_scroll_enabled(on);
-        }
-      } else if (SourceCodeView* sv = getSourceCodeView(); sv && sv->editorViewport()) {
-        sv->editorViewport()->set_sticky_scroll_enabled(on);
-      }
-    });
-    QAction* gitBlameAct = viewMenu->addAction(tr("Show Git Blame"));
-    gitBlameAct->setObjectName(QStringLiteral("actionToggleGitBlameGutter"));
-    const QPointer<QAction> gitBlameGuard(gitBlameAct);
-    auto syncViewGitBlameLabel = [this, gitBlameGuard]() {
-      if (!gitBlameGuard) return;
-      const SourceCodeView* sv = getSourceCodeView();
-      const bool visible = sv && sv->isGitBlameGutterVisible();
-      gitBlameGuard->setText(visible ? tr("Hide Git Blame") : tr("Show Git Blame"));
-    };
-    syncViewGitBlameLabel();
-    m_state->chrome.viewMenuGitBlameConn = connect(viewMenu, &QMenu::aboutToShow, this, syncViewGitBlameLabel);
-    connect(gitBlameAct, &QAction::triggered, this, [this, syncViewGitBlameLabel]() {
-      if (SourceCodeView* sv = getSourceCodeView()) {
-        sv->toggleGitBlameGutter();
-      }
-      syncViewGitBlameLabel();
-    });
-
-    viewMenu->addSeparator();
-    auto* redockAct = viewMenu->addAction(tr("Redoc&k All Floating Panels"), this, &MainWindow::redockAllFloatingPanels);
-    redockAct->setObjectName(QStringLiteral("actionRedockAllFloatingPanels"));
-    redockAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
-    auto* resetLayoutAct = viewMenu->addAction(tr("Reset Default &Window Layout"), this, &MainWindow::resetDefaultWindowLayout);
-    resetLayoutAct->setObjectName(QStringLiteral("actionResetDefaultWindowLayout"));
 
     registerDocksAndPanelsActions();
   }

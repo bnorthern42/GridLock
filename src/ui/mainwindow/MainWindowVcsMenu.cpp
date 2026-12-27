@@ -168,32 +168,66 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
     return core::git::GitRepoLocator::findWorkTreeRoot(effectiveWorkspaceDirectory());
   };
 
-  auto addVcsAction = [&](const QString& text, const QString& objName, bool requiresRepo,
-                          std::function<void()> onTrigger) -> QAction* {
-    QAction* act = vcsMenu->addAction(text);
+  auto addVcsAction = [&](QMenu* target, const QString& text, const QString& objName,
+                          bool requiresRepo, std::function<void()> onTrigger) -> QAction* {
+    QAction* act = target->addAction(text);
     act->setObjectName(objName);
     act->setProperty("vcsRequiresRepo", requiresRepo);
     connect(act, &QAction::triggered, this, std::move(onTrigger));
     return act;
   };
 
-  // --- Section 1: Panel & Setup ---
-  addVcsAction(tr("Open &Git Dock"), QStringLiteral("actionVcsOpenGitDock"), false,
+  auto addSubmenu = [&](const QString& title, const QString& objName) -> QMenu* {
+    QMenu* sub = vcsMenu->addMenu(title);
+    sub->setObjectName(objName);
+    sub->setToolTipsVisible(true);
+    return sub;
+  };
+
+  // --- Section 1: High-Frequency Dock & Remote Sync ---
+  addVcsAction(vcsMenu, tr("Open &Git Dock"), QStringLiteral("actionVcsOpenGitDock"), false,
                [this]() { openGitDock(); });
-  addVcsAction(tr("&Init Repository..."), QStringLiteral("actionVcsInitRepo"), false,
-               [this]() { openGitSetupConfigDialog(0); });
-  addVcsAction(tr("&Clone Repository..."), QStringLiteral("actionVcsCloneRepo"), false,
-               [this]() { openGitSetupConfigDialog(0); });
-  addVcsAction(tr("Config && &Aliases..."), QStringLiteral("actionVcsConfigAliases"), false,
-               [this]() { openGitSetupConfigDialog(1); });
+  addVcsAction(vcsMenu, tr("Open &Changes && Hunks"), QStringLiteral("actionVcsOpenStaging"), false,
+               [this]() { openGitDock(GitDockWidget::TabChanges); });
 
   vcsMenu->addSeparator();
 
-  // --- Section 2: Changes & Stashes ---
-  addVcsAction(tr("Open &Changes && Hunks"), QStringLiteral("actionVcsOpenStaging"), false,
-               [this]() { openGitDock(GitDockWidget::TabChanges); });
-  addVcsAction(tr("Resolve &Merge Conflicts..."), QStringLiteral("actionVcsResolveConflicts"), true,
-               [this]() {
+  addVcsAction(vcsMenu, tr("&Fetch"), QStringLiteral("actionVcsFetch"), true,
+               [this, activeRepoRoot]() {
+                 const QString root = activeRepoRoot();
+                 if (root.isEmpty()) return;
+                 runAsyncVcsGit(this, root,
+                                {QStringLiteral("fetch"), QStringLiteral("--all"), QStringLiteral("--prune")},
+                                tr("Fetch"));
+               });
+  addVcsAction(vcsMenu, tr("P&ull"), QStringLiteral("actionVcsPull"), true,
+               [this, activeRepoRoot]() {
+                 const QString root = activeRepoRoot();
+                 if (root.isEmpty()) return;
+                 runAsyncVcsGit(this, root, {QStringLiteral("pull")}, tr("Pull"));
+               });
+  addVcsAction(vcsMenu, tr("P&ush"), QStringLiteral("actionVcsPush"), true,
+               [this, activeRepoRoot]() {
+                 const QString root = activeRepoRoot();
+                 if (root.isEmpty()) return;
+                 runAsyncVcsGit(this, root, {QStringLiteral("push")}, tr("Push"));
+               });
+
+  vcsMenu->addSeparator();
+
+  // --- Section 2: Depth-1 Workflow Submenus ---
+  QMenu* setupSub = addSubmenu(tr("Repository &Setup"), QStringLiteral("menuVcsRepositorySetup"));
+  addVcsAction(setupSub, tr("&Init Repository..."), QStringLiteral("actionVcsInitRepo"), false,
+               [this]() { openGitSetupConfigDialog(0); });
+  addVcsAction(setupSub, tr("&Clone Repository..."), QStringLiteral("actionVcsCloneRepo"), false,
+               [this]() { openGitSetupConfigDialog(0); });
+  addVcsAction(setupSub, tr("Config && &Aliases..."), QStringLiteral("actionVcsConfigAliases"), false,
+               [this]() { openGitSetupConfigDialog(1); });
+
+  QMenu* workingTreeSub =
+      addSubmenu(tr("Working &Tree && Stashes"), QStringLiteral("menuVcsWorkingTreeStashes"));
+  addVcsAction(workingTreeSub, tr("Resolve &Merge Conflicts..."),
+               QStringLiteral("actionVcsResolveConflicts"), true, [this]() {
                  openGitDock(GitDockWidget::TabChanges);
                  if (auto* gd = gitDockWidget(); gd && gd->stagingTab()) {
                    const QString firstConflict = gd->stagingTab()->firstConflictedFilePath();
@@ -208,7 +242,7 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
                    }
                  }
                });
-  addVcsAction(tr("Stash &Changes..."), QStringLiteral("actionVcsStashChanges"), true,
+  addVcsAction(workingTreeSub, tr("Stash &Changes..."), QStringLiteral("actionVcsStashChanges"), true,
                [this, activeRepoRoot]() {
                  const QString root = activeRepoRoot();
                  if (root.isEmpty()) return;
@@ -222,59 +256,40 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
                    gd->stashesTab()->powerOps()->stashPush(root, msg, false, false);
                  }
                });
-  addVcsAction(tr("&Pop Stash"), QStringLiteral("actionVcsPopStash"), true, [this, activeRepoRoot]() {
-    const QString root = activeRepoRoot();
-    if (root.isEmpty()) return;
-    openGitDock(GitDockWidget::TabStashes);
-    if (auto* gd = gitDockWidget(); gd && gd->stashesTab() && gd->stashesTab()->powerOps()) {
-      gd->stashesTab()->powerOps()->stashPop(root);
-    }
-  });
+  addVcsAction(workingTreeSub, tr("&Pop Stash"), QStringLiteral("actionVcsPopStash"), true,
+               [this, activeRepoRoot]() {
+                 const QString root = activeRepoRoot();
+                 if (root.isEmpty()) return;
+                 openGitDock(GitDockWidget::TabStashes);
+                 if (auto* gd = gitDockWidget(); gd && gd->stashesTab() && gd->stashesTab()->powerOps()) {
+                   gd->stashesTab()->powerOps()->stashPop(root);
+                 }
+               });
 
-  vcsMenu->addSeparator();
-
-  // --- Section 3: Branches, Tags & Remotes ---
-  addVcsAction(tr("Open &Branches / Tags / Remotes"), QStringLiteral("actionVcsOpenBranches"), false,
+  QMenu* historySub =
+      addSubmenu(tr("&History, Branches && Notes"), QStringLiteral("menuVcsHistoryBranchesNotes"));
+  addVcsAction(historySub, tr("Open &Branches / Tags / Remotes"),
+               QStringLiteral("actionVcsOpenBranches"), false,
                [this]() { openGitDock(GitDockWidget::TabBranches); });
-  addVcsAction(tr("&Fetch"), QStringLiteral("actionVcsFetch"), true, [this, activeRepoRoot]() {
-    const QString root = activeRepoRoot();
-    if (root.isEmpty()) return;
-    runAsyncVcsGit(this, root, {QStringLiteral("fetch"), QStringLiteral("--all"), QStringLiteral("--prune")},
-                   tr("Fetch"));
-  });
-  addVcsAction(tr("P&ull"), QStringLiteral("actionVcsPull"), true, [this, activeRepoRoot]() {
-    const QString root = activeRepoRoot();
-    if (root.isEmpty()) return;
-    runAsyncVcsGit(this, root, {QStringLiteral("pull")}, tr("Pull"));
-  });
-  addVcsAction(tr("P&ush"), QStringLiteral("actionVcsPush"), true, [this, activeRepoRoot]() {
-    const QString root = activeRepoRoot();
-    if (root.isEmpty()) return;
-    runAsyncVcsGit(this, root, {QStringLiteral("push")}, tr("Push"));
-  });
-
-  vcsMenu->addSeparator();
-
-  // --- Section 4: Graph, Reflog, Bisect & Notes ---
-  addVcsAction(tr("Open &Graph / History"), QStringLiteral("actionVcsOpenHistory"), false,
+  addVcsAction(historySub, tr("Open &Graph / History"), QStringLiteral("actionVcsOpenHistory"), false,
                [this]() { openGitDock(GitDockWidget::TabGraph); });
-  addVcsAction(tr("Start &Bisect..."), QStringLiteral("actionVcsStartBisect"), true,
+  addVcsAction(historySub, tr("Start &Bisect..."), QStringLiteral("actionVcsStartBisect"), true,
                [this]() { openGitDock(GitDockWidget::TabBisect, false, true); });
-  addVcsAction(tr("Open &Notes"), QStringLiteral("actionVcsOpenNotes"), false,
+  addVcsAction(historySub, tr("Open &Notes"), QStringLiteral("actionVcsOpenNotes"), false,
                [this]() { openGitDock(GitDockWidget::TabNotes); });
-  addVcsAction(tr("Add &Note..."), QStringLiteral("actionVcsAddNote"), true, [this]() {
+  addVcsAction(historySub, tr("Add &Note..."), QStringLiteral("actionVcsAddNote"), true, [this]() {
     openGitDock(GitDockWidget::TabNotes);
     if (auto* gd = gitDockWidget(); gd && gd->notesTab() && gd->notesTab()->noteEditor()) {
       gd->notesTab()->noteEditor()->setFocus();
     }
   });
 
-  vcsMenu->addSeparator();
-
-  // --- Section 5: Worktrees & Maintenance ---
-  addVcsAction(tr("Open &Worktrees && Maintenance"), QStringLiteral("actionVcsOpenWorktrees"), false,
+  QMenu* worktreesSub =
+      addSubmenu(tr("&Worktrees && Maintenance"), QStringLiteral("menuVcsWorktreesMaintenance"));
+  addVcsAction(worktreesSub, tr("Open &Worktrees && Maintenance"),
+               QStringLiteral("actionVcsOpenWorktrees"), false,
                [this]() { openGitDock(GitDockWidget::TabWorktrees); });
-  addVcsAction(tr("Clean Pre&view..."), QStringLiteral("actionVcsCleanPreview"), true,
+  addVcsAction(worktreesSub, tr("Clean Pre&view..."), QStringLiteral("actionVcsCleanPreview"), true,
                [this, activeRepoRoot]() {
                  const QString root = activeRepoRoot();
                  if (root.isEmpty()) return;
@@ -282,8 +297,8 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
                  runAsyncVcsGit(this, root, {QStringLiteral("clean"), QStringLiteral("-ndx")},
                                 tr("Clean Preview (dry-run)"));
                });
-  addVcsAction(tr("Run &Garbage Collection / Fsck"), QStringLiteral("actionVcsGcFsck"), true,
-               [this, activeRepoRoot]() {
+  addVcsAction(worktreesSub, tr("Run &Garbage Collection / Fsck"), QStringLiteral("actionVcsGcFsck"),
+               true, [this, activeRepoRoot]() {
                  const QString root = activeRepoRoot();
                  if (root.isEmpty()) return;
                  const auto ans = QMessageBox::question(
@@ -302,18 +317,16 @@ void MainWindow::setupVcsMenu(QMenuBar* menuBar) {
                                 });
                });
 
-  vcsMenu->addSeparator();
-
-  // --- Section 6: Patches & Plumbing ---
-  addVcsAction(tr("Patches && &Email Workflows..."), QStringLiteral("actionVcsPatchOps"), true,
-               [this, activeRepoRoot]() {
+  QMenu* advancedSub = addSubmenu(tr("Ad&vanced Workflows"), QStringLiteral("menuVcsAdvancedWorkflows"));
+  addVcsAction(advancedSub, tr("Patches && &Email Workflows..."), QStringLiteral("actionVcsPatchOps"),
+               true, [this, activeRepoRoot]() {
                  const QString root = activeRepoRoot();
                  if (root.isEmpty()) return;
                  GitPatchEmailDialog dlg(root, 0, this);
                  dlg.exec();
                });
-  addVcsAction(tr("Plumbing Inspector / Run Git Co&mmand..."), QStringLiteral("actionVcsPlumbingCommand"), true,
-               [this]() {
+  addVcsAction(advancedSub, tr("Plumbing Inspector / Run Git Co&mmand..."),
+               QStringLiteral("actionVcsPlumbingCommand"), true, [this]() {
                  openGitDock();
                  if (auto* gd = gitDockWidget()) gd->openPlumbingInspectorDialog(1, true);
                });
@@ -360,25 +373,24 @@ void MainWindow::refreshVcsMenuActionStates() {
     act->setStatusTip(initTip);
   };
 
-  if (QMenu* fileMenu = findChild<QMenu*>(QStringLiteral("menuFile"))) {
-    for (QAction* act : fileMenu->actions()) {
-      if (act && act->objectName() == QLatin1String("actionFileInitGitRepo")) {
-        applyInitState(act);
-        break;
-      }
-    }
-  }
-
   QMenu* vcsMenu = findChild<QMenu*>(QStringLiteral("vcsMenu"));
   if (!vcsMenu) return;
-  for (QAction* act : vcsMenu->actions()) {
-    if (!act || act->isSeparator()) continue;
-    if (act->objectName() == QLatin1String("actionVcsInitRepo")) {
-      applyInitState(act);
-    } else if (act->property("vcsRequiresRepo").toBool()) {
-      act->setEnabled(hasRepo);
+  auto updateMenuRecursive = [&](auto& self, QMenu* menu) -> void {
+    if (!menu) return;
+    for (QAction* act : menu->actions()) {
+      if (!act || act->isSeparator()) continue;
+      if (QMenu* sub = act->menu()) {
+        self(self, sub);
+        continue;
+      }
+      if (act->objectName() == QLatin1String("actionVcsInitRepo")) {
+        applyInitState(act);
+      } else if (act->property("vcsRequiresRepo").toBool()) {
+        act->setEnabled(hasRepo);
+      }
     }
-  }
+  };
+  updateMenuRecursive(updateMenuRecursive, vcsMenu);
 }
 
 void MainWindow::openGitSetupConfigDialog(int initialPage) {

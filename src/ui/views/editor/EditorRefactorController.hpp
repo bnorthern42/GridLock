@@ -66,14 +66,6 @@ class EditorRefactorController final {
       const core::refactor::RefactorRegistry* registryOverride = nullptr);
 
   /**
-   * @brief Attaches a dynamically refreshed `Refactor / Generate` submenu to @p editMenu
-   *        without requiring extra state in MainWindow headers.
-   */
-  static QMenu* attachEditMenuRefactorSubmenu(QMenu* editMenu,
-                                              std::function<SourceCodeView*()> activeViewProvider,
-                                              QWidget* dialogParent = nullptr);
-
-  /**
    * @brief Returns searchable Command Palette entries for all Refactor / Generate workflows,
    *        invoking the exact same interactive controller handlers.
    */

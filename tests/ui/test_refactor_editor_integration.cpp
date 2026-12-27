@@ -323,13 +323,14 @@ void TestRefactorEditorIntegration::testDynamicEditorRefactorMenusAndAvailabilit
   QVERIFY(renameOn && renameOn->isEnabled());
   QVERIFY(fmtOn && fmtOn->isEnabled());
 
-  // 7. Edit-menu dynamic submenu refreshes cleanly on aboutToShow.
-  QMenu editMenu;
-  QMenu* sub = EditorRefactorController::attachEditMenuRefactorSubmenu(
-      &editMenu, [&view]() { return &view; }, &view);
-  QVERIFY(sub != nullptr);
-  emit sub->aboutToShow();
-  QVERIFY(!sub->actions().isEmpty());
+  // 7. Dynamic Refactor menu refreshes cleanly on aboutToShow via populateRefactorMenu.
+  QMenu dynamicRefactorMenu;
+  QObject::connect(&dynamicRefactorMenu, &QMenu::aboutToShow, &dynamicRefactorMenu,
+                   [&dynamicRefactorMenu, &view]() {
+                     EditorRefactorController::populateRefactorMenu(&dynamicRefactorMenu, &view, &view);
+                   });
+  emit dynamicRefactorMenu.aboutToShow();
+  QVERIFY(!dynamicRefactorMenu.actions().isEmpty());
 }
 
 void TestRefactorEditorIntegration::testPolyglotAndAssemblyToggleCommentEndToEnd() {

@@ -121,13 +121,7 @@ void TestMainWindowUI::testSimultaneousSourceAndDisassemblySplitSync() {
   // 1. Simultaneous Source + Disassembly Coexistence via Ctrl+Alt+D & #menuView.
   auto* viewMenu = mw.findChild<QMenu*>(QStringLiteral("menuView"));
   QVERIFY(viewMenu != nullptr);
-  QAction* toggleDisasmAct = nullptr;
-  for (QAction* act : viewMenu->actions()) {
-    if (act && act->objectName() == QLatin1String("view.toggle_disassembly_split")) {
-      toggleDisasmAct = act;
-      break;
-    }
-  }
+  QAction* toggleDisasmAct = viewMenu->findChild<QAction*>(QStringLiteral("view.toggle_disassembly_split"));
   QVERIFY2(toggleDisasmAct != nullptr, "#menuView must contain view.toggle_disassembly_split action");
   QCOMPARE(gridlock::core::ShortcutManager::instance().shortcutForAction(QStringLiteral("view.toggle_disassembly_split")),
            QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_D));
@@ -454,10 +448,15 @@ void TestMainWindowUI::testModalShortcutIsolationEditRoutingMnemonicsAndFocusRin
                             .arg(QString::fromLatin1(expected), topMenuTitles.join(QStringLiteral(", ")))));
   }
 
-  // 2. UX-004: Zero Ctrl+Shift+R collision between Redock All Floating Panels and Playground Reload.
-  auto* redockAct = mw.findChild<QAction*>(QStringLiteral("actionRedockAllFloatingPanels"));
+  // 2. UX-004: Zero Ctrl+Shift+R collision; Redock lives canonically in &Window without Ctrl+Shift+R.
+  QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionRedockAllFloatingPanels")) == nullptr);
+  QVERIFY(mw.findChild<QAction*>(QStringLiteral("actionResetDefaultWindowLayout")) == nullptr);
+  auto* windowMenu = mw.findChild<QMenu*>(QStringLiteral("menuWindow"));
+  QVERIFY(windowMenu != nullptr);
+  emit windowMenu->aboutToShow();
+  auto* redockAct = windowMenu->findChild<QAction*>(QStringLiteral("actionWindowRedockAllFloating"));
   QVERIFY(redockAct != nullptr);
-  QCOMPARE(redockAct->shortcut(), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
+  QVERIFY(redockAct->shortcut() != QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
 #ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
   if (auto* pgShort = mw.findChild<QShortcut*>(QStringLiteral("shortcutReloadPlaygroundPlugin"))) {
     QCOMPARE(pgShort->key(), QKeySequence(QStringLiteral("Ctrl+Alt+Shift+R")));

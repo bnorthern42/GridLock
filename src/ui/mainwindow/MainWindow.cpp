@@ -544,7 +544,6 @@ void MainWindow::setupMenu() {
     QMenu* fileMenu = menuBar->addMenu(tr("&File"));
     fileMenu->setObjectName(QStringLiteral("menuFile"));
     fileMenu->setToolTipsVisible(true);
-    connect(fileMenu, &QMenu::aboutToShow, this, [this]() { refreshVcsMenuActionStates(); });
 
     QAction* newAction = fileMenu->addAction(tr("&New Project..."));
     newAction->setObjectName(QStringLiteral("file.new_project"));
@@ -558,14 +557,6 @@ void MainWindow::setupMenu() {
         const QString dir = FileDialogHelper::getExistingDirectory(this, QStringLiteral("Open Workspace"), m_state->debug.activeWorkspaceDir);
         if (!dir.isEmpty()) switchWorkspaceDirectory(dir);
     });
-
-    QAction* fileInitGitAct = fileMenu->addAction(tr("&Init Git Repository..."));
-    fileInitGitAct->setObjectName(QStringLiteral("actionFileInitGitRepo"));
-    connect(fileInitGitAct, &QAction::triggered, this, [this]() { openGitSetupConfigDialog(0); });
-
-    QAction* fileCloneGitAct = fileMenu->addAction(tr("C&lone Git Repository..."));
-    fileCloneGitAct->setObjectName(QStringLiteral("actionFileCloneGitRepo"));
-    connect(fileCloneGitAct, &QAction::triggered, this, [this]() { openGitSetupConfigDialog(0); });
 
     QAction* openAction = fileMenu->addAction(tr("Open &Source File..."));
     openAction->setObjectName(QStringLiteral("actionOpenSourceFile"));
@@ -606,19 +597,29 @@ void MainWindow::setupMenu() {
     });
     fileMenu->addSeparator();
 
-    QAction* saveNowAct = fileMenu->addAction(tr("Save S&ession")); saveNowAct->setObjectName(QStringLiteral("actionSaveSession"));
+    QMenu* sessionActionsMenu = fileMenu->addMenu(tr("Session A&ctions"));
+    sessionActionsMenu->setObjectName(QStringLiteral("menuFileSessionActions"));
+    QAction* saveNowAct = sessionActionsMenu->addAction(tr("Save S&ession"));
+    saveNowAct->setObjectName(QStringLiteral("actionSaveSession"));
     connect(saveNowAct, &QAction::triggered, this, [this]() { saveSession(true); });
-    QAction* saveSessionAction = fileMenu->addAction(tr("Save Session &As...")); connect(saveSessionAction, &QAction::triggered, this, &MainWindow::saveSessionAs);
-    QAction* loadSessionAction = fileMenu->addAction(tr("&Load Session...")); connect(loadSessionAction, &QAction::triggered, this, &MainWindow::loadSession);
+    QAction* saveSessionAction = sessionActionsMenu->addAction(tr("Save Session &As..."));
+    connect(saveSessionAction, &QAction::triggered, this, &MainWindow::saveSessionAs);
+    QAction* loadSessionAction = sessionActionsMenu->addAction(tr("&Load Session..."));
+    connect(loadSessionAction, &QAction::triggered, this, &MainWindow::loadSession);
 
-    m_state->chrome.recentSessionsMenu = fileMenu->addMenu(tr("&Recent Sessions")); m_state->chrome.recentSessionsMenu->setObjectName(QStringLiteral("menuRecentSessions"));
+    m_state->chrome.recentSessionsMenu = fileMenu->addMenu(tr("&Recent Sessions"));
+    m_state->chrome.recentSessionsMenu->setObjectName(QStringLiteral("menuRecentSessions"));
     connect(m_state->chrome.recentSessionsMenu, &QMenu::aboutToShow, this, &MainWindow::rebuildRecentSessionsMenu);
     rebuildRecentSessionsMenu();
-    m_state->chrome.sessionSnapshotsMenu = fileMenu->addMenu(tr("Session Sna&pshots")); m_state->chrome.sessionSnapshotsMenu->setObjectName(QStringLiteral("menuSessionSnapshots"));
+    m_state->chrome.sessionSnapshotsMenu = fileMenu->addMenu(tr("Session Sna&pshots"));
+    m_state->chrome.sessionSnapshotsMenu->setObjectName(QStringLiteral("menuSessionSnapshots"));
     connect(m_state->chrome.sessionSnapshotsMenu, &QMenu::aboutToShow, this, &MainWindow::rebuildSessionSnapshotsMenu);
     fileMenu->addSeparator();
 
-    QAction* projSetAction = fileMenu->addAction(tr("Project Se&ttings..."));
+    QMenu* projectConfigMenu = fileMenu->addMenu(tr("Project && Con&fig"));
+    projectConfigMenu->setObjectName(QStringLiteral("menuFileProjectConfig"));
+    projectConfigMenu->setToolTipsVisible(true);
+    QAction* projSetAction = projectConfigMenu->addAction(tr("Project Se&ttings..."));
     connect(projSetAction, &QAction::triggered, this, [this]() {
         ProjectSettingsDialog dlg(this);
         if (dlg.exec() == QDialog::Accepted) {
@@ -626,13 +627,13 @@ void MainWindow::setupMenu() {
             if (m_state->chrome.terminalDock) m_state->chrome.terminalDock->setWorkingDirectory(QString::fromStdString(gridlock::core::ConfigManager::instance().projectSettings().workingDirectory));
         }
     });
-    QAction* openGlobalCfgAct = fileMenu->addAction(tr("Open Global Config (config.toml)"));
+    QAction* openGlobalCfgAct = projectConfigMenu->addAction(tr("Open Global Config (config.toml)"));
     openGlobalCfgAct->setObjectName(QStringLiteral("actionOpenGlobalConfig"));
     openGlobalCfgAct->setProperty("accessibleName", tr("Open Global Config (config.toml)"));
     openGlobalCfgAct->setToolTip(tr("Edit GridLock's global config.toml in the built-in editor with live autoreload"));
     connect(openGlobalCfgAct, &QAction::triggered, this, [this]() { (void)openGlobalConfigInEditor(); });
 
-    QAction* openWsCfgAct = fileMenu->addAction(tr("Open Workspace Config"));
+    QAction* openWsCfgAct = projectConfigMenu->addAction(tr("Open Workspace Config"));
     openWsCfgAct->setObjectName(QStringLiteral("actionOpenWorkspaceConfig"));
     openWsCfgAct->setProperty("accessibleName", tr("Open Workspace Config"));
     openWsCfgAct->setToolTip(tr("Edit the active workspace .gridlock TOML configuration in the built-in editor"));
@@ -658,30 +659,33 @@ void MainWindow::setupMenu() {
         if (actLabel.startsWith(QStringLiteral("Find"))) act->setObjectName(QStringLiteral("actionFindInView"));
         connect(act, &QAction::triggered, this, [this, actLabel]() { triggerEditMenuAction(actLabel); });
     }
-    QAction* gotoDefAction = editMenu->addAction(tr("Go to &Definition"));
+    QMenu* codeFmtMenu = editMenu->addMenu(tr("Code && For&matting"));
+    codeFmtMenu->setObjectName(QStringLiteral("menuEditCodeFormatting"));
+    codeFmtMenu->setToolTipsVisible(true);
+    QAction* gotoDefAction = codeFmtMenu->addAction(tr("Go to &Definition"));
     gotoDefAction->setObjectName(QStringLiteral("actionGoToDefinition"));
     gotoDefAction->setShortcut(QKeySequence(Qt::Key_F12));
     connect(gotoDefAction, &QAction::triggered, this, &MainWindow::goToDefinitionAtCursor);
-    QAction* findRefsAction = editMenu->addAction(tr("Find &References"));
+    QAction* findRefsAction = codeFmtMenu->addAction(tr("Find &References"));
     findRefsAction->setObjectName(QStringLiteral("actionFindReferences"));
     findRefsAction->setProperty("accessibleName", tr("Find References"));
     findRefsAction->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F12));
     findRefsAction->setToolTip(tr("Find all references to the symbol at cursor via LSP"));
     connect(findRefsAction, &QAction::triggered, this, &MainWindow::findReferencesAtCursor);
-    editMenu->addSeparator();
-    QAction* fmtDocAct = editMenu->addAction(tr("Format &Document"));
+    codeFmtMenu->addSeparator();
+    QAction* fmtDocAct = codeFmtMenu->addAction(tr("Format &Document"));
     fmtDocAct->setObjectName(QStringLiteral("actionFormatDocument"));
     fmtDocAct->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
     connect(fmtDocAct, &QAction::triggered, this, [this]() {
         if (auto* sv = sourceCodeView()) sv->formatDocument();
     });
-    QAction* fmtSelAct = editMenu->addAction(tr("Format &Selection"));
+    QAction* fmtSelAct = codeFmtMenu->addAction(tr("Format &Selection"));
     fmtSelAct->setObjectName(QStringLiteral("actionFormatSelection"));
     fmtSelAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+K, Ctrl+F")));
     connect(fmtSelAct, &QAction::triggered, this, [this]() {
         if (auto* sv = sourceCodeView()) sv->formatSelection();
     });
-    registerEditMenuBinaryPatchActions(editMenu);
+    registerEditMenuBinaryPatchActions(codeFmtMenu);
     editMenu->addSeparator();
     QAction* prefAction = editMenu->addAction(tr("Pre&ferences..."));
     prefAction->setObjectName(QStringLiteral("actionPreferences"));
@@ -707,44 +711,46 @@ void MainWindow::setupMenu() {
     buildAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_B));
     connect(buildAction, &QAction::triggered, this, &MainWindow::buildTargetWorkflow);
 
-    QAction* cleanAction = toolsMenu->addAction(tr("&Clean Target"));
-    connect(cleanAction, &QAction::triggered, this, &MainWindow::cleanTargetWorkflow);
-
-    QAction* rebuildAction = toolsMenu->addAction(tr("Re&build Target"));
-    connect(rebuildAction, &QAction::triggered, this, &MainWindow::rebuildTargetWorkflow);
-
-    QAction* reconfAction = toolsMenu->addAction(tr("&Reconfigure Build Directory"));
-    reconfAction->setObjectName(QStringLiteral("actionReconfigureBuildDir"));
-    connect(reconfAction, &QAction::triggered, this, &MainWindow::reconfigureTargetWorkflow);
-
-    QAction* makeAutoAction = toolsMenu->addAction(tr("&Make && Autotools Project..."));
-    makeAutoAction->setObjectName(QStringLiteral("actionMakeAutotoolsManager"));
-    connect(makeAutoAction, &QAction::triggered, this, [this]() { openMakeAutotoolsDialog(); });
-
-    QAction* rustOdinZigAction = toolsMenu->addAction(tr("Rust, Odin && &Zig Project..."));
-    rustOdinZigAction->setObjectName(QStringLiteral("actionRustOdinZigProject"));
-    connect(rustOdinZigAction, &QAction::triggered, this, [this]() { openRustOdinZigDialog(); });
-
     QAction* runTestsAction = toolsMenu->addAction(tr("Run &Tests"));
     connect(runTestsAction, &QAction::triggered, this, &MainWindow::runTargetRequested);
 
+    QMenu* buildProjectMenu = toolsMenu->addMenu(tr("Build && &Project Tools"));
+    buildProjectMenu->setObjectName(QStringLiteral("menuToolsBuildProject"));
+    QAction* cleanAction = buildProjectMenu->addAction(tr("&Clean Target"));
+    connect(cleanAction, &QAction::triggered, this, &MainWindow::cleanTargetWorkflow);
+    QAction* rebuildAction = buildProjectMenu->addAction(tr("Re&build Target"));
+    connect(rebuildAction, &QAction::triggered, this, &MainWindow::rebuildTargetWorkflow);
+    QAction* reconfAction = buildProjectMenu->addAction(tr("&Reconfigure Build Directory"));
+    reconfAction->setObjectName(QStringLiteral("actionReconfigureBuildDir"));
+    connect(reconfAction, &QAction::triggered, this, &MainWindow::reconfigureTargetWorkflow);
+    buildProjectMenu->addSeparator();
+    QAction* makeAutoAction = buildProjectMenu->addAction(tr("&Make && Autotools Project..."));
+    makeAutoAction->setObjectName(QStringLiteral("actionMakeAutotoolsManager"));
+    connect(makeAutoAction, &QAction::triggered, this, [this]() { openMakeAutotoolsDialog(); });
+    QAction* rustOdinZigAction = buildProjectMenu->addAction(tr("Rust, Odin && &Zig Project..."));
+    rustOdinZigAction->setObjectName(QStringLiteral("actionRustOdinZigProject"));
+    connect(rustOdinZigAction, &QAction::triggered, this, [this]() { openRustOdinZigDialog(); });
+
     toolsMenu->addSeparator();
-    QAction* ptrGraphAction = toolsMenu->addAction(tr("&Pointer && Struct Graph Visualizer..."));
+    QMenu* vizMenu = toolsMenu->addMenu(tr("&HPC && Memory Visualizers"));
+    vizMenu->setObjectName(QStringLiteral("menuToolsHpcVisualizers"));
+    QAction* ptrGraphAction = vizMenu->addAction(tr("&Pointer && Struct Graph Visualizer..."));
     ptrGraphAction->setObjectName(QStringLiteral("actionPointerGraphVisualizer"));
     connect(ptrGraphAction, &QAction::triggered, this, [this]() { openPointerGraphVisualizer(); });
-    QAction* arrayPlotAct = toolsMenu->addAction(tr("&Array && Field Plotter..."), this, [this]() { openArrayPlotter(); });
+    QAction* arrayPlotAct = vizMenu->addAction(tr("&Array && Field Plotter..."), this, [this]() { openArrayPlotter(); });
     arrayPlotAct->setObjectName(QStringLiteral("actionArrayPlotter"));
     arrayPlotAct->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_G));
-    QAction* compareRanksMemAct = toolsMenu->addAction(tr("Compare Ranks in &Memory..."), this, [this]() {
+    QAction* compareRanksMemAct = vizMenu->addAction(tr("Compare Ranks in &Memory..."), this, [this]() {
         if (MemView* mv = m_state->lazyRegistry->ensureMemView()) {
             activateBottomTab(mv);
             mv->openRankDiffMode();
         }
     });
     compareRanksMemAct->setObjectName(QStringLiteral("actionCompareRanksInMemory"));
-    QAction* structLayoutAct = toolsMenu->addAction(tr("&Struct Layout && Cache-Line Inspector..."));
+    QAction* structLayoutAct = vizMenu->addAction(tr("&Struct Layout && Cache-Line Inspector..."));
     structLayoutAct->setObjectName(QStringLiteral("actionStructLayoutInspector"));
     connect(structLayoutAct, &QAction::triggered, this, [this]() { openStructLayoutInspector(); });
+
     QAction* progCalcAction = toolsMenu->addAction(tr("Pro&grammer's Calculator..."));
     progCalcAction->setObjectName(QStringLiteral("actionProgrammerCalculator"));
     progCalcAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_C));
@@ -755,46 +761,22 @@ void MainWindow::setupMenu() {
     connect(caliperReportAction, &QAction::triggered, this, [this]() { openCaliperReport(); });
 
     toolsMenu->addSeparator();
-    QAction* exportMiTraceAction = toolsMenu->addAction(tr("&Export Sanitized GDB/MI Trace..."));
+    QMenu* diagAutoMenu = toolsMenu->addMenu(tr("&Diagnostics && Automation"));
+    diagAutoMenu->setObjectName(QStringLiteral("menuToolsDiagnosticsAutomation"));
+    QAction* exportMiTraceAction = diagAutoMenu->addAction(tr("&Export Sanitized GDB/MI Trace..."));
     exportMiTraceAction->setObjectName(QStringLiteral("actionExportSanitizedMiTrace"));
     connect(exportMiTraceAction, &QAction::triggered, this, [this]() { (void)exportSanitizedMiTrace(); });
-
-    QAction* cleanShmAction = toolsMenu->addAction(tr("Clean Stale &HPC Shared Memory (/dev/shm/psm3_shm.*)..."));
+    QAction* cleanShmAction = diagAutoMenu->addAction(tr("Clean Stale &HPC Shared Memory (/dev/shm/psm3_shm.*)..."));
     cleanShmAction->setObjectName(QStringLiteral("actionCleanHpcShmRemnants"));
     connect(cleanShmAction, &QAction::triggered, this, [this]() { (void)cleanHpcFabricRemnants(); });
-
-    m_state->chrome.toggleMcpServerAction = toolsMenu->addAction(tr("Enable Localhost &MCP Server (127.0.0.1 SSE)"));
+    m_state->chrome.toggleMcpServerAction = diagAutoMenu->addAction(tr("Enable Localhost &MCP Server (127.0.0.1 SSE)"));
     m_state->chrome.toggleMcpServerAction->setObjectName(QStringLiteral("actionToggleMcpSseServer"));
     m_state->chrome.toggleMcpServerAction->setCheckable(true);
     connect(m_state->chrome.toggleMcpServerAction, &QAction::toggled, this, &MainWindow::toggleMcpSseServer);
-
-    QAction* uiShowcaseAct = toolsMenu->addAction(tr("UI Control Showcase"));
+    QAction* uiShowcaseAct = diagAutoMenu->addAction(tr("UI Control Showcase"));
     uiShowcaseAct->setObjectName(QStringLiteral("ui.control_showcase"));
     uiShowcaseAct->setVisible(false);
     connect(uiShowcaseAct, &QAction::triggered, this, &MainWindow::openUiControlShowcase);
-
-    QAction* initLuaSep = toolsMenu->addSeparator();
-    QAction* reloadInitLuaAct = toolsMenu->addAction(tr("Reload &init.lua"));
-    reloadInitLuaAct->setObjectName(QStringLiteral("actionReloadInitLua"));
-    connect(reloadInitLuaAct, &QAction::triggered, this, &MainWindow::reloadInitLua);
-
-    QAction* openInitLuaAct = toolsMenu->addAction(tr("&Open / Create init.lua..."));
-    openInitLuaAct->setObjectName(QStringLiteral("actionOpenOrCreateInitLua"));
-    connect(openInitLuaAct, &QAction::triggered, this, &MainWindow::openOrCreateInitLua);
-#if !(defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA)
-    const QString luaDisabledTip = tr("Lua scripting is disabled in this build.");
-    initLuaSep->setVisible(false);
-    reloadInitLuaAct->setEnabled(false);
-    reloadInitLuaAct->setVisible(false);
-    reloadInitLuaAct->setToolTip(luaDisabledTip);
-    reloadInitLuaAct->setProperty("gl_feature_unavailable", true);
-    openInitLuaAct->setEnabled(false);
-    openInitLuaAct->setVisible(false);
-    openInitLuaAct->setToolTip(luaDisabledTip);
-    openInitLuaAct->setProperty("gl_feature_unavailable", true);
-#else
-    Q_UNUSED(initLuaSep);
-#endif
 
     toolsMenu->addSeparator();
     m_state->chrome.toolsPluginsMenu = toolsMenu->addMenu(tr("Plugins"));
@@ -803,6 +785,28 @@ void MainWindow::setupMenu() {
         initializePluginSubsystem();
         rebuildToolsPluginsMenu();
     });
+
+    QMenu* luaMenu = toolsMenu->addMenu(tr("&Lua Scripting"));
+    luaMenu->setObjectName(QStringLiteral("menuToolsLuaScripting"));
+    QAction* reloadInitLuaAct = luaMenu->addAction(tr("Reload &init.lua"));
+    reloadInitLuaAct->setObjectName(QStringLiteral("actionReloadInitLua"));
+    connect(reloadInitLuaAct, &QAction::triggered, this, &MainWindow::reloadInitLua);
+    QAction* openInitLuaAct = luaMenu->addAction(tr("&Open / Create init.lua..."));
+    openInitLuaAct->setObjectName(QStringLiteral("actionOpenOrCreateInitLua"));
+    connect(openInitLuaAct, &QAction::triggered, this, &MainWindow::openOrCreateInitLua);
+#if !(defined(GRIDLOCK_HAS_LUA) && GRIDLOCK_HAS_LUA)
+    const QString luaDisabledTip = tr("Lua scripting is disabled in this build.");
+    luaMenu->menuAction()->setEnabled(false);
+    luaMenu->menuAction()->setVisible(false);
+    reloadInitLuaAct->setEnabled(false);
+    reloadInitLuaAct->setVisible(false);
+    reloadInitLuaAct->setToolTip(luaDisabledTip);
+    reloadInitLuaAct->setProperty("gl_feature_unavailable", true);
+    openInitLuaAct->setEnabled(false);
+    openInitLuaAct->setVisible(false);
+    openInitLuaAct->setToolTip(luaDisabledTip);
+    openInitLuaAct->setProperty("gl_feature_unavailable", true);
+#endif
 
     setupWindowMenu(menuBar);
 
