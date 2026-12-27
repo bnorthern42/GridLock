@@ -98,6 +98,10 @@ class LaunchConfigParallel {
   [[nodiscard]] static ParallelRuntimeMode modeFromKey(const QString& key);
   [[nodiscard]] static ParallelRuntimeMode modeFromProviderId(const QString& providerId);
   [[nodiscard]] static bool isParallelProviderId(const QString& providerId);
+  /// @brief Resolves an explicit build-system override ID from @p cfg
+  ///        (`providerOptions["build_system"]` for parallel runtime configs, or a concrete
+  ///        native build subtype `providerId`). Returns empty string for Auto-Detect.
+  [[nodiscard]] static QString effectiveBuildSystemOverride(const LaunchConfiguration& cfg);
   [[nodiscard]] static bool hasMpiSection(ParallelRuntimeMode mode) noexcept;
   [[nodiscard]] static bool hasOpenMpSection(ParallelRuntimeMode mode) noexcept;
   [[nodiscard]] static bool hasPthreadsSection(ParallelRuntimeMode mode) noexcept;

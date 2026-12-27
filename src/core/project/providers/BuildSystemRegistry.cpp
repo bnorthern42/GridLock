@@ -24,7 +24,7 @@ namespace {
 
 QString canonicalOverrideId(const QString& raw) {
   const QString low = raw.trimmed().toLower();
-  if (low.isEmpty() || low == QLatin1String("auto")) return {};
+  if (low.isEmpty() || low == QLatin1String("auto") || low == QLatin1String("native")) return {};
   if (low == QLatin1String("rust_standalone") || low == QLatin1String("rust")) return QStringLiteral("cargo");
   if (low == QLatin1String("zig_build") || low == QLatin1String("zig_standalone")) return QStringLiteral("zig");
   if (low == QLatin1String("singlefilempi") || low == QLatin1String("single_file")) {

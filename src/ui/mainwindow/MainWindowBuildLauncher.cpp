@@ -204,7 +204,7 @@ void MainWindowBuildLauncher::ensureTargetBinaryCompiledAsync(std::function<void
   const QString wsBuildOverride =
       wsRoot.trimmed().isEmpty()
           ? QString()
-          : gridlock::core::ToolchainProjectDetector::loadWorkspaceSettings(wsRoot.trimmed()).buildSystemOverride;
+          : gridlock::core::BuildProfileManager::resolveBuildSystemOverride(wsRoot.trimmed());
   const auto detectedMatch =
       !wsRoot.trimmed().isEmpty() ? buildReg.detectBest(buildProbe, wsRoot, wsBuildOverride)
                                   : gridlock::core::BuildDetectionMatch{};
@@ -471,7 +471,7 @@ QString MainWindowBuildLauncher::detectBuildSystem(const QString& targetPath) co
   const QString resolved = targetPath.trimmed().isEmpty() ? root : MainWindow::resolveWorkspacePath(targetPath);
   const QString wsRoot = m_state.debug.activeWorkspaceDir.trimmed();
   const QString overrideId =
-      wsRoot.isEmpty() ? QString() : gridlock::core::ToolchainProjectDetector::loadWorkspaceSettings(wsRoot).buildSystemOverride;
+      wsRoot.isEmpty() ? QString() : gridlock::core::BuildProfileManager::resolveBuildSystemOverride(wsRoot);
   const auto match = gridlock::core::BuildSystemRegistry::instance().detectBest(resolved, wsRoot, overrideId);
   if (match.matched && !match.displayName.isEmpty()) return match.displayName;
   return gridlock::core::BuildProfileManager::buildSystemName(
@@ -638,7 +638,7 @@ bool MainWindowBuildLauncher::reconfigureTargetWorkflow() {
   const QString probe = (!m_state.debug.currentFile.trimmed().isEmpty())
                             ? MainWindow::resolveWorkspacePath(m_state.debug.currentFile)
                             : wsRoot;
-  const QString overrideId = gridlock::core::ToolchainProjectDetector::loadWorkspaceSettings(wsRoot).buildSystemOverride;
+  const QString overrideId = gridlock::core::BuildProfileManager::resolveBuildSystemOverride(wsRoot);
   const auto match = gridlock::core::BuildSystemRegistry::instance().detectBest(probe, wsRoot, overrideId);
   const QString sysName =
       (match.matched && !match.displayName.isEmpty())

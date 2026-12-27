@@ -38,6 +38,7 @@ class NativeProviderSettingsWidget : public QWidget {
 
  private:
   void updateFieldVisibility();
+  void updateProviderInfoLabel();
 
   QString m_providerId = QStringLiteral("native");
   bool m_workspaceTrusted = false;

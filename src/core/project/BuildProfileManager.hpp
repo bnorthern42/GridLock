@@ -166,6 +166,11 @@ class BuildProfileManager {
   /// @brief Resolves the preferred compiler or MPI wrapper executable for `language`.
   static QString resolveCompilerExecutable(SourceLanguage language);
 
+  /// @brief Resolves the active build-system override for `workspaceDir` from the active
+  ///        launch configuration (`providerOptions["build_system"]` or concrete native subtype)
+  ///        with fallback to workspace toolchain settings (`buildSystemOverride`).
+  [[nodiscard]] static QString resolveBuildSystemOverride(const QString& workspaceDir);
+
   /// @brief Detects the build system governing `targetPath` within `workspaceDir`.
   /// @param targetPath Target source file, binary, or directory.
   /// @param workspaceDir Optional workspace root boundary.

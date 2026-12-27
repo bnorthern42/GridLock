@@ -10,6 +10,8 @@
 #include "ToolchainBuildRunner.hpp"
 #include "providers/BuildSystemRegistry.hpp"
 #include "providers/NativeBuildProviders.hpp"
+#include "../managers/LaunchConfigManager.hpp"
+#include "../managers/LaunchConfigParallel.hpp"
 #include "../utils/WorkspaceSecurityGuard.hpp"
 
 #include <QDir>
@@ -23,8 +25,7 @@ namespace gridlock::core {
 namespace {
 
 QString workspaceOverrideFor(const QString& workspaceDir) {
-  if (workspaceDir.trimmed().isEmpty()) return {};
-  return ToolchainProjectDetector::loadWorkspaceSettings(workspaceDir.trimmed()).buildSystemOverride;
+  return BuildProfileManager::resolveBuildSystemOverride(workspaceDir);
 }
 
 BuildCommandSpec flattenStepsToSpec(const QVector<BuildCommandSpec>& steps) {
@@ -301,6 +302,17 @@ QString BuildProfileManager::resolveCompilerExecutable(SourceLanguage language) 
     cached = QStandardPaths::findExecutable(gnu);
   }
   return cached;
+}
+
+QString BuildProfileManager::resolveBuildSystemOverride(const QString& workspaceDir) {
+  const QString wsClean = workspaceDir.trimmed();
+  if (wsClean.isEmpty()) return {};
+  if (QFileInfo::exists(QDir(wsClean).filePath(QStringLiteral(".gridlock/settings.toml")))) {
+    const auto active = LaunchConfigManager::instance().activeConfig(wsClean);
+    const QString fromCfg = LaunchConfigParallel::effectiveBuildSystemOverride(active);
+    if (!fromCfg.isEmpty()) return fromCfg;
+  }
+  return ToolchainProjectDetector::loadWorkspaceSettings(wsClean).buildSystemOverride;
 }
 
 BuildToolKind BuildProfileManager::detectBuildSystem(const QString& targetPath, const QString& workspaceDir) {

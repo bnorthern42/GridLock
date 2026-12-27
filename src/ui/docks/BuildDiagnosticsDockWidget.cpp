@@ -351,7 +351,7 @@ bool BuildDiagnosticsDockWidget::reconfigureProject(const QString& targetPath) {
   const QString wsRoot = !m_workspaceRoot.isEmpty() ? m_workspaceRoot : QDir::currentPath();
   const QString probe = !targetPath.trimmed().isEmpty() ? targetPath.trimmed() : wsRoot;
   const auto& reg = core::BuildSystemRegistry::instance();
-  const QString overrideId = core::ToolchainProjectDetector::loadWorkspaceSettings(wsRoot).buildSystemOverride;
+  const QString overrideId = core::BuildProfileManager::resolveBuildSystemOverride(wsRoot);
   const core::BuildDetectionMatch match = reg.detectBest(probe, wsRoot, overrideId);
   const QString projRoot =
       match.matched && !match.projectRoot.isEmpty() ? match.projectRoot

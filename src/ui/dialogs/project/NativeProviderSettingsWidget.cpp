@@ -5,6 +5,7 @@
 
 #include "NativeProviderSettingsWidget.hpp"
 
+#include "../../../core/managers/LaunchConfigParallel.hpp"
 #include "../../../core/managers/LaunchConfigTemplates.hpp"
 #include "../../../core/project/providers/BuildSystemRegistry.hpp"
 
@@ -23,6 +24,14 @@ bool isNativeSubtypeProvider(const QString& id) {
          id == QLatin1String("meson") || id == QLatin1String("ninja") ||
          id == QLatin1String("bazel") || id == QLatin1String("xmake") ||
          id == QLatin1String("spack") || id == QLatin1String("single_file_mpi");
+}
+
+QString parallelRuntimeDisplayName(const QString& id) {
+  if (id == QLatin1String("mpi")) return QObject::tr("MPI");
+  if (id == QLatin1String("openmp")) return QObject::tr("OpenMP");
+  if (id == QLatin1String("hybrid_mpi_openmp")) return QObject::tr("Hybrid MPI + OpenMP");
+  if (id == QLatin1String("pthreads")) return QObject::tr("Pthreads / Multi-Threaded");
+  return core::providerDisplayBadge(id);
 }
 
 }  // namespace
@@ -96,6 +105,9 @@ NativeProviderSettingsWidget::NativeProviderSettingsWidget(QWidget* parent) : QW
   m_attachPidEdit->setPlaceholderText(tr("optional numeric PID (prompted at launch if empty)"));
   form->addRow(m_attachPidLabel, m_attachPidEdit);
 
+  connect(m_subtypeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+          [this](int) { updateProviderInfoLabel(); });
+
   updateFieldVisibility();
 }
 
@@ -105,7 +117,11 @@ void NativeProviderSettingsWidget::loadFromConfig(const core::LaunchConfiguratio
 
   {
     const QSignalBlocker b(m_subtypeCombo);
-    const int idx = m_subtypeCombo->findData(m_providerId);
+    const QString subtypeKey =
+        core::LaunchConfigParallel::isParallelProviderId(m_providerId)
+            ? cfg.providerOptions.value(QStringLiteral("build_system")).trimmed().toLower()
+            : m_providerId;
+    const int idx = m_subtypeCombo->findData(subtypeKey.isEmpty() ? QStringLiteral("native") : subtypeKey);
     m_subtypeCombo->setCurrentIndex(idx >= 0 ? idx : 0);
   }
   {
@@ -125,6 +141,15 @@ void NativeProviderSettingsWidget::applyToConfig(core::LaunchConfiguration& cfg)
   if (isNativeSubtypeProvider(m_providerId)) {
     const QString sub = m_subtypeCombo->currentData().toString().trimmed().toLower();
     cfg.providerId = sub.isEmpty() ? QStringLiteral("native") : sub;
+    cfg.providerOptions.remove(QStringLiteral("build_system"));
+  } else if (core::LaunchConfigParallel::isParallelProviderId(m_providerId)) {
+    cfg.providerId = m_providerId;
+    const QString sub = m_subtypeCombo->currentData().toString().trimmed().toLower();
+    if (!sub.isEmpty() && sub != QLatin1String("native") && sub != QLatin1String("auto")) {
+      cfg.providerOptions.insert(QStringLiteral("build_system"), sub);
+    } else {
+      cfg.providerOptions.remove(QStringLiteral("build_system"));
+    }
   } else {
     cfg.providerId = m_providerId;
   }
@@ -155,9 +180,11 @@ void NativeProviderSettingsWidget::updateFieldVisibility() {
   const bool isAttach = (m_providerId == QLatin1String("attach_remote"));
   const bool isGeneric = (m_providerId == QLatin1String("generic_script"));
   const bool isNative = isNativeSubtypeProvider(m_providerId);
+  const bool isParallel = core::LaunchConfigParallel::isParallelProviderId(m_providerId);
+  const bool showSubtype = isNative || isParallel;
 
-  m_subtypeLabel->setVisible(isNative);
-  m_subtypeCombo->setVisible(isNative);
+  m_subtypeLabel->setVisible(showSubtype);
+  m_subtypeCombo->setVisible(showSubtype);
   m_profileLabel->setVisible(!isAttach);
   m_buildProfileCombo->setVisible(!isAttach);
   m_targetLabel->setVisible(!isAttach && !isGeneric);
@@ -171,6 +198,15 @@ void NativeProviderSettingsWidget::updateFieldVisibility() {
   m_attachPidLabel->setVisible(isAttach);
   m_attachPidEdit->setVisible(isAttach);
 
+  updateProviderInfoLabel();
+}
+
+void NativeProviderSettingsWidget::updateProviderInfoLabel() {
+  const bool isAttach = (m_providerId == QLatin1String("attach_remote"));
+  const bool isGeneric = (m_providerId == QLatin1String("generic_script"));
+  const bool isNative = isNativeSubtypeProvider(m_providerId);
+  const bool isParallel = core::LaunchConfigParallel::isParallelProviderId(m_providerId);
+
   if (isAttach) {
     m_providerInfoLabel->setText(
         tr("Attach to a running local PID or connect to a remote gdbserver / DAP endpoint."));
@@ -182,6 +218,18 @@ void NativeProviderSettingsWidget::updateFieldVisibility() {
   } else if (m_providerId == QLatin1String("fpm")) {
     m_providerInfoLabel->setText(
         tr("Fortran Package Manager (FPM): selects build profile and optional executable target from fpm.toml."));
+  } else if (isParallel) {
+    const QString runtimeName = parallelRuntimeDisplayName(m_providerId);
+    const QString subId = m_subtypeCombo->currentData().toString().trimmed().toLower();
+    if (subId.isEmpty() || subId == QLatin1String("native")) {
+      m_providerInfoLabel->setText(
+          tr("%1 runtime configuration using Auto-Detect build settings (CMake, Meson, Ninja, Bazel, Xmake, Spack, or Single-File MPI).")
+              .arg(runtimeName));
+    } else {
+      m_providerInfoLabel->setText(
+          tr("%1 runtime configuration using %2 build settings.")
+              .arg(runtimeName, m_subtypeCombo->currentText()));
+    }
   } else if (!isNative) {
     const auto provider = core::BuildSystemRegistry::instance().providerById(m_providerId);
     const QString name = provider ? provider->displayName() : core::providerDisplayBadge(m_providerId);

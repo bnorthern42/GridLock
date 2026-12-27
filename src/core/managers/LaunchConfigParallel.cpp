@@ -108,6 +108,24 @@ bool LaunchConfigParallel::isParallelProviderId(const QString& providerId) {
   return modeFromProviderId(providerId) != ParallelRuntimeMode::None;
 }
 
+QString LaunchConfigParallel::effectiveBuildSystemOverride(const LaunchConfiguration& cfg) {
+  const QString pid = cfg.providerId.trimmed().toLower();
+  if (isParallelProviderId(pid)) {
+    const QString opt = cfg.providerOptions.value(QStringLiteral("build_system")).trimmed().toLower();
+    if (opt.isEmpty() || opt == QLatin1String("native") || opt == QLatin1String("auto")) {
+      return {};
+    }
+    return opt;
+  }
+  if (pid == QLatin1String("cmake") || pid == QLatin1String("meson") ||
+      pid == QLatin1String("ninja") || pid == QLatin1String("bazel") ||
+      pid == QLatin1String("xmake") || pid == QLatin1String("spack") ||
+      pid == QLatin1String("single_file_mpi")) {
+    return pid;
+  }
+  return {};
+}
+
 bool LaunchConfigParallel::hasMpiSection(ParallelRuntimeMode mode) noexcept {
   return mode == ParallelRuntimeMode::Mpi || mode == ParallelRuntimeMode::HybridMpiOpenMp;
 }

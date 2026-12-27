@@ -1698,6 +1698,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_launch_config_async_probes_and_a11y PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_launch_config_async_probes_and_a11y test_launch_config_async_probes_and_a11y)
 
+  add_executable(test_launch_config_workflow_fixes
+    tests/ui/test_launch_config_workflow_fixes.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_launch_config_workflow_fixes PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_launch_config_workflow_fixes test_launch_config_workflow_fixes)
+
   add_executable(gridlock_file_icon_registry_tests
     tests/ui/test_file_icon_registry.cpp
     ${GRIDLOCK_QRC_FILES}
