@@ -1,7 +1,7 @@
 #pragma once
 
 /**
- * @file PolyglotBuildTypes.hpp
+ * @file ExternalToolchainTypes.hpp
  * @brief Data structures for Cargo/Rust, Odin, and Zig project detection, static manifest parsing,
  *        trust-gated toolchain/metadata/step discovery, diagnostic/artifact extraction, and
  *        workspace-local `.gridlock/settings.toml` persistence.
@@ -19,7 +19,7 @@
 namespace gridlock::core {
 
 /// @brief High-level Rust / Odin / Zig build-system classification.
-enum class PolyglotBuildKind : uint8_t {
+enum class ToolchainBuildKind : uint8_t {
   None = 0,
   Cargo = 1,
   RustStandalone = 2,
@@ -29,7 +29,7 @@ enum class PolyglotBuildKind : uint8_t {
 };
 
 /// @brief Requested build/check/test action for Cargo, Odin, or Zig runners.
-enum class PolyglotBuildAction : uint8_t {
+enum class ToolchainBuildAction : uint8_t {
   Build = 0,
   Check = 1,
   Test = 2,
@@ -91,8 +91,8 @@ struct ZigZonInfo {
 };
 
 /// @brief Pure filesystem & static manifest detection snapshot (zero subprocesses).
-struct PolyglotBuildDetection {
-  PolyglotBuildKind kind = PolyglotBuildKind::None;
+struct ToolchainProjectDetection {
+  ToolchainBuildKind kind = ToolchainBuildKind::None;
   QString projectRoot;
   QString manifestPath;
   QString singleSourceFile;
@@ -167,7 +167,7 @@ struct ZigStepsResult {
 };
 
 /// @brief Snapshot of local Rust, Odin, and Zig tool availability.
-struct PolyglotToolAvailability {
+struct ToolchainAvailability {
   bool hasCargo = false;
   QString cargoPath;
   QString cargoVersion;
@@ -199,9 +199,9 @@ struct PolyglotToolAvailability {
   bool customZigPathDeferred = false;
 };
 
-/// @brief Workspace-local Rust/Odin/Zig build settings persisted under `[polyglot_build]`
+/// @brief Workspace-local Rust/Odin/Zig build settings persisted under `[toolchain_build]`
 ///        in `<workspace>/.gridlock/settings.toml`. Trust decisions are NEVER stored here.
-struct PolyglotWorkspaceSettings {
+struct ToolchainWorkspaceSettings {
   QString buildSystemOverride = QStringLiteral("auto");  ///< auto, cargo, rust_standalone, odin, zig, zig_standalone
 
   // Rust / Cargo / rustup

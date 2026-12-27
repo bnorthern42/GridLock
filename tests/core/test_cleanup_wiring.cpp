@@ -1,7 +1,7 @@
 /**
  * @file test_cleanup_wiring.cpp
  * @brief Focused unit tests for Slice 4A wiring: LaunchConfiguration::buildProfile propagation,
- *        trust-gated PolyglotBuildRunner::resolveTrustedRustDebuggerPath, and
+ *        trust-gated ToolchainBuildRunner::resolveTrustedRustDebuggerPath, and
  *        BreakpointsDockWidget::logpointAddRequested end-to-end registration.
  */
 
@@ -15,8 +15,8 @@
 #include "core/hpc/dap/DapCoordinator.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/LaunchConfigManager.hpp"
-#include "core/project/PolyglotBuildDetector.hpp"
-#include "core/project/PolyglotBuildRunner.hpp"
+#include "core/project/ToolchainProjectDetector.hpp"
+#include "core/project/ToolchainBuildRunner.hpp"
 #include "support/FakeBackendCoordinator.hpp"
 #include "ui/docks/BreakpointsDockWidget.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
@@ -93,24 +93,24 @@ class TestCleanupWiring : public QObject {
     const QString customLldb = writeExecutableScript(wsDir.path(), QStringLiteral("my-rust-lldb-dap"));
     QVERIFY(!customGdb.isEmpty() && !customLldb.isEmpty());
 
-    gridlock::core::PolyglotWorkspaceSettings pws;
+    gridlock::core::ToolchainWorkspaceSettings pws;
     pws.rustGdbPath = customGdb;
     pws.rustLldbPath = customLldb;
-    QVERIFY(gridlock::core::PolyglotBuildDetector::saveWorkspaceSettings(wsDir.path(), pws));
+    QVERIFY(gridlock::core::ToolchainProjectDetector::saveWorkspaceSettings(wsDir.path(), pws));
 
     auto& cm = gridlock::core::ConfigManager::instance();
     cm.setWorkspace(wsDir.path());
     cm.revokeWorkspaceTrust(wsDir.path());
 
     // 1. Untrusted Rust workspace MUST NOT return workspace-configured debugger executables.
-    QVERIFY(gridlock::core::PolyglotBuildRunner::resolveTrustedRustDebuggerPath(wsDir.path(), false).isEmpty());
-    QVERIFY(gridlock::core::PolyglotBuildRunner::resolveTrustedRustDebuggerPath(wsDir.path(), true).isEmpty());
+    QVERIFY(gridlock::core::ToolchainBuildRunner::resolveTrustedRustDebuggerPath(wsDir.path(), false).isEmpty());
+    QVERIFY(gridlock::core::ToolchainBuildRunner::resolveTrustedRustDebuggerPath(wsDir.path(), true).isEmpty());
 
     // 2. Trusted Rust workspace returns the configured rust_gdb_path and rust_lldb_path.
     cm.trustWorkspace(wsDir.path());
-    QCOMPARE(gridlock::core::PolyglotBuildRunner::resolveTrustedRustDebuggerPath(wsDir.path(), false),
+    QCOMPARE(gridlock::core::ToolchainBuildRunner::resolveTrustedRustDebuggerPath(wsDir.path(), false),
              QFileInfo(customGdb).absoluteFilePath());
-    QCOMPARE(gridlock::core::PolyglotBuildRunner::resolveTrustedRustDebuggerPath(wsDir.path(), true),
+    QCOMPARE(gridlock::core::ToolchainBuildRunner::resolveTrustedRustDebuggerPath(wsDir.path(), true),
              QFileInfo(customLldb).absoluteFilePath());
 
     // 3. DapCoordinator::resolveAdapterExecutable honors trusted rust_lldb_path when global override is empty.
@@ -123,7 +123,7 @@ class TestCleanupWiring : public QObject {
 
     // 4. Non-Rust workspace returns empty even when trusted.
     cm.trustWorkspace(nonRustDir.path());
-    QVERIFY(gridlock::core::PolyglotBuildRunner::resolveTrustedRustDebuggerPath(nonRustDir.path(), false).isEmpty());
+    QVERIFY(gridlock::core::ToolchainBuildRunner::resolveTrustedRustDebuggerPath(nonRustDir.path(), false).isEmpty());
   }
 
   void testBreakpointsDockLogpointAddRequestedIsWired() {

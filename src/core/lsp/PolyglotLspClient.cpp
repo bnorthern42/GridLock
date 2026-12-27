@@ -8,7 +8,7 @@
 #include "ClangdLspTextHelpers.hpp"
 
 #include "../managers/ConfigManager.hpp"
-#include "../project/PolyglotBuildDetector.hpp"
+#include "../project/ToolchainProjectDetector.hpp"
 #include "../utils/ErrorLog.hpp"
 
 #include <QCoreApplication>
@@ -194,7 +194,7 @@ QJsonObject buildInitializationOptions(PolyglotLspKind kind,
   if (kind == PolyglotLspKind::Zls) {
     QJsonObject opts;
     if (!workspaceRoot.trimmed().isEmpty()) {
-      const auto wsCfg = PolyglotBuildDetector::loadWorkspaceSettings(workspaceRoot);
+      const auto wsCfg = ToolchainProjectDetector::loadWorkspaceSettings(workspaceRoot);
       if (!wsCfg.zigPath.trimmed().isEmpty()) {
         opts.insert(QStringLiteral("zig_exe_path"), wsCfg.zigPath.trimmed());
       }

@@ -587,15 +587,20 @@ add_library(gridlock_core STATIC
   src/core/project/providers/SingleFileMpiBuildProvider.cpp
   src/core/project/providers/EcosystemBuildProviders.cpp
   src/core/project/providers/GenericScriptBuildProvider.cpp
-  src/core/project/providers/PolyglotBuildProviders.cpp
+  src/core/project/providers/CargoBuildProvider.cpp
+  src/core/project/providers/OdinBuildProvider.cpp
+  src/core/project/providers/ZigBuildProvider.cpp
   src/core/project/providers/BuildSystemRegistry.cpp
   src/core/project/MakeAutotoolsDetector.cpp
   src/core/project/MakeAutotoolsRunner.cpp
-  src/core/project/PolyglotBuildDetector.cpp
-  src/core/project/PolyglotBuildSettings.cpp
+  src/core/project/ToolchainProjectDetector.cpp
+  src/core/project/ToolchainWorkspaceSettings.cpp
   src/core/project/ZigZonParser.cpp
-  src/core/project/PolyglotBuildParsers.cpp
-  src/core/project/PolyglotBuildRunner.cpp
+  src/core/project/ToolchainOutputParsers.cpp
+  src/core/project/ToolchainRunnerCommon.cpp
+  src/core/project/CargoBuildRunner.cpp
+  src/core/project/OdinBuildRunner.cpp
+  src/core/project/ZigBuildRunner.cpp
   src/core/project/CompilerDiagnosticParser.cpp
   src/core/project/CustomProjectTemplateLoader.cpp
   src/core/project/ProjectScaffolder.cpp

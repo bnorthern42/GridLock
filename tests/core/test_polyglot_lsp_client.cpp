@@ -26,7 +26,7 @@
 #include "core/lsp/WorkspaceEditApplier.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
-#include "core/project/PolyglotBuildDetector.hpp"
+#include "core/project/ToolchainProjectDetector.hpp"
 #include "core/refactor/LspRefactorAdapter.hpp"
 #include "core/utils/JsonRpcFramer.hpp"
 #include "ui/dialogs/RefactorPreviewDialog.hpp"
@@ -169,9 +169,9 @@ void TestPolyglotLspClient::testRoutingRootDiscoveryAndTrustGate() {
   QVERIFY(polyglot_lsp::canSpawnForWorkspace(PolyglotLspKind::Zls, zigRoot));
   QVERIFY(polyglot_lsp::canSpawnForWorkspace(PolyglotLspKind::Ols, odinRoot));
 
-  PolyglotWorkspaceSettings zigCfg;
+  ToolchainWorkspaceSettings zigCfg;
   zigCfg.zigPath = QStringLiteral("/opt/custom/zig");
-  QVERIFY(PolyglotBuildDetector::saveWorkspaceSettings(zigRoot, zigCfg));
+  QVERIFY(ToolchainProjectDetector::saveWorkspaceSettings(zigRoot, zigCfg));
   const QJsonObject zlsInitOpts =
       polyglot_lsp::buildInitializationOptions(PolyglotLspKind::Zls, zigRoot, false);
   QCOMPARE(zlsInitOpts.value(QStringLiteral("zig_exe_path")).toString(),

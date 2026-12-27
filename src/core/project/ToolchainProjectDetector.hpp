@@ -1,7 +1,7 @@
 #pragma once
 
 /**
- * @file PolyglotBuildDetector.hpp
+ * @file ToolchainProjectDetector.hpp
  * @brief Pure filesystem project detection, static manifest parsers (`Cargo.toml`,
  *        `rust-toolchain.toml`, `ols.json`, `build.zig.zon`), output/JSON parsers
  *        (`cargo metadata`, `cargo --message-format=json`, `rustup toolchain list`,
@@ -9,7 +9,7 @@
  *        persistence. Performs ZERO subprocess execution.
  */
 
-#include "PolyglotBuildTypes.hpp"
+#include "ExternalToolchainTypes.hpp"
 
 #include <QString>
 #include <QStringList>
@@ -17,18 +17,18 @@
 
 namespace gridlock::core {
 
-class PolyglotBuildDetector {
+class ToolchainProjectDetector {
  public:
   /// @brief Detects Rust/Cargo, Odin, or Zig projects for `targetPath` bounded by `workspaceRoot`.
   ///        Never spawns subprocesses. Respects root `BUILD.bazel`/`CMakeLists.txt`/`meson.build`
   ///        precedence unless overridden via `buildSystemOverride`.
-  [[nodiscard]] static PolyglotBuildDetection detectProject(
+  [[nodiscard]] static ToolchainProjectDetection detectProject(
       const QString& targetPath,
       const QString& workspaceRoot = QString(),
       const QString& buildSystemOverride = QString());
 
   /// @brief Returns the human-readable badge label for `kind`.
-  [[nodiscard]] static QString kindDisplayName(PolyglotBuildKind kind);
+  [[nodiscard]] static QString kindDisplayName(ToolchainBuildKind kind);
 
   /// @brief Parses `Cargo.toml` statically using `toml++` (zero subprocesses).
   [[nodiscard]] static CargoManifestInfo parseCargoToml(const QString& cargoTomlPath);
@@ -73,13 +73,13 @@ class PolyglotBuildDetector {
   /// @brief Parses `zig build --list-steps` output into step names and descriptions.
   [[nodiscard]] static QVector<ZigBuildStepInfo> parseZigListSteps(const QString& stdoutText);
 
-  /// @brief Loads workspace-local `[polyglot_build]` preferences from `<workspaceRoot>/.gridlock/settings.toml`.
-  [[nodiscard]] static PolyglotWorkspaceSettings loadWorkspaceSettings(const QString& workspaceRoot);
+  /// @brief Loads workspace-local `[toolchain_build]` preferences from `<workspaceRoot>/.gridlock/settings.toml`.
+  [[nodiscard]] static ToolchainWorkspaceSettings loadWorkspaceSettings(const QString& workspaceRoot);
 
-  /// @brief Atomically persists `[polyglot_build]` preferences to `<workspaceRoot>/.gridlock/settings.toml`,
+  /// @brief Atomically persists `[toolchain_build]` preferences to `<workspaceRoot>/.gridlock/settings.toml`,
   ///        preserving all other tables and never writing `trusted_workspaces`.
   static bool saveWorkspaceSettings(const QString& workspaceRoot,
-                                    const PolyglotWorkspaceSettings& settings);
+                                    const ToolchainWorkspaceSettings& settings);
 };
 
 }  // namespace gridlock::core

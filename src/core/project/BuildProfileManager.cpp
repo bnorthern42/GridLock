@@ -6,8 +6,8 @@
 #include "BuildProfileManager.hpp"
 #include "MakeAutotoolsDetector.hpp"
 #include "MakeAutotoolsRunner.hpp"
-#include "PolyglotBuildDetector.hpp"
-#include "PolyglotBuildRunner.hpp"
+#include "ToolchainProjectDetector.hpp"
+#include "ToolchainBuildRunner.hpp"
 #include "providers/BuildSystemRegistry.hpp"
 #include "providers/NativeBuildProviders.hpp"
 #include "../utils/WorkspaceSecurityGuard.hpp"
@@ -24,7 +24,7 @@ namespace {
 
 QString workspaceOverrideFor(const QString& workspaceDir) {
   if (workspaceDir.trimmed().isEmpty()) return {};
-  return PolyglotBuildDetector::loadWorkspaceSettings(workspaceDir.trimmed()).buildSystemOverride;
+  return ToolchainProjectDetector::loadWorkspaceSettings(workspaceDir.trimmed()).buildSystemOverride;
 }
 
 BuildCommandSpec flattenStepsToSpec(const QVector<BuildCommandSpec>& steps) {

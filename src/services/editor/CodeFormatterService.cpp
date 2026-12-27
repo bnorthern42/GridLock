@@ -9,7 +9,7 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/plugins/PluginIdeBridgeStores.hpp"
 #include "../../core/process/TrustedProcessRunner.hpp"
-#include "../../core/project/PolyglotBuildDetector.hpp"
+#include "../../core/project/ToolchainProjectDetector.hpp"
 #include "../../core/utils/ErrorLog.hpp"
 
 #include <QDir>
@@ -177,7 +177,7 @@ struct FormatterRegistryState {
         .resolveConfiguredBinary =
             [](const QString&, const QString& workspaceRoot) {
               if (workspaceRoot.trimmed().isEmpty()) return QString();
-              const auto wsCfg = core::PolyglotBuildDetector::loadWorkspaceSettings(workspaceRoot);
+              const auto wsCfg = core::ToolchainProjectDetector::loadWorkspaceSettings(workspaceRoot);
               return wsCfg.zigPath.trimmed();
             },
         .buildArgs =

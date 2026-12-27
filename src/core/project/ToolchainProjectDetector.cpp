@@ -1,11 +1,11 @@
 /**
- * @file PolyglotBuildDetector.cpp
+ * @file ToolchainProjectDetector.cpp
  * @brief Pure filesystem & static manifest parsers for Rust/Cargo, Odin, and Zig,
  *        plus output/JSON parsers and `.gridlock/settings.toml` persistence.
  *        Performs ZERO subprocess execution.
  */
 
-#include "PolyglotBuildDetector.hpp"
+#include "ToolchainProjectDetector.hpp"
 #include "ZigZonParser.hpp"
 #include "providers/BuildSystemRegistry.hpp"
 
@@ -57,7 +57,7 @@ QString competingRootBuildSystemInDir(const QDir& dir) {
   return {};
 }
 
-bool dirHasAnyPolyglotManifest(const QDir& dir) {
+bool dirHasAnyToolchainManifest(const QDir& dir) {
   return dir.exists(QStringLiteral("Cargo.toml")) || dir.exists(QStringLiteral("ols.json")) ||
          dir.exists(QStringLiteral("build.zig")) || dir.exists(QStringLiteral("build.zig.zon")) ||
          dirHasOdinFiles(dir);
@@ -89,19 +89,19 @@ SemverParts parseSemver(const QString& raw) {
 
 }  // namespace
 
-QString PolyglotBuildDetector::kindDisplayName(PolyglotBuildKind kind) {
+QString ToolchainProjectDetector::kindDisplayName(ToolchainBuildKind kind) {
   switch (kind) {
-    case PolyglotBuildKind::Cargo: return QStringLiteral("Cargo (Rust)");
-    case PolyglotBuildKind::RustStandalone: return QStringLiteral("Rust (Standalone)");
-    case PolyglotBuildKind::Odin: return QStringLiteral("Odin");
-    case PolyglotBuildKind::ZigBuild: return QStringLiteral("Zig (build.zig)");
-    case PolyglotBuildKind::ZigStandalone: return QStringLiteral("Zig (Standalone)");
-    case PolyglotBuildKind::None:
+    case ToolchainBuildKind::Cargo: return QStringLiteral("Cargo (Rust)");
+    case ToolchainBuildKind::RustStandalone: return QStringLiteral("Rust (Standalone)");
+    case ToolchainBuildKind::Odin: return QStringLiteral("Odin");
+    case ToolchainBuildKind::ZigBuild: return QStringLiteral("Zig (build.zig)");
+    case ToolchainBuildKind::ZigStandalone: return QStringLiteral("Zig (Standalone)");
+    case ToolchainBuildKind::None:
     default: return QStringLiteral("None");
   }
 }
 
-CargoManifestInfo PolyglotBuildDetector::parseCargoToml(const QString& cargoTomlPath) {
+CargoManifestInfo ToolchainProjectDetector::parseCargoToml(const QString& cargoTomlPath) {
   CargoManifestInfo info;
   info.cargoTomlPath = cleanCanonOrAbs(cargoTomlPath);
   if (info.cargoTomlPath.isEmpty() || !QFileInfo::exists(info.cargoTomlPath)) {
@@ -168,7 +168,7 @@ CargoManifestInfo PolyglotBuildDetector::parseCargoToml(const QString& cargoToml
   return info;
 }
 
-void PolyglotBuildDetector::parseRustToolchainInDir(const QString& dirPath, CargoManifestInfo* manifest) {
+void ToolchainProjectDetector::parseRustToolchainInDir(const QString& dirPath, CargoManifestInfo* manifest) {
   if (!manifest || dirPath.trimmed().isEmpty()) return;
   const QDir dir(dirPath);
   const QString tomlFile = dir.filePath(QStringLiteral("rust-toolchain.toml"));
@@ -227,7 +227,7 @@ void PolyglotBuildDetector::parseRustToolchainInDir(const QString& dirPath, Carg
   }
 }
 
-OdinManifestInfo PolyglotBuildDetector::parseOlsJson(const QString& olsJsonPath) {
+OdinManifestInfo ToolchainProjectDetector::parseOlsJson(const QString& olsJsonPath) {
   OdinManifestInfo info;
   info.olsJsonPath = cleanCanonOrAbs(olsJsonPath);
   if (info.olsJsonPath.isEmpty() || !QFileInfo::exists(info.olsJsonPath)) {
@@ -280,11 +280,11 @@ OdinManifestInfo PolyglotBuildDetector::parseOlsJson(const QString& olsJsonPath)
   return info;
 }
 
-ZigZonInfo PolyglotBuildDetector::parseZigZonText(const QString& text, const QString& zonPath) {
+ZigZonInfo ToolchainProjectDetector::parseZigZonText(const QString& text, const QString& zonPath) {
   return parseZigZonDocument(text, zonPath);
 }
 
-ZigZonInfo PolyglotBuildDetector::parseZigZon(const QString& zonPath) {
+ZigZonInfo ToolchainProjectDetector::parseZigZon(const QString& zonPath) {
   ZigZonInfo info;
   info.zonPath = cleanCanonOrAbs(zonPath);
   if (info.zonPath.isEmpty() || !QFileInfo::exists(info.zonPath)) {
@@ -299,7 +299,7 @@ ZigZonInfo PolyglotBuildDetector::parseZigZon(const QString& zonPath) {
   return parseZigZonText(QString::fromUtf8(f.read(512 * 1024)), info.zonPath);
 }
 
-int PolyglotBuildDetector::compareSemver(const QString& actual, const QString& minimum) {
+int ToolchainProjectDetector::compareSemver(const QString& actual, const QString& minimum) {
   const SemverParts a = parseSemver(actual);
   const SemverParts b = parseSemver(minimum);
   if (!a.valid || !b.valid) return 0;
@@ -311,10 +311,10 @@ int PolyglotBuildDetector::compareSemver(const QString& actual, const QString& m
   return 0;
 }
 
-PolyglotBuildDetection PolyglotBuildDetector::detectProject(const QString& targetPath,
+ToolchainProjectDetection ToolchainProjectDetector::detectProject(const QString& targetPath,
                                                             const QString& workspaceRoot,
                                                             const QString& buildSystemOverride) {
-  PolyglotBuildDetection det;
+  ToolchainProjectDetection det;
   const QString wsClean = cleanCanonOrAbs(workspaceRoot);
   const QString targetClean = targetPath.trimmed().isEmpty() ? wsClean : cleanCanonOrAbs(targetPath);
   if (targetClean.isEmpty()) return det;
@@ -334,7 +334,7 @@ PolyglotBuildDetection PolyglotBuildDetector::detectProject(const QString& targe
           BuildSystemRegistry::instance().isIgnoredBuildDirName(dn)) {
         continue;
       }
-      if (dirHasAnyPolyglotManifest(QDir(sub.absoluteFilePath()))) {
+      if (dirHasAnyToolchainManifest(QDir(sub.absoluteFilePath()))) {
         det.subprojectDirs.append(cleanCanonOrAbs(sub.absoluteFilePath()));
       }
     }
@@ -363,14 +363,14 @@ PolyglotBuildDetection PolyglotBuildDetector::detectProject(const QString& targe
   const bool explicitZigSingle = (overrideNorm == QLatin1String("zig_standalone"));
 
   if (explicitRustSingle && tInfo.isFile()) {
-    det.kind = PolyglotBuildKind::RustStandalone;
+    det.kind = ToolchainBuildKind::RustStandalone;
     det.projectRoot = leafDir;
     det.manifestPath = targetClean;
     det.singleSourceFile = targetClean;
     return det;
   }
   if (explicitZigSingle && tInfo.isFile()) {
-    det.kind = PolyglotBuildKind::ZigStandalone;
+    det.kind = ToolchainBuildKind::ZigStandalone;
     det.projectRoot = leafDir;
     det.manifestPath = targetClean;
     det.singleSourceFile = targetClean;
@@ -391,7 +391,7 @@ PolyglotBuildDetection PolyglotBuildDetector::detectProject(const QString& targe
         det.cargo = parseCargoToml(det.manifestPath);
         return det;
       }
-      det.kind = PolyglotBuildKind::Cargo;
+      det.kind = ToolchainBuildKind::Cargo;
       det.projectRoot = dirPath;
       det.manifestPath = cleanCanonOrAbs(d.filePath(QStringLiteral("Cargo.toml")));
       if (tInfo.isFile() && extLower == QLatin1String("rs")) det.singleSourceFile = targetClean;
@@ -412,7 +412,7 @@ PolyglotBuildDetection PolyglotBuildDetector::detectProject(const QString& targe
         if (hasBuildZon) det.zig = parseZigZon(d.filePath(QStringLiteral("build.zig.zon")));
         return det;
       }
-      det.kind = hasBuildZig ? PolyglotBuildKind::ZigBuild : PolyglotBuildKind::ZigStandalone;
+      det.kind = hasBuildZig ? ToolchainBuildKind::ZigBuild : ToolchainBuildKind::ZigStandalone;
       det.projectRoot = dirPath;
       det.manifestPath = cleanCanonOrAbs(d.filePath(hasBuildZig ? QStringLiteral("build.zig")
                                                                 : QStringLiteral("build.zig.zon")));
@@ -432,7 +432,7 @@ PolyglotBuildDetection PolyglotBuildDetector::detectProject(const QString& targe
         if (hasOls) det.odin = parseOlsJson(cleanCanonOrAbs(d.filePath(QStringLiteral("ols.json"))));
         return det;
       }
-      det.kind = PolyglotBuildKind::Odin;
+      det.kind = ToolchainBuildKind::Odin;
       det.projectRoot = dirPath;
       det.manifestPath = hasOls ? cleanCanonOrAbs(d.filePath(QStringLiteral("ols.json"))) : dirPath;
       if (tInfo.isFile() && extLower == QLatin1String("odin")) det.singleSourceFile = targetClean;
@@ -444,7 +444,7 @@ PolyglotBuildDetection PolyglotBuildDetector::detectProject(const QString& targe
   // 4. Standalone single-file fallbacks (.rs, .odin, .zig).
   if (tInfo.isFile()) {
     if (extLower == QLatin1String("rs")) {
-      det.kind = PolyglotBuildKind::RustStandalone;
+      det.kind = ToolchainBuildKind::RustStandalone;
       det.projectRoot = leafDir;
       det.manifestPath = targetClean;
       det.singleSourceFile = targetClean;
@@ -452,14 +452,14 @@ PolyglotBuildDetection PolyglotBuildDetector::detectProject(const QString& targe
       return det;
     }
     if (extLower == QLatin1String("odin")) {
-      det.kind = PolyglotBuildKind::Odin;
+      det.kind = ToolchainBuildKind::Odin;
       det.projectRoot = leafDir;
       det.manifestPath = targetClean;
       det.singleSourceFile = targetClean;
       return det;
     }
     if (extLower == QLatin1String("zig")) {
-      det.kind = PolyglotBuildKind::ZigStandalone;
+      det.kind = ToolchainBuildKind::ZigStandalone;
       det.projectRoot = leafDir;
       det.manifestPath = targetClean;
       det.singleSourceFile = targetClean;

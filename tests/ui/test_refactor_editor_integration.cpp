@@ -16,7 +16,7 @@
 #include "core/lsp/WorkspaceEditApplier.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/ThemeManager.hpp"
-#include "core/project/PolyglotBuildDetector.hpp"
+#include "core/project/ToolchainProjectDetector.hpp"
 #include "core/refactor/ComparisonOperatorGenerator.hpp"
 #include "core/refactor/ConstructorGenerator.hpp"
 #include "core/refactor/ExtractRefactorEngine.hpp"
@@ -508,9 +508,9 @@ void TestRefactorEditorIntegration::testPolyglotAndAssemblyToggleCommentEndToEnd
   // 8. Priority 2 workspace target triple resolves arch-neutral GAS `.s` without host assumptions.
   {
     cfg.setWorkspace(wsDir.path());
-    gridlock::core::PolyglotWorkspaceSettings wsSettings;
+    gridlock::core::ToolchainWorkspaceSettings wsSettings;
     wsSettings.zigTargetTriple = QStringLiteral("aarch64-linux-gnu");
-    QVERIFY(gridlock::core::PolyglotBuildDetector::saveWorkspaceSettings(wsDir.path(), wsSettings));
+    QVERIFY(gridlock::core::ToolchainProjectDetector::saveWorkspaceSettings(wsDir.path(), wsSettings));
 
     const QString neutralGas = QStringLiteral(".text\n.globl boot\nboot:\n  nop\n");
     view.setCurrentFile(wsDir.filePath(QStringLiteral("boot.s")));

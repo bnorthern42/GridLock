@@ -11,7 +11,7 @@
 #include "../../dialogs/preferences/PreferencesRefactorPage.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
-#include "../../../core/project/PolyglotBuildDetector.hpp"
+#include "../../../core/project/ToolchainProjectDetector.hpp"
 #include "../../../core/refactor/ComparisonOperatorGenerator.hpp"
 #include "../../../core/refactor/ConstructorGenerator.hpp"
 #include "../../../core/refactor/ExtractRefactorEngine.hpp"
@@ -545,7 +545,7 @@ void scanAsmLineTokens(std::string_view rawLine, bool& inBlockComment, AsmBuffer
     return {};
   }
   if (QFileInfo::exists(QDir(cleanWs).filePath(QStringLiteral(".gridlock/settings.toml")))) {
-    const auto poly = core::PolyglotBuildDetector::loadWorkspaceSettings(cleanWs);
+    const auto poly = core::ToolchainProjectDetector::loadWorkspaceSettings(cleanWs);
     if (!poly.zigTargetTriple.trimmed().isEmpty()) return poly.zigTargetTriple.trimmed();
     if (!poly.cargoTargetTriple.trimmed().isEmpty()) return poly.cargoTargetTriple.trimmed();
   }

@@ -1,9 +1,9 @@
 /**
- * @file PolyglotBuildSettings.cpp
- * @brief Atomic `.gridlock/settings.toml` `[polyglot_build]` persistence for `PolyglotBuildDetector`.
+ * @file ToolchainWorkspaceSettings.cpp
+ * @brief Atomic `.gridlock/settings.toml` `[toolchain_build]` persistence for `ToolchainProjectDetector`.
  */
 
-#include "PolyglotBuildDetector.hpp"
+#include "ToolchainProjectDetector.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -14,8 +14,8 @@
 
 namespace gridlock::core {
 
-PolyglotWorkspaceSettings PolyglotBuildDetector::loadWorkspaceSettings(const QString& workspaceRoot) {
-  PolyglotWorkspaceSettings s;
+ToolchainWorkspaceSettings ToolchainProjectDetector::loadWorkspaceSettings(const QString& workspaceRoot) {
+  ToolchainWorkspaceSettings s;
   const QString root = workspaceRoot.trimmed();
   if (root.isEmpty()) return s;
   const QString settingsFile = QDir(root).filePath(QStringLiteral(".gridlock/settings.toml"));
@@ -23,7 +23,7 @@ PolyglotWorkspaceSettings PolyglotBuildDetector::loadWorkspaceSettings(const QSt
 
   try {
     const toml::table tbl = toml::parse_file(settingsFile.toStdString());
-    if (const auto* pb = tbl["polyglot_build"].as_table()) {
+    if (const auto* pb = tbl["toolchain_build"].as_table()) {
       s.buildSystemOverride = QString::fromStdString((*pb)["build_system_override"].value_or("auto"));
       s.rustToolchain = QString::fromStdString((*pb)["rust_toolchain"].value_or(""));
       s.cargoPackage = QString::fromStdString((*pb)["cargo_package"].value_or(""));
@@ -62,8 +62,8 @@ PolyglotWorkspaceSettings PolyglotBuildDetector::loadWorkspaceSettings(const QSt
   return s;
 }
 
-bool PolyglotBuildDetector::saveWorkspaceSettings(const QString& workspaceRoot,
-                                                  const PolyglotWorkspaceSettings& s) {
+bool ToolchainProjectDetector::saveWorkspaceSettings(const QString& workspaceRoot,
+                                                  const ToolchainWorkspaceSettings& s) {
   const QString root = workspaceRoot.trimmed();
   if (root.isEmpty()) return false;
   QDir dir(root);
@@ -124,7 +124,7 @@ bool PolyglotBuildDetector::saveWorkspaceSettings(const QString& workspaceRoot,
   pb.insert_or_assign("zig_extra_args", s.zigExtraArgs.trimmed().toStdString());
 
   pb.insert_or_assign("output_binary_override", s.outputBinaryOverride.trimmed().toStdString());
-  tbl.insert_or_assign("polyglot_build", std::move(pb));
+  tbl.insert_or_assign("toolchain_build", std::move(pb));
 
   std::ostringstream oss;
   oss << tbl << '\n';

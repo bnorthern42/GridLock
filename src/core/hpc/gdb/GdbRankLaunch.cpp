@@ -9,7 +9,7 @@
 #include "../../managers/BreakpointManager.hpp"
 #include "../../managers/ConfigManager.hpp"
 #include "../../managers/LaunchConfigManager.hpp"
-#include "../../project/PolyglotBuildRunner.hpp"
+#include "../../project/ToolchainBuildRunner.hpp"
 #include "../../utils/ErrorLog.hpp"
 #include "../../utils/SourcePathMapper.hpp"
 #include "../analysis/MpiQueueAnalyzer.hpp"
@@ -122,7 +122,7 @@ ResolvedGdbBinary resolveEffectiveGdbLaunch(const QString& explicitOverride = QS
   if (explicitOverride.trimmed().isEmpty() && isDefaultToken && (engine == QStringLiteral("rocgdb") || engine == QStringLiteral("cuda-gdb"))) {
     targetName = engine;
   } else if (explicitOverride.trimmed().isEmpty() && isDefaultToken && targetName == QStringLiteral("gdb")) {
-    const QString rustGdb = core::PolyglotBuildRunner::resolveTrustedRustDebuggerPath(
+    const QString rustGdb = core::ToolchainBuildRunner::resolveTrustedRustDebuggerPath(
         cfg.workspacePath(), /*preferLldb=*/false, targetBinary);
     if (!rustGdb.isEmpty()) targetName = rustGdb;
   }

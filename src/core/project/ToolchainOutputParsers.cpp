@@ -1,11 +1,11 @@
 /**
- * @file PolyglotBuildParsers.cpp
+ * @file ToolchainOutputParsers.cpp
  * @brief Output and JSON parsers for `rustup toolchain list`, `cargo metadata`,
  *        `cargo build --message-format=json*`, Odin `-json-errors` (with text fallback),
  *        and `zig build --list-steps`. Performs ZERO subprocess execution.
  */
 
-#include "PolyglotBuildDetector.hpp"
+#include "ToolchainProjectDetector.hpp"
 
 #include <QDir>
 #include <QJsonArray>
@@ -73,7 +73,7 @@ void appendOdinJsonErrorObj(const QJsonObject& obj,
 
 }  // namespace
 
-QVector<RustupToolchainInfo> PolyglotBuildDetector::parseRustupToolchainList(const QString& stdoutText) {
+QVector<RustupToolchainInfo> ToolchainProjectDetector::parseRustupToolchainList(const QString& stdoutText) {
   QVector<RustupToolchainInfo> out;
   const QStringList lines = stdoutText.split(QLatin1Char('\n'));
   for (const QString& raw : lines) {
@@ -113,7 +113,7 @@ QVector<RustupToolchainInfo> PolyglotBuildDetector::parseRustupToolchainList(con
   return out;
 }
 
-CargoMetadataResult PolyglotBuildDetector::parseCargoMetadataJson(const QString& jsonText) {
+CargoMetadataResult ToolchainProjectDetector::parseCargoMetadataJson(const QString& jsonText) {
   CargoMetadataResult res;
   QJsonParseError err{};
   const QJsonDocument doc = QJsonDocument::fromJson(jsonText.toUtf8(), &err);
@@ -146,7 +146,7 @@ CargoMetadataResult PolyglotBuildDetector::parseCargoMetadataJson(const QString&
   return res;
 }
 
-bool PolyglotBuildDetector::parseCargoBuildJsonLine(const QString& line,
+bool ToolchainProjectDetector::parseCargoBuildJsonLine(const QString& line,
                                                     CargoBuildArtifact* artifactOut,
                                                     QVector<CompilerDiagnostic>* diagsOut,
                                                     const QString& baseDir) {
@@ -222,7 +222,7 @@ bool PolyglotBuildDetector::parseCargoBuildJsonLine(const QString& line,
   return reason == QLatin1String("build-finished") || reason == QLatin1String("build-script-executed");
 }
 
-CargoJsonParseResult PolyglotBuildDetector::parseCargoBuildJsonOutput(const QString& text, const QString& baseDir) {
+CargoJsonParseResult ToolchainProjectDetector::parseCargoBuildJsonOutput(const QString& text, const QString& baseDir) {
   CargoJsonParseResult out;
   const QStringList lines = text.split(QLatin1Char('\n'));
   for (const QString& ln : lines) {
@@ -237,7 +237,7 @@ CargoJsonParseResult PolyglotBuildDetector::parseCargoBuildJsonOutput(const QStr
   return out;
 }
 
-QVector<CompilerDiagnostic> PolyglotBuildDetector::parseOdinDiagnostics(const QString& stderrText,
+QVector<CompilerDiagnostic> ToolchainProjectDetector::parseOdinDiagnostics(const QString& stderrText,
                                                                         const QString& baseDir) {
   QVector<CompilerDiagnostic> out;
   const QString trimmed = stderrText.trimmed();
@@ -299,7 +299,7 @@ QVector<CompilerDiagnostic> PolyglotBuildDetector::parseOdinDiagnostics(const QS
   return out;
 }
 
-QVector<ZigBuildStepInfo> PolyglotBuildDetector::parseZigListSteps(const QString& stdoutText) {
+QVector<ZigBuildStepInfo> ToolchainProjectDetector::parseZigListSteps(const QString& stdoutText) {
   static const QRegularExpression kAnsiRe(QStringLiteral("\x1B\\[[0-9;?]*[ -/]*[@-~]"));
   static const QRegularExpression kStepRe(
       QStringLiteral("^\\s{2,}([A-Za-z0-9_.:-]+)(?:\\s+\\(default\\))?(?:\\s{2,}(.+))?$"));

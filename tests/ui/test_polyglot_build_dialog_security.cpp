@@ -19,15 +19,15 @@
 
 #include "core/managers/ConfigManager.hpp"
 #include "core/project/BuildProfileManager.hpp"
-#include "core/project/PolyglotBuildDetector.hpp"
-#include "core/project/PolyglotBuildTypes.hpp"
+#include "core/project/ToolchainProjectDetector.hpp"
+#include "core/project/ExternalToolchainTypes.hpp"
 #include "ui/dialogs/project/PolyglotBuildDialog.hpp"
 #include "ui/docks/BuildDiagnosticsDockWidget.hpp"
 
 using gridlock::core::BuildCommandSpec;
 using gridlock::core::ConfigManager;
-using gridlock::core::PolyglotBuildDetector;
-using gridlock::core::PolyglotWorkspaceSettings;
+using gridlock::core::ToolchainProjectDetector;
+using gridlock::core::ToolchainWorkspaceSettings;
 using gridlock::ui::BuildDiagnosticsDockWidget;
 using gridlock::ui::PolyglotBuildDialog;
 
@@ -100,10 +100,10 @@ void TestPolyglotBuildDialogSecurity::testDialogOpenUntrustedDoesNotExecuteZigOr
             QStringLiteral("#!/bin/sh\ntouch '%1'\necho 'odin version dev-2026-12:abc'\n").arg(odinMarker).toUtf8(),
             true);
   writeFile(ws + QStringLiteral("/build.zig"), "const std = @import(\"std\");\n");
-  PolyglotWorkspaceSettings s;
+  ToolchainWorkspaceSettings s;
   s.zigPath = evilZig;
   s.odinPath = evilOdin;
-  QVERIFY(PolyglotBuildDetector::saveWorkspaceSettings(ws, s));
+  QVERIFY(ToolchainProjectDetector::saveWorkspaceSettings(ws, s));
   QVERIFY(!ConfigManager::instance().isWorkspaceTrusted(ws));
 
   PolyglotBuildDialog dlg(ws, ws);
@@ -122,10 +122,10 @@ void TestPolyglotBuildDialogSecurity::testDialogSavePreservesOdinPathAndExtraArg
 
   const QString ws = wsTmp.path();
   writeFile(ws + QStringLiteral("/main.odin"), "package main\nmain :: proc() {}\n");
-  PolyglotWorkspaceSettings initial;
+  ToolchainWorkspaceSettings initial;
   initial.odinPath = QStringLiteral("/opt/odin/odin");
   initial.odinExtraArgs = QStringLiteral("-microarch:native -define:FOO=1");
-  QVERIFY(PolyglotBuildDetector::saveWorkspaceSettings(ws, initial));
+  QVERIFY(ToolchainProjectDetector::saveWorkspaceSettings(ws, initial));
 
   PolyglotBuildDialog dlg(ws, ws);
   auto* saveBtn = dlg.findChild<QPushButton*>(QStringLiteral("polyglotSaveBtn"));
@@ -133,7 +133,7 @@ void TestPolyglotBuildDialogSecurity::testDialogSavePreservesOdinPathAndExtraArg
   saveBtn->click();
   QApplication::processEvents();
 
-  const auto reloaded = PolyglotBuildDetector::loadWorkspaceSettings(ws);
+  const auto reloaded = ToolchainProjectDetector::loadWorkspaceSettings(ws);
   QCOMPARE(reloaded.odinPath, QStringLiteral("/opt/odin/odin"));
   QCOMPARE(reloaded.odinExtraArgs, QStringLiteral("-microarch:native -define:FOO=1"));
 }

@@ -8,8 +8,8 @@
 
 #include "core/managers/ConfigManager.hpp"
 #include "core/project/BuildProfileManager.hpp"
-#include "core/project/PolyglotBuildDetector.hpp"
-#include "core/project/PolyglotBuildRunner.hpp"
+#include "core/project/ToolchainProjectDetector.hpp"
+#include "core/project/ToolchainBuildRunner.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -59,8 +59,8 @@ void TestPolyglotBuilds::testDetectionPrecedenceAndPolyglotSubdirs() {
   writeTextFile(rustCrate + QStringLiteral("/src/main.rs"), "fn main() {}\n");
   writeTextFile(rustCrate + QStringLiteral("/rust-toolchain.toml"),
                 "[toolchain]\nchannel = \"nightly-2026-10-01\"\ntargets = [\"x86_64-unknown-linux-gnu\"]\n");
-  const auto crateDet = PolyglotBuildDetector::detectProject(rustCrate + QStringLiteral("/src/main.rs"), rustCrate);
-  QCOMPARE(crateDet.kind, PolyglotBuildKind::Cargo);
+  const auto crateDet = ToolchainProjectDetector::detectProject(rustCrate + QStringLiteral("/src/main.rs"), rustCrate);
+  QCOMPARE(crateDet.kind, ToolchainBuildKind::Cargo);
   QCOMPARE(crateDet.cargo.packageName, QStringLiteral("solver"));
   QCOMPARE(crateDet.cargo.rustToolchainChannel, QStringLiteral("nightly-2026-10-01"));
   QCOMPARE(BuildProfileManager::detectBuildSystem(rustCrate + QStringLiteral("/src/main.rs"), rustCrate),
@@ -70,15 +70,15 @@ void TestPolyglotBuilds::testDetectionPrecedenceAndPolyglotSubdirs() {
   const QString bazelRust = root + QStringLiteral("/bazel_rules_rust");
   writeTextFile(bazelRust + QStringLiteral("/BUILD.bazel"), "# bazel root\n");
   writeTextFile(bazelRust + QStringLiteral("/Cargo.toml"), "[package]\nname = \"nested\"\nversion = \"0.1.0\"\n");
-  const auto bazelDet = PolyglotBuildDetector::detectProject(bazelRust, bazelRust);
-  QCOMPARE(bazelDet.kind, PolyglotBuildKind::None);
+  const auto bazelDet = ToolchainProjectDetector::detectProject(bazelRust, bazelRust);
+  QCOMPARE(bazelDet.kind, ToolchainBuildKind::None);
   QVERIFY(bazelDet.hasCompetingRootBuildSystem);
   QCOMPARE(bazelDet.competingBuildSystemName, QStringLiteral("Bazel"));
   QVERIFY(BuildProfileManager::detectBuildSystem(bazelRust, bazelRust) != BuildToolKind::Cargo);
   // Explicit override selects Cargo cleanly.
   const auto bazelOverrideDet =
-      PolyglotBuildDetector::detectProject(bazelRust, bazelRust, QStringLiteral("cargo"));
-  QCOMPARE(bazelOverrideDet.kind, PolyglotBuildKind::Cargo);
+      ToolchainProjectDetector::detectProject(bazelRust, bazelRust, QStringLiteral("cargo"));
+  QCOMPARE(bazelOverrideDet.kind, ToolchainBuildKind::Cargo);
 
   // 3. Polyglot monorepo with rust/, odin/, zig/ subdirs.
   const QString mono = root + QStringLiteral("/monorepo");
@@ -88,19 +88,19 @@ void TestPolyglotBuilds::testDetectionPrecedenceAndPolyglotSubdirs() {
   writeTextFile(mono + QStringLiteral("/zig/build.zig"), "const std = @import(\"std\");\n");
   writeTextFile(mono + QStringLiteral("/zig/build.zig.zon"), ".{ .name = .demo, .minimum_zig_version = \"0.14.0\" }\n");
 
-  const auto monoRust = PolyglotBuildDetector::detectProject(mono + QStringLiteral("/rust"), mono);
-  QCOMPARE(monoRust.kind, PolyglotBuildKind::Cargo);
+  const auto monoRust = ToolchainProjectDetector::detectProject(mono + QStringLiteral("/rust"), mono);
+  QCOMPARE(monoRust.kind, ToolchainBuildKind::Cargo);
   QVERIFY(monoRust.cargo.isWorkspace);
   QCOMPARE(monoRust.subprojectDirs.size(), 3);
 
-  const auto monoOdin = PolyglotBuildDetector::detectProject(mono + QStringLiteral("/odin/main.odin"), mono);
-  QCOMPARE(monoOdin.kind, PolyglotBuildKind::Odin);
+  const auto monoOdin = ToolchainProjectDetector::detectProject(mono + QStringLiteral("/odin/main.odin"), mono);
+  QCOMPARE(monoOdin.kind, ToolchainBuildKind::Odin);
   QCOMPARE(monoOdin.odin.collections.size(), 1);
   QCOMPARE(BuildProfileManager::detectBuildSystem(mono + QStringLiteral("/odin/main.odin"), mono),
            BuildToolKind::Odin);
 
-  const auto monoZig = PolyglotBuildDetector::detectProject(mono + QStringLiteral("/zig"), mono);
-  QCOMPARE(monoZig.kind, PolyglotBuildKind::ZigBuild);
+  const auto monoZig = ToolchainProjectDetector::detectProject(mono + QStringLiteral("/zig"), mono);
+  QCOMPARE(monoZig.kind, ToolchainBuildKind::ZigBuild);
   QCOMPARE(monoZig.zig.name, QStringLiteral("demo"));
   QCOMPARE(BuildProfileManager::detectBuildSystem(mono + QStringLiteral("/zig"), mono), BuildToolKind::Zig);
 
@@ -108,10 +108,10 @@ void TestPolyglotBuilds::testDetectionPrecedenceAndPolyglotSubdirs() {
   const QString scratch = root + QStringLiteral("/scratch");
   writeTextFile(scratch + QStringLiteral("/hello.rs"), "fn main() {}\n");
   writeTextFile(scratch + QStringLiteral("/hello.zig"), "pub fn main() void {}\n");
-  QCOMPARE(PolyglotBuildDetector::detectProject(scratch + QStringLiteral("/hello.rs"), scratch).kind,
-           PolyglotBuildKind::RustStandalone);
-  QCOMPARE(PolyglotBuildDetector::detectProject(scratch + QStringLiteral("/hello.zig"), scratch).kind,
-           PolyglotBuildKind::ZigStandalone);
+  QCOMPARE(ToolchainProjectDetector::detectProject(scratch + QStringLiteral("/hello.rs"), scratch).kind,
+           ToolchainBuildKind::RustStandalone);
+  QCOMPARE(ToolchainProjectDetector::detectProject(scratch + QStringLiteral("/hello.zig"), scratch).kind,
+           ToolchainBuildKind::ZigStandalone);
 }
 
 void TestPolyglotBuilds::testStaticManifestParsersZeroSubprocess() {
@@ -139,7 +139,7 @@ void TestPolyglotBuilds::testStaticManifestParsersZeroSubprocess() {
                 "channel = \"1.84.0\"\n"
                 "components = [\"rustfmt\", \"clippy\"]\n"
                 "targets = [\"aarch64-unknown-linux-gnu\"]\n");
-  const auto cargoInfo = PolyglotBuildDetector::parseCargoToml(cargoPath);
+  const auto cargoInfo = ToolchainProjectDetector::parseCargoToml(cargoPath);
   QVERIFY(cargoInfo.parseOk);
   QVERIFY(cargoInfo.isWorkspace);
   QCOMPARE(cargoInfo.packageName, QStringLiteral("hpc_fluid"));
@@ -164,7 +164,7 @@ void TestPolyglotBuilds::testStaticManifestParsersZeroSubprocess() {
                 "  \"default_profile\": \"linux_debug\",\n"
                 "  \"profiles\": [{\"name\": \"linux_debug\"}]\n"
                 "}\n");
-  const auto olsInfo = PolyglotBuildDetector::parseOlsJson(olsPath);
+  const auto olsInfo = ToolchainProjectDetector::parseOlsJson(olsPath);
   QVERIFY(olsInfo.parseOk);
   QCOMPARE(olsInfo.collections.size(), 2);
   QCOMPARE(olsInfo.collections[0].name, QStringLiteral("math"));
@@ -185,7 +185,7 @@ void TestPolyglotBuilds::testStaticManifestParsersZeroSubprocess() {
       "    },\n"
       "    .paths = .{ \"build.zig\", \"src\" },\n"
       "}\n");
-  const auto zonOk = PolyglotBuildDetector::parseZigZonText(validZon, QStringLiteral("build.zig.zon"));
+  const auto zonOk = ToolchainProjectDetector::parseZigZonText(validZon, QStringLiteral("build.zig.zon"));
   QVERIFY2(zonOk.parseOk, qPrintable(zonOk.parseError));
   QCOMPARE(zonOk.name, QStringLiteral("gridlock_zig_demo"));
   QCOMPARE(zonOk.version, QStringLiteral("0.3.1"));
@@ -193,17 +193,17 @@ void TestPolyglotBuilds::testStaticManifestParsersZeroSubprocess() {
   QCOMPARE(zonOk.dependencies, QStringList({QStringLiteral("clap"), QStringLiteral("mpi-bindings")}));
 
   // Malformed ZON fails cleanly without crash.
-  const auto zonBad1 = PolyglotBuildDetector::parseZigZonText(QStringLiteral(".{ .name = \"unterminated"));
+  const auto zonBad1 = ToolchainProjectDetector::parseZigZonText(QStringLiteral(".{ .name = \"unterminated"));
   QVERIFY(!zonBad1.parseOk);
   QVERIFY(!zonBad1.parseError.isEmpty());
-  const auto zonBad2 = PolyglotBuildDetector::parseZigZonText(QStringLiteral("not even zon {{{"));
+  const auto zonBad2 = ToolchainProjectDetector::parseZigZonText(QStringLiteral("not even zon {{{"));
   QVERIFY(!zonBad2.parseOk);
 
   // Semver comparison helper for minimum_zig_version checks.
-  QVERIFY(PolyglotBuildDetector::compareSemver(QStringLiteral("0.16.0"), QStringLiteral("0.14.0")) > 0);
-  QVERIFY(PolyglotBuildDetector::compareSemver(QStringLiteral("0.13.0"), QStringLiteral("0.14.0")) < 0);
-  QVERIFY(PolyglotBuildDetector::compareSemver(QStringLiteral("0.14.0-dev.12+abc"), QStringLiteral("0.14.0")) < 0);
-  QCOMPARE(PolyglotBuildDetector::compareSemver(QStringLiteral("0.14.0"), QStringLiteral("0.14.0")), 0);
+  QVERIFY(ToolchainProjectDetector::compareSemver(QStringLiteral("0.16.0"), QStringLiteral("0.14.0")) > 0);
+  QVERIFY(ToolchainProjectDetector::compareSemver(QStringLiteral("0.13.0"), QStringLiteral("0.14.0")) < 0);
+  QVERIFY(ToolchainProjectDetector::compareSemver(QStringLiteral("0.14.0-dev.12+abc"), QStringLiteral("0.14.0")) < 0);
+  QCOMPARE(ToolchainProjectDetector::compareSemver(QStringLiteral("0.14.0"), QStringLiteral("0.14.0")), 0);
 }
 
 void TestPolyglotBuilds::testOutputJsonAndStreamingDiagnosticParsers() {
@@ -213,7 +213,7 @@ void TestPolyglotBuilds::testOutputJsonAndStreamingDiagnosticParsers() {
       "nightly-2026-10-01-x86_64-unknown-linux-gnu (active, override)\n"
       "1.82.0-x86_64-unknown-linux-gnu\n"
       "stage1-local (linked)\n");
-  const auto toolchains = PolyglotBuildDetector::parseRustupToolchainList(rustupOut);
+  const auto toolchains = ToolchainProjectDetector::parseRustupToolchainList(rustupOut);
   QCOMPARE(toolchains.size(), 4);
   QCOMPARE(toolchains[0].name, QStringLiteral("stable-x86_64-unknown-linux-gnu"));
   QVERIFY(toolchains[0].isDefault);
@@ -229,7 +229,7 @@ void TestPolyglotBuilds::testOutputJsonAndStreamingDiagnosticParsers() {
       "{\"name\":\"solver\",\"kind\":[\"bin\"],\"src_path\":\"/ws/rust/src/main.rs\"},"
       "{\"name\":\"solver_lib\",\"kind\":[\"lib\"],\"src_path\":\"/ws/rust/src/lib.rs\"}"
       "]}]}");
-  const auto meta = PolyglotBuildDetector::parseCargoMetadataJson(metaJson);
+  const auto meta = ToolchainProjectDetector::parseCargoMetadataJson(metaJson);
   QVERIFY(meta.ok);
   QCOMPARE(meta.workspaceRoot, QStringLiteral("/ws/rust"));
   QCOMPARE(meta.packages, QStringList({QStringLiteral("solver")}));
@@ -242,7 +242,7 @@ void TestPolyglotBuilds::testOutputJsonAndStreamingDiagnosticParsers() {
       "\"spans\":[{\"file_name\":\"src/main.rs\",\"line_start\":14,\"column_start\":9,\"is_primary\":true,\"label\":\"not found\"}]}}\n"
       "{\"reason\":\"compiler-artifact\",\"package_id\":\"solver 0.1.0\",\"target\":{\"name\":\"solver\",\"kind\":[\"bin\"]},"
       "\"profile\":{\"test\":false},\"executable\":\"/ws/rust/target/debug/solver\",\"fresh\":false}\n");
-  const auto cargoParsed = PolyglotBuildDetector::parseCargoBuildJsonOutput(cargoStream, QStringLiteral("/ws/rust"));
+  const auto cargoParsed = ToolchainProjectDetector::parseCargoBuildJsonOutput(cargoStream, QStringLiteral("/ws/rust"));
   QCOMPARE(cargoParsed.diagnostics.size(), 1);
   QCOMPARE(cargoParsed.diagnostics[0].filePath, QStringLiteral("/ws/rust/src/main.rs"));
   QCOMPARE(cargoParsed.diagnostics[0].line, 14);
@@ -268,7 +268,7 @@ void TestPolyglotBuilds::testOutputJsonAndStreamingDiagnosticParsers() {
       "    }\n"
       "  ]\n"
       "}\n");
-  const auto odinParsed = PolyglotBuildDetector::parseOdinDiagnostics(odinJson, QStringLiteral("/ws/odin"));
+  const auto odinParsed = ToolchainProjectDetector::parseOdinDiagnostics(odinJson, QStringLiteral("/ws/odin"));
   QCOMPARE(odinParsed.size(), 1);
   QCOMPARE(odinParsed[0].filePath, QStringLiteral("/ws/odin/src/main.odin"));
   QCOMPARE(odinParsed[0].line, 7);
@@ -292,7 +292,7 @@ void TestPolyglotBuilds::testOutputJsonAndStreamingDiagnosticParsers() {
       "  uninstall                    Remove build artifacts from prefix path\n"
       "  test                         Run unit tests\n"
       "  run                          Run the MPI solver\n");
-  const auto zigSteps = PolyglotBuildDetector::parseZigListSteps(zigStepsText);
+  const auto zigSteps = ToolchainProjectDetector::parseZigListSteps(zigStepsText);
   QCOMPARE(zigSteps.size(), 4);
   QCOMPARE(zigSteps[0].name, QStringLiteral("install"));
   QVERIFY(zigSteps[0].isDefault);
@@ -324,23 +324,23 @@ void TestPolyglotBuilds::testTrustGateSettingsPersistenceAndShadowDetection() {
 
   // 1. Untrusted workspace MUST allow static parsing while refusing all subprocesses (cargo, rustup, odin, zig).
   QVERIFY(!ConfigManager::instance().isWorkspaceTrusted(wsRoot));
-  QVERIFY(PolyglotBuildDetector::parseCargoToml(wsRoot + QStringLiteral("/Cargo.toml")).parseOk);
-  QVERIFY(PolyglotBuildDetector::parseOlsJson(wsRoot + QStringLiteral("/ols.json")).parseOk);
-  QVERIFY(PolyglotBuildDetector::parseZigZon(wsRoot + QStringLiteral("/build.zig.zon")).parseOk);
+  QVERIFY(ToolchainProjectDetector::parseCargoToml(wsRoot + QStringLiteral("/Cargo.toml")).parseOk);
+  QVERIFY(ToolchainProjectDetector::parseOlsJson(wsRoot + QStringLiteral("/ols.json")).parseOk);
+  QVERIFY(ToolchainProjectDetector::parseZigZon(wsRoot + QStringLiteral("/build.zig.zon")).parseOk);
 
-  QVERIFY(!PolyglotBuildRunner::queryRustupToolchains(wsRoot).ok);
-  QVERIFY(!PolyglotBuildRunner::queryCargoMetadata(wsRoot, wsRoot).ok);
-  QVERIFY(!PolyglotBuildRunner::queryZigBuildSteps(wsRoot, wsRoot).ok);
+  QVERIFY(!ToolchainBuildRunner::queryRustupToolchains(wsRoot).ok);
+  QVERIFY(!ToolchainBuildRunner::queryCargoMetadata(wsRoot, wsRoot).ok);
+  QVERIFY(!ToolchainBuildRunner::queryZigBuildSteps(wsRoot, wsRoot).ok);
 
-  const auto cargoDet = PolyglotBuildDetector::detectProject(wsRoot, wsRoot, QStringLiteral("cargo"));
-  const auto odinDet = PolyglotBuildDetector::detectProject(wsRoot, wsRoot, QStringLiteral("odin"));
-  const auto zigDet = PolyglotBuildDetector::detectProject(wsRoot, wsRoot, QStringLiteral("zig"));
-  PolyglotWorkspaceSettings s;
+  const auto cargoDet = ToolchainProjectDetector::detectProject(wsRoot, wsRoot, QStringLiteral("cargo"));
+  const auto odinDet = ToolchainProjectDetector::detectProject(wsRoot, wsRoot, QStringLiteral("odin"));
+  const auto zigDet = ToolchainProjectDetector::detectProject(wsRoot, wsRoot, QStringLiteral("zig"));
+  ToolchainWorkspaceSettings s;
   QString err;
-  QVERIFY(PolyglotBuildRunner::buildCargoCommand(wsRoot, cargoDet, s, PolyglotBuildAction::Build, &err).program.isEmpty());
+  QVERIFY(ToolchainBuildRunner::buildCargoCommand(wsRoot, cargoDet, s, ToolchainBuildAction::Build, &err).program.isEmpty());
   QVERIFY(err.contains(QStringLiteral("untrusted"), Qt::CaseInsensitive));
-  QVERIFY(PolyglotBuildRunner::buildOdinCommand(wsRoot, odinDet, s, PolyglotBuildAction::Build, nullptr, &err).program.isEmpty());
-  QVERIFY(PolyglotBuildRunner::buildZigCommand(wsRoot, zigDet, s, PolyglotBuildAction::Build, nullptr, &err).program.isEmpty());
+  QVERIFY(ToolchainBuildRunner::buildOdinCommand(wsRoot, odinDet, s, ToolchainBuildAction::Build, nullptr, &err).program.isEmpty());
+  QVERIFY(ToolchainBuildRunner::buildZigCommand(wsRoot, zigDet, s, ToolchainBuildAction::Build, nullptr, &err).program.isEmpty());
 
   // 2. Settings round-trip in .gridlock/settings.toml preserves other tables and omits trusted_workspaces.
   writeTextFile(wsRoot + QStringLiteral("/.gridlock/settings.toml"), "[project]\nprojectName = \"poly\"\n");
@@ -353,9 +353,9 @@ void TestPolyglotBuilds::testTrustGateSettingsPersistenceAndShadowDetection() {
   s.zigPath = QStringLiteral("/opt/zig/zig");
   s.zigStep = QStringLiteral("run");
   s.zigOptimize = QStringLiteral("ReleaseSafe");
-  QVERIFY(PolyglotBuildDetector::saveWorkspaceSettings(wsRoot, s));
+  QVERIFY(ToolchainProjectDetector::saveWorkspaceSettings(wsRoot, s));
 
-  const auto loaded = PolyglotBuildDetector::loadWorkspaceSettings(wsRoot);
+  const auto loaded = ToolchainProjectDetector::loadWorkspaceSettings(wsRoot);
   QCOMPARE(loaded.rustToolchain, QStringLiteral("nightly"));
   QCOMPARE(loaded.cargoBin, QStringLiteral("demo"));
   QCOMPARE(loaded.cargoFeatures, QStringLiteral("mpi,simd"));
@@ -381,13 +381,13 @@ void TestPolyglotBuilds::testTrustGateSettingsPersistenceAndShadowDetection() {
   writeTextFile(rustupBin, "#!/bin/sh\n");
   writeTextFile(proxyCargo, "#!/bin/sh\n");
   QString shadowWarn;
-  QVERIFY(PolyglotBuildRunner::detectCargoShadowsRustup(sysCargo, rustupBin, &shadowWarn));
+  QVERIFY(ToolchainBuildRunner::detectCargoShadowsRustup(sysCargo, rustupBin, &shadowWarn));
   QVERIFY(shadowWarn.contains(QStringLiteral("precedes rustup")));
-  QVERIFY(!PolyglotBuildRunner::detectCargoShadowsRustup(proxyCargo, rustupBin, nullptr));
+  QVERIFY(!ToolchainBuildRunner::detectCargoShadowsRustup(proxyCargo, rustupBin, nullptr));
 
   // 4. After trusting workspace, command specs synthesize cleanly with verified flags.
   ConfigManager::instance().trustWorkspace(wsRoot);
-  const auto odinSpec = PolyglotBuildRunner::buildOdinCommand(wsRoot, odinDet, loaded, PolyglotBuildAction::Build);
+  const auto odinSpec = ToolchainBuildRunner::buildOdinCommand(wsRoot, odinDet, loaded, ToolchainBuildAction::Build);
   QVERIFY(!odinSpec.program.isEmpty());
   QVERIFY(odinSpec.arguments.contains(QStringLiteral("-debug")));
   QVERIFY(odinSpec.arguments.contains(QStringLiteral("-o:none")));
@@ -395,7 +395,7 @@ void TestPolyglotBuilds::testTrustGateSettingsPersistenceAndShadowDetection() {
   QVERIFY(odinSpec.arguments.contains(QStringLiteral("-collection:shared=shared")));
   QVERIFY(odinSpec.arguments.contains(QStringLiteral("-vet")));
 
-  const auto zigSpec = PolyglotBuildRunner::buildZigCommand(wsRoot, zigDet, loaded, PolyglotBuildAction::Build);
+  const auto zigSpec = ToolchainBuildRunner::buildZigCommand(wsRoot, zigDet, loaded, ToolchainBuildAction::Build);
   QCOMPARE(zigSpec.program, QStringLiteral("/opt/zig/zig"));
   QVERIFY(zigSpec.arguments.contains(QStringLiteral("-Doptimize=ReleaseSafe")));
   QVERIFY(zigSpec.arguments.contains(QStringLiteral("run")));
@@ -409,7 +409,7 @@ void TestPolyglotBuilds::testLiveCargoAndRustcSmoke() {
   if (!externalToolchainTestsEnabled()) {
     QSKIP("Live external toolchain checks disabled by default (set GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 to enable).");
   }
-  const auto tools = PolyglotBuildRunner::detectTools();
+  const auto tools = ToolchainBuildRunner::detectTools();
   if (!tools.hasCargo || !tools.hasRustc) {
     QSKIP("cargo/rustc not installed locally; skipping live Rust smoke test.");
   }
@@ -435,13 +435,13 @@ void TestPolyglotBuilds::testLiveCargoAndRustcSmoke() {
   writeTextFile(ws + QStringLiteral("/src/main.rs"), "fn main() { println!(\"RUST_OK\"); }\n");
   ConfigManager::instance().trustWorkspace(ws);
 
-  const auto md = PolyglotBuildRunner::queryCargoMetadata(ws, ws);
+  const auto md = ToolchainBuildRunner::queryCargoMetadata(ws, ws);
   QVERIFY2(md.ok, qPrintable(md.errorMessage));
   QVERIFY(md.packages.contains(QStringLiteral("smoke_rs")));
 
-  const auto det = PolyglotBuildDetector::detectProject(ws, ws);
-  PolyglotWorkspaceSettings s;
-  const auto spec = PolyglotBuildRunner::buildCargoCommand(ws, det, s, PolyglotBuildAction::Build);
+  const auto det = ToolchainProjectDetector::detectProject(ws, ws);
+  ToolchainWorkspaceSettings s;
+  const auto spec = ToolchainBuildRunner::buildCargoCommand(ws, det, s, ToolchainBuildAction::Build);
   QVERIFY(!spec.program.isEmpty());
 
   QProcess proc;
@@ -452,7 +452,7 @@ void TestPolyglotBuilds::testLiveCargoAndRustcSmoke() {
   QVERIFY(proc.waitForFinished(60000));
   const QString out = QString::fromUtf8(proc.readAllStandardOutput());
   QVERIFY2(proc.exitCode() == 0, qPrintable(out));
-  const auto parsed = PolyglotBuildDetector::parseCargoBuildJsonOutput(out, ws);
+  const auto parsed = ToolchainProjectDetector::parseCargoBuildJsonOutput(out, ws);
   QVERIFY2(!parsed.lastExecutablePath.isEmpty() && QFileInfo::exists(parsed.lastExecutablePath),
            qPrintable(QStringLiteral("Expected executable from Cargo JSON, got: ") + parsed.lastExecutablePath));
 }
@@ -461,7 +461,7 @@ void TestPolyglotBuilds::testLiveOdinSmoke() {
   if (!externalToolchainTestsEnabled()) {
     QSKIP("Live external toolchain checks disabled by default (set GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 to enable).");
   }
-  const auto tools = PolyglotBuildRunner::detectTools();
+  const auto tools = ToolchainBuildRunner::detectTools();
   if (!tools.hasOdin) {
     QSKIP("odin not installed locally; skipping live Odin smoke test.");
   }
@@ -487,10 +487,10 @@ void TestPolyglotBuilds::testLiveOdinSmoke() {
                 "package main\nimport \"core:fmt\"\nmain :: proc() { fmt.println(\"ODIN_OK\") }\n");
   ConfigManager::instance().trustWorkspace(ws);
 
-  const auto det = PolyglotBuildDetector::detectProject(ws, ws);
-  PolyglotWorkspaceSettings s;
+  const auto det = ToolchainProjectDetector::detectProject(ws, ws);
+  ToolchainWorkspaceSettings s;
   QString outBin;
-  const auto spec = PolyglotBuildRunner::buildOdinCommand(ws, det, s, PolyglotBuildAction::Build, &outBin);
+  const auto spec = ToolchainBuildRunner::buildOdinCommand(ws, det, s, ToolchainBuildAction::Build, &outBin);
   QVERIFY(!spec.program.isEmpty());
 
   QProcess proc;
@@ -508,7 +508,7 @@ void TestPolyglotBuilds::testLiveZigSmoke() {
   if (!externalToolchainTestsEnabled()) {
     QSKIP("Live external toolchain checks disabled by default (set GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 to enable).");
   }
-  const auto tools = PolyglotBuildRunner::detectTools();
+  const auto tools = ToolchainBuildRunner::detectTools();
   if (!tools.hasZig) {
     QSKIP("zig not installed locally; skipping live Zig smoke test.");
   }
@@ -532,11 +532,11 @@ void TestPolyglotBuilds::testLiveZigSmoke() {
   writeTextFile(ws + QStringLiteral("/main.zig"), "pub fn main() void {}\n");
   ConfigManager::instance().trustWorkspace(ws);
 
-  const auto det = PolyglotBuildDetector::detectProject(ws + QStringLiteral("/main.zig"), ws);
-  QCOMPARE(det.kind, PolyglotBuildKind::ZigStandalone);
-  PolyglotWorkspaceSettings s;
+  const auto det = ToolchainProjectDetector::detectProject(ws + QStringLiteral("/main.zig"), ws);
+  QCOMPARE(det.kind, ToolchainBuildKind::ZigStandalone);
+  ToolchainWorkspaceSettings s;
   QString outBin;
-  const auto spec = PolyglotBuildRunner::buildZigCommand(ws, det, s, PolyglotBuildAction::Build, &outBin);
+  const auto spec = ToolchainBuildRunner::buildZigCommand(ws, det, s, ToolchainBuildAction::Build, &outBin);
   QVERIFY(!spec.program.isEmpty());
 
   QProcess proc;

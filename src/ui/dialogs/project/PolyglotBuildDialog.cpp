@@ -5,7 +5,7 @@
 
 #include "PolyglotBuildDialog.hpp"
 
-#include "../../../core/project/PolyglotBuildRunner.hpp"
+#include "../../../core/project/ToolchainBuildRunner.hpp"
 
 #include <QAbstractItemView>
 #include <QCheckBox>
@@ -39,7 +39,7 @@ PolyglotBuildDialog::PolyglotBuildDialog(const QString& workspaceRoot,
 
 bool PolyglotBuildDialog::isWorkspaceTrusted() const {
   const QString root = !m_workspaceRoot.isEmpty() ? m_workspaceRoot : m_detection.projectRoot;
-  return core::PolyglotBuildRunner::checkWorkspaceTrust(root);
+  return core::ToolchainBuildRunner::checkWorkspaceTrust(root);
 }
 
 void PolyglotBuildDialog::setupUi() {
@@ -245,13 +245,13 @@ QWidget* PolyglotBuildDialog::buildRustPage() {
 
   connect(m_rustRefreshBtn, &QPushButton::clicked, this, &PolyglotBuildDialog::onRefreshRustMetadata);
   connect(m_rustCheckBtn, &QPushButton::clicked, this,
-          [this]() { onRunCargoAction(core::PolyglotBuildAction::Check); });
+          [this]() { onRunCargoAction(core::ToolchainBuildAction::Check); });
   connect(m_rustBuildBtn, &QPushButton::clicked, this,
-          [this]() { onRunCargoAction(core::PolyglotBuildAction::Build); });
+          [this]() { onRunCargoAction(core::ToolchainBuildAction::Build); });
   connect(m_rustBuildTestsBtn, &QPushButton::clicked, this,
-          [this]() { onRunCargoAction(core::PolyglotBuildAction::TestNoRun); });
+          [this]() { onRunCargoAction(core::ToolchainBuildAction::TestNoRun); });
   connect(m_rustCleanBtn, &QPushButton::clicked, this,
-          [this]() { onRunCargoAction(core::PolyglotBuildAction::Clean); });
+          [this]() { onRunCargoAction(core::ToolchainBuildAction::Clean); });
   return page;
 }
 
@@ -392,7 +392,7 @@ QWidget* PolyglotBuildDialog::buildOdinPage() {
 
   connect(m_odinBrowseBtn, &QPushButton::clicked, this, &PolyglotBuildDialog::onBrowseOdinExecutable);
   connect(m_odinExeEdit, &QLineEdit::editingFinished, this, [this]() {
-    m_tools = core::PolyglotBuildRunner::detectTools(m_odinExeEdit->text().trimmed(),
+    m_tools = core::ToolchainBuildRunner::detectTools(m_odinExeEdit->text().trimmed(),
                                                      m_zigExeEdit->text().trimmed(), isWorkspaceTrusted());
     updateOdinVersionBanner();
   });
@@ -400,13 +400,13 @@ QWidget* PolyglotBuildDialog::buildOdinPage() {
     if (on && m_odinOptCombo) m_odinOptCombo->setCurrentText(QStringLiteral("none"));
   });
   connect(m_odinCheckBtn, &QPushButton::clicked, this,
-          [this]() { onRunOdinAction(core::PolyglotBuildAction::Check); });
+          [this]() { onRunOdinAction(core::ToolchainBuildAction::Check); });
   connect(m_odinBuildBtn, &QPushButton::clicked, this,
-          [this]() { onRunOdinAction(core::PolyglotBuildAction::Build); });
+          [this]() { onRunOdinAction(core::ToolchainBuildAction::Build); });
   connect(m_odinBuildTestsBtn, &QPushButton::clicked, this,
-          [this]() { onRunOdinAction(core::PolyglotBuildAction::TestNoRun); });
+          [this]() { onRunOdinAction(core::ToolchainBuildAction::TestNoRun); });
   connect(m_odinCleanBtn, &QPushButton::clicked, this,
-          [this]() { onRunOdinAction(core::PolyglotBuildAction::Clean); });
+          [this]() { onRunOdinAction(core::ToolchainBuildAction::Clean); });
   return page;
 }
 
@@ -498,16 +498,16 @@ QWidget* PolyglotBuildDialog::buildZigPage() {
   connect(m_zigBrowseBtn, &QPushButton::clicked, this, &PolyglotBuildDialog::onBrowseZigExecutable);
   connect(m_zigRefreshStepsBtn, &QPushButton::clicked, this, &PolyglotBuildDialog::onRefreshZigSteps);
   connect(m_zigExeEdit, &QLineEdit::editingFinished, this, [this]() {
-    m_tools = core::PolyglotBuildRunner::detectTools(m_odinExeEdit->text().trimmed(),
+    m_tools = core::ToolchainBuildRunner::detectTools(m_odinExeEdit->text().trimmed(),
                                                      m_zigExeEdit->text().trimmed(), isWorkspaceTrusted());
     updateZigVersionBanner();
   });
   connect(m_zigBuildBtn, &QPushButton::clicked, this,
-          [this]() { onRunZigAction(core::PolyglotBuildAction::Build); });
+          [this]() { onRunZigAction(core::ToolchainBuildAction::Build); });
   connect(m_zigTestBtn, &QPushButton::clicked, this,
-          [this]() { onRunZigAction(core::PolyglotBuildAction::Test); });
+          [this]() { onRunZigAction(core::ToolchainBuildAction::Test); });
   connect(m_zigCleanBtn, &QPushButton::clicked, this,
-          [this]() { onRunZigAction(core::PolyglotBuildAction::Clean); });
+          [this]() { onRunZigAction(core::ToolchainBuildAction::Clean); });
   return page;
 }
 

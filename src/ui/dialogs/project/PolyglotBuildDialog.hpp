@@ -8,7 +8,7 @@
  *        persistence.
  */
 
-#include "../../../core/project/PolyglotBuildTypes.hpp"
+#include "../../../core/project/ExternalToolchainTypes.hpp"
 
 #include <QDialog>
 #include <QString>
@@ -36,7 +36,7 @@ class PolyglotBuildDialog : public QDialog {
   void refreshProjectState();
 
   /// @brief Returns the active pure-filesystem detection snapshot.
-  [[nodiscard]] const core::PolyglotBuildDetection& detection() const noexcept { return m_detection; }
+  [[nodiscard]] const core::ToolchainProjectDetection& detection() const noexcept { return m_detection; }
 
   /// @brief Returns true when the current workspace is trusted for subprocess execution.
   [[nodiscard]] bool isWorkspaceTrusted() const;
@@ -55,7 +55,7 @@ class PolyglotBuildDialog : public QDialog {
   QWidget* buildOdinPage();
   QWidget* buildZigPage();
   void loadWorkspaceSettingsToUi();
-  [[nodiscard]] core::PolyglotWorkspaceSettings collectSettingsFromUi() const;
+  [[nodiscard]] core::ToolchainWorkspaceSettings collectSettingsFromUi() const;
   void saveSettingsFromUi();
   void updateTrustUiState();
   void updatePageFromDetection();
@@ -68,18 +68,18 @@ class PolyglotBuildDialog : public QDialog {
   void onSubprojectChanged(int idx);
   void onOverrideChanged(int idx);
   void onRefreshRustMetadata();
-  void onRunCargoAction(core::PolyglotBuildAction action);
+  void onRunCargoAction(core::ToolchainBuildAction action);
   void onBrowseOdinExecutable();
-  void onRunOdinAction(core::PolyglotBuildAction action);
+  void onRunOdinAction(core::ToolchainBuildAction action);
   void onBrowseZigExecutable();
   void onRefreshZigSteps();
-  void onRunZigAction(core::PolyglotBuildAction action);
+  void onRunZigAction(core::ToolchainBuildAction action);
 
   QString m_workspaceRoot;
   QString m_targetPath;
-  core::PolyglotBuildDetection m_detection;
-  core::PolyglotToolAvailability m_tools;
-  core::PolyglotWorkspaceSettings m_loadedSettings;
+  core::ToolchainProjectDetection m_detection;
+  core::ToolchainAvailability m_tools;
+  core::ToolchainWorkspaceSettings m_loadedSettings;
 
   QLabel* m_modeBadge = nullptr;
   QLabel* m_rootLabel = nullptr;

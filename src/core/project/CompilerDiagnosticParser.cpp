@@ -4,7 +4,7 @@
  */
 
 #include "BuildProfileManager.hpp"
-#include "PolyglotBuildDetector.hpp"
+#include "ToolchainProjectDetector.hpp"
 #include "../plugins/PluginLanguagePackStores.hpp"
 
 #include <QDir>
@@ -72,7 +72,7 @@ void CompilerDiagnosticParser::flush() {
     feedLine(line);
   }
   if (m_inJsonBlock && !m_jsonBuffer.trimmed().isEmpty()) {
-    const auto odinDiags = PolyglotBuildDetector::parseOdinDiagnostics(m_jsonBuffer, m_baseDirectory);
+    const auto odinDiags = ToolchainProjectDetector::parseOdinDiagnostics(m_jsonBuffer, m_baseDirectory);
     for (const auto& d : odinDiags) appendDiagnostic(d);
     m_inJsonBlock = false;
     m_jsonBraceDepth = 0;
@@ -186,7 +186,7 @@ void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
       m_inJsonBlock = false;
       m_jsonBraceDepth = 0;
       m_jsonBuffer.clear();
-      const auto odinDiags = PolyglotBuildDetector::parseOdinDiagnostics(payload, m_baseDirectory);
+      const auto odinDiags = ToolchainProjectDetector::parseOdinDiagnostics(payload, m_baseDirectory);
       for (const auto& d : odinDiags) appendDiagnostic(d);
     }
     return;
@@ -228,14 +228,14 @@ void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
     if (line.endsWith(QLatin1Char('}'))) {
       CargoBuildArtifact art;
       QVector<CompilerDiagnostic> cargoDiags;
-      if (PolyglotBuildDetector::parseCargoBuildJsonLine(line, &art, &cargoDiags, m_baseDirectory)) {
+      if (ToolchainProjectDetector::parseCargoBuildJsonLine(line, &art, &cargoDiags, m_baseDirectory)) {
         if (!art.executablePath.isEmpty() && !m_builtExecutables.contains(art.executablePath)) {
           m_builtExecutables.append(art.executablePath);
         }
         for (const auto& d : cargoDiags) appendDiagnostic(d);
         return;
       }
-      const auto odinDiags = PolyglotBuildDetector::parseOdinDiagnostics(line, m_baseDirectory);
+      const auto odinDiags = ToolchainProjectDetector::parseOdinDiagnostics(line, m_baseDirectory);
       if (!odinDiags.isEmpty()) {
         for (const auto& d : odinDiags) appendDiagnostic(d);
         return;

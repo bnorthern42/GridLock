@@ -19,11 +19,13 @@
 #include "core/managers/ConfigManager.hpp"
 #include "core/process/MockProcessRunner.hpp"
 #include "core/project/BuildProfileManager.hpp"
-#include "core/project/PolyglotBuildDetector.hpp"
+#include "core/project/ToolchainProjectDetector.hpp"
 #include "core/project/providers/BuildSystemRegistry.hpp"
 #include "core/project/providers/IBuildSystemProvider.hpp"
 #include "core/project/providers/NativeBuildProviders.hpp"
-#include "core/project/providers/PolyglotBuildProviders.hpp"
+#include "core/project/providers/CargoBuildProvider.hpp"
+#include "core/project/providers/OdinBuildProvider.hpp"
+#include "core/project/providers/ZigBuildProvider.hpp"
 
 using gridlock::core::BuildCommandSpec;
 using gridlock::core::BuildContext;
@@ -580,14 +582,14 @@ void TestBuildSystemRegistry::testMigratedConsumersRootDetectionAndCompileComman
                mesonWithCargo + QStringLiteral("/sub/src/main.rs"), mesonWithCargo),
            BuildToolKind::Cargo);
 
-  // 3. PolyglotBuildDetector: ols.json MUST NOT override same-dir CMake/Meson/Bazel.
+  // 3. ToolchainProjectDetector: ols.json MUST NOT override same-dir CMake/Meson/Bazel.
   const QString cmakeOdin = root + QStringLiteral("/cmake_odin");
   writeFile(cmakeOdin + QStringLiteral("/CMakeLists.txt"), "cmake_minimum_required(VERSION 3.20)\nproject(d)\n");
   writeFile(cmakeOdin + QStringLiteral("/ols.json"), "{}\n");
   writeFile(cmakeOdin + QStringLiteral("/main.odin"), "package main\nmain :: proc() {}\n");
-  const auto polyOdin = gridlock::core::PolyglotBuildDetector::detectProject(
+  const auto polyOdin = gridlock::core::ToolchainProjectDetector::detectProject(
       cmakeOdin + QStringLiteral("/main.odin"), cmakeOdin);
-  QCOMPARE(polyOdin.kind, gridlock::core::PolyglotBuildKind::None);
+  QCOMPARE(polyOdin.kind, gridlock::core::ToolchainBuildKind::None);
   QVERIFY(polyOdin.hasCompetingRootBuildSystem);
   QCOMPARE(polyOdin.competingBuildSystemName, QStringLiteral("CMake"));
   QCOMPARE(BuildProfileManager::detectBuildSystem(cmakeOdin + QStringLiteral("/main.odin"), cmakeOdin),

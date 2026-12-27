@@ -18,8 +18,8 @@
 #include "core/project/BuildProfileManager.hpp"
 #include "core/project/MakeAutotoolsDetector.hpp"
 #include "core/project/MakeAutotoolsRunner.hpp"
-#include "core/project/PolyglotBuildDetector.hpp"
-#include "core/project/PolyglotBuildRunner.hpp"
+#include "core/project/ToolchainProjectDetector.hpp"
+#include "core/project/ToolchainBuildRunner.hpp"
 #include "core/utils/WorkspaceSecurityGuard.hpp"
 
 using gridlock::core::BuildCommandSpec;
@@ -31,11 +31,11 @@ using gridlock::core::MakeAutotoolsDetector;
 using gridlock::core::MakeAutotoolsRunner;
 using gridlock::core::MakeAutotoolsToolAvailability;
 using gridlock::core::MakeAutotoolsWorkspaceSettings;
-using gridlock::core::PolyglotBuildAction;
-using gridlock::core::PolyglotBuildDetector;
-using gridlock::core::PolyglotBuildKind;
-using gridlock::core::PolyglotBuildRunner;
-using gridlock::core::PolyglotWorkspaceSettings;
+using gridlock::core::ToolchainBuildAction;
+using gridlock::core::ToolchainProjectDetector;
+using gridlock::core::ToolchainBuildKind;
+using gridlock::core::ToolchainBuildRunner;
+using gridlock::core::ToolchainWorkspaceSettings;
 using gridlock::core::utils::WorkspaceSecurityGuard;
 
 namespace {
@@ -203,17 +203,17 @@ void TestBuildTrustAndShellSafety::testOdinIdentityValidationRejectsFakeBinary()
   // Fake non-Odin binary (e.g., Debian medical-imaging /usr/bin/odin) returns exit 0 with unrelated output.
   const QString fakeOdin = binTmp.filePath(QStringLiteral("fake_odin"));
   writeFile(fakeOdin, "#!/bin/sh\necho 'ODIN Medical Imaging Simulator 2.0.5'\nexit 0\n", true);
-  const auto fakeTools = PolyglotBuildRunner::detectTools(fakeOdin, QString());
+  const auto fakeTools = ToolchainBuildRunner::detectTools(fakeOdin, QString());
   QVERIFY2(!fakeTools.hasOdin, "Non-compiler binary printing unrelated text must be rejected as Odin");
 
   // Genuine Odin compiler version output (bare name or absolute argv[0] path) is accepted.
   const QString realOdin = binTmp.filePath(QStringLiteral("real_odin"));
   writeFile(realOdin, "#!/bin/sh\necho 'odin version dev-2026-12:deadbeef'\nexit 0\n", true);
-  const auto realTools = PolyglotBuildRunner::detectTools(realOdin, QString());
+  const auto realTools = ToolchainBuildRunner::detectTools(realOdin, QString());
   QVERIFY2(realTools.hasOdin, "Valid 'odin version dev-2026-12:deadbeef' must be accepted");
   QVERIFY(realTools.odinVersion.contains(QStringLiteral("dev-2026-12")));
-  QVERIFY(PolyglotBuildRunner::isValidOdinVersionOutput(QStringLiteral("/usr/bin/odin version dev-2026-12")));
-  QVERIFY(!PolyglotBuildRunner::isValidOdinVersionOutput(QStringLiteral("/usr/bin/odin: MRI simulator 2.0.5")));
+  QVERIFY(ToolchainBuildRunner::isValidOdinVersionOutput(QStringLiteral("/usr/bin/odin version dev-2026-12")));
+  QVERIFY(!ToolchainBuildRunner::isValidOdinVersionOutput(QStringLiteral("/usr/bin/odin: MRI simulator 2.0.5")));
 }
 
 void TestBuildTrustAndShellSafety::testCleanContainmentAndStandaloneOdinRust() {
@@ -231,22 +231,22 @@ void TestBuildTrustAndShellSafety::testCleanContainmentAndStandaloneOdinRust() {
   ConfigManager::instance().trustWorkspace(ws);
 
   // 1. Standalone Odin without ols.json must automatically pass `-file` without toggling odinSingleFileMode.
-  const auto odinDet = PolyglotBuildDetector::detectProject(ws + QStringLiteral("/hello.odin"), ws);
-  PolyglotWorkspaceSettings odinSettings;
+  const auto odinDet = ToolchainProjectDetector::detectProject(ws + QStringLiteral("/hello.odin"), ws);
+  ToolchainWorkspaceSettings odinSettings;
   odinSettings.odinSingleFileMode = false;
   odinSettings.odinPath = QStringLiteral("/nonexistent/odin_for_argv_check");
   const BuildCommandSpec odinBuild =
-      PolyglotBuildRunner::buildOdinCommand(ws, odinDet, odinSettings, PolyglotBuildAction::Build);
+      ToolchainBuildRunner::buildOdinCommand(ws, odinDet, odinSettings, ToolchainBuildAction::Build);
   QVERIFY2(odinBuild.arguments.contains(QStringLiteral("-file")),
            qPrintable(QStringLiteral("Expected -file in standalone Odin args: %1")
                           .arg(odinBuild.arguments.join(QLatin1Char(' ')))));
 
   // 2. Clean with outputBinaryOverride escaping workspace via `..` must be rejected.
-  PolyglotWorkspaceSettings evilOdin = odinSettings;
+  ToolchainWorkspaceSettings evilOdin = odinSettings;
   evilOdin.outputBinaryOverride = QStringLiteral("../outside_secret.txt");
   QString err;
   const BuildCommandSpec evilOdinClean =
-      PolyglotBuildRunner::buildOdinCommand(ws, odinDet, evilOdin, PolyglotBuildAction::Clean, nullptr, &err);
+      ToolchainBuildRunner::buildOdinCommand(ws, odinDet, evilOdin, ToolchainBuildAction::Clean, nullptr, &err);
   QVERIFY2(evilOdinClean.isEmpty(), "Odin Clean must reject outputBinaryOverride escaping workspace");
   QVERIFY(err.contains(QStringLiteral("outside workspace"), Qt::CaseInsensitive) ||
           err.contains(QStringLiteral("escapes workspace"), Qt::CaseInsensitive));
@@ -256,31 +256,31 @@ void TestBuildTrustAndShellSafety::testCleanContainmentAndStandaloneOdinRust() {
   const QString symPath = ws + QStringLiteral("/escape_link");
   QVERIFY(QFile::link(outsideFile, symPath));
   const auto zigDet =
-      PolyglotBuildDetector::detectProject(ws + QStringLiteral("/solo.zig"), ws, QStringLiteral("zig_standalone"));
-  QCOMPARE(zigDet.kind, PolyglotBuildKind::ZigStandalone);
-  PolyglotWorkspaceSettings evilZig;
+      ToolchainProjectDetector::detectProject(ws + QStringLiteral("/solo.zig"), ws, QStringLiteral("zig_standalone"));
+  QCOMPARE(zigDet.kind, ToolchainBuildKind::ZigStandalone);
+  ToolchainWorkspaceSettings evilZig;
   evilZig.outputBinaryOverride = QStringLiteral("escape_link");
   err.clear();
   const BuildCommandSpec evilZigClean =
-      PolyglotBuildRunner::buildZigCommand(ws, zigDet, evilZig, PolyglotBuildAction::Clean, nullptr, &err);
+      ToolchainBuildRunner::buildZigCommand(ws, zigDet, evilZig, ToolchainBuildAction::Clean, nullptr, &err);
   QVERIFY2(evilZigClean.isEmpty(), "Zig Clean must reject symlink escaping workspace");
   QVERIFY(err.contains(QStringLiteral("symlink"), Qt::CaseInsensitive));
   QVERIFY(QFileInfo::exists(outsideFile));
 
   // 4. RustStandalone clean via BuildProfileManager must NOT spawn rm -f and must refuse outside override.
-  PolyglotWorkspaceSettings rsEvil;
+  ToolchainWorkspaceSettings rsEvil;
   rsEvil.buildSystemOverride = QStringLiteral("rust_standalone");
   rsEvil.outputBinaryOverride = QStringLiteral("../outside_secret.txt");
-  QVERIFY(PolyglotBuildDetector::saveWorkspaceSettings(ws, rsEvil));
+  QVERIFY(ToolchainProjectDetector::saveWorkspaceSettings(ws, rsEvil));
   err.clear();
   const BuildCommandSpec rsClean = BuildProfileManager::cleanCommand(ws + QStringLiteral("/solo.rs"), ws, QString(), &err);
   QVERIFY2(rsClean.isEmpty(), "RustStandalone Clean with outside override must be refused");
   QVERIFY(QFileInfo::exists(outsideFile));
 
   // Valid in-workspace RustStandalone clean uses validated fileToRemove without spawning rm -f or rustc.
-  PolyglotWorkspaceSettings rsGood;
+  ToolchainWorkspaceSettings rsGood;
   rsGood.buildSystemOverride = QStringLiteral("rust_standalone");
-  QVERIFY(PolyglotBuildDetector::saveWorkspaceSettings(ws, rsGood));
+  QVERIFY(ToolchainProjectDetector::saveWorkspaceSettings(ws, rsGood));
   const BuildCommandSpec rsGoodClean = BuildProfileManager::cleanCommand(ws + QStringLiteral("/solo.rs"), ws);
   QVERIFY(!rsGoodClean.isEmpty());
   QVERIFY(rsGoodClean.program.isEmpty());

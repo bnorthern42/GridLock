@@ -1,19 +1,19 @@
 #pragma once
 
 /**
- * @file PolyglotBuildRunner.hpp
+ * @file ToolchainBuildRunner.hpp
  * @brief Trust-gated tool probing (`rustup`, `cargo`, `rustc`, `rust-gdb`/`rust-lldb`, `odin`, `zig`),
  *        metadata/step discovery (`rustup toolchain list`, `cargo metadata`, `zig build --list-steps`),
  *        and shell-free `BuildCommandSpec` synthesis for Rust, Odin, and Zig.
  */
 
-#include "PolyglotBuildTypes.hpp"
+#include "ExternalToolchainTypes.hpp"
 
 #include <QString>
 
 namespace gridlock::core {
 
-class PolyglotBuildRunner {
+class ToolchainBuildRunner {
  public:
   /// @brief Checks whether `workspaceRoot` is trusted in global `config.toml` (`[plugins] trusted_workspaces`).
   [[nodiscard]] static bool checkWorkspaceTrust(const QString& workspaceRoot, QString* errorOut = nullptr);
@@ -21,7 +21,7 @@ class PolyglotBuildRunner {
   /// @brief Probes local tool binaries and versions without executing any workspace code.
   ///        When `allowCustomToolPaths` is false (untrusted workspace), custom `odin_path` and
   ///        `zig_path` values from workspace settings are NOT executed.
-  [[nodiscard]] static PolyglotToolAvailability detectTools(const QString& customOdinPath = QString(),
+  [[nodiscard]] static ToolchainAvailability detectTools(const QString& customOdinPath = QString(),
                                                             const QString& customZigPath = QString(),
                                                             bool allowCustomToolPaths = true);
 
@@ -53,44 +53,44 @@ class PolyglotBuildRunner {
   /// @brief Synthesizes a trust-gated Cargo build/check/test/clean command with
   ///        `--message-format=json-render-diagnostics` (except for Clean).
   [[nodiscard]] static BuildCommandSpec buildCargoCommand(const QString& workspaceRoot,
-                                                          const PolyglotBuildDetection& detection,
-                                                          const PolyglotWorkspaceSettings& settings,
-                                                          PolyglotBuildAction action = PolyglotBuildAction::Build,
+                                                          const ToolchainProjectDetection& detection,
+                                                          const ToolchainWorkspaceSettings& settings,
+                                                          ToolchainBuildAction action = ToolchainBuildAction::Build,
                                                           QString* errorOut = nullptr);
 
   /// @brief Synthesizes a trust-gated standalone `rustc -g <file> -o <out>` command.
   [[nodiscard]] static BuildCommandSpec buildRustcStandaloneCommand(const QString& workspaceRoot,
                                                                     const QString& sourceFile,
-                                                                    const PolyglotWorkspaceSettings& settings,
+                                                                    const ToolchainWorkspaceSettings& settings,
                                                                     QString* outBinaryPath = nullptr,
                                                                     QString* errorOut = nullptr);
 
   /// @brief Synthesizes a trust-gated, workspace-contained Clean action removing a standalone `rustc` output binary.
   [[nodiscard]] static BuildCommandSpec buildRustcStandaloneCleanCommand(const QString& workspaceRoot,
                                                                          const QString& sourceFile,
-                                                                         const PolyglotWorkspaceSettings& settings,
+                                                                         const ToolchainWorkspaceSettings& settings,
                                                                          QString* outBinaryPath = nullptr,
                                                                          QString* errorOut = nullptr);
 
   /// @brief Synthesizes a trust-gated Odin `build`/`check`/`test` command supporting package and `-file` modes,
   ///        `-debug -o:none`, `-build-mode:*`, `-collection:*`, `-vet`, `-strict-style`, `-json-errors`, `-out:*`.
   [[nodiscard]] static BuildCommandSpec buildOdinCommand(const QString& workspaceRoot,
-                                                         const PolyglotBuildDetection& detection,
-                                                         const PolyglotWorkspaceSettings& settings,
-                                                         PolyglotBuildAction action = PolyglotBuildAction::Build,
+                                                         const ToolchainProjectDetection& detection,
+                                                         const ToolchainWorkspaceSettings& settings,
+                                                         ToolchainBuildAction action = ToolchainBuildAction::Build,
                                                          QString* outBinaryPath = nullptr,
                                                          QString* errorOut = nullptr);
 
   /// @brief Synthesizes a trust-gated Zig `zig build` or standalone `zig build-exe` command.
   [[nodiscard]] static BuildCommandSpec buildZigCommand(const QString& workspaceRoot,
-                                                        const PolyglotBuildDetection& detection,
-                                                        const PolyglotWorkspaceSettings& settings,
-                                                        PolyglotBuildAction action = PolyglotBuildAction::Build,
+                                                        const ToolchainProjectDetection& detection,
+                                                        const ToolchainWorkspaceSettings& settings,
+                                                        ToolchainBuildAction action = ToolchainBuildAction::Build,
                                                         QString* outBinaryPath = nullptr,
                                                         QString* errorOut = nullptr);
 
   /// @brief Resolves an optional Rust debugger executable (`rust-gdb` / `rust-lldb`) from settings or PATH.
-  [[nodiscard]] static QString resolveRustDebuggerPath(const PolyglotWorkspaceSettings& settings,
+  [[nodiscard]] static QString resolveRustDebuggerPath(const ToolchainWorkspaceSettings& settings,
                                                        bool preferLldb = false);
 
   /// @brief Resolves a trust-gated Rust debugger path for a Rust/Cargo workspace or target binary.

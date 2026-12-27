@@ -9,7 +9,9 @@
 #include "EcosystemBuildProviders.hpp"
 #include "GenericScriptBuildProvider.hpp"
 #include "NativeBuildProviders.hpp"
-#include "PolyglotBuildProviders.hpp"
+#include "CargoBuildProvider.hpp"
+#include "OdinBuildProvider.hpp"
+#include "ZigBuildProvider.hpp"
 
 #include <QDir>
 #include <QSet>

@@ -5,7 +5,7 @@
  * @brief Inert Zig Object Notation (`build.zig.zon`) tokenizer and parser (zero subprocesses).
  */
 
-#include "PolyglotBuildTypes.hpp"
+#include "ExternalToolchainTypes.hpp"
 
 #include <QString>
 
