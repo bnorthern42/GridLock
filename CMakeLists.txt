@@ -1719,6 +1719,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_alt_b_shortcut_collision PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_alt_b_shortcut_collision test_alt_b_shortcut_collision)
 
+  add_executable(test_testbed_e2e_regressions
+    tests/ui/test_testbed_e2e_regressions.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_testbed_e2e_regressions PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_testbed_e2e_regressions test_testbed_e2e_regressions)
+
   add_executable(gridlock_file_icon_registry_tests
     tests/ui/test_file_icon_registry.cpp
     ${GRIDLOCK_QRC_FILES}

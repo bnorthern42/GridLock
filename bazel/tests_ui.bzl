@@ -527,6 +527,23 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_testbed_e2e_regressions_moc",
+        src = "tests/ui/test_testbed_e2e_regressions.cpp",
+    )
+
+    cc_test(
+        name = "test_testbed_e2e_regressions",
+        srcs = [
+            "tests/ui/test_testbed_e2e_regressions.cpp",
+            "tests/ui/ScopedEnvGuard.hpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_testbed_e2e_regressions_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_file_icon_registry_moc",
         src = "tests/ui/test_file_icon_registry.cpp",
     )

@@ -122,6 +122,10 @@ public:
 
     static QString discoverCompileCommandsDir(const QString& startPath,
                                               const QString& explicitOverride = QString());
+    /// @brief Returns true when @p workspaceRoot contains a discoverable `compile_commands.json`
+    ///        or at least one C/C++/Obj-C/GPU source or header file (bounded, symlink-safe walk).
+    [[nodiscard]] static bool workspaceHasClangdEvidence(const QString& workspaceRoot,
+                                                         const QString& explicitOverride = QString());
     static QStringList parseMpiCompileFlags(const QString& rawOutput);
     static QStringList detectFallbackCompileFlags(const QString& workspaceRoot = QString());
     static QString languageIdForFile(const QString& filePath);

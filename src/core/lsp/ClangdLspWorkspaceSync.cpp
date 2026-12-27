@@ -22,7 +22,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
+#include <QQueue>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStandardPaths>
 #include <QUrl>
 
@@ -102,6 +104,96 @@ QString ClangdLspClient::discoverCompileCommandsDir(const QString& startPath,
         }
     }
     return {};
+}
+
+bool ClangdLspClient::workspaceHasClangdEvidence(const QString& workspaceRoot,
+                                                 const QString& explicitOverride) {
+    const QString overridePath = explicitOverride.trimmed();
+    if (!overridePath.isEmpty()) {
+        const QFileInfo ovInfo(overridePath);
+        if (ovInfo.isFile() && ovInfo.fileName() == QLatin1String("compile_commands.json")) {
+            return true;
+        }
+        if (ovInfo.isDir() && QFileInfo::exists(QDir(overridePath).filePath(QStringLiteral("compile_commands.json")))) {
+            return true;
+        }
+    }
+
+    const QFileInfo rootInfo(workspaceRoot.trimmed());
+    if (workspaceRoot.trimmed().isEmpty() || !rootInfo.exists()) {
+        return false;
+    }
+    const QString cleanRoot = normalizeLocalPath(rootInfo.isDir() ? rootInfo.absoluteFilePath() : rootInfo.absolutePath());
+    const QString canonRoot = QFileInfo(cleanRoot).canonicalFilePath();
+    if (cleanRoot.isEmpty() || canonRoot.isEmpty()) {
+        return false;
+    }
+
+    // 1. Check compile_commands.json inside workspaceRoot and configured/known build dirs (never above workspaceRoot).
+    QString customBuildDir;
+    const QString activeWs = normalizeLocalPath(ConfigManager::instance().workspacePath());
+    if (!activeWs.isEmpty() &&
+        (cleanRoot == activeWs || cleanRoot.startsWith(activeWs + QLatin1Char('/')))) {
+        customBuildDir = ConfigManager::instance().loadProjectSettings().buildDirectory.trimmed();
+    }
+    const auto& buildReg = BuildSystemRegistry::instance();
+    const QStringList ccCandidates = buildReg.allCompileCommandsDirs(customBuildDir);
+    const QDir rootDir(cleanRoot);
+    for (const QString& sub : ccCandidates) {
+        const QString candDir = (sub == QLatin1String("."))
+                                    ? cleanRoot
+                                    : (QDir::isAbsolutePath(sub) ? sub : rootDir.filePath(sub));
+        if (QFileInfo::exists(QDir(candDir).filePath(QStringLiteral("compile_commands.json")))) {
+            return true;
+        }
+    }
+
+    // 2. Bounded, symlink-confined BFS scan for any C/C++/Obj-C/CUDA/HIP source or header file.
+    constexpr int kMaxDepth = 4;
+    constexpr int kMaxEntries = 2048;
+    const QString canonPrefix = canonRoot.endsWith(QLatin1Char('/')) ? canonRoot : (canonRoot + QLatin1Char('/'));
+
+    QQueue<QPair<QString, int>> queue;
+    QSet<QString> visitedDirs;
+    visitedDirs.insert(canonRoot);
+    queue.enqueue({canonRoot, 0});
+
+    int inspected = 0;
+    while (!queue.isEmpty() && inspected < kMaxEntries) {
+        const auto [curDirPath, depth] = queue.dequeue();
+        const QDir curDir(curDirPath);
+        const QFileInfoList entries = curDir.entryInfoList(
+            QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+        for (const QFileInfo& fi : entries) {
+            if (++inspected > kMaxEntries) return false;
+            const QString name = fi.fileName();
+            if (name.startsWith(QLatin1Char('.'))) continue;
+            if (fi.isSymLink()) {
+                const QString targetCanon = fi.canonicalFilePath();
+                if (targetCanon.isEmpty() ||
+                    (targetCanon != canonRoot && !targetCanon.startsWith(canonPrefix))) {
+                    continue;
+                }
+            }
+            if (fi.isFile()) {
+                if (!languageIdForFile(fi.fileName()).isEmpty()) {
+                    return true;
+                }
+            } else if (fi.isDir() && depth < kMaxDepth) {
+                if (name == QLatin1String("node_modules") || name == QLatin1String("target") ||
+                    name == QLatin1String("zig-out") || name == QLatin1String("zig-cache") ||
+                    buildReg.isIgnoredBuildDirName(name)) {
+                    continue;
+                }
+                const QString subCanon = fi.canonicalFilePath();
+                if (subCanon.isEmpty() || visitedDirs.contains(subCanon)) continue;
+                if (subCanon != canonRoot && !subCanon.startsWith(canonPrefix)) continue;
+                visitedDirs.insert(subCanon);
+                queue.enqueue({subCanon, depth + 1});
+            }
+        }
+    }
+    return false;
 }
 
 QStringList ClangdLspClient::parseMpiCompileFlags(const QString& rawOutput) {
@@ -303,7 +395,9 @@ void ClangdLspClient::setWorkspaceRoot(const QString& rootDir) {
         m_openDocumentTexts.clear();
         m_latestDiagnostics.clear();
     }
-    ensureServerInitialized(cleanRoot);
+    if (workspaceHasClangdEvidence(cleanRoot, m_configuredCompileCommandsDir)) {
+        ensureServerInitialized(cleanRoot);
+    }
 }
 
 QString ClangdLspClient::languageIdForFile(const QString& filePath) {
@@ -318,7 +412,9 @@ QString ClangdLspClient::languageIdForFile(const QString& filePath) {
     }
     if (ext == QLatin1String("m")) return QStringLiteral("objective-c");
     if (ext == QLatin1String("mm")) return QStringLiteral("objective-cpp");
-    if (ext == QLatin1String("cu") || ext == QLatin1String("cuh")) return QStringLiteral("cuda");
+    if (ext == QLatin1String("cu") || ext == QLatin1String("cuh") || ext == QLatin1String("hip")) {
+        return QStringLiteral("cuda");
+    }
     return QString();
 }
 
