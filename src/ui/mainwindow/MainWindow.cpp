@@ -244,7 +244,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make
     // skipped automatically if CLI flags or user actions open a file before the first tick.
     const QPointer<MainWindow> deferredSelf(this);
     QTimer::singleShot(0, this, [deferredSelf]() {
-        if (!deferredSelf || deferredSelf->m_state->debug.isClosing || deferredSelf->m_state->debug.isShuttingDown) return;
+        if (!deferredSelf || deferredSelf->m_state->debug.isClosing ||
+            deferredSelf->m_state->debug.isShuttingDown ||
+            deferredSelf->m_state->debug.tutorialPickerActive) {
+            return;
+        }
         (void)deferredSelf->runStartupCrashRecovery();
         if (!deferredSelf || deferredSelf->m_state->debug.isClosing || deferredSelf->m_state->debug.isShuttingDown) return;
         if (!deferredSelf->m_state->debug.currentFile.isEmpty() ||

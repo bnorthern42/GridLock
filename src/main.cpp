@@ -21,6 +21,7 @@
 #include <QApplication>
 #include <QColor>
 #include <QCommandLineParser>
+#include <QDialog>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -31,6 +32,7 @@
 #include <QPalette>
 #include <QPixmap>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSet>
 #include <QSocketNotifier>
 #include <QSplashScreen>
@@ -59,6 +61,7 @@
 #include "core/mpi/MpiLimits.hpp"
 #include "core/plugins/PluginVerifier.hpp"
 #include "core/lsp/ClangdLspClient.hpp"
+#include "core/lsp/LspClientRegistry.hpp"
 #include "core/utils/CliParser.hpp"
 #include "core/utils/GridlockLog.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
@@ -431,7 +434,32 @@ int main(int argc, char* argv[]) {
   // Instantiate the primary workstation window (which synchronizes its live debugger coordinator internally).
   gridlock::ui::MainWindow window;
   window.applyInitLuaStartupReport();
+  const QString cliExportMiTracePath = parser.exportMiTracePath().trimmed();
+  bool cleanedUpOnExit = false;
+  auto cleanupAppResources = [&window, cliExportMiTracePath, cleanupSignalPipe, &cleanedUpOnExit]() {
+    if (cleanedUpOnExit) return;
+    cleanedUpOnExit = true;
+    if (!cliExportMiTracePath.isEmpty()) {
+      (void)window.exportSanitizedMiTrace(cliExportMiTracePath);
+    }
+    gridlock::core::LspClientRegistry::instance().shutdownAll();
+    gridlock::core::ClangdLspClient::instance().shutdown();
+    QThreadPool::globalInstance()->waitForDone(500);
+    cleanupSignalPipe();
+  };
+  auto exitCleanupGuard = qScopeGuard([&cleanupAppResources]() { cleanupAppResources(); });
+  auto dismissSplashImmediate = [&splash]() {
+    if (!splash) return;
+    splash->close();
+    splash->deleteLater();
+    splash = nullptr;
+  };
   onTerminationSignal = [&window, &app]() {
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+      if (auto* dlg = qobject_cast<QDialog*>(w); dlg && dlg->isVisible()) {
+        dlg->reject();
+      }
+    }
     window.close();
     app.quit();
   };
@@ -455,7 +483,7 @@ int main(int argc, char* argv[]) {
                                           parser.coreFilePath(), parser.sessionName(), &cliAutoErr)) {
       std::fprintf(stderr, "Error: %s\n", cliAutoErr.toUtf8().constData());
       if (parser.isHeadless() && parser.snapshotFilePath().isEmpty()) {
-        if (splash) { splash->finish(&window); splash->deleteLater(); splash = nullptr; }
+        dismissSplashImmediate();
         window.close();
         return 1;
       }
@@ -465,7 +493,7 @@ int main(int argc, char* argv[]) {
   // If --ui-showcase was passed with --snapshot <file>, capture UiShowcaseDialog directly and exit.
   const QString snapshotPath = parser.snapshotFilePath();
   if (parser.isUiShowcase() && !snapshotPath.isEmpty()) {
-    if (splash) { splash->finish(&window); splash->deleteLater(); splash = nullptr; }
+    dismissSplashImmediate();
     gridlock::ui::UiShowcaseDialog showcase;
     showcase.resize(1200, 820);
     showcase.show();
@@ -479,11 +507,7 @@ int main(int argc, char* argv[]) {
 
   // If --snapshot <file> was specified, render and save the workspace PNG immediately and exit cleanly.
   if (!snapshotPath.isEmpty()) {
-    if (splash) {
-      splash->finish(&window);
-      splash->deleteLater();
-      splash = nullptr;
-    }
+    dismissSplashImmediate();
     window.show();
     app.processEvents();
     const bool ok = window.captureWorkspaceSnapshot(snapshotPath);
@@ -493,11 +517,9 @@ int main(int argc, char* argv[]) {
 
   // Launch either the interactive tutorial modal or map the main workstation window visibly.
   if (parser.isTutorialMode()) {
-    if (splash) {
-      splash->finish(&window);
-      splash->deleteLater();
-      splash = nullptr;
-    }
+    // Close splash without calling splash->finish(&window) on an unshown window, which would
+    // force an unmapped native handle and stall/crash under Wayland/X11.
+    dismissSplashImmediate();
     if (!window.execTutorialDialog()) {
       window.close();
       return 0;
@@ -637,17 +659,8 @@ int main(int argc, char* argv[]) {
     }
   }
 
-  // Guarantee clean background worker, pipe, and clangd teardown while QApplication is still alive.
-  const QString cliExportMiTracePath = parser.exportMiTracePath().trimmed();
-  QObject::connect(&app, &QCoreApplication::aboutToQuit,
-                   [&window, cliExportMiTracePath, cleanupSignalPipe]() {
-                     if (!cliExportMiTracePath.isEmpty()) {
-                       (void)window.exportSanitizedMiTrace(cliExportMiTracePath);
-                     }
-                     gridlock::core::ClangdLspClient::instance().shutdown();
-                     QThreadPool::globalInstance()->waitForDone(500);
-                     cleanupSignalPipe();
-                   });
+  // Guarantee clean background worker, pipe, and LSP teardown while QApplication is still alive.
+  QObject::connect(&app, &QCoreApplication::aboutToQuit, [&cleanupAppResources]() { cleanupAppResources(); });
 
   const int rc = app.exec();
   return rc;

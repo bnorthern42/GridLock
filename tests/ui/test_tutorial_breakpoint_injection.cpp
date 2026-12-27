@@ -12,6 +12,7 @@
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QTreeWidget>
 #include <QtTest/QtTest>
 
@@ -203,6 +204,37 @@ class TestTutorialBreakpointInjection : public QObject {
     QCOMPARE(launchSpy.count(), 1);
     const QString wsTomlAfter = readTextFile(wsTomlPath);
     QCOMPARE(wsTomlAfter, QString::fromUtf8(initialWsToml));
+  }
+
+  void testExecTutorialDialogHiddenMainWindowCancelAndDeferredLaunch() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    const gridlock::ui_test::ScopedEnvGuard cfgGuard("GRIDLOCK_TEST_CONFIG_DIR",
+                                                     cfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::instance().setConfigDirectoryOverride(cfgDir.path());
+
+    gridlock::ui::MainWindow mw;
+    QVERIFY(!mw.isVisible());
+
+    // Schedule rejecting the modal TutorialDialog from inside its event loop and confirm
+    // it has no hidden parent widget (avoiding Wayland transient-parent crashes).
+    bool sawDialog = false;
+    bool hadNullParent = false;
+    QTimer::singleShot(50, &mw, [&]() {
+      for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (auto* dlg = qobject_cast<gridlock::ui::TutorialDialog*>(w); dlg && dlg->isVisible()) {
+          sawDialog = true;
+          hadNullParent = (dlg->parentWidget() == nullptr);
+          dlg->reject();
+          break;
+        }
+      }
+    });
+    QVERIFY(!mw.execTutorialDialog());
+    QVERIFY(sawDialog);
+    QVERIFY2(hadNullParent,
+             "TutorialDialog in --tutorial-mode must not attach to an unmapped/hidden MainWindow");
+    mw.close();
   }
 };
 

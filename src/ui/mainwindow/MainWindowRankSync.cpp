@@ -51,11 +51,13 @@
 #include <QDateTime>
 #include <QFileInfo>
 #include <QLineEdit>
+#include <QProcess>
 #include <QPushButton>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QThreadPool>
 #include <QTimer>
 
 namespace gridlock::ui {
@@ -442,9 +444,22 @@ void MainWindow::syncTabBreakpointMetadata(SourceCodeView* view) const {
 
 /** @brief Safely shuts down live coordinators and disconnects signals before Qt destroys child docks. */
 MainWindow::~MainWindow() {
-    stopNonDebugRunProcess();
-    if (!m_state->debug.isShuttingDown) shutdownActiveSessionSync();
+    m_state->debug.isShuttingDown = true;
     m_state->debug.isClosing = true;
+    for (QTimer* t : findChildren<QTimer*>()) {
+        if (t) t->stop();
+    }
+    if (m_state->debug.tutorialCompileProcess) {
+        m_state->debug.tutorialCompileProcess->disconnect(this);
+        if (m_state->debug.tutorialCompileProcess->state() != QProcess::NotRunning) {
+            m_state->debug.tutorialCompileProcess->kill();
+            m_state->debug.tutorialCompileProcess->waitForFinished(500);
+        }
+        m_state->debug.tutorialCompileProcess->deleteLater();
+        m_state->debug.tutorialCompileProcess.clear();
+    }
+    stopNonDebugRunProcess();
+    shutdownActiveSessionSync();
     // Redock/close floating DetachablePaneHost standalone windows before disconnecting children
     // so unparented top-level popouts never outlive MainWindow or invoke callbacks on destruction.
     if (m_state->chrome.gitPaneLayoutController) {
@@ -472,6 +487,8 @@ MainWindow::~MainWindow() {
     }
     hide();
     if (m_state->chrome.buildDiagnosticsDock) m_state->chrome.buildDiagnosticsDock->cancelBuild();
+    gridlock::core::LspClientRegistry::instance().shutdownAll();
+    QThreadPool::globalInstance()->waitForDone(500);
     if (qApp) {
         qApp->removeEventFilter(this);
         qApp->disconnect(this);

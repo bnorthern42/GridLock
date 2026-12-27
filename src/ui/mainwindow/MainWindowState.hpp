@@ -207,6 +207,7 @@ struct DebugSessionState {
     QString activeSessionFilePath;
     bool isClosing = false;
     bool isShuttingDown = false;
+    bool tutorialPickerActive = false;
     QPointer<QEventLoop> activeCompileLoop;
     QPointer<QProcess> tutorialCompileProcess;
     bool stopAtMainOnLaunch = true;

@@ -531,18 +531,24 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
     auto outputBuf = std::make_shared<QString>();
     auto settled = std::make_shared<bool>(false);
     const QPointer<MainWindow> self(this);
+    const QPointer<QProcess> procGuard(proc);
 
-    connect(proc, &QProcess::readyReadStandardOutput, this, [proc, outputBuf]() {
-        outputBuf->append(QString::fromUtf8(proc->readAllStandardOutput()));
+    connect(proc, &QProcess::readyReadStandardOutput, this, [procGuard, outputBuf]() {
+        if (procGuard) outputBuf->append(QString::fromUtf8(procGuard->readAllStandardOutput()));
     });
 
-    auto finishTutorialBuild = [self, proc, outputBuf, settled, absoluteFilePath, outBin, baseName, isAsm, asmUsesMpi](
+    auto finishTutorialBuild = [self, procGuard, outputBuf, settled, absoluteFilePath, outBin, baseName, isAsm, asmUsesMpi](
                                    int exitCode, QProcess::ExitStatus exitStatus, bool failedToStart) {
         if (*settled) return;
         *settled = true;
-        if (proc->bytesAvailable() > 0) outputBuf->append(QString::fromUtf8(proc->readAllStandardOutput()));
-        const QString errStr = proc->errorString();
-        proc->deleteLater();
+        QString errStr;
+        if (procGuard) {
+            if (procGuard->bytesAvailable() > 0) {
+                outputBuf->append(QString::fromUtf8(procGuard->readAllStandardOutput()));
+            }
+            errStr = procGuard->errorString();
+            procGuard->deleteLater();
+        }
         if (!self || self->m_state->debug.isShuttingDown || self->m_state->debug.isClosing) return;
 
         if (!failedToStart && exitStatus == QProcess::NormalExit && exitCode == 0) {
@@ -581,13 +587,24 @@ void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
     proc->start(compiler, args);
 }
 
-/** @brief Executes interactive modal tutorial dialog. */
+/** @brief Executes interactive modal tutorial dialog safely without nesting launch work inside exec(). */
 bool MainWindow::execTutorialDialog() {
-    gridlock::ui::TutorialDialog dialog(this);
-    QObject::connect(&dialog, &gridlock::ui::TutorialDialog::launchTutorialRequested, this,
-                     &gridlock::ui::MainWindow::onTutorialLaunchRequested);
-    if (dialog.exec() == QDialog::Accepted) {
-        show();
+    QString selectedAbsPath;
+    int result = QDialog::Rejected;
+    {
+        QScopedValueRollback<bool> pickerGuard(m_state->debug.tutorialPickerActive, !isVisible());
+        // Avoid attaching a modal QDialog to a hidden/unmapped MainWindow (which causes Wayland
+        // transient-parent hazards during --tutorial-mode before MainWindow::show()).
+        gridlock::ui::TutorialDialog dialog(isVisible() ? this : nullptr);
+        QObject::connect(&dialog, &gridlock::ui::TutorialDialog::launchTutorialRequested, &dialog,
+                         [&selectedAbsPath](const QString& absPath) { selectedAbsPath = absPath; });
+        result = dialog.exec();
+    }
+    if (result == QDialog::Accepted && !m_state->debug.isClosing && !m_state->debug.isShuttingDown) {
+        if (!isVisible()) show();
+        if (!selectedAbsPath.isEmpty()) {
+            onTutorialLaunchRequested(selectedAbsPath);
+        }
         return true;
     }
     return false;

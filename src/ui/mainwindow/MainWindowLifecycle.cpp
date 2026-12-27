@@ -654,7 +654,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         return;
     }
     const bool interactive = QGuiApplication::platformName() != QStringLiteral("offscreen");
-    const bool shouldConfirm = interactive || property("gl_force_exit_confirm").toBool();
+    const bool shouldConfirm = (interactive && isVisible()) || property("gl_force_exit_confirm").toBool();
     if (!hadModified && shouldConfirm && !confirmExitApplication()) {
         if (event) event->ignore();
         return;
