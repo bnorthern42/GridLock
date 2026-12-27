@@ -116,8 +116,9 @@ class GdbRankCoordinator : public IBackendCoordinator {
           QStringLiteral("/usr/lib64/openmpi/lib"),
           QStringLiteral("/usr/lib/openmpi/lib")});
 
-  /// @brief Builds base GDB CLI arguments ending with `--interpreter=mi3`, always disabling auto-load
-  ///        (and disabling `local-gdbinit` when `loadUserGdbInit` is true, or passing `--nx` when false).
+  /// @brief Builds base GDB CLI arguments ending with `--interpreter=mi3`, always blocking
+  ///        `local-gdbinit` and constraining auto-loaded scripts to `$debugdir:$datadir/auto-load`
+  ///        so system `libstdc++` xmethods/pretty-printers stay enabled without executing workspace scripts.
   static QStringList buildGdbBaseArgs(bool loadUserGdbInit = false);
 
   /// @brief Merges newline-delimited HPC and launch-config environment overrides (`projectEnvRaw` takes precedence over `hpcEnvRaw`).

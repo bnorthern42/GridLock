@@ -32,16 +32,27 @@ class TestDebuggerSafeInitAndFifo : public QObject {
   }
 
   void testGdbBaseArgsIncludeAutoLoadGuards() {
+    const auto verifySafeAutoLoad = [](const QStringList& args) {
+      QVERIFY(!args.contains(QStringLiteral("set auto-load off")));
+      const int localIdx = args.indexOf(QStringLiteral("set auto-load local-gdbinit off"));
+      QVERIFY(localIdx > 0 && args.at(localIdx - 1) == QStringLiteral("-iex"));
+      const int safePathIdx =
+          args.indexOf(QStringLiteral("set auto-load safe-path $debugdir:$datadir/auto-load"));
+      QVERIFY(safePathIdx > 0 && args.at(safePathIdx - 1) == QStringLiteral("-iex"));
+      const int scriptsDirIdx =
+          args.indexOf(QStringLiteral("set auto-load scripts-directory $debugdir:$datadir/auto-load"));
+      QVERIFY(scriptsDirIdx > 0 && args.at(scriptsDirIdx - 1) == QStringLiteral("-iex"));
+      QVERIFY(args.contains(QStringLiteral("set debuginfod enabled off")));
+      QVERIFY(args.contains(QStringLiteral("--interpreter=mi3")));
+    };
+
     const QStringList defaultArgs = gridlock::GdbRankCoordinator::buildGdbBaseArgs(false);
     QVERIFY(defaultArgs.contains(QStringLiteral("--nx")));
-    QVERIFY(defaultArgs.contains(QStringLiteral("set auto-load off")));
-    QVERIFY(defaultArgs.contains(QStringLiteral("set debuginfod enabled off")));
-    QVERIFY(defaultArgs.contains(QStringLiteral("--interpreter=mi3")));
+    verifySafeAutoLoad(defaultArgs);
 
     const QStringList userInitArgs = gridlock::GdbRankCoordinator::buildGdbBaseArgs(true);
     QVERIFY(!userInitArgs.contains(QStringLiteral("--nx")));
-    QVERIFY(userInitArgs.contains(QStringLiteral("set auto-load off")));
-    QVERIFY(userInitArgs.contains(QStringLiteral("set auto-load local-gdbinit off")));
+    verifySafeAutoLoad(userInitArgs);
   }
 
   void testGdbUntrustedWorkspaceBlocksProjectEnvAndMpiArgs() {

@@ -67,11 +67,10 @@ QStringList GdbRankCoordinator::buildGdbBaseArgs(bool loadUserGdbInit) {
   if (!loadUserGdbInit) {
     args << QStringLiteral("--nx");
   }
-  args << QStringLiteral("-iex") << QStringLiteral("set auto-load off");
-  if (loadUserGdbInit) {
-    args << QStringLiteral("-iex") << QStringLiteral("set auto-load local-gdbinit off");
-  }
-  args << QStringLiteral("-iex") << QStringLiteral("set debuginfod enabled off")
+  args << QStringLiteral("-iex") << QStringLiteral("set auto-load local-gdbinit off")
+       << QStringLiteral("-iex") << QStringLiteral("set auto-load safe-path $debugdir:$datadir/auto-load")
+       << QStringLiteral("-iex") << QStringLiteral("set auto-load scripts-directory $debugdir:$datadir/auto-load")
+       << QStringLiteral("-iex") << QStringLiteral("set debuginfod enabled off")
        << QStringLiteral("--interpreter=mi3");
   return args;
 }
