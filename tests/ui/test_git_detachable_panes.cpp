@@ -486,7 +486,13 @@ class TestGitDetachablePanes final : public QObject {
     emit refactorMenu->aboutToShow();
     auto findByObj = [](QMenu* menu, const QString& obj) -> QAction* {
       for (QAction* a : menu->actions()) {
-        if (a && a->objectName() == obj) return a;
+        if (!a || a->isSeparator()) continue;
+        if (a->objectName() == obj) return a;
+        if (QMenu* sub = a->menu()) {
+          for (QAction* sa : sub->actions()) {
+            if (sa && sa->objectName() == obj) return sa;
+          }
+        }
       }
       return nullptr;
     };

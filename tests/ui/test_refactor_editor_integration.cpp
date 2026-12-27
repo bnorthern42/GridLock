@@ -31,6 +31,7 @@
 #include "ui/dialogs/RefactorPreviewDialog.hpp"
 #include "ui/dialogs/search/CommandPaletteDialog.hpp"
 #include "ui/views/editor/EditorRefactorController.hpp"
+#include "ui/views/editor/RefactorMenuBuilder.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 
 using namespace gridlock::core::editor;
@@ -230,10 +231,7 @@ void TestRefactorEditorIntegration::testDynamicEditorRefactorMenusAndAvailabilit
   view.resize(720, 320);
 
   auto findAction = [](QMenu& m, const QString& objName) -> QAction* {
-    for (QAction* a : m.actions()) {
-      if (a && a->objectName() == objName) return a;
-    }
-    return nullptr;
+    return RefactorMenuBuilder::findActionRecursive(&m, objName);
   };
 
   // 1. C++ file: Toggle Line Comment enabled and applies as one undoable step.
@@ -493,13 +491,8 @@ void TestRefactorEditorIntegration::testPolyglotAndAssemblyToggleCommentEndToEnd
 
     QMenu menu;
     EditorRefactorController::populateRefactorMenu(&menu, &view);
-    QAction* act = nullptr;
-    for (QAction* a : menu.actions()) {
-      if (a && a->objectName() == QLatin1String("refactorAction_refactor.toggle_line_comment")) {
-        act = a;
-        break;
-      }
-    }
+    QAction* act = RefactorMenuBuilder::findActionRecursive(
+        &menu, u"refactorAction_refactor.toggle_line_comment");
     QVERIFY(act != nullptr);
     QVERIFY(!act->isEnabled());
     QVERIFY(!act->toolTip().isEmpty());
@@ -549,9 +542,8 @@ void TestRefactorEditorIntegration::testPolyglotAndAsmRefactorsUndoAndCParityEnd
     view.setSelectionRange(2, 11, 2, 20);
     QMenu zigMenu;
     EditorRefactorController::populateRefactorMenu(&zigMenu, &view);
-    for (QAction* a : zigMenu.actions()) {
-      QVERIFY(!a || a->objectName() != QLatin1String("refactorAction_refactor.toggle_block_comment"));
-    }
+    QVERIFY(RefactorMenuBuilder::findActionRecursive(
+                &zigMenu, u"refactorAction_refactor.toggle_block_comment") == nullptr);
     QVERIFY(EditorRefactorController::executeServiceAction(
         &view, u"refactor.extract_variable", ExtractVariableArgs{QStringLiteral("scaled")}, &view));
     QCOMPARE(view.toPlainText(),
@@ -676,10 +668,7 @@ void TestRefactorEditorIntegration::testRefactorGenerateSubmenuAtomicUndoAndComm
   }
 
   auto findAction = [](QMenu& m, const QString& objName) -> QAction* {
-    for (QAction* a : m.actions()) {
-      if (a && a->objectName() == objName) return a;
-    }
-    return nullptr;
+    return RefactorMenuBuilder::findActionRecursive(&m, objName);
   };
 
   SourceCodeView hdrView;

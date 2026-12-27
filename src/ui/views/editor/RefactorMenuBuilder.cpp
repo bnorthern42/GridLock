@@ -36,6 +36,11 @@ bool widgetHasShortcut(const QWidget* host, const QKeySequence& seq) {
   for (const QAction* existing : host->actions()) {
     if (existing && existing->isEnabled() && existing->shortcut() == seq) return true;
   }
+  if (const QWidget* win = host->window(); win && win != host) {
+    for (const QAction* existing : win->findChildren<QAction*>()) {
+      if (existing && existing->isEnabled() && existing->shortcut() == seq) return true;
+    }
+  }
   return false;
 }
 

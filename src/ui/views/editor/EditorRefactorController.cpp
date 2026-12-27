@@ -6,6 +6,7 @@
 
 #include "EditorRefactorController.hpp"
 
+#include "RefactorMenuBuilder.hpp"
 #include "SourceCodeView.hpp"
 #include "../../dialogs/RefactorPreviewDialog.hpp"
 #include "../../dialogs/preferences/PreferencesRefactorPage.hpp"
@@ -387,73 +388,59 @@ void EditorRefactorController::populateRefactorMenu(
   const QPointer<SourceCodeView> guardedView(view);
   const QPointer<QWidget> guardedParent(dialogParent ? dialogParent : static_cast<QWidget*>(view));
 
-  auto addGatedAction = [&](const QString& title, const QString& objName, const Availability& avail,
-                            std::function<void()> handler) {
-    QAction* act = targetMenu->addAction(title);
-    act->setObjectName(objName);
-    act->setEnabled(avail.isAvailable());
-    if (!avail.reason.isEmpty()) act->setToolTip(avail.reason);
-    QObject::connect(act, &QAction::triggered, targetMenu, std::move(handler));
-    return act;
-  };
+  const ILanguageRefactorProvider* activeProvider = reg.providerForLanguage(ctx.language.languageId);
+  if (!activeProvider && !ctx.document.id.filePath.isEmpty()) {
+    activeProvider = reg.providerForExtension(QFileInfo(ctx.document.id.filePath).suffix());
+  }
+
+  QVector<RefactorMenuItem> items;
 
   // 1. Dynamic provider actions from RefactorService (C/C++ generators & extractors,
-  //    Toggle Line Comment, Fortran/Polyglot/ASM refactors). Group by structured AST
-  //    ActionKind categories when present, leaving C/C++/Fortran/ASM menus flat.
+  //    Toggle Line Comment, Fortran/Rust/Odin/Zig/ASM refactors, and ABI v2.2 plugin actions).
   const std::vector<ActionStatus> actions = service.listActions(ctx);
   bool addedServiceAction = false;
-  bool hasStructuredCategories = false;
   for (const ActionStatus& status : actions) {
-    if (core::refactor::ast::isStructuredActionCategory(status.descriptor.category)) {
-      hasStructuredCategories = true;
-      break;
+    RefactorMenuItem item;
+    item.id = status.descriptor.id;
+    item.title = status.descriptor.title;
+    item.category = status.descriptor.category;
+    if (activeProvider) {
+      item.canonicalIntent = activeProvider->canonicalActionIntent(status.descriptor.id);
     }
-  }
-  QString lastSectionCategory;
-  for (const ActionStatus& status : actions) {
-    if (hasStructuredCategories && !status.descriptor.category.isEmpty() &&
-        status.descriptor.category != lastSectionCategory) {
-      targetMenu->addSection(status.descriptor.category);
-      lastSectionCategory = status.descriptor.category;
-    }
-    QAction* act = targetMenu->addAction(status.descriptor.title);
-    const QString objName = status.descriptor.menuObjectName.isEmpty()
-                                ? (QStringLiteral("refactorAction_") + status.descriptor.id)
-                                : status.descriptor.menuObjectName;
-    act->setObjectName(objName);
-    QString accessible = status.descriptor.accessibleName;
-    if (accessible.isEmpty()) {
-      accessible = status.descriptor.title;
-      accessible.remove(QLatin1Char('&'));
-    }
-    act->setProperty("accessibleName", accessible);
+    item.objectName = status.descriptor.menuObjectName.isEmpty()
+                          ? (QStringLiteral("refactorAction_") + status.descriptor.id)
+                          : status.descriptor.menuObjectName;
+    item.accessibleName = status.descriptor.accessibleName;
+    item.toolTip = status.availability.reason;
     if (!status.descriptor.defaultShortcut.isEmpty()) {
-      act->setShortcut(QKeySequence(status.descriptor.defaultShortcut));
+      item.shortcut = QKeySequence(status.descriptor.defaultShortcut);
     }
-    act->setEnabled(status.availability.isAvailable());
-    if (!status.availability.reason.isEmpty()) act->setToolTip(status.availability.reason);
+    item.enabled = status.availability.isAvailable();
     const QString actionId = status.descriptor.id;
-    QObject::connect(act, &QAction::triggered, targetMenu,
-                     [guardedView, guardedParent, actionId]() {
+    item.onTrigger = [guardedView, guardedParent, actionId]() {
       if (!guardedView) return;
       QWidget* host = guardedParent ? guardedParent.data() : static_cast<QWidget*>(guardedView.data());
       (void)EditorRefactorController::runServiceActionWithPrompt(guardedView, actionId, host);
-    });
+    };
+    items.push_back(std::move(item));
     addedServiceAction = true;
   }
   if (!addedServiceAction) {
     const Availability commentAvail = service.checkAvailability(ctx, LineCommentAction::kActionId);
-    QAction* act = targetMenu->addAction(QObject::tr("Toggle Line Comment"));
-    act->setObjectName(QStringLiteral("refactorAction_toggle_line_comment"));
-    act->setProperty("accessibleName", QObject::tr("Toggle Line Comment"));
-    act->setEnabled(false);
-    act->setToolTip(commentAvail.reason.isEmpty()
-                        ? QObject::tr("No refactoring provider registered for this language.")
-                        : commentAvail.reason);
+    RefactorMenuItem fallback;
+    fallback.id = LineCommentAction::kActionId.toString();
+    fallback.title = QObject::tr("Toggle Line Comment");
+    fallback.category = QStringLiteral("Source");
+    fallback.objectName = QStringLiteral("refactorAction_toggle_line_comment");
+    fallback.accessibleName = QObject::tr("Toggle Line Comment");
+    fallback.enabled = false;
+    fallback.toolTip = commentAvail.reason.isEmpty()
+                           ? QObject::tr("No refactoring provider registered for this language.")
+                           : commentAvail.reason;
+    items.push_back(std::move(fallback));
   }
 
   // 2. Capability-gated LSP actions evaluated via LspRefactorAdapter.
-  targetMenu->addSeparator();
   LspRefactorAdapter localAdapter;
   const LspRefactorAdapter* adapter = adapterOverride;
   if (!adapter) {
@@ -461,13 +448,49 @@ void EditorRefactorController::populateRefactorMenu(
     adapter = &localAdapter;
   }
 
+  auto pushLspItem = [&](QString id, QString title, QString category, QString intent,
+                         QString objName, const Availability& avail, std::function<void()> handler,
+                         bool primary = false, int primaryOrder = 100,
+                         QKeySequence shortcut = {},
+                         Qt::ShortcutContext shortcutCtx = Qt::WindowShortcut,
+                         QString accessible = {}) {
+    RefactorMenuItem item;
+    item.id = std::move(id);
+    item.title = std::move(title);
+    item.category = std::move(category);
+    item.canonicalIntent = std::move(intent);
+    item.objectName = std::move(objName);
+    item.accessibleName = std::move(accessible);
+    item.toolTip = avail.reason;
+    item.shortcut = std::move(shortcut);
+    item.shortcutContext = shortcutCtx;
+    item.enabled = avail.isAvailable();
+    item.isPrimary = primary;
+    item.primaryOrder = primaryOrder;
+    item.isLsp = true;
+    item.onTrigger = std::move(handler);
+    items.push_back(std::move(item));
+  };
+
   const Availability renameAvail = adapter->checkAvailability(LspRefactorOperation::Rename, ctx);
-  QAction* renameAct = addGatedAction(
-      QObject::tr("[LSP] &Rename Symbol..."), QStringLiteral("refactorAction_lsp_rename"), renameAvail,
+  pushLspItem(
+      QStringLiteral("lsp.rename"), QObject::tr("[LSP] &Rename Symbol..."),
+      QStringLiteral("Rename"), QStringLiteral("rename"),
+      QStringLiteral("refactorAction_lsp_rename"), renameAvail,
       [guardedView, guardedParent]() {
         if (guardedView) triggerRenameWithPreview(guardedView, guardedParent);
-      });
-  renameAct->setShortcut(QKeySequence(Qt::Key_F2));
+      },
+      true, 1, QKeySequence(Qt::Key_F2));
+
+  const Availability codeActAvail =
+      adapter->checkAvailability(LspRefactorOperation::CodeAction, ctx);
+  pushLspItem(
+      QStringLiteral("lsp.code_actions"), QObject::tr("[LSP] Code &Actions..."),
+      QStringLiteral("LSP"), {}, QStringLiteral("refactorAction_lsp_code_actions"), codeActAvail,
+      [guardedView]() {
+        if (guardedView) (void)guardedView->triggerCodeActionsAtCursor();
+      },
+      true, 2);
 
   const core::ILspClient* refsClient =
       view->effectiveLspRegistry() ? view->effectiveLspRegistry()->clientForFile(view->currentFile())
@@ -481,36 +504,41 @@ void EditorRefactorController::populateRefactorMenu(
           : Availability{
                 AvailabilityState::Unsupported,
                 QObject::tr("No language server supports Find References for this file.")};
-  QAction* findRefsAct = addGatedAction(
-      QObject::tr("[LSP] Find &References"), QStringLiteral("refactorAction_lsp_find_references"),
-      refsAvail, [guardedView]() {
+  pushLspItem(
+      QStringLiteral("lsp.find_references"), QObject::tr("[LSP] Find &References"),
+      QStringLiteral("LSP"), {}, QStringLiteral("refactorAction_lsp_find_references"), refsAvail,
+      [guardedView]() {
         if (guardedView) (void)guardedView->triggerFindReferencesAtCursor();
-      });
-  findRefsAct->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F12));
-  findRefsAct->setShortcutContext(Qt::WidgetShortcut);
-  findRefsAct->setProperty("accessibleName", QObject::tr("Find References"));
+      },
+      true, 3, QKeySequence(Qt::SHIFT | Qt::Key_F12), Qt::WidgetShortcut,
+      QObject::tr("Find References"));
 
   const Availability fmtAvail =
       adapter->checkAvailability(LspRefactorOperation::RangeFormatting, ctx);
-  addGatedAction(QObject::tr("[LSP] &Format Selection"),
-                 QStringLiteral("refactorAction_lsp_format_selection"), fmtAvail, [guardedView]() {
-                   if (guardedView) guardedView->formatSelection();
-                 });
+  pushLspItem(
+      QStringLiteral("lsp.format_selection"), QObject::tr("[LSP] &Format Selection"),
+      QStringLiteral("Organize"), {}, QStringLiteral("refactorAction_lsp_format_selection"),
+      fmtAvail, [guardedView]() {
+        if (guardedView) guardedView->formatSelection();
+      });
 
-  const Availability codeActAvail =
-      adapter->checkAvailability(LspRefactorOperation::CodeAction, ctx);
-  addGatedAction(QObject::tr("[LSP] Code &Actions..."),
-                 QStringLiteral("refactorAction_lsp_code_actions"), codeActAvail, [guardedView]() {
-                   if (guardedView) (void)guardedView->triggerCodeActionsAtCursor();
-                 });
-  addGatedAction(QObject::tr("[LSP] Organize &Imports"),
-                 QStringLiteral("refactorAction_lsp_organize_imports"), codeActAvail, [guardedView]() {
-                   if (guardedView) (void)guardedView->triggerOrganizeImports();
-                 });
-  addGatedAction(QObject::tr("[LSP] Fix &All"),
-                 QStringLiteral("refactorAction_lsp_fix_all"), codeActAvail, [guardedView]() {
-                   if (guardedView) (void)guardedView->triggerFixAll();
-                 });
+  pushLspItem(
+      QStringLiteral("lsp.organize_imports"), QObject::tr("[LSP] Organize &Imports"),
+      QStringLiteral("Organize"), QStringLiteral("organize_imports"),
+      QStringLiteral("refactorAction_lsp_organize_imports"), codeActAvail, [guardedView]() {
+        if (guardedView) (void)guardedView->triggerOrganizeImports();
+      });
+
+  pushLspItem(
+      QStringLiteral("lsp.fix_all"), QObject::tr("[LSP] Fix &All"),
+      QStringLiteral("LSP"), {}, QStringLiteral("refactorAction_lsp_fix_all"), codeActAvail,
+      [guardedView]() {
+        if (guardedView) (void)guardedView->triggerFixAll();
+      });
+
+  RefactorMenuOptions menuOpts;
+  menuOpts.shortcutHost = view;
+  (void)RefactorMenuBuilder::buildMenu(targetMenu, items, menuOpts);
 }
 
 QMenu* EditorRefactorController::attachEditMenuRefactorSubmenu(

@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added screen-reader accessible labels to 20 interactive controls across main-window toolbars, **Project Explorer**, **Watch Grid**, **Variables**, and **Breakpoints**.
 
 ### Changed
+- Organized large **Refactor** menus (in both the editor right-click menu and the top menu bar) into one-level category submenus (such as **Extract**, **Inline**, **Move**, **Generate**, **Convert**, **Imports & Organize**, and **Source & Comments**) while keeping frequent actions, keyboard shortcuts, and searchable **Command Palette** entries directly accessible.
 - Moved global `config.toml` cleanly to `schema_version = 1` (preserving `trusted_workspaces`, trusted plugin checksums, and companion files while dropping old `workstation.conf` dual-writes) and separated runtime state (`state.toml`, `gdb_history`) into `~/.local/state/gridlock` and regenerable caches into `~/.cache/gridlock` (or under `--config-dir` when overridden).
 - Build commands now preserve your existing `PATH` order instead of prepending fallback tool directories, so your active compilers and toolchains take precedence.
 - Canceling or timing out a build, formatter, Slurm query, `objdump`, `cali-query`, or Git command now stops any helper child processes it started instead of leaving them running in the background.

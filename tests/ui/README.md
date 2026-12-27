@@ -86,6 +86,7 @@ Headless Qt Widgets integration and UX regression suites covering `MainWindow` l
 
 - `test_ui_helpers_and_dialogs.cpp` (`ui_helpers_and_dialogs_tests`): Offscreen UI tests for `FileDialogHelper`, `FileIconProvider`, and shared dialog utilities.
 - `test_project_wizard_templates_and_lsp_log.cpp` (`project_wizard_templates_and_lsp_log_tests`): Verifies `ProjectScaffolder` build-system/template matrix + `spack.yaml` overlay, dynamic `ProjectWizard` build-system filtering and non-MPI execution UI adaptation, and per-root untrusted-workspace LSP warning deduplication.
+- `test_refactor_menu_submenus.cpp` (`test_refactor_menu_submenus`): Verifies `RefactorMenuBuilder` flat-vs-grouped thresholds, 1-level submenu invariants across real C/C++/Fortran/ASM/Rust/Odin/Zig providers, `[LSP]`+`[AST]` canonical dedup, custom plugin categories, and submenu shortcut activation before menu open.
 - `test_ui_docks_and_terminal.cpp` (`ui_docks_and_terminal_tests`): Offscreen UI tests for `SpackManager` and `TerminalDockWidget`.
 - `test_rust_odin_zig_dialog_security.cpp`: Headless UI security tests for `RustOdinZigDialog` zero-click ACE prevention and workspace trust enforcement.
 - `test_html_doc_browser.cpp` (`html_doc_browser_tests`): Unit tests for native `QTextBrowser`-based `HtmlDocBrowser` and `ReferenceManualWidget`.

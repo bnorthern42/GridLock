@@ -36,6 +36,7 @@
 #include "ui/dialogs/FieldMethodPickerDialog.hpp"
 #include "ui/dialogs/RefactorPreviewDialog.hpp"
 #include "ui/views/editor/EditorRefactorController.hpp"
+#include "ui/views/editor/RefactorMenuBuilder.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
 
 using namespace gridlock::core::managers;
@@ -513,7 +514,7 @@ void TestRefactorE2E::testMigratedCppGeneratorActionsViaRefactorServiceAndMenu()
   QSet<QString> seenObjNames;
   QSet<QString> seenLabels;
   QString moveLabelFromHdr;
-  for (QAction* act : cppMenu.actions()) {
+  for (QAction* act : RefactorMenuBuilder::collectLeafActions(&cppMenu)) {
     if (!act || act->isSeparator()) continue;
     QVERIFY2(!seenObjNames.contains(act->objectName()), qPrintable(act->objectName()));
     seenObjNames.insert(act->objectName());
@@ -531,11 +532,10 @@ void TestRefactorE2E::testMigratedCppGeneratorActionsViaRefactorServiceAndMenu()
   QMenu srcMenu;
   EditorRefactorController::populateRefactorMenu(&srcMenu, &srcView);
   QString moveLabelFromSrc;
-  for (QAction* act : srcMenu.actions()) {
-    if (act && act->objectName() == QLatin1String("refactorAction_move_header_source")) {
-      moveLabelFromSrc = act->text();
-      moveLabelFromSrc.remove(QLatin1Char('&'));
-    }
+  if (QAction* act = RefactorMenuBuilder::findActionRecursive(
+          &srcMenu, u"refactorAction_move_header_source")) {
+    moveLabelFromSrc = act->text();
+    moveLabelFromSrc.remove(QLatin1Char('&'));
   }
   QCOMPARE(moveLabelFromSrc, QStringLiteral("Move Definition to Header"));
 }
