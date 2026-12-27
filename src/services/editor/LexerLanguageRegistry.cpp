@@ -4,6 +4,7 @@
  */
 
 #include "TreeSitterLexer.hpp"
+#include "CudaHipSyntaxOverlay.hpp"
 
 #include <algorithm>
 #include <array>
@@ -130,18 +131,16 @@ void normalizeWordTable(std::vector<std::string>& words, bool caseInsensitive) {
     specs.push_back(std::move(s));
   }
 
-  // 2. C++ / CUDA
+  // 2. C++ (+ lightweight CUDA / HIP overlays without duplicating C++ rules)
   {
     LexerLanguageSpec s;
     s.languageId = QStringLiteral("cpp");
     s.displayName = QStringLiteral("C++");
     s.aliases = {QStringLiteral("cpp"), QStringLiteral("c++"), QStringLiteral("cxx"),
-                 QStringLiteral("cc"), QStringLiteral("hpp"), QStringLiteral("h"),
-                 QStringLiteral("cuda"), QStringLiteral("cu")};
+                 QStringLiteral("cc"), QStringLiteral("hpp"), QStringLiteral("h")};
     s.extensions = {QStringLiteral(".cpp"), QStringLiteral(".cxx"), QStringLiteral(".cc"),
                     QStringLiteral(".c++"), QStringLiteral(".hpp"), QStringLiteral(".hxx"),
-                    QStringLiteral(".hh"), QStringLiteral(".h"), QStringLiteral(".cu"),
-                    QStringLiteral(".cuh")};
+                    QStringLiteral(".hh"), QStringLiteral(".h")};
     s.editorLanguage = EditorLanguage::Cpp;
     s.lineCommentPrefixes = {QStringLiteral("//")};
     s.blockCommentOpen = QStringLiteral("/*");
@@ -150,7 +149,11 @@ void normalizeWordTable(std::vector<std::string>& words, bool caseInsensitive) {
     s.suffixUnderscoreTType = true;
     s.keywords = cppKeywords;
     s.types = cTypes;
+    LexerLanguageSpec cudaSpec = detail::makeCudaOverlaySpec(s);
+    LexerLanguageSpec hipSpec = detail::makeHipOverlaySpec(s);
     specs.push_back(std::move(s));
+    specs.push_back(std::move(cudaSpec));
+    specs.push_back(std::move(hipSpec));
   }
 
   // 3. Fortran

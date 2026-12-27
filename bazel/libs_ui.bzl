@@ -162,6 +162,7 @@ def define_ui_libs():
             "src/services/editor/TreeSitterNasmLexer.cpp",
             "src/services/editor/TreeSitterShellLexer.cpp",
             "src/services/editor/TreeSitterMakefileLexer.cpp",
+            "src/services/editor/CudaHipSyntaxOverlay.cpp",
             "src/services/editor/InlineRankLensService.cpp",
             "src/services/editor/MappedFileLoader.cpp",
             "src/services/editor/CodeFormatterService.cpp",

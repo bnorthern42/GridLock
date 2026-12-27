@@ -61,6 +61,8 @@ enum class EditorLanguage : uint8_t {
   Fish = 15,
   Csh = 16,
   Makefile = 17,
+  Cuda = 18,
+  Hip = 19,
 };
 
 /** @brief Semantic/lexical highlight token categories. */

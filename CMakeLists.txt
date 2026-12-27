@@ -897,6 +897,7 @@ add_library(gridlock_editor_services ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/services/editor/TreeSitterNasmLexer.cpp
   src/services/editor/TreeSitterShellLexer.cpp
   src/services/editor/TreeSitterMakefileLexer.cpp
+  src/services/editor/CudaHipSyntaxOverlay.cpp
   src/services/editor/InlineRankLensService.cpp
   src/services/editor/MappedFileLoader.cpp
   src/services/editor/CodeFormatterService.cpp
@@ -2527,6 +2528,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_makefile_refactor_engine tests/core/test_makefile_refactor_engine.cpp)
   target_link_libraries(test_makefile_refactor_engine PRIVATE gridlock_editor_services Qt6::Test)
   gridlock_register_offscreen_test(test_makefile_refactor_engine test_makefile_refactor_engine)
+
+  add_executable(test_cuda_hip_syntax_highlighting tests/core/test_cuda_hip_syntax_highlighting.cpp)
+  target_link_libraries(test_cuda_hip_syntax_highlighting PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_cuda_hip_syntax_highlighting test_cuda_hip_syntax_highlighting)
 endif()
 
 message(STATUS "GridLock ${PROJECT_VERSION} (CMake) summary:")

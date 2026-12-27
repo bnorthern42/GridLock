@@ -48,6 +48,7 @@ struct LexerLineState {
   bool makeInRule = false;
   bool makeContinuation = false;
   bool makeContinuationRecipe = false;
+  int cudaLaunchDepth = 0;
 };
 
 /** @brief Optional custom line-tokenizer hook for bespoke dialects (NASM, Markdown, TOML, YAML, CSV). */
@@ -91,6 +92,7 @@ struct LexerLanguageSpec {
   bool jsonKeyStrings = false;         ///< `"key":` strings highlighted as Function.
   bool highlightCallIdentifiers = true;  ///< Highlight `ident(` as Function.
   bool suffixUnderscoreTType = false;  ///< Highlight `*_t` as Type (C/C++).
+  bool cudaLaunchChevrons = false;     ///< Highlight balanced `<<<` / `>>>` launch delimiters (CUDA/HIP).
   bool caseInsensitiveWords = false;   ///< Case-insensitive keyword/type/register matching.
   bool singleQuotedStrings = true;
   bool doubleQuotedStrings = true;

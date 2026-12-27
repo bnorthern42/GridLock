@@ -1753,3 +1753,17 @@ def define_ui_tests():
         deps = [":gridlock_editor_services", ":test_makefile_refactor_engine_moc"],
     )
 
+    qt_moc_cpp(
+        name = "test_cuda_hip_syntax_highlighting_moc",
+        src = "tests/core/test_cuda_hip_syntax_highlighting.cpp",
+    )
+
+    cc_test(
+        name = "test_cuda_hip_syntax_highlighting",
+        srcs = ["tests/core/test_cuda_hip_syntax_highlighting.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_cuda_hip_syntax_highlighting_moc"],
+    )
+

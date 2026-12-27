@@ -789,6 +789,22 @@ void lex_line_with_spec(std::string_view line,
       continue;
     }
 
+    if (spec.cudaLaunchChevrons) {
+      if (c == '<' && i + 2 < n && line[i + 1] == '<' && line[i + 2] == '<') {
+        push(i, 3, TokenKind::Preprocessor);
+        ++state.cudaLaunchDepth;
+        i += 3;
+        continue;
+      }
+      if (c == '>' && i + 2 < n && line[i + 1] == '>' && line[i + 2] == '>' &&
+          state.cudaLaunchDepth > 0) {
+        push(i, 3, TokenKind::Preprocessor);
+        --state.cudaLaunchDepth;
+        i += 3;
+        continue;
+      }
+    }
+
     if (!opChars.empty() && opChars.find(c) != std::string::npos) {
       push(i, 1, TokenKind::Operator);
     }

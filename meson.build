@@ -769,7 +769,7 @@ editor_services_moc_files = qt6.compile_moc(
 )
 
 gridlock_editor_services_lib = static_library('gridlock_editor_services',
-  ['src/services/editor/TreeSitterService.cpp', 'src/services/editor/LanguageAstOutlineProviders.cpp', 'src/services/editor/MakefileAstOutlineProvider.cpp', 'src/services/editor/TreeSitterLexer.cpp', 'src/services/editor/LexerLanguageRegistry.cpp', 'src/services/editor/TreeSitterNasmLexer.cpp', 'src/services/editor/TreeSitterShellLexer.cpp', 'src/services/editor/TreeSitterMakefileLexer.cpp', 'src/services/editor/InlineRankLensService.cpp', 'src/services/editor/MappedFileLoader.cpp', 'src/services/editor/CodeFormatterService.cpp', 'src/services/editor/HeaderSourceSwitcher.cpp'],
+  ['src/services/editor/TreeSitterService.cpp', 'src/services/editor/LanguageAstOutlineProviders.cpp', 'src/services/editor/MakefileAstOutlineProvider.cpp', 'src/services/editor/TreeSitterLexer.cpp', 'src/services/editor/LexerLanguageRegistry.cpp', 'src/services/editor/TreeSitterNasmLexer.cpp', 'src/services/editor/TreeSitterShellLexer.cpp', 'src/services/editor/TreeSitterMakefileLexer.cpp', 'src/services/editor/CudaHipSyntaxOverlay.cpp', 'src/services/editor/InlineRankLensService.cpp', 'src/services/editor/MappedFileLoader.cpp', 'src/services/editor/CodeFormatterService.cpp', 'src/services/editor/HeaderSourceSwitcher.cpp'],
   editor_services_moc_files,
   include_directories : inc,
   dependencies : [gridlock_core_dep, gridlock_editor_ui_dep] + treesitter_deps,
@@ -2362,6 +2362,16 @@ test_makefile_refactor_engine = executable('test_makefile_refactor_engine',
   dependencies : [gridlock_editor_services_dep, qt6_test_dep],
   build_by_default : false)
 test('test_makefile_refactor_engine', test_makefile_refactor_engine, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_cuda_hip_syntax_highlighting = executable('test_cuda_hip_syntax_highlighting',
+  ['tests/core/test_cuda_hip_syntax_highlighting.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_cuda_hip_syntax_highlighting.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_cuda_hip_syntax_highlighting', test_cuda_hip_syntax_highlighting, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_what_key_and_previews = executable('test_what_key_and_previews',
   ['tests/core/test_what_key_and_previews.cpp'],

@@ -310,7 +310,7 @@ void sortAndDedupeSymbols(std::vector<AstSymbol>& syms, size_t totalBytes, size_
 class CppFortranOutlineProvider final : public ILanguageAstOutlineProvider {
  public:
   std::vector<std::string_view> languageIds() const override {
-    return {"c", "cpp", "c++", "fortran"};
+    return {"c", "cpp", "c++", "fortran", "cuda", "hip"};
   }
   std::vector<AstSymbol> extractSymbols(const PieceTable& table, std::string_view,
                                         std::string_view, std::string_view) const override {

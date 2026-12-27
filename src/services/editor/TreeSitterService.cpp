@@ -269,6 +269,8 @@ std::string_view TreeSitterService::language_id(EditorLanguage lang) noexcept {
     case EditorLanguage::Fish: return "fish";
     case EditorLanguage::Csh: return "csh";
     case EditorLanguage::Makefile: return "makefile";
+    case EditorLanguage::Cuda: return "cuda";
+    case EditorLanguage::Hip: return "hip";
     case EditorLanguage::Markdown: return "markdown";
     case EditorLanguage::Odin: return "odin";
     case EditorLanguage::Zig: return "zig";
@@ -342,6 +344,8 @@ std::string_view TreeSitterService::language_display_name(EditorLanguage lang) n
     case EditorLanguage::Fish: return "Fish";
     case EditorLanguage::Csh: return "C Shell (csh/tcsh)";
     case EditorLanguage::Makefile: return "Makefile";
+    case EditorLanguage::Cuda: return "CUDA";
+    case EditorLanguage::Hip: return "HIP";
     case EditorLanguage::Markdown: return "Markdown";
     case EditorLanguage::Odin: return "Odin";
     case EditorLanguage::Zig: return "Zig";
