@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Global plugins are now verified against their recorded SHA-256 checksums in `plugins-lock.toml` before loading, and freshly compiled plugins are no longer auto-trusted without confirmation.
 
 ### Added
+- Added **MPI Application**, **OpenMP Application**, **Hybrid MPI + OpenMP**, and **Pthreads / Multi-Threaded** templates and runtime settings panels to **Run / Debug Configurations**, complete with a live launch command and runtime environment preview and a hybrid thread oversubscription hint.
 - Expanded the **New Project** wizard with starter templates for **C++23**, **Fortran (FPM)**, **Rust (Cargo)**, **Odin**, and **Zig**, template-filtered build system choices across all supported toolchains (**CMake**, **Meson**, **Bazel**, **Ninja**, **Xmake**, **FPM**, **Autotools**, **Make**, **Single-File MPI**, **Cargo**, **Odin**, **Zig**, and opt-in **Generic Script**), an optional starter `spack.yaml` environment generator, and adapted execution settings that hide MPI-only options for non-MPI templates.
 - Added built-in build system detection and build/test support for **Bazel**, **Ninja**, **Fortran Package Manager (FPM)**, **Spack**, and **Xmake**, plus an opt-in custom build script runner configured explicitly under `[build.generic]` in `.gridlock/workspace.toml` (trusted workspaces only).
 - Added built-in project support for **GNU Make**, **GNU Autotools** (including out-of-tree VPATH builds, `./configure` / `autoreconf` / `config.status`, and `bear` / `compiledb` `compile_commands.json` generation), and **Cargo/Rust**, **Odin**, and **Zig** (**Tools -> Rust, Odin & Zig Project...**).
@@ -38,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Made optional Bazel integrations (`qtermwidget6`, `capstone`, `libdw`, `treesitter`, `lua`, `hwloc`) configurable build flags, documented tested baseline Rust/Odin/Zig versions and language focus tiers (C, C++, Fortran, and Assembly primary; Rust, Odin, and Zig secondary), linked `bnorthern42/GridLock-Testbed`, and synced repository and subdirectory documentation.
 
 ### Fixed
+- Fixed the missing textbox outline, focus border, and truncated title bar in the **Paste Environment Variables** popup.
 - Fixed repeated `QProcess::readAllStandardError: Called with MergedChannels` terminal warnings during background tool probes and merged-output commands.
 - Fixed **File -> Open Source File...** (`Ctrl+O`) and recent-file opening so you can open Fortran, Assembly, Rust, Odin, Zig, GPU, build/config, plugin-added language, and arbitrary plain-text files (`All Files (*)`) instead of being restricted to C/C++ files.
 - Fixed C++ container expressions like `.size()` showing `<Out of Scope>` in the Watch view when debugging with GDB, while still blocking project-local `.gdbinit` files and untrusted workspace scripts.

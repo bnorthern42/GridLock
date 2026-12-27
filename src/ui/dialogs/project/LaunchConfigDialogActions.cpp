@@ -12,6 +12,7 @@
 #include "ExecutionTargetSettingsWidget.hpp"
 #include "MakeAutotoolsProviderSettingsWidget.hpp"
 #include "NativeProviderSettingsWidget.hpp"
+#include "RunConfigParallelSections.hpp"
 #include "ToolchainProviderSettingsWidget.hpp"
 #include "WorkspaceTrustBannerWidget.hpp"
 
@@ -151,6 +152,18 @@ void LaunchConfigDialog::syncActiveExecutionTargetPage(const QString& targetId) 
   m_execTargetGroup->setVisible(true);
   if (m_execTargetToggle) m_execTargetStack->setVisible(m_execTargetToggle->isChecked());
   m_execTargetStack->updateGeometry();
+}
+
+void LaunchConfigDialog::refreshParallelPreview() {
+  if (!m_parallelSections || m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
+  core::LaunchConfiguration snapshot = m_configs.at(m_selectedIndex);
+  snapshot.targetBinary = m_targetCombo ? m_targetCombo->currentText().trimmed() : snapshot.targetBinary;
+  snapshot.programArgs = m_argsEdit ? m_argsEdit->text().trimmed() : snapshot.programArgs;
+  snapshot.environmentMap = m_envEditor ? m_envEditor->environmentMap() : snapshot.environmentMap;
+  snapshot.mpiRanks = m_ranksSpin ? m_ranksSpin->value() : snapshot.mpiRanks;
+  snapshot.mpiArgs = m_mpiArgsEdit ? m_mpiArgsEdit->text().trimmed() : snapshot.mpiArgs;
+  m_parallelSections->applyToConfig(snapshot);
+  m_parallelSections->updatePreview(snapshot);
 }
 
 void LaunchConfigDialog::syncTargetBeforeLaunchSteps() {
@@ -327,6 +340,9 @@ void LaunchConfigDialog::loadCurrentSelectionToForm() {
   }
   m_envEditor->setEnvironmentMap(cfg.environmentMap);
   m_beforeLaunchWidget->setSteps(cfg.beforeLaunchSteps);
+  if (m_parallelSections) {
+    m_parallelSections->loadFromConfig(cfg);
+  }
   if (m_execTargetCombo) {
     const QString tid = cfg.executionTarget.targetId.trimmed().isEmpty()
                             ? QStringLiteral("local")
@@ -360,6 +376,9 @@ void LaunchConfigDialog::commitFormToSelected() {
   }
   cfg.environmentMap = m_envEditor->environmentMap();
   cfg.beforeLaunchSteps = m_beforeLaunchWidget->steps();
+  if (m_parallelSections) {
+    m_parallelSections->applyToConfig(cfg);
+  }
 
   if (m_execTargetCombo) {
     const QString tid = m_execTargetCombo->currentData().toString().trimmed().toLower();

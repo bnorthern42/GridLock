@@ -200,6 +200,7 @@ def define_core_libs():
             "src/core/execution/LxdLxcExecutionTarget.cpp",
             "src/core/execution/RemoteExecutionTarget.cpp",
             "src/core/managers/LaunchConfigManager.cpp",
+            "src/core/managers/LaunchConfigParallel.cpp",
             "src/core/managers/LaunchConfigTemplates.cpp",
             "src/core/managers/SessionManager.cpp",
             "src/core/managers/ShortcutManager.cpp",

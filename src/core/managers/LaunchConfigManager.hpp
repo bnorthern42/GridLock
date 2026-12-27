@@ -11,6 +11,7 @@
 #pragma once
 
 #include "../execution/ExecutionTargetTypes.hpp"
+#include "LaunchConfigParallel.hpp"
 
 #include <QHash>
 #include <QList>
@@ -70,6 +71,8 @@ struct LaunchConfiguration {
   QString buildProfile = QStringLiteral("Debug");
   /// @brief Execution target configuration (`local`, `container`, `lxd_lxc`, `remote`, or custom).
   execution::ExecutionTargetConfig executionTarget;
+  /// @brief Parallel runtime template settings (`MPI`, `OpenMP`, `Hybrid MPI + OpenMP`, `Pthreads`).
+  ParallelRuntimeConfig parallel;
 
   /// @brief Serializes `environmentMap` into sorted newline-separated `KEY=VALUE` lines.
   QString serializedEnvironment() const;

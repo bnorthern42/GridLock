@@ -573,6 +573,7 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/execution/LxdLxcExecutionTarget.cpp
   src/core/execution/RemoteExecutionTarget.cpp
   src/core/managers/LaunchConfigManager.cpp
+  src/core/managers/LaunchConfigParallel.cpp
   src/core/managers/LaunchConfigTemplates.cpp
   src/core/managers/SessionManager.cpp
   src/core/managers/ShortcutManager.cpp
@@ -1016,6 +1017,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/project/MakeAutotoolsProviderSettingsWidget.cpp
   src/ui/dialogs/project/NativeProviderSettingsWidget.cpp
   src/ui/dialogs/project/RemoteTargetSettingsWidget.cpp
+  src/ui/dialogs/project/RunConfigParallelSections.cpp
   src/ui/dialogs/project/ToolchainProviderSettingsActions.cpp
   src/ui/dialogs/project/ToolchainProviderSettingsWidget.cpp
   src/ui/dialogs/project/WorkspaceTrustBannerWidget.cpp
@@ -1195,6 +1197,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/project/MakeAutotoolsProviderSettingsWidget.hpp
   src/ui/dialogs/project/NativeProviderSettingsWidget.hpp
   src/ui/dialogs/project/RemoteTargetSettingsWidget.hpp
+  src/ui/dialogs/project/RunConfigParallelSections.hpp
   src/ui/dialogs/project/ToolchainProviderSettingsWidget.hpp
   src/ui/dialogs/project/WorkspaceTrustBannerWidget.hpp
   src/ui/dialogs/project/EnvVarsEditorWidget.hpp

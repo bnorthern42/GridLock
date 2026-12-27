@@ -35,7 +35,9 @@
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../core/hpc/IBackendCoordinator.hpp"
+#include "../../core/execution_control/BackendCapabilities.hpp"
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/managers/LaunchConfigManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
@@ -468,6 +470,24 @@ void MainWindow::startTargetWorkflow() {
         const QString tArgs = !projCfg.targetArguments.isEmpty() ? projCfg.targetArguments : QString::fromStdString(projCfg.programArguments);
         const QString tWd = QString::fromStdString(projCfg.workingDirectory).trimmed().isEmpty() ? m_state->debug.activeWorkspaceDir : QString::fromStdString(projCfg.workingDirectory).trimmed();
         m_state->debug.coordinator->setTargetExecutionContext(tArgs, tWd);
+        const QString wsForLaunch = !m_state->debug.activeWorkspaceDir.isEmpty()
+                                        ? m_state->debug.activeWorkspaceDir
+                                        : gridlock::core::ConfigManager::instance().workspacePath().trimmed();
+        if (!wsForLaunch.isEmpty()) {
+            const auto activeCfg = gridlock::core::LaunchConfigManager::instance().activeConfig(wsForLaunch);
+            if (gridlock::core::LaunchConfigParallel::hasPthreadsSection(activeCfg.parallel.mode)) {
+                const QString eng = gridlock::core::ConfigManager::instance().debuggerEngine().trimmed().toLower();
+                const auto kind = (eng.contains(QLatin1String("dap")) || eng.contains(QLatin1String("lldb")))
+                                      ? gridlock::core::execution::DebuggerBackendKind::LldbDap
+                                      : gridlock::core::execution::DebuggerBackendKind::GdbMi3;
+                const auto caps = gridlock::core::execution::BackendCapabilities::query(kind);
+                if (caps.schedulerLocking) {
+                    (void)m_state->debug.coordinator->setSchedulerLockingMode(
+                        gridlock::core::LaunchConfigParallel::sanitizeSchedulerLocking(
+                            activeCfg.parallel.pthreads.schedulerLocking));
+                }
+            }
+        }
         m_state->debug.coordinator->launchParallelSession(binPath, rankCount, projCfg.mpiArgs.isEmpty() ? mpiArgs : projCfg.mpiArgs);
         recordRecentWorkspace(!m_state->debug.activeWorkspaceDir.isEmpty() ? m_state->debug.activeWorkspaceDir : binPath);
         syncProgramOutputForLaunch(rankCount);

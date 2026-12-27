@@ -10,6 +10,8 @@ Modal dialogs managing HPC/MPI project creation, workspace imports, Make/Autotoo
   - Configures active executable binary path (including `target/debug` and `zig-out/bin` discovery), runtime arguments, MPI rank count, working directory, and `KEY=VALUE` environment variables persisted to `.gridlock/settings.toml`.
 - `LaunchConfigDialog.hpp`, `LaunchConfigDialog.cpp`, `LaunchConfigDialogActions.cpp`:
   - Unified Run / Debug Configurations hub (`LaunchConfigManager` + `BuildSystemRegistry`) supporting dynamic `+ Template` creation, grouped/filterable profiles, embedded per-provider settings panels, collapsible HPC instrumentation, Before Launch pipeline steps, and Run/Debug/Build Only footer actions.
+- `RunConfigParallelSections.hpp`, `RunConfigParallelSections.cpp`:
+  - Contextual `MPI Execution Settings`, `OpenMP Runtime Settings`, `Threading / Pthreads Settings`, and live `Command & Runtime Env Preview` panels embedded in `LaunchConfigDialog`.
 - `NativeProviderSettingsWidget.hpp`, `NativeProviderSettingsWidget.cpp`:
   - Embeddable build settings widget for CMake, Meson, Ninja, Bazel, Xmake, Spack, Fortran (FPM), Single-File MPI, Custom Build Script, plugin providers, and Attach / Remote configurations.
 - `ToolchainProviderSettingsWidget.hpp`, `ToolchainProviderSettingsWidget.cpp`, `ToolchainProviderSettingsActions.cpp`:

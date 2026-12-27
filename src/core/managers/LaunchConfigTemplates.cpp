@@ -19,7 +19,8 @@ bool isNativeFamilyId(const QString& id) {
   return id == QLatin1String("native") || id == QLatin1String("cmake") ||
          id == QLatin1String("meson") || id == QLatin1String("ninja") ||
          id == QLatin1String("bazel") || id == QLatin1String("xmake") ||
-         id == QLatin1String("spack") || id == QLatin1String("single_file_mpi");
+         id == QLatin1String("spack") || id == QLatin1String("single_file_mpi") ||
+         LaunchConfigParallel::isParallelProviderId(id);
 }
 
 bool isBuiltInHandledId(const QString& id) {
@@ -59,6 +60,48 @@ QVector<LaunchConfigTemplate> buildLaunchConfigTemplates(
         false,
     });
   }
+
+  // 1b. Parallel Runtime Templates (MPI, OpenMP, Hybrid MPI + OpenMP, Pthreads / Multi-Threaded).
+  out.append(LaunchConfigTemplate{
+      QStringLiteral("mpi_app"),
+      QStringLiteral("mpi"),
+      QStringLiteral("MPI Application"),
+      QStringLiteral("MPI Application"),
+      QStringLiteral("MPI Application"),
+      true,
+      true,
+      false,
+  });
+  out.append(LaunchConfigTemplate{
+      QStringLiteral("openmp_app"),
+      QStringLiteral("openmp"),
+      QStringLiteral("OpenMP Application"),
+      QStringLiteral("OpenMP Application"),
+      QStringLiteral("OpenMP Application"),
+      true,
+      true,
+      false,
+  });
+  out.append(LaunchConfigTemplate{
+      QStringLiteral("hybrid_mpi_openmp"),
+      QStringLiteral("hybrid_mpi_openmp"),
+      QStringLiteral("Hybrid MPI + OpenMP"),
+      QStringLiteral("Hybrid MPI + OpenMP"),
+      QStringLiteral("Hybrid MPI + OpenMP"),
+      true,
+      true,
+      false,
+  });
+  out.append(LaunchConfigTemplate{
+      QStringLiteral("pthreads_app"),
+      QStringLiteral("pthreads"),
+      QStringLiteral("Pthreads / Multi-Threaded"),
+      QStringLiteral("Pthreads / Multi-Threaded"),
+      QStringLiteral("Pthreads Application"),
+      true,
+      true,
+      false,
+  });
 
   // 2. GNU Make / Autotools Target.
   if (registeredIds.contains(QStringLiteral("make")) ||
@@ -189,6 +232,27 @@ LaunchConfiguration createConfigurationFromTemplate(
   cfg.workingDirectory = workspacePath.trimmed();
   cfg.mpiRanks = 1;
   cfg.buildProfile = QStringLiteral("Debug");
+  cfg.parallel.mode = LaunchConfigParallel::modeFromProviderId(cfg.providerId);
+  if (cfg.parallel.mode == ParallelRuntimeMode::Mpi) {
+    cfg.mpiRanks = 4;
+    cfg.parallel.mpi.launcherExecutable = QStringLiteral("mpiexec");
+    cfg.parallel.mpi.launcherFamily = QStringLiteral("auto");
+  } else if (cfg.parallel.mode == ParallelRuntimeMode::OpenMp) {
+    cfg.mpiRanks = 1;
+    cfg.parallel.openmp.numThreads = 4;
+    cfg.parallel.openmp.procBind = QStringLiteral("close");
+    cfg.parallel.openmp.places = QStringLiteral("cores");
+  } else if (cfg.parallel.mode == ParallelRuntimeMode::HybridMpiOpenMp) {
+    cfg.mpiRanks = 2;
+    cfg.parallel.mpi.launcherExecutable = QStringLiteral("mpiexec");
+    cfg.parallel.mpi.launcherFamily = QStringLiteral("auto");
+    cfg.parallel.openmp.numThreads = 2;
+    cfg.parallel.openmp.procBind = QStringLiteral("close");
+    cfg.parallel.openmp.places = QStringLiteral("cores");
+  } else if (cfg.parallel.mode == ParallelRuntimeMode::Pthreads) {
+    cfg.mpiRanks = 1;
+    cfg.parallel.pthreads.schedulerLocking = QStringLiteral("step");
+  }
   if (tmpl.defaultBuildBeforeLaunch) {
     cfg.beforeLaunchSteps = LaunchConfigManager::defaultBeforeLaunchStepsForProvider(cfg.providerId);
   }
@@ -197,6 +261,10 @@ LaunchConfiguration createConfigurationFromTemplate(
 
 QString templateGroupForProviderId(const QString& providerId) {
   const QString id = providerId.trimmed().toLower();
+  if (id == QLatin1String("mpi")) return QStringLiteral("MPI Application");
+  if (id == QLatin1String("openmp")) return QStringLiteral("OpenMP Application");
+  if (id == QLatin1String("hybrid_mpi_openmp")) return QStringLiteral("Hybrid MPI + OpenMP");
+  if (id == QLatin1String("pthreads")) return QStringLiteral("Pthreads / Multi-Threaded");
   if (id.isEmpty() || isNativeFamilyId(id)) return QStringLiteral("C/C++ Application");
   if (id == QLatin1String("make") || id == QLatin1String("autotools")) {
     return QStringLiteral("GNU Make / Autotools");
@@ -222,7 +290,10 @@ QString providerDisplayBadge(const QString& providerId) {
   if (id == QLatin1String("bazel")) return QStringLiteral("Bazel");
   if (id == QLatin1String("xmake")) return QStringLiteral("Xmake");
   if (id == QLatin1String("spack")) return QStringLiteral("Spack");
-  if (id == QLatin1String("single_file_mpi")) return QStringLiteral("MPI");
+  if (id == QLatin1String("single_file_mpi") || id == QLatin1String("mpi")) return QStringLiteral("MPI");
+  if (id == QLatin1String("openmp")) return QStringLiteral("OpenMP");
+  if (id == QLatin1String("hybrid_mpi_openmp")) return QStringLiteral("Hybrid");
+  if (id == QLatin1String("pthreads")) return QStringLiteral("Pthreads");
   if (id == QLatin1String("make")) return QStringLiteral("Make");
   if (id == QLatin1String("autotools")) return QStringLiteral("Autotools");
   if (id == QLatin1String("cargo")) return QStringLiteral("Cargo");

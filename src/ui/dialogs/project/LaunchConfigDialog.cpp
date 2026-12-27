@@ -20,6 +20,7 @@
 #include "NativeProviderSettingsWidget.hpp"
 #include "ProjectDialogStyle.hpp"
 #include "RemoteTargetSettingsWidget.hpp"
+#include "RunConfigParallelSections.hpp"
 #include "ToolchainProviderSettingsWidget.hpp"
 #include "WorkspaceTrustBannerWidget.hpp"
 
@@ -158,6 +159,7 @@ void LaunchConfigDialog::applyDialogStyle() {
           "QToolButton#launchConfigBeforeLaunchToggle:checked { background-color: %7; color: %2; border: 1px solid %3; }")
           .arg(pal.inputHex, pal.textHex, pal.borderHex, selBg, selFg, uiPt,
                pal.surfaceHex, pal.accentHex));
+  if (m_parallelSections) m_parallelSections->applyThemeStyle();
 }
 
 void LaunchConfigDialog::setupUi(QWidget* parent) {
@@ -385,6 +387,10 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   bindCollapsibleSection(m_buildSettingsToggle, m_buildSettingsSection);
   rightLayout->addWidget(buildGroup);
 
+  // Contextual Parallel Runtime sections (hidden for plain C/C++ Application)
+  m_parallelSections = new RunConfigParallelSections(rightContainer);
+  rightLayout->addWidget(m_parallelSections);
+
   // Collapsible HPC & Instrumentation section
   auto* hpcGroup = new QFrame(rightContainer);
   hpcGroup->setFrameShape(QFrame::StyledPanel);
@@ -530,11 +536,50 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
     if (m_loadingForm || idx < 0 || m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
     const QString pid = m_providerCombo->itemData(idx).toString().trimmed().toLower();
     m_configs[m_selectedIndex].providerId = pid.isEmpty() ? QStringLiteral("native") : pid;
+    m_configs[m_selectedIndex].parallel.mode =
+        core::LaunchConfigParallel::modeFromProviderId(m_configs.at(m_selectedIndex).providerId);
+    if (m_parallelSections) {
+      m_parallelSections->setMode(m_configs.at(m_selectedIndex).parallel.mode);
+    }
     syncActiveProviderPage(m_configs.at(m_selectedIndex).providerId);
+    refreshParallelPreview();
     if (QListWidgetItem* item = m_configList->item(m_selectedIndex)) {
       const QString badge = core::providerDisplayBadge(m_configs.at(m_selectedIndex).providerId);
       item->setText(QStringLiteral("[%1] %2").arg(badge, m_configs.at(m_selectedIndex).name));
     }
+  });
+  if (m_parallelSections) {
+    connect(m_parallelSections, &RunConfigParallelSections::ranksChanged, this, [this](int r) {
+      if (m_loadingForm || !m_ranksSpin) return;
+      const QSignalBlocker b(m_ranksSpin);
+      m_ranksSpin->setValue(r);
+    });
+    connect(m_parallelSections, &RunConfigParallelSections::mpiArgsChanged, this, [this](const QString& a) {
+      if (m_loadingForm || !m_mpiArgsEdit) return;
+      const QSignalBlocker b(m_mpiArgsEdit);
+      m_mpiArgsEdit->setText(a);
+    });
+    connect(m_parallelSections, &RunConfigParallelSections::settingsChanged, this,
+            &LaunchConfigDialog::refreshParallelPreview);
+  }
+  connect(m_ranksSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int r) {
+    if (m_loadingForm) return;
+    if (m_parallelSections) m_parallelSections->setRanksMirrored(r);
+    refreshParallelPreview();
+  });
+  connect(m_mpiArgsEdit, &QLineEdit::textChanged, this, [this](const QString& a) {
+    if (m_loadingForm) return;
+    if (m_parallelSections) m_parallelSections->setMpiArgsMirrored(a);
+    refreshParallelPreview();
+  });
+  connect(m_targetCombo, &QComboBox::currentTextChanged, this, [this]() {
+    if (!m_loadingForm) refreshParallelPreview();
+  });
+  connect(m_argsEdit, &QLineEdit::textChanged, this, [this]() {
+    if (!m_loadingForm) refreshParallelPreview();
+  });
+  connect(m_envEditor, &EnvVarsEditorWidget::environmentChanged, this, [this]() {
+    if (!m_loadingForm) refreshParallelPreview();
   });
   connect(m_execTargetCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
     if (m_loadingForm || idx < 0 || m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;

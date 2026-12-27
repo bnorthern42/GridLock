@@ -205,6 +205,18 @@ QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& 
               cfg.executionTarget.customOptions = std::move(etOpts);
             }
           }
+          {
+            QHash<QString, QString> parallelMap;
+            if (const auto* parTbl = (*entry)["parallel"].as_table()) {
+              for (const auto& [k, v] : *parTbl) {
+                if (v.is_string()) {
+                  parallelMap.insert(QString::fromStdString(std::string(k.str())),
+                                     QString::fromStdString(v.as_string()->get()));
+                }
+              }
+            }
+            cfg.parallel = LaunchConfigParallel::deserializeFromFlatMap(parallelMap, cfg.providerId);
+          }
           if (const auto* stepsArr = (*entry)["before_launch"].as_array()) {
             for (const auto& stepNode : *stepsArr) {
               const auto* stepTbl = stepNode.as_table();
@@ -345,6 +357,20 @@ bool LaunchConfigManager::saveForWorkspace(const QString& workspacePath,
       if (!etTbl.empty()) entry.insert("execution_target_options", std::move(etTbl));
     }
 
+    const QHash<QString, QString> parMap = LaunchConfigParallel::serializeToFlatMap(cfg.parallel);
+    if (!parMap.isEmpty()) {
+      toml::table parTbl;
+      QStringList parKeys = parMap.keys();
+      std::sort(parKeys.begin(), parKeys.end());
+      for (const QString& rawKey : parKeys) {
+        const QString key = rawKey.trimmed();
+        if (!key.isEmpty()) {
+          parTbl.insert(key.toStdString(), parMap.value(rawKey).toStdString());
+        }
+      }
+      if (!parTbl.empty()) entry.insert("parallel", std::move(parTbl));
+    }
+
     toml::array stepsArr;
     for (const auto& step : cfg.beforeLaunchSteps) {
       toml::table stepTbl;
@@ -446,9 +472,11 @@ void LaunchConfigManager::syncProjectSettingsFromConfig(const QString& workspace
   ps.targetArguments = cfg.programArgs.trimmed();
   ps.programArguments = ps.targetArguments.toStdString();
   ps.workingDirectory = cfg.workingDirectory.trimmed().toStdString();
-  ps.environmentVariables = cfg.serializedEnvironment().toStdString();
+  const QHash<QString, QString> mergedEnv = LaunchConfigParallel::buildMergedEnvironment(cfg, true);
+  ps.environmentVariables = serializeEnvironmentMap(mergedEnv).toStdString();
   ps.mpiRanks = (std::max)(1, cfg.mpiRanks);
-  ps.mpiArgs = cfg.mpiArgs.trimmed();
+  const QStringList effMpiFlags = LaunchConfigParallel::buildEffectiveMpiFlags(cfg, true);
+  ps.mpiArgs = effMpiFlags.isEmpty() ? cfg.mpiArgs.trimmed() : effMpiFlags.join(QLatin1Char(' '));
   ps.enablePmpiQueueSidecar = cfg.enablePmpiQueueSidecar;
   ps.enablePthreadTracing = cfg.enablePthreadTracing;
   ps.mpiReplayMode = cfg.mpiReplayMode.trimmed().isEmpty() ? QStringLiteral("off") : cfg.mpiReplayMode.trimmed();

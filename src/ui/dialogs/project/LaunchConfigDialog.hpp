@@ -36,6 +36,7 @@ class EnvVarsEditorWidget;
 class ExecutionTargetSettingsWidget;
 class MakeAutotoolsProviderSettingsWidget;
 class NativeProviderSettingsWidget;
+class RunConfigParallelSections;
 class ToolchainProviderSettingsWidget;
 class WorkspaceTrustBannerWidget;
 
@@ -119,6 +120,7 @@ class LaunchConfigDialog : public QDialog {
   void syncActiveProviderPage(const QString& providerId);
   void syncActiveExecutionTargetPage(const QString& targetId);
   void syncTargetBeforeLaunchSteps();
+  void refreshParallelPreview();
   void syncTrustStateAcrossProviders();
   void showStatusMessage(const QString& text, bool isError = false);
   void triggerFooterAction(LaunchDialogAction action);
@@ -167,6 +169,9 @@ class LaunchConfigDialog : public QDialog {
   NativeProviderSettingsWidget* m_nativeSettings = nullptr;
   ToolchainProviderSettingsWidget* m_toolchainSettings = nullptr;
   MakeAutotoolsProviderSettingsWidget* m_makeAutotoolsSettings = nullptr;
+
+  // Contextual Parallel Runtime sections (MPI / OpenMP / Hybrid / Pthreads + Live Preview)
+  RunConfigParallelSections* m_parallelSections = nullptr;
 
   // Collapsible HPC & Instrumentation section
   QToolButton* m_hpcToggle = nullptr;

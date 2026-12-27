@@ -502,7 +502,18 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   const QString gdbPath = resolvedGdb.executablePath;
   if (gdbPath.isEmpty()) { qWarning() << "[GDB]" << resolvedGdb.errorReason; emit sessionErrorOccurred(resolvedGdb.errorReason); return; }
 
-  const QString preferredMpi = ds.mpiExecutable.trimmed().isEmpty() ? QStringLiteral("mpirun") : ds.mpiExecutable.trimmed();
+  const QString activeWsRootEarly = core::ConfigManager::instance().workspacePath().trimmed();
+  const bool earlyTrusted = !activeWsRootEarly.isEmpty() &&
+                            core::ConfigManager::instance().isWorkspaceTrusted(activeWsRootEarly);
+  core::LaunchConfiguration activeLaunchCfg;
+  if (!activeWsRootEarly.isEmpty()) {
+    activeLaunchCfg = core::LaunchConfigManager::instance().activeConfig(activeWsRootEarly);
+  }
+  QString preferredMpi = ds.mpiExecutable.trimmed().isEmpty() ? QStringLiteral("mpirun") : ds.mpiExecutable.trimmed();
+  if (core::LaunchConfigParallel::hasMpiSection(activeLaunchCfg.parallel.mode) &&
+      !activeLaunchCfg.parallel.mpi.launcherExecutable.trimmed().isEmpty()) {
+    preferredMpi = core::LaunchConfigParallel::resolveEffectiveMpiLauncher(activeLaunchCfg, earlyTrusted);
+  }
   QString mpiBin = resolveCachedToolPath(preferredMpi, searchDirs);
   if (mpiBin.isEmpty()) mpiBin = resolveCachedToolPath(QStringLiteral("mpirun"), searchDirs);
   if (mpiBin.isEmpty()) mpiBin = resolveCachedToolPath(QStringLiteral("mpiexec"), searchDirs);
@@ -741,7 +752,13 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
     bootstrapRankGdb(0); if (isRankValidForGen(0, sessionGen)) emit rankStateChanged(0, m_processes[0]->state); return;
   }
 
-  const auto configuredFamily = core::mpiLauncherFamilyFromKey(ds.mpiLauncherFamily);
+  const QString cfgFamilyKey =
+      (core::LaunchConfigParallel::hasMpiSection(activeLaunchCfg.parallel.mode) &&
+       !activeLaunchCfg.parallel.mpi.launcherFamily.trimmed().isEmpty() &&
+       activeLaunchCfg.parallel.mpi.launcherFamily.trimmed().toLower() != QLatin1String("auto"))
+          ? activeLaunchCfg.parallel.mpi.launcherFamily.trimmed().toLower()
+          : ds.mpiLauncherFamily;
+  const auto configuredFamily = core::mpiLauncherFamilyFromKey(cfgFamilyKey);
   const auto effectiveFamily = core::MpiLauncherCommandBuilder::resolveEffectiveFamily(configuredFamily, mpiBin);
   core::MpiLaunchOptions launchOpts;
   launchOpts.family = effectiveFamily;

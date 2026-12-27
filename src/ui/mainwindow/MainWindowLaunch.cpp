@@ -243,25 +243,36 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
     QString program = binPath;
     QStringList execArgs = progArgs;
     bool blockedMpiArgs = false;
-    if (ranks > 1) {
-        QString mpirun = QStandardPaths::findExecutable(QStringLiteral("mpirun"));
-        if (mpirun.isEmpty()) mpirun = QStandardPaths::findExecutable(QStringLiteral("mpiexec"));
-        if (!mpirun.isEmpty()) {
-            gridlock::core::MpiLaunchOptions opts;
-            opts.launcherExecutable = mpirun;
-            opts.ranks = ranks;
-            opts.rawExtraFlags = gridlock::GdbRankCoordinator::resolveEffectiveMpiArgs(
-                ps.mpiArgs, workspaceTrusted, &blockedMpiArgs);
+    gridlock::core::LaunchConfiguration activeLaunchCfg;
+    if (!activeWsRoot.isEmpty()) {
+        activeLaunchCfg = gridlock::core::LaunchConfigManager::instance().activeConfig(activeWsRoot);
+    }
+    const bool useParallelMpi =
+        ranks > 1 || gridlock::core::LaunchConfigParallel::hasMpiSection(activeLaunchCfg.parallel.mode);
+    if (useParallelMpi) {
+        activeLaunchCfg.mpiRanks = ranks;
+        if (activeLaunchCfg.mpiArgs.trimmed().isEmpty()) {
+            activeLaunchCfg.mpiArgs = ps.mpiArgs;
+        }
+        const QString desiredLauncher =
+            gridlock::core::LaunchConfigParallel::resolveEffectiveMpiLauncher(
+                activeLaunchCfg, workspaceTrusted, &blockedMpiArgs);
+        QString resolvedLauncher = QFileInfo(desiredLauncher).isAbsolute()
+                                       ? desiredLauncher
+                                       : QStandardPaths::findExecutable(desiredLauncher);
+        if (resolvedLauncher.isEmpty()) resolvedLauncher = QStandardPaths::findExecutable(QStringLiteral("mpirun"));
+        if (resolvedLauncher.isEmpty()) resolvedLauncher = QStandardPaths::findExecutable(QStringLiteral("mpiexec"));
+        if (!resolvedLauncher.isEmpty()) {
+            gridlock::core::LaunchConfiguration runCfg = activeLaunchCfg;
+            runCfg.parallel.mpi.launcherExecutable = resolvedLauncher;
+            bool blockedRunMpi = false;
+            QStringList cmd = gridlock::core::LaunchConfigParallel::buildEffectiveRunCommand(
+                runCfg, binPath, progArgs, workspaceTrusted, &blockedRunMpi);
+            blockedMpiArgs = blockedMpiArgs || blockedRunMpi;
             if (blockedMpiArgs) {
-                glLogWarn("launch", QStringLiteral("Blocked workspace mpiArgs in untrusted workspace"),
+                glLogWarn("launch", QStringLiteral("Blocked workspace mpiArgs/launcher in untrusted workspace"),
                           QStringLiteral("root=%1").arg(trustRoot));
             }
-            opts.targetBinary = binPath;
-            const auto fam = gridlock::core::MpiLauncherCommandBuilder::resolveEffectiveFamily(
-                gridlock::core::MpiLauncherFamily::Auto, mpirun);
-            opts.oversubscribe = (fam == gridlock::core::MpiLauncherFamily::OpenMpi);
-            QStringList cmd = gridlock::core::MpiLauncherCommandBuilder::buildLaunchCommand(opts, fam);
-            cmd.append(progArgs);
             if (!cmd.isEmpty()) {
                 program = cmd.first();
                 execArgs = cmd.mid(1);
