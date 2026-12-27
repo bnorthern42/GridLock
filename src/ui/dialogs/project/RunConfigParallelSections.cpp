@@ -480,9 +480,23 @@ void RunConfigParallelSections::buildPreviewSection(QWidget* parent) {
   lay->setContentsMargins(8, 6, 8, 8);
   lay->setSpacing(4);
 
+  auto* hdrRow = new QHBoxLayout();
+  hdrRow->setContentsMargins(0, 0, 0, 0);
+  hdrRow->setSpacing(6);
   auto* title = new QLabel(tr("Command & Runtime Env Preview"), m_previewGroup);
   title->setStyleSheet(QStringLiteral("font-weight: 600;"));
-  lay->addWidget(title);
+  m_resetDefaultsBtn = new QPushButton(tr("Reset to Template Defaults"), m_previewGroup);
+  m_resetDefaultsBtn->setObjectName(QStringLiteral("launchConfigParallelResetBtn"));
+  m_resetDefaultsBtn->setAccessibleName(tr("Reset parallel settings to template defaults"));
+  m_resetDefaultsBtn->setToolTip(
+      tr("Restore only MPI, OpenMP, and Pthreads settings to this template's defaults "
+         "without modifying Name, Target, Build Settings, or custom Environment Variables."));
+  m_resetDefaultsBtn->setAutoDefault(false);
+  connect(m_resetDefaultsBtn, &QPushButton::clicked, this,
+          &RunConfigParallelSections::resetToTemplateDefaults);
+  hdrRow->addWidget(title, 1);
+  hdrRow->addWidget(m_resetDefaultsBtn);
+  lay->addLayout(hdrRow);
 
   m_previewEdit = new QPlainTextEdit(m_previewGroup);
   m_previewEdit->setObjectName(QStringLiteral("launchConfigParallelPreviewEdit"));
@@ -663,6 +677,16 @@ void RunConfigParallelSections::applyToConfig(core::LaunchConfiguration& cfg) co
     cfg.parallel.pthreads.asanOptions = m_pthreadsAsanEdit->text().trimmed();
     cfg.parallel.pthreads.mallocArenaMax = m_pthreadsMallocArenaEdit->text().trimmed();
   }
+}
+
+void RunConfigParallelSections::resetToTemplateDefaults() {
+  if (m_mode == core::ParallelRuntimeMode::None) return;
+  core::LaunchConfiguration defaultsCfg;
+  core::LaunchConfigParallel::applyTemplateDefaults(defaultsCfg, m_mode);
+  loadFromConfig(defaultsCfg);
+  emit ranksChanged(defaultsCfg.mpiRanks);
+  emit mpiArgsChanged(defaultsCfg.mpiArgs);
+  emit settingsChanged();
 }
 
 void RunConfigParallelSections::updatePreview(const core::LaunchConfiguration& snapshot) {

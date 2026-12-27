@@ -12,6 +12,7 @@
 #include "ExecutionTargetSettingsWidget.hpp"
 #include "MakeAutotoolsProviderSettingsWidget.hpp"
 #include "NativeProviderSettingsWidget.hpp"
+#include "ProjectDialogStyle.hpp"
 #include "RunConfigParallelSections.hpp"
 #include "ToolchainProviderSettingsWidget.hpp"
 #include "WorkspaceTrustBannerWidget.hpp"
@@ -20,15 +21,19 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QEvent>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QPointer>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStyle>
+#include <QTimer>
 #include <QToolButton>
 #include <QWidgetAction>
 
@@ -56,16 +61,95 @@ void LaunchConfigDialog::setupTemplatePickerMenu() {
   m_templateMenu->addAction(searchAct);
   m_templateMenu->addSeparator();
 
+  m_templateSearchEdit->installEventFilter(this);
+  m_templateMenu->installEventFilter(this);
+
   connect(m_templateSearchEdit, &QLineEdit::textChanged, this,
           &LaunchConfigDialog::rebuildTemplateMenuActions);
   connect(m_templateMenu, &QMenu::aboutToShow, this, [this]() {
     m_templates = core::buildLaunchConfigTemplates(core::BuildSystemRegistry::instance());
     if (m_templateSearchEdit) m_templateSearchEdit->clear();
     rebuildTemplateMenuActions();
+    if (m_templateSearchEdit) {
+      QTimer::singleShot(0, m_templateSearchEdit,
+                         [edit = QPointer<QLineEdit>(m_templateSearchEdit)]() {
+                           if (edit) edit->setFocus(Qt::PopupFocusReason);
+                         });
+    }
   });
 
   rebuildTemplateMenuActions();
   m_templateMenuBtn->setMenu(m_templateMenu);
+}
+
+QAction* LaunchConfigDialog::firstEnabledTemplateAction() const {
+  if (!m_templateMenu) return nullptr;
+  const QList<QAction*> actions = m_templateMenu->actions();
+  for (int i = 2; i < actions.size(); ++i) {
+    QAction* act = actions.at(i);
+    if (act && act->isVisible() && act->isEnabled() && !act->isSeparator() &&
+        !act->data().toString().isEmpty()) {
+      return act;
+    }
+  }
+  return nullptr;
+}
+
+bool LaunchConfigDialog::eventFilter(QObject* watched, QEvent* event) {
+  if (event && event->type() == QEvent::KeyPress) {
+    auto* ke = static_cast<QKeyEvent*>(event);
+    if (watched == m_templateSearchEdit) {
+      if (ke->key() == Qt::Key_Down) {
+        if (QAction* first = firstEnabledTemplateAction(); first && m_templateMenu) {
+          m_templateMenu->setActiveAction(first);
+          if (m_templateMenu->isVisible()) {
+            m_templateMenu->setFocus(Qt::TabFocusReason);
+          }
+          return true;
+        }
+      } else if (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter) {
+        QAction* target = nullptr;
+        if (m_templateMenu) {
+          QAction* act = m_templateMenu->activeAction();
+          if (act && act->isVisible() && act->isEnabled() && !act->isSeparator() &&
+              !act->data().toString().isEmpty()) {
+            target = act;
+          }
+        }
+        if (!target) target = firstEnabledTemplateAction();
+        if (target) {
+          if (m_templateMenu) m_templateMenu->close();
+          target->trigger();
+          return true;
+        }
+      } else if (ke->key() == Qt::Key_Escape) {
+        if (m_templateMenu && m_templateMenu->isVisible()) {
+          m_templateMenu->close();
+        }
+        return true;
+      }
+    } else if (watched == m_templateMenu &&
+               (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter)) {
+      QAction* act = m_templateMenu ? m_templateMenu->activeAction() : nullptr;
+      if (act && act->isVisible() && act->isEnabled() && !act->isSeparator() &&
+          !act->data().toString().isEmpty()) {
+        m_templateMenu->close();
+        act->trigger();
+        return true;
+      }
+    }
+  }
+  return QDialog::eventFilter(watched, event);
+}
+
+void LaunchConfigDialog::updateNameValidationHint() {
+  if (!m_nameEdit || !m_nameHintLabel) return;
+  if (m_nameEdit->text().trimmed().isEmpty()) {
+    updateInlineValidationHint(m_nameHintLabel,
+                               tr("Required: configuration name cannot be empty."));
+  } else {
+    updateInlineValidationHint(m_nameHintLabel, QString());
+  }
 }
 
 void LaunchConfigDialog::rebuildTemplateMenuActions(const QString& filterText) {
@@ -316,6 +400,7 @@ void LaunchConfigDialog::loadCurrentSelectionToForm() {
   m_loadingForm = true;
   const auto& cfg = m_configs.at(m_selectedIndex);
   m_nameEdit->setText(cfg.name);
+  updateNameValidationHint();
 
   const QString pid = cfg.providerId.trimmed().isEmpty() ? QStringLiteral("native")
                                                          : cfg.providerId.trimmed().toLower();

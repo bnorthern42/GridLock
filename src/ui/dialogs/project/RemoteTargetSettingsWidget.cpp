@@ -8,6 +8,7 @@
 #include "../../../core/execution/RemoteExecutionTarget.hpp"
 #include "../../../core/process/TrustedProcessRunner.hpp"
 #include "../../utils/FileDialogHelper.hpp"
+#include "ProjectDialogStyle.hpp"
 
 #include <algorithm>
 
@@ -20,6 +21,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QVBoxLayout>
 
 namespace gridlock::ui {
 
@@ -30,28 +32,36 @@ RemoteTargetSettingsWidget::RemoteTargetSettingsWidget(QWidget* parent)
   form->setContentsMargins(0, 4, 0, 0);
   form->setSpacing(6);
 
-  // Host + Port + User
+  // Host + Port + User + inline validation hint
+  auto* hostBox = new QWidget(this);
+  auto* hostVBox = new QVBoxLayout(hostBox);
+  hostVBox->setContentsMargins(0, 0, 0, 0);
+  hostVBox->setSpacing(2);
   auto* hostRow = new QHBoxLayout();
   hostRow->setSpacing(6);
-  m_hostEdit = new QLineEdit(this);
+  m_hostEdit = new QLineEdit(hostBox);
   m_hostEdit->setObjectName(QStringLiteral("remoteTargetHostEdit"));
   m_hostEdit->setAccessibleName(tr("Remote SSH host"));
   m_hostEdit->setPlaceholderText(tr("host.example.org"));
-  m_sshPortSpin = new QSpinBox(this);
+  m_sshPortSpin = new QSpinBox(hostBox);
   m_sshPortSpin->setObjectName(QStringLiteral("remoteTargetSshPortSpin"));
   m_sshPortSpin->setAccessibleName(tr("SSH Port"));
   m_sshPortSpin->setRange(1, 65535);
   m_sshPortSpin->setValue(22);
-  m_userEdit = new QLineEdit(this);
+  m_userEdit = new QLineEdit(hostBox);
   m_userEdit->setObjectName(QStringLiteral("remoteTargetUserEdit"));
   m_userEdit->setAccessibleName(tr("Remote SSH User"));
   m_userEdit->setPlaceholderText(tr("user (optional)"));
   hostRow->addWidget(m_hostEdit, 2);
-  hostRow->addWidget(new QLabel(tr("Port:"), this));
+  hostRow->addWidget(new QLabel(tr("Port:"), hostBox));
   hostRow->addWidget(m_sshPortSpin);
-  hostRow->addWidget(new QLabel(tr("User:"), this));
+  hostRow->addWidget(new QLabel(tr("User:"), hostBox));
   hostRow->addWidget(m_userEdit, 1);
-  form->addRow(tr("Host / SSH:"), hostRow);
+  m_hostHintLabel = createInlineValidationHintLabel(
+      QStringLiteral("remoteTargetHostValidationHint"), hostBox);
+  hostVBox->addLayout(hostRow);
+  hostVBox->addWidget(m_hostHintLabel);
+  form->addRow(tr("Host / SSH:"), hostBox);
 
   // Auth method + identity file (never plaintext passwords)
   m_authCombo = new QComboBox(this);
@@ -152,9 +162,13 @@ RemoteTargetSettingsWidget::RemoteTargetSettingsWidget(QWidget* parent)
                                                              m_identityFileEdit->text().trimmed());
     if (!picked.isEmpty()) m_identityFileEdit->setText(picked);
   });
+  connect(m_hostEdit, &QLineEdit::textChanged, this, [this]() { updateValidationHints(); });
+  connect(m_sshPortSpin, QOverload<int>::of(&QSpinBox::valueChanged), this,
+          [this](int) { updateValidationHints(); });
   connect(m_testConnBtn, &QPushButton::clicked, this, &RemoteTargetSettingsWidget::onTestConnection);
   connect(m_cancelTestBtn, &QPushButton::clicked, this, &RemoteTargetSettingsWidget::cancelActiveTest);
   updateAuthVisibility();
+  updateValidationHints();
 }
 
 RemoteTargetSettingsWidget::~RemoteTargetSettingsWidget() {
@@ -173,6 +187,20 @@ void RemoteTargetSettingsWidget::setWorkspaceTrusted(bool trusted) {
 void RemoteTargetSettingsWidget::updateAuthVisibility() {
   const bool useFile = (m_authCombo->currentData().toString() == QLatin1String("identity_file"));
   if (m_identityRowWidget) m_identityRowWidget->setVisible(useFile);
+}
+
+void RemoteTargetSettingsWidget::updateValidationHints() {
+  const QString host = m_hostEdit ? m_hostEdit->text().trimmed() : QString();
+  const int port = m_sshPortSpin ? m_sshPortSpin->value() : 22;
+  if (host.isEmpty()) {
+    updateInlineValidationHint(m_hostHintLabel,
+                               tr("Required: remote SSH hostname or IP address."));
+  } else if (port < 1 || port > 65535) {
+    updateInlineValidationHint(m_hostHintLabel,
+                               tr("Invalid SSH port: must be between 1 and 65535."));
+  } else {
+    updateInlineValidationHint(m_hostHintLabel, QString());
+  }
 }
 
 void RemoteTargetSettingsWidget::cancelActiveTest() {
@@ -258,6 +286,7 @@ void RemoteTargetSettingsWidget::loadFromConfig(const core::LaunchConfiguration&
   m_debugModeCombo->setCurrentIndex(dbgIdx >= 0 ? dbgIdx : 0);
   m_debugPortSpin->setValue(std::clamp(r.debugPort, 1, 65535));
   updateAuthVisibility();
+  updateValidationHints();
   m_loading = false;
 }
 

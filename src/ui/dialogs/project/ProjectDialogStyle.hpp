@@ -8,13 +8,50 @@
 #include <algorithm>
 
 #include <QFontMetrics>
+#include <QLabel>
 #include <QPushButton>
 #include <QSizePolicy>
 #include <QString>
+#include <QStyle>
 
 #include "core/managers/ThemeManager.hpp"
 
 namespace gridlock::ui {
+
+/**
+ * @brief Creates a compact hidden-by-default inline validation hint label styled via
+ *        dynamic `[inlineValidation="error"|"warning"]` QSS rules.
+ */
+inline QLabel* createInlineValidationHintLabel(const QString& objectName, QWidget* parent) {
+    auto* lbl = new QLabel(parent);
+    lbl->setObjectName(objectName);
+    lbl->setWordWrap(true);
+    lbl->setVisible(false);
+    return lbl;
+}
+
+/**
+ * @brief Updates an inline validation hint label with a non-color text prefix and semantic QSS state.
+ */
+inline void updateInlineValidationHint(QLabel* label, const QString& message, bool isWarning = false) {
+    if (!label) return;
+    const QString trimmed = message.trimmed();
+    if (trimmed.isEmpty()) {
+        label->clear();
+        label->setProperty("inlineValidation", QString());
+        label->setVisible(false);
+    } else {
+        label->setText(trimmed);
+        label->setProperty("inlineValidation",
+                           isWarning ? QStringLiteral("warning") : QStringLiteral("error"));
+        label->setVisible(true);
+    }
+    if (QStyle* st = label->style()) {
+        st->unpolish(label);
+        st->polish(label);
+    }
+    label->update();
+}
 
 /**
  * @brief Configures a compact button (`+`, `-`, preset digits, `Auto`) with a font-scaled
@@ -57,6 +94,8 @@ inline QString workstationDialogStyleSheet() {
         "QDialog QCheckBox { border: 1.5px solid transparent; border-radius: 2px; padding: 1px 2px; }"
         "QDialog QCheckBox:focus { border: 1.5px solid %9; }"
         "QDialog QLabel[isError=\"true\"] { color: %15; font-weight: 600; }"
+        "QDialog QLabel[inlineValidation=\"error\"] { color: %15; font-weight: 600; }"
+        "QDialog QLabel[inlineValidation=\"warning\"] { color: %16; font-weight: 600; }"
         "QDialog > QGroupBox QLineEdit, QDialog > QGroupBox QComboBox, QDialog > QGroupBox QSpinBox, "
         "QDialog > QScrollArea QLineEdit, QDialog > QScrollArea QComboBox, QDialog > QScrollArea QSpinBox, "
         "QDialog > QTabWidget QLineEdit, QDialog > QTabWidget QComboBox, QDialog > QTabWidget QSpinBox, "
@@ -86,7 +125,7 @@ inline QString workstationDialogStyleSheet() {
         "QDialog QTableWidget:focus { border: 1.5px solid %9; }")
         .arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex, pal.infoHex,
              pal.inputHex, pal.surfaceHex, pal.hoverHex, pal.accentHex, uiStack,
-             uiPt, ctrlMinH, pal.disabledBgHex, pal.disabledTextHex, pal.errorHex);
+             uiPt, ctrlMinH, pal.disabledBgHex, pal.disabledTextHex, pal.errorHex, pal.warningHex);
 }
 
 }  // namespace gridlock::ui

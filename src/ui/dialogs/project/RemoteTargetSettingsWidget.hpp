@@ -34,10 +34,12 @@ class RemoteTargetSettingsWidget final : public ExecutionTargetSettingsWidget {
 
  private:
   void updateAuthVisibility();
+  void updateValidationHints();
   void onTestConnection();
   void cancelActiveTest();
 
   QLineEdit* m_hostEdit = nullptr;
+  QLabel* m_hostHintLabel = nullptr;
   QSpinBox* m_sshPortSpin = nullptr;
   QLineEdit* m_userEdit = nullptr;
   QLineEdit* m_remoteWorkDirEdit = nullptr;

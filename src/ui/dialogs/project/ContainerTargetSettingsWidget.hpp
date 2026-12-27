@@ -36,6 +36,7 @@ class ContainerTargetSettingsWidget final : public ExecutionTargetSettingsWidget
 
  private:
   void updateSourceModeVisibility();
+  void updateValidationHints();
   void addMountRow(const QString& hostPath, const QString& containerPath, bool readOnly);
   void onProbeRuntime();
   void probeNextCandidate(const QStringList& candidates, int index, uint64_t gen);
@@ -47,6 +48,7 @@ class ContainerTargetSettingsWidget final : public ExecutionTargetSettingsWidget
   QPushButton* m_cancelProbeBtn = nullptr;
   QComboBox* m_sourceModeCombo = nullptr;
   QLineEdit* m_imageEdit = nullptr;
+  QLabel* m_imageHintLabel = nullptr;
   QWidget* m_dockerfileRowWidget = nullptr;
   QLineEdit* m_dockerfileEdit = nullptr;
   QLineEdit* m_buildContextEdit = nullptr;
@@ -56,6 +58,7 @@ class ContainerTargetSettingsWidget final : public ExecutionTargetSettingsWidget
   QPushButton* m_mountWsBtn = nullptr;
   QPushButton* m_removeMountBtn = nullptr;
   QLineEdit* m_portsEdit = nullptr;
+  QLabel* m_portsHintLabel = nullptr;
   QLineEdit* m_workDirEdit = nullptr;
   QLineEdit* m_userEdit = nullptr;
   QLineEdit* m_extraFlagsEdit = nullptr;

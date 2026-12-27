@@ -107,6 +107,10 @@ class LaunchConfigParallel {
   [[nodiscard]] static bool hasPthreadsSection(ParallelRuntimeMode mode) noexcept;
   [[nodiscard]] static QString sanitizeSchedulerLocking(const QString& mode);
 
+  /// @brief Resets only the parallel runtime fields (`cfg.parallel`, `cfg.mpiRanks`, `cfg.mpiArgs`)
+  ///        on @p cfg to the template defaults for @p mode without touching general fields or custom env.
+  static void applyTemplateDefaults(LaunchConfiguration& cfg, ParallelRuntimeMode mode);
+
   /// @brief Emits template-derived runtime env overrides (`OMP_*`, `TSAN_OPTIONS`, etc.) for @p cfg.
   ///        Never emits fabricated `PTHREAD_*` variables or `*_ALLOW_RUN_AS_ROOT*`.
   [[nodiscard]] static QHash<QString, QString> buildGeneratedEnvironment(

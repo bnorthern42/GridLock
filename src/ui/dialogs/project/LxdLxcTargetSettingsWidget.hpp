@@ -35,6 +35,7 @@ class LxdLxcTargetSettingsWidget final : public ExecutionTargetSettingsWidget {
 
  private:
   void updateModeVisibility();
+  void updateValidationHints();
   void onProbeLxdLxc();
   void probeNextCandidate(const QStringList& candidates, int index, uint64_t gen);
   void cancelActiveProbe(bool reportCanceled);
@@ -44,6 +45,7 @@ class LxdLxcTargetSettingsWidget final : public ExecutionTargetSettingsWidget {
   QPushButton* m_probeBtn = nullptr;
   QPushButton* m_cancelProbeBtn = nullptr;
   QLineEdit* m_instanceEdit = nullptr;
+  QLabel* m_instanceHintLabel = nullptr;
   QWidget* m_lxdScopeRowWidget = nullptr;
   QLineEdit* m_remoteEdit = nullptr;
   QLineEdit* m_projectEdit = nullptr;

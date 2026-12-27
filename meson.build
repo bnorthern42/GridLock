@@ -1462,6 +1462,17 @@ test_launch_config_workflow_fixes = executable('test_launch_config_workflow_fixe
 test('test_launch_config_workflow_fixes', test_launch_config_workflow_fixes,
   env: ['QT_QPA_PLATFORM=offscreen'])
 
+test_launch_config_ux_upgrades = executable('test_launch_config_ux_upgrades',
+  ['tests/ui/test_launch_config_ux_upgrades.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_launch_config_ux_upgrades.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_launch_config_ux_upgrades', test_launch_config_ux_upgrades,
+  env: ['QT_QPA_PLATFORM=offscreen'])
+
 gridlock_file_icon_registry_tests = executable('gridlock_file_icon_registry_tests',
   ['tests/ui/test_file_icon_registry.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_file_icon_registry.cpp', dependencies : qt6_dep),

@@ -67,22 +67,30 @@ ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
   rtRow->addWidget(m_cancelProbeBtn);
   form->addRow(tr("Runtime:"), rtRow);
 
-  // Source mode + image tag
+  // Source mode + image tag + inline validation hint
+  auto* srcBox = new QWidget(this);
+  auto* srcVBox = new QVBoxLayout(srcBox);
+  srcVBox->setContentsMargins(0, 0, 0, 0);
+  srcVBox->setSpacing(2);
   auto* srcRow = new QHBoxLayout();
   srcRow->setSpacing(6);
-  m_sourceModeCombo = new QComboBox(this);
+  m_sourceModeCombo = new QComboBox(srcBox);
   m_sourceModeCombo->setObjectName(QStringLiteral("containerTargetSourceModeCombo"));
   m_sourceModeCombo->setAccessibleName(tr("Container image source mode"));
   m_sourceModeCombo->addItem(tr("Existing Image"), QStringLiteral("image"));
   m_sourceModeCombo->addItem(tr("Dockerfile"), QStringLiteral("dockerfile"));
 
-  m_imageEdit = new QLineEdit(this);
+  m_imageEdit = new QLineEdit(srcBox);
   m_imageEdit->setObjectName(QStringLiteral("containerTargetImageEdit"));
   m_imageEdit->setAccessibleName(tr("Container image tag"));
   m_imageEdit->setPlaceholderText(tr("e.g., ubuntu:24.04 or hpc-dev:latest"));
   srcRow->addWidget(m_sourceModeCombo);
   srcRow->addWidget(m_imageEdit, 1);
-  form->addRow(tr("Image / Source:"), srcRow);
+  m_imageHintLabel = createInlineValidationHintLabel(
+      QStringLiteral("containerTargetImageValidationHint"), srcBox);
+  srcVBox->addLayout(srcRow);
+  srcVBox->addWidget(m_imageHintLabel);
+  form->addRow(tr("Image / Source:"), srcBox);
 
   // Dockerfile options (shown only in dockerfile mode)
   m_dockerfileRowWidget = new QWidget(this);
@@ -144,21 +152,29 @@ ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
   mountLay->addWidget(m_mountsTable);
   form->addRow(tr("Bind Mounts:"), mountBox);
 
-  // Ports + WorkDir
+  // Ports + WorkDir + inline ports validation hint
+  auto* pwBox = new QWidget(this);
+  auto* pwVBox = new QVBoxLayout(pwBox);
+  pwVBox->setContentsMargins(0, 0, 0, 0);
+  pwVBox->setSpacing(2);
   auto* pwRow = new QHBoxLayout();
   pwRow->setSpacing(6);
-  m_portsEdit = new QLineEdit(this);
+  m_portsEdit = new QLineEdit(pwBox);
   m_portsEdit->setObjectName(QStringLiteral("containerTargetPortsEdit"));
   m_portsEdit->setAccessibleName(tr("Container Port Mappings"));
   m_portsEdit->setPlaceholderText(tr("2345:2345, 8080:8080"));
-  m_workDirEdit = new QLineEdit(this);
+  m_workDirEdit = new QLineEdit(pwBox);
   m_workDirEdit->setObjectName(QStringLiteral("containerTargetWorkDirEdit"));
   m_workDirEdit->setAccessibleName(tr("Container Working Directory"));
   m_workDirEdit->setPlaceholderText(tr("/workspace"));
   pwRow->addWidget(m_portsEdit, 1);
-  pwRow->addWidget(new QLabel(tr("WorkDir:"), this));
+  pwRow->addWidget(new QLabel(tr("WorkDir:"), pwBox));
   pwRow->addWidget(m_workDirEdit, 1);
-  form->addRow(tr("Ports / WorkDir:"), pwRow);
+  m_portsHintLabel = createInlineValidationHintLabel(
+      QStringLiteral("containerTargetPortsValidationHint"), pwBox);
+  pwVBox->addLayout(pwRow);
+  pwVBox->addWidget(m_portsHintLabel);
+  form->addRow(tr("Ports / WorkDir:"), pwBox);
 
   // User + Extra Flags
   auto* ufRow = new QHBoxLayout();
@@ -205,11 +221,15 @@ ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
   });
   connect(m_sourceModeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
     updateSourceModeVisibility();
+    updateValidationHints();
     if (!m_loading) {
       emit settingsChanged();
       emit beforeLaunchHintChanged();
     }
   });
+  connect(m_imageEdit, &QLineEdit::textChanged, this, [this]() { updateValidationHints(); });
+  connect(m_dockerfileEdit, &QLineEdit::textChanged, this, [this]() { updateValidationHints(); });
+  connect(m_portsEdit, &QLineEdit::textChanged, this, [this]() { updateValidationHints(); });
   connect(m_addMountBtn, &QPushButton::clicked, this, [this]() {
     addMountRow(QString(), QStringLiteral("/data"), false);
     emit settingsChanged();
@@ -226,6 +246,7 @@ ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
     }
   });
   updateSourceModeVisibility();
+  updateValidationHints();
 }
 
 ContainerTargetSettingsWidget::~ContainerTargetSettingsWidget() {
@@ -244,6 +265,50 @@ void ContainerTargetSettingsWidget::setWorkspaceTrusted(bool trusted) {
 void ContainerTargetSettingsWidget::updateSourceModeVisibility() {
   const bool isDf = (m_sourceModeCombo->currentData().toString() == QLatin1String("dockerfile"));
   if (m_dockerfileRowWidget) m_dockerfileRowWidget->setVisible(isDf);
+}
+
+void ContainerTargetSettingsWidget::updateValidationHints() {
+  const bool isDf = m_sourceModeCombo &&
+                    (m_sourceModeCombo->currentData().toString() == QLatin1String("dockerfile"));
+  const QString image = m_imageEdit ? m_imageEdit->text().trimmed() : QString();
+  const QString dfPath = m_dockerfileEdit ? m_dockerfileEdit->text().trimmed() : QString();
+  if (!isDf && image.isEmpty()) {
+    updateInlineValidationHint(m_imageHintLabel,
+                               tr("Required: container image name (e.g., ubuntu:24.04)."));
+  } else if (isDf && image.isEmpty() && dfPath.isEmpty()) {
+    updateInlineValidationHint(m_imageHintLabel, tr("Required: Dockerfile path or image tag."));
+  } else {
+    updateInlineValidationHint(m_imageHintLabel, QString());
+  }
+
+  QString portErr;
+  const QString rawPorts = m_portsEdit ? m_portsEdit->text().trimmed() : QString();
+  if (!rawPorts.isEmpty()) {
+    const QStringList entries = rawPorts.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (const QString& entryRaw : entries) {
+      const QString entry = entryRaw.trimmed();
+      if (entry.isEmpty()) continue;
+      const QStringList parts = entry.split(QLatin1Char(':'));
+      if (parts.size() < 1 || parts.size() > 3) {
+        portErr = tr("Invalid port mapping '%1': expected host:container ports in 1-65535.").arg(entry);
+        break;
+      }
+      const int startIdx = (parts.size() == 3) ? 1 : 0;
+      for (int i = startIdx; i < parts.size(); ++i) {
+        QString portPart = parts.at(i).trimmed();
+        const int slashIdx = portPart.indexOf(QLatin1Char('/'));
+        if (slashIdx >= 0) portPart = portPart.left(slashIdx);
+        bool ok = false;
+        const int portVal = portPart.toInt(&ok);
+        if (!ok || portVal < 1 || portVal > 65535) {
+          portErr = tr("Invalid port mapping '%1': ports must be integers in 1-65535.").arg(entry);
+          break;
+        }
+      }
+      if (!portErr.isEmpty()) break;
+    }
+  }
+  updateInlineValidationHint(m_portsHintLabel, portErr);
 }
 
 void ContainerTargetSettingsWidget::addMountRow(const QString& hostPath,
@@ -403,6 +468,7 @@ void ContainerTargetSettingsWidget::loadFromConfig(const core::LaunchConfigurati
   m_debugServerCombo->setCurrentIndex(dbgIdx >= 0 ? dbgIdx : 0);
   m_debugPortSpin->setValue(std::clamp(c.debugPort, 1, 65535));
   updateSourceModeVisibility();
+  updateValidationHints();
   m_loading = false;
 }
 

@@ -263,19 +263,27 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   commonForm->setContentsMargins(10, 12, 10, 8);
   commonForm->setSpacing(6);
 
+  auto* nameBox = new QWidget(commonGroup);
+  auto* nameVBox = new QVBoxLayout(nameBox);
+  nameVBox->setContentsMargins(0, 0, 0, 0);
+  nameVBox->setSpacing(2);
   auto* nameTypeRow = new QHBoxLayout();
   nameTypeRow->setSpacing(8);
-  m_nameEdit = new QLineEdit(commonGroup);
+  m_nameEdit = new QLineEdit(nameBox);
   m_nameEdit->setObjectName(QStringLiteral("launchConfigNameEdit"));
   m_nameEdit->setAccessibleName(tr("Configuration name"));
-  m_providerCombo = new QComboBox(commonGroup);
+  m_providerCombo = new QComboBox(nameBox);
   m_providerCombo->setObjectName(QStringLiteral("launchConfigProviderCombo"));
   m_providerCombo->setAccessibleName(tr("Build provider and configuration type"));
   populateProviderCombo();
   nameTypeRow->addWidget(m_nameEdit, 3);
-  nameTypeRow->addWidget(new QLabel(tr("Type:"), commonGroup));
+  nameTypeRow->addWidget(new QLabel(tr("Type:"), nameBox));
   nameTypeRow->addWidget(m_providerCombo, 2);
-  commonForm->addRow(tr("Name:"), nameTypeRow);
+  m_nameHintLabel = createInlineValidationHintLabel(
+      QStringLiteral("launchConfigNameValidationHint"), nameBox);
+  nameVBox->addLayout(nameTypeRow);
+  nameVBox->addWidget(m_nameHintLabel);
+  commonForm->addRow(tr("Name:"), nameBox);
 
   m_targetCombo = new QComboBox(commonGroup);
   m_targetCombo->setObjectName(QStringLiteral("launchConfigTargetCombo"));
@@ -583,6 +591,7 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   connect(m_removeBtn, &QPushButton::clicked, this, &LaunchConfigDialog::removeSelectedConfiguration);
   connect(m_configFilterEdit, &QLineEdit::textChanged, this, &LaunchConfigDialog::applyConfigListFilter);
   connect(m_nameEdit, &QLineEdit::textChanged, this, [this](const QString& txt) {
+    updateNameValidationHint();
     if (m_loadingForm || m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
     m_configs[m_selectedIndex].name = txt.trimmed().isEmpty() ? tr("Unnamed") : txt.trimmed();
     if (QListWidgetItem* item = m_configList->item(m_selectedIndex)) {

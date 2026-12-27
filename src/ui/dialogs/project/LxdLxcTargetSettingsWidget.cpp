@@ -7,6 +7,7 @@
 
 #include "../../../core/execution/LxdLxcExecutionTarget.hpp"
 #include "../../../core/process/TrustedProcessRunner.hpp"
+#include "ProjectDialogStyle.hpp"
 
 #include <algorithm>
 
@@ -20,6 +21,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QVBoxLayout>
 
 namespace gridlock::ui {
 
@@ -56,11 +58,19 @@ LxdLxcTargetSettingsWidget::LxdLxcTargetSettingsWidget(QWidget* parent)
   modeRow->addWidget(m_cancelProbeBtn);
   form->addRow(tr("Mode:"), modeRow);
 
-  m_instanceEdit = new QLineEdit(this);
+  auto* instBox = new QWidget(this);
+  auto* instVBox = new QVBoxLayout(instBox);
+  instVBox->setContentsMargins(0, 0, 0, 0);
+  instVBox->setSpacing(2);
+  m_instanceEdit = new QLineEdit(instBox);
   m_instanceEdit->setObjectName(QStringLiteral("lxdTargetInstanceEdit"));
   m_instanceEdit->setAccessibleName(tr("Container or instance name"));
   m_instanceEdit->setPlaceholderText(tr("Required container / instance name (e.g., hpc-dev-01)"));
-  form->addRow(tr("Instance Name:"), m_instanceEdit);
+  m_instanceHintLabel = createInlineValidationHintLabel(
+      QStringLiteral("lxdTargetInstanceValidationHint"), instBox);
+  instVBox->addWidget(m_instanceEdit);
+  instVBox->addWidget(m_instanceHintLabel);
+  form->addRow(tr("Instance Name:"), instBox);
 
   m_lxdScopeRowWidget = new QWidget(this);
   auto* scopeLay = new QHBoxLayout(m_lxdScopeRowWidget);
@@ -142,6 +152,7 @@ LxdLxcTargetSettingsWidget::LxdLxcTargetSettingsWidget(QWidget* parent)
       emit beforeLaunchHintChanged();
     }
   });
+  connect(m_instanceEdit, &QLineEdit::textChanged, this, [this]() { updateValidationHints(); });
   connect(m_pushBinaryCheck, &QCheckBox::toggled, this, [this](bool) {
     if (!m_loading) {
       emit settingsChanged();
@@ -149,6 +160,7 @@ LxdLxcTargetSettingsWidget::LxdLxcTargetSettingsWidget(QWidget* parent)
     }
   });
   updateModeVisibility();
+  updateValidationHints();
 }
 
 LxdLxcTargetSettingsWidget::~LxdLxcTargetSettingsWidget() {
@@ -168,6 +180,16 @@ void LxdLxcTargetSettingsWidget::updateModeVisibility() {
   const bool isLxd = (m_modeCombo->currentData().toString() != QLatin1String("lxc"));
   if (m_lxdScopeRowWidget) m_lxdScopeRowWidget->setVisible(isLxd);
   if (m_pushBinaryCheck) m_pushBinaryCheck->setVisible(isLxd);
+}
+
+void LxdLxcTargetSettingsWidget::updateValidationHints() {
+  const QString inst = m_instanceEdit ? m_instanceEdit->text().trimmed() : QString();
+  if (inst.isEmpty()) {
+    updateInlineValidationHint(m_instanceHintLabel,
+                               tr("Required: LXD/LXC container instance name."));
+  } else {
+    updateInlineValidationHint(m_instanceHintLabel, QString());
+  }
 }
 
 void LxdLxcTargetSettingsWidget::cancelActiveProbe(bool reportCanceled) {
@@ -300,6 +322,7 @@ void LxdLxcTargetSettingsWidget::loadFromConfig(const core::LaunchConfiguration&
   m_debugModeCombo->setCurrentIndex(dIdx >= 0 ? dIdx : 0);
   m_debugPortSpin->setValue(std::clamp(s.debugPort, 1, 65535));
   updateModeVisibility();
+  updateValidationHints();
   m_loading = false;
 }
 

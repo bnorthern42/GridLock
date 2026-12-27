@@ -232,27 +232,8 @@ LaunchConfiguration createConfigurationFromTemplate(
   cfg.workingDirectory = workspacePath.trimmed();
   cfg.mpiRanks = 1;
   cfg.buildProfile = QStringLiteral("Debug");
-  cfg.parallel.mode = LaunchConfigParallel::modeFromProviderId(cfg.providerId);
-  if (cfg.parallel.mode == ParallelRuntimeMode::Mpi) {
-    cfg.mpiRanks = 4;
-    cfg.parallel.mpi.launcherExecutable = QStringLiteral("mpiexec");
-    cfg.parallel.mpi.launcherFamily = QStringLiteral("auto");
-  } else if (cfg.parallel.mode == ParallelRuntimeMode::OpenMp) {
-    cfg.mpiRanks = 1;
-    cfg.parallel.openmp.numThreads = 4;
-    cfg.parallel.openmp.procBind = QStringLiteral("close");
-    cfg.parallel.openmp.places = QStringLiteral("cores");
-  } else if (cfg.parallel.mode == ParallelRuntimeMode::HybridMpiOpenMp) {
-    cfg.mpiRanks = 2;
-    cfg.parallel.mpi.launcherExecutable = QStringLiteral("mpiexec");
-    cfg.parallel.mpi.launcherFamily = QStringLiteral("auto");
-    cfg.parallel.openmp.numThreads = 2;
-    cfg.parallel.openmp.procBind = QStringLiteral("close");
-    cfg.parallel.openmp.places = QStringLiteral("cores");
-  } else if (cfg.parallel.mode == ParallelRuntimeMode::Pthreads) {
-    cfg.mpiRanks = 1;
-    cfg.parallel.pthreads.schedulerLocking = QStringLiteral("step");
-  }
+  LaunchConfigParallel::applyTemplateDefaults(
+      cfg, LaunchConfigParallel::modeFromProviderId(cfg.providerId));
   if (tmpl.defaultBuildBeforeLaunch) {
     cfg.beforeLaunchSteps = LaunchConfigManager::defaultBeforeLaunchStepsForProvider(cfg.providerId);
   }

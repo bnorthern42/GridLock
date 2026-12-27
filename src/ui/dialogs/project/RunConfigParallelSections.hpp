@@ -16,6 +16,7 @@ class QFrame;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
+class QPushButton;
 class QSpinBox;
 class QToolButton;
 
@@ -53,6 +54,9 @@ class RunConfigParallelSections : public QWidget {
 
   /// @brief Updates theme-aware styling for section toggles, preview box, and warning hints.
   void applyThemeStyle();
+
+  /// @brief Restores only the parallel runtime controls to template defaults for the active mode.
+  void resetToTemplateDefaults();
 
  signals:
   /// @brief Emitted whenever any parallel runtime field changes.
@@ -117,6 +121,7 @@ class RunConfigParallelSections : public QWidget {
 
   // Live Command & Runtime Env Preview
   QFrame* m_previewGroup = nullptr;
+  QPushButton* m_resetDefaultsBtn = nullptr;
   QPlainTextEdit* m_previewEdit = nullptr;
   QLabel* m_oversubHintLabel = nullptr;
 };

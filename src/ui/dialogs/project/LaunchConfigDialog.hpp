@@ -97,6 +97,9 @@ class LaunchConfigDialog : public QDialog {
   /// @brief Displays a footer status or error message (with non-color `Error:` prefix and repolish).
   void showStatusMessage(const QString& text, bool isError = false);
 
+ protected:
+  bool eventFilter(QObject* watched, QEvent* event) override;
+
  signals:
   /// @brief Requests executing @p spec via Build Output (`BuildDiagnosticsDockWidget`).
   /// @param auxiliaryPath Expected output executable path (when `!isCompileDbDir`) or `compile_commands.json` dir.
@@ -112,6 +115,8 @@ class LaunchConfigDialog : public QDialog {
   void setupUi(QWidget* parent);
   void setupTemplatePickerMenu();
   void rebuildTemplateMenuActions(const QString& filterText = QString());
+  [[nodiscard]] QAction* firstEnabledTemplateAction() const;
+  void updateNameValidationHint();
   void populateProviderCombo();
   void populateExecutionTargetCombo();
   void applyDialogStyle();
@@ -156,6 +161,7 @@ class LaunchConfigDialog : public QDialog {
   // Right pane: trust banner + common header
   WorkspaceTrustBannerWidget* m_trustBanner = nullptr;
   QLineEdit* m_nameEdit = nullptr;
+  QLabel* m_nameHintLabel = nullptr;
   QComboBox* m_providerCombo = nullptr;
   QComboBox* m_execTargetCombo = nullptr;
   QComboBox* m_targetCombo = nullptr;

@@ -146,6 +146,34 @@ QString LaunchConfigParallel::sanitizeSchedulerLocking(const QString& mode) {
   return QStringLiteral("off");
 }
 
+void LaunchConfigParallel::applyTemplateDefaults(LaunchConfiguration& cfg, ParallelRuntimeMode mode) {
+  cfg.parallel = ParallelRuntimeConfig{};
+  cfg.parallel.mode = mode;
+  cfg.mpiArgs.clear();
+  cfg.mpiRanks = 1;
+
+  if (mode == ParallelRuntimeMode::Mpi) {
+    cfg.mpiRanks = 4;
+    cfg.parallel.mpi.launcherExecutable = QStringLiteral("mpiexec");
+    cfg.parallel.mpi.launcherFamily = QStringLiteral("auto");
+  } else if (mode == ParallelRuntimeMode::OpenMp) {
+    cfg.mpiRanks = 1;
+    cfg.parallel.openmp.numThreads = 4;
+    cfg.parallel.openmp.procBind = QStringLiteral("close");
+    cfg.parallel.openmp.places = QStringLiteral("cores");
+  } else if (mode == ParallelRuntimeMode::HybridMpiOpenMp) {
+    cfg.mpiRanks = 2;
+    cfg.parallel.mpi.launcherExecutable = QStringLiteral("mpiexec");
+    cfg.parallel.mpi.launcherFamily = QStringLiteral("auto");
+    cfg.parallel.openmp.numThreads = 2;
+    cfg.parallel.openmp.procBind = QStringLiteral("close");
+    cfg.parallel.openmp.places = QStringLiteral("cores");
+  } else if (mode == ParallelRuntimeMode::Pthreads) {
+    cfg.mpiRanks = 1;
+    cfg.parallel.pthreads.schedulerLocking = QStringLiteral("step");
+  }
+}
+
 QHash<QString, QString> LaunchConfigParallel::buildGeneratedEnvironment(
     const LaunchConfiguration& cfg) {
   QHash<QString, QString> env;
