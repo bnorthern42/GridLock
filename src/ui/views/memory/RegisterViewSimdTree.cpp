@@ -7,6 +7,7 @@
  */
 
 #include "RegisterView.hpp"
+#include "RegisterViewFlowLayout.hpp"
 
 #include "../../../core/managers/ThemeManager.hpp"
 
@@ -20,6 +21,7 @@
 #include <QMenu>
 #include <QMetaObject>
 #include <QPainter>
+#include <QSplitter>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -64,17 +66,26 @@ void RegisterView::buildSimdTreeToolbarAndTabs(QWidget* layoutHost) {
 
   auto* bar = new QWidget(this);
   bar->setObjectName(QStringLiteral("registerSimdToolbar"));
-  auto* hb = new QHBoxLayout(bar);
-  hb->setContentsMargins(4, 2, 4, 2);
-  hb->setSpacing(6);
+  QSizePolicy barSp(QSizePolicy::Expanding, QSizePolicy::Preferred);
+  barSp.setHeightForWidth(true);
+  bar->setSizePolicy(barSp);
+  auto* hb = new detail::CompactFlowLayout(bar, 2, 4, 2);
+  hb->setContentsMargins(3, 1, 3, 1);
 
-  m_archBadgeLabel = new QLabel(QStringLiteral("ARCH: —"), bar);
+  m_archBadgeLabel = new QLabel(QStringLiteral("ARCH: -"), bar);
   m_archBadgeLabel->setObjectName(QStringLiteral("registerArchBadge"));
   hb->addWidget(m_archBadgeLabel);
 
-  hb->addWidget(new QLabel(tr("SIMD:"), bar));
-  m_laneFormatCombo = new QComboBox(bar);
+  auto* simdPair = new QWidget(bar);
+  simdPair->setObjectName(QStringLiteral("registerSimdFormatGroup"));
+  auto* simdPairLay = new QHBoxLayout(simdPair);
+  simdPairLay->setContentsMargins(0, 0, 0, 0);
+  simdPairLay->setSpacing(4);
+  simdPairLay->addWidget(new QLabel(tr("SIMD:"), simdPair));
+  m_laneFormatCombo = new QComboBox(simdPair);
   m_laneFormatCombo->setObjectName(QStringLiteral("simdLaneFormatCombo"));
+  m_laneFormatCombo->setAccessibleName(tr("SIMD lane format"));
+  m_laneFormatCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
   m_laneFormatCombo->addItem(QStringLiteral("f32"), static_cast<int>(SimdLaneFormat::Float32));
   m_laneFormatCombo->addItem(QStringLiteral("f64"), static_cast<int>(SimdLaneFormat::Float64));
   m_laneFormatCombo->addItem(QStringLiteral("i8"), static_cast<int>(SimdLaneFormat::Int8));
@@ -82,39 +93,42 @@ void RegisterView::buildSimdTreeToolbarAndTabs(QWidget* layoutHost) {
   m_laneFormatCombo->addItem(QStringLiteral("i32"), static_cast<int>(SimdLaneFormat::Int32));
   m_laneFormatCombo->addItem(QStringLiteral("i64"), static_cast<int>(SimdLaneFormat::Int64));
   m_laneFormatCombo->addItem(QStringLiteral("hex"), static_cast<int>(SimdLaneFormat::Hex));
-  m_laneFormatCombo->setFixedHeight(22);
   connect(m_laneFormatCombo, &QComboBox::currentIndexChanged, this, [this](int) {
     if (!m_laneFormatCombo) return;
     setSimdLaneFormat(static_cast<SimdLaneFormat>(m_laneFormatCombo->currentData().toInt()));
   });
-  hb->addWidget(m_laneFormatCombo);
+  simdPairLay->addWidget(m_laneFormatCombo);
+  hb->addWidget(simdPair);
 
   m_opmaskCombo = new QComboBox(bar);
   m_opmaskCombo->setObjectName(QStringLiteral("avx512OpmaskCombo"));
+  m_opmaskCombo->setAccessibleName(tr("AVX-512 opmask register"));
+  m_opmaskCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
   m_opmaskCombo->addItem(tr("Mask: Off"), QString());
-  m_opmaskCombo->setFixedHeight(22);
   m_opmaskCombo->setVisible(false);
   connect(m_opmaskCombo, &QComboBox::currentIndexChanged, this, [this](int) {
     if (!m_opmaskCombo) return;
     setActiveOpmaskRegister(m_opmaskCombo->currentData().toString());
   });
   hb->addWidget(m_opmaskCombo);
-  hb->addStretch(1);
   mainLayout->addWidget(bar);
 
   // Compact hardware FP exception trap controls (FE_INVALID / FE_DIVBYZERO / FE_OVERFLOW / FE_UNDERFLOW).
   auto* fpTrapBar = new QWidget(this);
   fpTrapBar->setObjectName(QStringLiteral("registerFpTrapBar"));
-  auto* fhb = new QHBoxLayout(fpTrapBar);
-  fhb->setContentsMargins(4, 1, 4, 1);
-  fhb->setSpacing(6);
+  QSizePolicy fpSp(QSizePolicy::Expanding, QSizePolicy::Preferred);
+  fpSp.setHeightForWidth(true);
+  fpTrapBar->setSizePolicy(fpSp);
+  auto* fhb = new detail::CompactFlowLayout(fpTrapBar, 2, 4, 2);
+  fhb->setContentsMargins(3, 1, 3, 1);
   auto* fpLabel = new QLabel(tr("FP Traps:"), fpTrapBar);
   fpLabel->setToolTip(tr("Hardware SIGFPE trap controls (direct MXCSR/FCTRL/FPCR register masks)"));
   fhb->addWidget(fpLabel);
 
-  auto makeTrapCheck = [&](const QString& text, const QString& objName, const QString& tip) {
+  auto makeTrapCheck = [&](const QString& text, const QString& objName, const QString& accessible, const QString& tip) {
     auto* cb = new QCheckBox(text, fpTrapBar);
     cb->setObjectName(objName);
+    cb->setAccessibleName(accessible);
     cb->setToolTip(tip);
     connect(cb, &QCheckBox::toggled, this, [this](bool) {
       emit fpTrapMaskChanged(m_focusedRank, fpTrapMask());
@@ -123,34 +137,48 @@ void RegisterView::buildSimdTreeToolbarAndTabs(QWidget* layoutHost) {
     return cb;
   };
   m_trapInvalidCheck = makeTrapCheck(tr("INV"), QStringLiteral("fpTrapInvalidCheck"),
+                                     tr("Trap floating-point invalid operations"),
                                      tr("Trap FE_INVALID (0/0, Inf-Inf, sqrt(-1), sNaN)"));
   m_trapDivZeroCheck = makeTrapCheck(tr("DIV0"), QStringLiteral("fpTrapDivZeroCheck"),
+                                     tr("Trap floating-point divide by zero"),
                                      tr("Trap FE_DIVBYZERO (finite / 0.0)"));
   m_trapOverflowCheck = makeTrapCheck(tr("OVF"), QStringLiteral("fpTrapOverflowCheck"),
+                                      tr("Trap floating-point overflow"),
                                       tr("Trap FE_OVERFLOW (exponent overflow to Inf)"));
   m_trapUnderflowCheck = makeTrapCheck(tr("UNF"), QStringLiteral("fpTrapUnderflowCheck"),
+                                       tr("Trap floating-point underflow"),
                                        tr("Trap FE_UNDERFLOW (subnormal / flush to 0)"));
-  fhb->addStretch(1);
   mainLayout->addWidget(fpTrapBar);
 
   // Live MXCSR (FTZ/DAZ) / FPCR (FZ) subnormal flushing audit banner.
   m_ftzDazBanner = new QLabel(this);
   m_ftzDazBanner->setObjectName(QStringLiteral("fpFtzDazBanner"));
   m_ftzDazBanner->setWordWrap(true);
-  m_ftzDazBanner->setMinimumHeight(QFontMetrics(core::ThemeManager::uiFont()).height() + 8);
+  m_ftzDazBanner->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Maximum);
   m_ftzDazBanner->setVisible(false);
   mainLayout->addWidget(m_ftzDazBanner);
 
   m_tree = new EmptyHintRegisterTree(this);
   m_tree->setObjectName(QStringLiteral("registerTreeWidget"));
+  m_tree->setAccessibleName(tr("Grouped and SIMD registers tree"));
   m_tree->setColumnCount(2);
   m_tree->setHeaderLabels({tr("REGISTER / LANE"), tr("VALUE / DECODED")});
   m_tree->setAlternatingRowColors(true);
   m_tree->setUniformRowHeights(true);
+  m_tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  m_tree->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  m_tree->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+  m_tree->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+  m_tree->setTextElideMode(Qt::ElideNone);
   m_tree->header()->setSectionResizeMode(0, QHeaderView::Interactive);
-  m_tree->header()->setStretchLastSection(true);
-  m_tree->setColumnWidth(0, 136);
+  m_tree->header()->setSectionResizeMode(1, QHeaderView::Interactive);
+  m_tree->header()->setStretchLastSection(false);
   m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(m_tree->header(), &QHeaderView::sectionResized, this, [this](int idx, int, int) {
+    if (!m_adjustingColumns && idx == 0) m_userResizedTreeCol0 = true;
+  });
+  connect(m_tree, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem*) { updateResponsiveColumnWidths(); });
+  connect(m_tree, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem*) { updateResponsiveColumnWidths(); });
 
   auto toggleMaskIfApplicable = [this](QTreeWidgetItem* item) {
     if (!item) return false;
@@ -192,9 +220,23 @@ void RegisterView::buildSimdTreeToolbarAndTabs(QWidget* layoutHost) {
 
   m_viewTabs = new QTabWidget(this);
   m_viewTabs->setObjectName(QStringLiteral("registerViewTabs"));
+  m_viewTabs->setUsesScrollButtons(true);
+  m_viewTabs->setElideMode(Qt::ElideNone);
   m_viewTabs->addTab(m_tree, tr("Grouped & SIMD"));
   m_viewTabs->addTab(m_table, tr("Flat Table"));
-  mainLayout->addWidget(m_viewTabs, 1);
+  connect(m_viewTabs, &QTabWidget::currentChanged, this, [this](int) { updateResponsiveColumnWidths(); });
+
+  m_contentSplitter = new QSplitter(Qt::Vertical, this);
+  m_contentSplitter->setObjectName(QStringLiteral("registerViewVerticalSplitter"));
+  m_contentSplitter->setChildrenCollapsible(false);
+  m_contentSplitter->setHandleWidth(3);
+  if (m_abiSection) {
+    m_contentSplitter->addWidget(m_abiSection);
+    m_contentSplitter->setStretchFactor(0, 0);
+  }
+  m_contentSplitter->addWidget(m_viewTabs);
+  m_contentSplitter->setStretchFactor(m_contentSplitter->indexOf(m_viewTabs), 1);
+  mainLayout->addWidget(m_contentSplitter, 1);
 }
 
 void RegisterView::setSimdLaneFormat(SimdLaneFormat format) {
@@ -377,11 +419,26 @@ void RegisterView::rebuildRegisterTree(const QList<std::pair<QString, QString>>&
     activeMaskVal = m_opmaskValues.value(m_activeOpmaskReg);
   }
 
-  const bool isDark = core::managers::ThemeManager::instance().isDarkMode();
-  const QColor diffFg = isDark ? QColor(QStringLiteral("#F97316")) : QColor(QStringLiteral("#CF222E"));
-  const QColor diffBg = isDark ? QColor(0x38, 0x22, 0x16) : QColor(0xFF, 0xEB, 0xE9);
-  const QColor mutedFg = isDark ? QColor(QStringLiteral("#64748B")) : QColor(QStringLiteral("#8C959F"));
-  const QColor activeBitFg = isDark ? QColor(QStringLiteral("#10B981")) : QColor(QStringLiteral("#116329"));
+  const auto pal = core::ThemeManager::activePalette();
+  const QColor canvasBg(pal.canvasHex);
+  auto legible = [&](const QString& hex, const QColor& bg) -> QColor {
+    const QColor c(hex);
+    if (c.isValid() && core::ThemeManager::ThemePalette::wcagContrastRatio(c, bg) >= 4.5) {
+      return c;
+    }
+    return QColor(pal.contrastTextFor(bg.name()));
+  };
+  const QColor diffBg(pal.errorBgHex);
+  const QColor diffFg = legible(pal.errorHex, diffBg);
+  const QColor mutedFg = legible(pal.mutedTextHex, canvasBg);
+  const QColor activeBitFg = legible(pal.successHex, canvasBg);
+
+  m_widestTreeCol0Text = QStringLiteral("[15] (f32)");
+  m_widestTreeCol1Text = QStringLiteral("0x0000000000000000");
+  auto noteWidest = [&](const QString& col0, const QString& col1) {
+    if (col0.size() > m_widestTreeCol0Text.size()) m_widestTreeCol0Text = col0;
+    if (col1.size() > m_widestTreeCol1Text.size()) m_widestTreeCol1Text = col1;
+  };
 
   m_tree->setUpdatesEnabled(false);
   m_tree->clear();
@@ -416,6 +473,7 @@ void RegisterView::rebuildRegisterTree(const QList<std::pair<QString, QString>>&
     auto* item = new QTreeWidgetItem(parentGrp);
     item->setText(0, key);
     item->setText(1, val);
+    noteWidest(key, val);
     item->setData(0, kRoleRegName, key);
 
     uint64_t scalarAddr = 0ULL;
@@ -430,6 +488,7 @@ void RegisterView::rebuildRegisterTree(const QList<std::pair<QString, QString>>&
       item->setFont(0, boldF);
       item->setFont(1, boldF);
       item->setText(1, val + QStringLiteral("  [Delta]"));
+      noteWidest(key, item->text(1));
       item->setForeground(0, QBrush(diffFg));
       item->setForeground(1, QBrush(diffFg));
       item->setBackground(0, QBrush(diffBg));
@@ -484,6 +543,7 @@ void RegisterView::rebuildRegisterTree(const QList<std::pair<QString, QString>>&
           laneText += QStringLiteral("  ") + laneDiag->badge;
         }
         li->setText(1, laneText);
+        noteWidest(laneLabel, laneText);
         if (laneDiag.has_value()) {
           li->setToolTip(1, laneDiag->message);
         }
@@ -549,6 +609,7 @@ void RegisterView::rebuildRegisterTree(const QList<std::pair<QString, QString>>&
 
   m_tree->setUpdatesEnabled(true);
   filterRegisterTree(m_searchEdit ? m_searchEdit->text() : QString());
+  updateResponsiveColumnWidths();
 }
 
 void RegisterView::filterRegisterTree(const QString& filterText) {
@@ -733,11 +794,12 @@ void RegisterView::refreshFtzDazAuditBanner() {
   }
   m_ftzDazBanner->setStyleSheet(
       QStringLiteral("QLabel { background: %1; color: %2; border: 1px solid %3; "
-                     "border-radius: 3px; padding: 3px 6px; font-weight: 600; }")
+                     "border-radius: 3px; padding: 1px 5px; font-weight: 600; }")
           .arg(bgHex, fgHex, borderHex));
   m_ftzDazBanner->setText(m_lastFtzDazReport.summary);
   m_ftzDazBanner->setToolTip(m_lastFtzDazReport.warnings.join(QLatin1Char('\n')));
   m_ftzDazBanner->setVisible(true);
+  updateResponsiveLayout();
 }
 
 void RegisterView::highlightFaultingSimdLane(const QString& regName,

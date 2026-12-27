@@ -557,6 +557,7 @@ def define_ui_libs():
             "src/ui/views/memory/MemoryProfilerWidget.cpp",
             "src/ui/views/memory/MemoryProfilerChart.cpp",
             "src/ui/views/memory/RegisterView.cpp",
+            "src/ui/views/memory/RegisterViewLayout.cpp",
             "src/ui/views/memory/RegisterViewSimdTree.cpp",
             "src/ui/dialogs/preferences/PreferencesDialog.cpp",
             "src/ui/dialogs/preferences/PreferencesDialogChrome.cpp",

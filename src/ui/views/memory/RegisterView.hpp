@@ -17,9 +17,11 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QSet>
+#include <QSplitter>
 #include <QString>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QWidget>
 #include <cstdint>
@@ -54,6 +56,9 @@ public:
      * @brief Destructor.
      */
     ~RegisterView() override = default;
+
+    [[nodiscard]] QSize minimumSizeHint() const override;
+    [[nodiscard]] QSize sizeHint() const override;
 
     /**
      * @brief Returns the count of registers modified during the last step.
@@ -218,6 +223,10 @@ public slots:
      */
     void seedPreviewRegisters();
 
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+    void changeEvent(QEvent* event) override;
+
 private:
     /**
      * @brief Populates the QTableWidget with ordered name/value pairs.
@@ -251,6 +260,11 @@ private:
     void filterRegisterTree(const QString& filterText);
     void refreshAbiArgumentsTable();
     void updateAbiSectionHighlightStyle();
+    void setAbiTableExpanded(bool expanded, bool fromUser = false);
+    void updateResponsiveLayout();
+    void updateResponsiveColumnWidths();
+    void applyResponsiveControlMetrics();
+    void syncRegisterChromeTheme();
     QString selectedGprRegisterName() const;
     bool parseRegisterAddress(const QString& regName, uint64_t* outAddr) const;
 
@@ -260,6 +274,7 @@ private:
     QComboBox* m_laneFormatCombo = nullptr;
     QComboBox* m_opmaskCombo = nullptr;
     QTabWidget* m_viewTabs = nullptr;
+    QSplitter* m_contentSplitter = nullptr;
     QTreeWidget* m_tree = nullptr;
 
     // Hardware FP trap checkboxes & FTZ/DAZ subnormal audit strip.
@@ -277,14 +292,25 @@ private:
 
     /// System V AMD64 ABI entry-arguments section (auto-highlighted on stripped frames).
     QWidget* m_abiSection = nullptr;
+    QWidget* m_abiHeaderBar = nullptr;
+    QToolButton* m_abiToggleBtn = nullptr;
     QLabel* m_abiHeaderLabel = nullptr;
     QPushButton* m_castTypeBtn = nullptr;
     QTableWidget* m_abiTable = nullptr;
     bool m_abiHighlighted = false;
+    bool m_abiExpanded = false;
+    bool m_abiUserToggled = false;
     QString m_lastCastType = QStringLiteral("mfem::Vector");
 
     /// Monospace tabular register display widget.
     QTableWidget* m_table = nullptr;
+    bool m_userResizedTreeCol0 = false;
+    bool m_userResizedTableCol0 = false;
+    bool m_adjustingColumns = false;
+    QString m_widestTreeCol0Text;
+    QString m_widestTreeCol1Text;
+    QString m_widestTableCol0Text;
+    QString m_widestTableCol1Text;
 
     /// Previous register snapshot used for delta/mutation comparison.
     QHash<QString, QString> m_previousRegisters;

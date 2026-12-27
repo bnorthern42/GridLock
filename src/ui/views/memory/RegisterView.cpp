@@ -8,6 +8,7 @@
  */
 
 #include "RegisterView.hpp"
+#include "RegisterViewFlowLayout.hpp"
 #include <QApplication>
 #include <QClipboard>
 #include <QDialog>
@@ -93,34 +94,59 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     // Compact live search bar filtering register names, hex values, and decimal equivalents.
     m_searchEdit = new QLineEdit(this);
     m_searchEdit->setObjectName(QStringLiteral("registerSearchEdit"));
+    m_searchEdit->setAccessibleName(tr("Filter registers"));
     m_searchEdit->setPlaceholderText(tr("Filter registers by name or hex/dec value..."));
     m_searchEdit->setClearButtonEnabled(true);
+    m_searchEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_searchEdit->setMinimumWidth(80);
     layout->addWidget(m_searchEdit);
 
-    // System V AMD64 ABI Entry Arguments section (auto-highlighted on stripped/sourceless frames).
+    // System V AMD64 ABI Entry Arguments section (mounted inside m_contentSplitter by buildSimdTreeToolbarAndTabs).
     m_abiSection = new QWidget(this);
     m_abiSection->setObjectName(QStringLiteral("abiArgsSection"));
     auto* abiLay = new QVBoxLayout(m_abiSection);
     abiLay->setContentsMargins(2, 2, 2, 2);
     abiLay->setSpacing(2);
-    auto* abiHdrRow = new QHBoxLayout();
-    abiHdrRow->setContentsMargins(2, 0, 2, 0);
-    abiHdrRow->setSpacing(4);
-    m_abiHeaderLabel = new QLabel(tr("ABI Entry Arguments (SysV AMD64)"), m_abiSection);
+
+    m_abiHeaderBar = new QWidget(m_abiSection);
+    m_abiHeaderBar->setObjectName(QStringLiteral("abiArgsHeaderBar"));
+    QSizePolicy abiHdrSp(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    abiHdrSp.setHeightForWidth(true);
+    m_abiHeaderBar->setSizePolicy(abiHdrSp);
+    auto* abiHdrFlow = new detail::CompactFlowLayout(m_abiHeaderBar, 2, 4, 2);
+
+    m_abiToggleBtn = new QToolButton(m_abiHeaderBar);
+    m_abiToggleBtn->setObjectName(QStringLiteral("abiArgsToggleBtn"));
+    m_abiToggleBtn->setAccessibleName(tr("Toggle ABI entry arguments table"));
+    m_abiToggleBtn->setCheckable(true);
+    m_abiToggleBtn->setChecked(false);
+    m_abiToggleBtn->setAutoRaise(true);
+    m_abiToggleBtn->setArrowType(Qt::RightArrow);
+    m_abiToggleBtn->setToolTip(tr("Expand or collapse ABI entry arguments table"));
+    connect(m_abiToggleBtn, &QToolButton::toggled, this, [this](bool checked) {
+        setAbiTableExpanded(checked, true);
+    });
+    abiHdrFlow->addWidget(m_abiToggleBtn);
+
+    m_abiHeaderLabel = new QLabel(tr("ABI Entry Arguments (SysV AMD64)"), m_abiHeaderBar);
     m_abiHeaderLabel->setObjectName(QStringLiteral("abiArgsHeaderLabel"));
-    abiHdrRow->addWidget(m_abiHeaderLabel, 1);
-    m_castTypeBtn = new QPushButton(tr("Cast Address as Type..."), m_abiSection);
+    m_abiHeaderLabel->setWordWrap(true);
+    abiHdrFlow->addWidget(m_abiHeaderLabel);
+
+    m_castTypeBtn = new QPushButton(tr("Cast Address as Type..."), m_abiHeaderBar);
     m_castTypeBtn->setObjectName(QStringLiteral("castRegisterTypeBtn"));
+    m_castTypeBtn->setAccessibleName(tr("Cast register address as type"));
     connect(m_castTypeBtn, &QPushButton::clicked, this, [this]() {
         const QString reg = selectedGprRegisterName();
         promptCastRegisterAsType(reg.isEmpty() ? QStringLiteral("rdi") : reg);
     });
-    abiHdrRow->addWidget(m_castTypeBtn);
-    abiLay->addLayout(abiHdrRow);
+    abiHdrFlow->addWidget(m_castTypeBtn);
+    abiLay->addWidget(m_abiHeaderBar);
 
     const int rowH = (std::max)(20, QFontMetrics(core::ThemeManager::codeFont()).height() + 6);
     m_abiTable = new QTableWidget(m_abiSection);
     m_abiTable->setObjectName(QStringLiteral("abiArgsTable"));
+    m_abiTable->setAccessibleName(tr("ABI entry arguments"));
     m_abiTable->setFrameShape(QFrame::NoFrame);
     m_abiTable->setAlternatingRowColors(true);
     m_abiTable->setColumnCount(2);
@@ -129,10 +155,13 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     m_abiTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_abiTable->verticalHeader()->setVisible(false);
     m_abiTable->verticalHeader()->setDefaultSectionSize(rowH);
+    m_abiTable->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_abiTable->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_abiTable->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_abiTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_abiTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_abiTable->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_abiTable->setMaximumHeight(148);
+    m_abiTable->setMinimumHeight(0);
     m_abiTable->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_abiTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
         if (QTableWidgetItem* it = m_abiTable->item(row, 0)) {
@@ -159,12 +188,12 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
         if (chosen == castAct) promptCastRegisterAsType(reg);
         else if (chosen == memAct && hasAddr) emit openMemoryAtAddressRequested(addr);
     });
-    abiLay->addWidget(m_abiTable);
-    layout->addWidget(m_abiSection);
+    abiLay->addWidget(m_abiTable, 1);
 
-    // Create borderless monospace table widget with alternating rows, sorting, and Interactive columns.
+    // Create borderless monospace table widget with alternating rows, sorting, and scrollable columns.
     m_table = new QTableWidget(this);
     m_table->setObjectName("cutterRegisterTable");
+    m_table->setAccessibleName(tr("Flat registers table"));
     m_table->setFrameShape(QFrame::NoFrame);
     m_table->setAlternatingRowColors(true);
     m_table->setColumnCount(2);
@@ -173,40 +202,28 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     m_table->horizontalHeader()->setVisible(true);
     m_table->horizontalHeader()->setMinimumSectionSize(48);
     m_table->horizontalHeader()->setSectionsMovable(false);
-    m_table->horizontalHeader()->setStretchLastSection(true);
+    m_table->horizontalHeader()->setStretchLastSection(false);
     m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
     m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Interactive);
-    m_table->setColumnWidth(0, 84);
     m_table->verticalHeader()->setVisible(false);
     m_table->verticalHeader()->setDefaultSectionSize(rowH);
+    m_table->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_table->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_table->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_table->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_table->setTextElideMode(Qt::ElideNone);
     m_table->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
     m_table->setShowGrid(true);
+    connect(m_table->horizontalHeader(), &QHeaderView::sectionResized, this, [this](int idx, int, int) {
+        if (!m_adjustingColumns && idx == 0) m_userResizedTableCol0 = true;
+    });
 
-    QFont monoFont("JetBrains Mono", 9);
+    QFont monoFont = core::ThemeManager::codeFont();
     monoFont.setStyleHint(QFont::Monospace);
     m_table->setFont(monoFont);
     if (m_abiTable) m_abiTable->setFont(monoFont);
-
-    // Synchronize search bar and table palette with active ThemeManager colors.
-    auto syncTheme = [this]() {
-        auto& tm = gridlock::core::managers::ThemeManager::instance();
-        const auto pal = tm.paletteForTheme(tm.activeThemeId());
-        if (m_searchEdit) {
-            const QFont uiF = gridlock::core::managers::ThemeManager::uiFont();
-            const QString searchPt = QString::number((std::max)(8.0, (uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0) - 0.5), 'f', 1);
-            m_searchEdit->setStyleSheet(QStringLiteral(
-                "QLineEdit { background-color: %1; color: %2; border: 1px solid %3; "
-                "padding: 1px 6px; font-size: %5pt; } QLineEdit:focus { border: 1px solid %4; }")
-                .arg(pal.headerHex, pal.textHex, pal.borderHex, pal.accentHex, searchPt));
-        }
-        QPalette p = m_table->palette();
-        p.setColor(QPalette::Base, QColor(pal.canvasHex));
-        p.setColor(QPalette::Text, QColor(pal.textHex));
-        m_table->setPalette(p);
-    };
-    syncTheme();
 
     // Filter rows live whenever the search query text changes.
     connect(m_searchEdit, &QLineEdit::textChanged, this, &RegisterView::filterRegisters);
@@ -274,10 +291,12 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
     });
 
     buildSimdTreeToolbarAndTabs(this);
+    syncRegisterChromeTheme();
+    applyResponsiveControlMetrics();
     clearRegisters();
 
-    auto refreshThemeAndCells = [this, syncTheme]() {
-        syncTheme();
+    auto refreshThemeAndCells = [this]() {
+        syncRegisterChromeTheme();
         if (!m_table) return;
         const auto pal = gridlock::core::managers::ThemeManager::activePalette();
         const QColor canvasBg(pal.canvasHex);
@@ -325,6 +344,8 @@ RegisterView::RegisterView(QWidget* parent) : QWidget(parent) {
         updateAbiSectionHighlightStyle();
         refreshAbiArgumentsTable();
         rebuildRegisterTree(m_lastOrderedRegs);
+        applyResponsiveControlMetrics();
+        updateResponsiveColumnWidths();
     };
     connect(&gridlock::core::managers::ThemeManager::instance(),
             &gridlock::core::managers::ThemeManager::themeChanged, this,
@@ -495,10 +516,15 @@ void RegisterView::applyRegisterMap(const QList<std::pair<QString, QString>>& or
     QFont boldFont = regularFont;
     boldFont.setBold(true);
 
+    m_widestTableCol0Text = QStringLiteral("eflags");
+    m_widestTableCol1Text = QStringLiteral("0x0000000000000000");
+
     for (int row = 0; row < orderedRegs.size(); ++row) {
         const QString rawName = orderedRegs[row].first.trimmed();
         const QString key = rawName.toLower();
         const QString regVal = orderedRegs[row].second.trimmed();
+        if (key.size() > m_widestTableCol0Text.size()) m_widestTableCol0Text = key;
+        if (regVal.size() > m_widestTableCol1Text.size()) m_widestTableCol1Text = regVal;
         const QString normVal = normalizeRegValue(regVal);
         const bool isVec = core::hpc::RegisterCatalog::isVectorRegister(key, archForStep);
 
@@ -580,6 +606,7 @@ void RegisterView::applyRegisterMap(const QList<std::pair<QString, QString>>& or
     rebuildRegisterTree(orderedRegs);
     filterRegisters(m_searchEdit ? m_searchEdit->text() : QString());
     refreshAbiArgumentsTable();
+    updateResponsiveColumnWidths();
 }
 
 /**
@@ -696,7 +723,13 @@ void RegisterView::clearRegisters() {
     clearFtzDazSamples();
     m_detectedArch = core::hpc::CpuArch::Unknown;
     if (m_tree) m_tree->clear();
-    if (m_archBadgeLabel) m_archBadgeLabel->setText(QStringLiteral("ARCH: —"));
+    if (m_archBadgeLabel) m_archBadgeLabel->setText(QStringLiteral("ARCH: -"));
+    m_widestTreeCol0Text.clear();
+    m_widestTreeCol1Text.clear();
+    m_widestTableCol0Text.clear();
+    m_widestTableCol1Text.clear();
+    m_abiUserToggled = false;
+    m_abiExpanded = false;
     if (m_opmaskCombo) {
         m_opmaskCombo->blockSignals(true);
         m_opmaskCombo->clear();
@@ -713,6 +746,9 @@ void RegisterView::clearRegisters() {
 void RegisterView::setFrameHasSourceInfo(bool hasSource) {
     m_abiHighlighted = !hasSource;
     updateAbiSectionHighlightStyle();
+    if (m_abiSection && m_abiSection->isVisible() && !m_abiUserToggled) {
+        setAbiTableExpanded(m_abiHighlighted || height() >= 440, false);
+    }
 }
 
 void RegisterView::updateAbiSectionHighlightStyle() {
@@ -739,6 +775,9 @@ void RegisterView::refreshAbiArgumentsTable() {
                                   : QVector<core::hpc::AbiArgumentSlot>{};
     m_abiTable->setRowCount(abiSlots.size());
     if (m_abiSection) m_abiSection->setVisible(!abiSlots.isEmpty());
+    if (!abiSlots.isEmpty() && !m_abiUserToggled) {
+        setAbiTableExpanded(m_abiHighlighted || height() >= 440, false);
+    }
     const auto pal = core::managers::ThemeManager::instance().paletteForTheme(
         core::managers::ThemeManager::instance().activeThemeId());
     for (int i = 0; i < abiSlots.size(); ++i) {
@@ -754,6 +793,7 @@ void RegisterView::refreshAbiArgumentsTable() {
         m_abiTable->setItem(i, 0, slotItem);
         m_abiTable->setItem(i, 1, valItem);
     }
+    updateResponsiveLayout();
 }
 
 QString RegisterView::selectedGprRegisterName() const {

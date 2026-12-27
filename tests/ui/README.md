@@ -75,6 +75,7 @@ Headless Qt Widgets integration and UX regression suites covering `MainWindow` l
 - `test_execution_control_integration.cpp`: Integration tests for checkpoint safety state (`Not Evaluated`) and ECC/coordinator synchronization.
 - `test_disasm_breakpoint_gutter.cpp` (`test_disasm_breakpoint_gutter`): Regression tests verifying assembly/disassembly gutter breakpoint toggling and painting.
 - `test_mem_reg_watch_hardening.cpp` (`mem_reg_watch_hardening_tests`): Offscreen hardening tests for `MemView` and `RegisterViewSimdTree`.
+- `test_simd_register_view_layout.cpp` (`test_simd_register_view_layout`): Headless responsive layout regression tests verifying `RegisterView` stays visible, non-collapsing, wrapped, scrollable, and WCAG-accessible at `1280x720`, `1024x768`, `420px`, `320px`, and `14 pt` font scaling across dark/light themes.
 - `test_pointer_graph_and_decompiler.cpp` (`pointer_graph_and_decompiler_tests`): Offscreen hardening tests for `PointerGraphEvaluator`/`Layout` and decompiler pseudo-C passes.
 - `test_mpi_diagnostics_timestamps.cpp` (`mpi_diagnostics_timestamp_tests`): Focused tests for MPI Diagnostics timestamps, lazy replay-mode wiring, and `ServerRackView` rank ordering.
 - `test_caliper_report_widget.cpp` (`caliper_report_tests`): Focused tests for `CaliperQueryParser`, `CaliperReportWidget`, and `.cali` Explorer context menu.

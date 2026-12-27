@@ -1121,6 +1121,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/memory/MemoryProfilerWidget.cpp
   src/ui/views/memory/MemoryProfilerChart.cpp
   src/ui/views/memory/RegisterView.cpp
+  src/ui/views/memory/RegisterViewLayout.cpp
   src/ui/views/memory/RegisterViewSimdTree.cpp
   src/ui/dialogs/preferences/PreferencesDialog.cpp
   src/ui/dialogs/preferences/PreferencesDialogChrome.cpp
@@ -1732,6 +1733,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(test_tutorial_breakpoint_injection PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_tutorial_breakpoint_injection test_tutorial_breakpoint_injection)
+
+  add_executable(test_simd_register_view_layout
+    tests/ui/test_simd_register_view_layout.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_simd_register_view_layout PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_simd_register_view_layout test_simd_register_view_layout)
 
   add_executable(gridlock_file_icon_registry_tests
     tests/ui/test_file_icon_registry.cpp

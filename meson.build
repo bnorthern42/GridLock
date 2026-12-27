@@ -855,7 +855,7 @@ ui_src_files = [
   'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/HierarchyExplorerWidget.cpp', 'src/ui/docks/ReferencesResultsWidget.cpp', 'src/ui/docks/SymbolsDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
   'src/ui/widgets/console/GdbConsoleWidget.cpp',
   'src/ui/views/memory/MemView.cpp', 'src/ui/views/memory/MemViewRender.cpp', 'src/ui/views/memory/MemoryRankDiffCoordinator.cpp',
-  'src/ui/views/memory/MemoryProfilerWidget.cpp', 'src/ui/views/memory/MemoryProfilerChart.cpp', 'src/ui/views/memory/RegisterView.cpp', 'src/ui/views/memory/RegisterViewSimdTree.cpp',
+  'src/ui/views/memory/MemoryProfilerWidget.cpp', 'src/ui/views/memory/MemoryProfilerChart.cpp', 'src/ui/views/memory/RegisterView.cpp', 'src/ui/views/memory/RegisterViewLayout.cpp', 'src/ui/views/memory/RegisterViewSimdTree.cpp',
   'src/ui/dialogs/preferences/PreferencesDialog.cpp', 'src/ui/dialogs/preferences/PreferencesDialogChrome.cpp',
   'src/ui/dialogs/preferences/AppearanceSettingsPage.cpp', 'src/ui/dialogs/preferences/EditingBehaviorPages.cpp',
   'src/ui/dialogs/preferences/ShortcutItemDelegate.cpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp',
@@ -1504,6 +1504,17 @@ test_tutorial_breakpoint_injection = executable('test_tutorial_breakpoint_inject
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false)
 test('test_tutorial_breakpoint_injection', test_tutorial_breakpoint_injection,
+  env: ['QT_QPA_PLATFORM=offscreen'])
+
+test_simd_register_view_layout = executable('test_simd_register_view_layout',
+  ['tests/ui/test_simd_register_view_layout.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_simd_register_view_layout.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_simd_register_view_layout', test_simd_register_view_layout,
   env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_file_icon_registry_tests = executable('gridlock_file_icon_registry_tests',
