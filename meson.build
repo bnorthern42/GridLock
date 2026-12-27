@@ -1517,6 +1517,17 @@ test_simd_register_view_layout = executable('test_simd_register_view_layout',
 test('test_simd_register_view_layout', test_simd_register_view_layout,
   env: ['QT_QPA_PLATFORM=offscreen'])
 
+test_preferences_icons = executable('test_preferences_icons',
+  ['tests/ui/test_preferences_icons.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_preferences_icons.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_preferences_icons', test_preferences_icons,
+  env: ['QT_QPA_PLATFORM=offscreen'])
+
 gridlock_file_icon_registry_tests = executable('gridlock_file_icon_registry_tests',
   ['tests/ui/test_file_icon_registry.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_file_icon_registry.cpp', dependencies : qt6_dep),

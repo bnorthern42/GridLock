@@ -189,7 +189,7 @@ void PreferencesDialog::setupSidebar() {
                           TopEntry{tr("Refactor"), 13, QStringLiteral("\uf0d0")}, TopEntry{tr("Git"), 14, QStringLiteral("\uf126")},
                           TopEntry{tr("Behavior"), 2, QStringLiteral("\uf085")},
                           TopEntry{tr("Keybindings"), 3, QStringLiteral("\uf11c")}, TopEntry{tr("Debugger"), 4, QStringLiteral("\uf188")},
-                          TopEntry{tr("HPC / Cluster"), 5, QStringLiteral("\uf233")}, TopEntry{tr("HPC Integration"), 6, QStringLiteral("\uf1c0")},
+                          TopEntry{tr("HPC / Cluster"), 5, QStringLiteral("\uf233")}, TopEntry{tr("HPC Integration"), 6, QStringLiteral("\uf6ff")},
                           TopEntry{tr("Terminal"), 7, QStringLiteral("\uf120")}, TopEntry{tr("Docsets"), 8, QStringLiteral("\uf02d")},
                           TopEntry{tr("Plugins"), 10, QStringLiteral("\uf1e6")}}) {
         if (e.pageIdx == 8 && !sqlDocsetsAvailable) continue;
@@ -727,31 +727,23 @@ void PreferencesDialog::updateCategoryItemIcon(QTreeWidgetItem* item, bool selec
     const auto pal = gridlock::core::managers::ThemeManager::activePalette();
     const QColor fg(selected ? pal.accentTextHex : pal.textHex);
     const int pageIdx = item->data(0, Qt::UserRole).toInt();
-    if (pageIdx == 12) {
-        item->setIcon(0, gridlock::core::ThemeManager::faIcon(fa::fa_code, fg));
-        return;
-    }
-    if (pageIdx == 13) {
-        item->setIcon(0, gridlock::core::ThemeManager::faIcon(fa::fa_wand_magic_sparkles, fg));
-        return;
-    }
-    if (pageIdx == 14) {
-        item->setIcon(0, gridlock::core::ThemeManager::faIcon(fa::fa_code_branch, fg));
-        return;
-    }
     QStringView role = u"pref_plugins";
     switch (pageIdx) {
         case 0:  role = u"pref_appearance"; break;
-        case 1:
-        case 2:  role = u"pref_editor"; break;
+        case 1:  role = u"pref_editor"; break;
+        case 2:  role = u"pref_behavior"; break;
         case 3:  role = u"pref_keybindings"; break;
         case 4:  role = u"pref_debugger"; break;
-        case 5:
-        case 6:  role = u"pref_hpc"; break;
+        case 5:  role = u"pref_hpc"; break;
+        case 6:  role = u"pref_hpc_integration"; break;
         case 7:  role = u"pref_terminal"; break;
         case 8:  role = u"pref_docsets"; break;
         case 9:  role = u"pref_toolbar"; break;
+        case 10: role = u"pref_plugins"; break;
         case 11: role = u"pref_docks"; break;
+        case 12: role = u"pref_snippets"; break;
+        case 13: role = u"pref_refactor"; break;
+        case 14: role = u"pref_git"; break;
         default: break;
     }
     item->setIcon(0, gridlock::core::ThemeManager::iconForRole(role, fg));

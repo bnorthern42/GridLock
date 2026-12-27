@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced placeholder function signatures and loop bounds in the disassembly decompiler with structured pseudo-C derived from the disassembly and control-flow graph.
 
 ### Fixed
+- Fixed duplicate category icons in Preferences so Behavior and HPC Integration each display their own distinct icon.
 - Fixed the SIMD register view clipping or collapsing on smaller resolutions and narrow panels by adding responsive layout and scrolling.
 - Fixed `--tutorial-mode` startup crashes, splash stalls, and early-exit teardown races (avoiding hidden-parent Wayland/X11 dialog attachment, deferring tutorial launch until after the picker closes, and ensuring clean LSP, timer, and worker-thread shutdown when canceling or terminating).
 - Fixed tutorial breakpoints being saved into the previous workspace instead of the tutorial folder, so all tutorial breakpoints now appear in the Breakpoints panel and editor gutter.

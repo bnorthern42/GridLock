@@ -108,6 +108,7 @@ Headless Qt Widgets integration and UX regression suites covering `MainWindow` l
 - `test_appearance_and_terminal_theme.cpp` (`test_appearance_and_terminal_theme`): Tests for deferred Apply/OK theme application, interactive palette swatch overrides, `WorkstationProxyStyle` arrows, and live `TerminalDockWidget` theme sync.
 - `test_light_themes_and_importer.cpp` (`test_light_themes_and_importer`): WCAG contrast checks across built-in themes (including `QComboBox::item:selected`), light-mode retheming, and Base16/Vim/Emacs `ThemeImporter` persistence.
 - `test_theme_importer_and_prefs_rollback.cpp` (`test_theme_importer_and_prefs_rollback`): Hardening tests for `ThemeImporter` adversarial inputs and active-imported-theme deletion rollback.
+- `test_preferences_icons.cpp` (`test_preferences_icons`): Verifies all Preferences sidebar categories, sub-tabs, and footer buttons render distinct, non-duplicated icons with zero double-population across dark/light theme switches.
 - `test_theme_icon_search_path.cpp` (`test_theme_icon_search_path`): Regression tests verifying `ThemeManager` registers the `"icon"` search path.
 - `test_qtawesome_icons.cpp` (`test_qtawesome_icons`): Tests verifying Font Awesome 7 resource loading and HiDPI pixmap rendering.
 
