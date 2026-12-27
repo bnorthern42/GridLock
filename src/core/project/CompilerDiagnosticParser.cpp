@@ -5,6 +5,7 @@
 
 #include "BuildProfileManager.hpp"
 #include "PolyglotBuildDetector.hpp"
+#include "../plugins/PluginLanguagePackStores.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -104,11 +105,15 @@ QString CompilerDiagnosticParser::resolveDiagnosticPath(const QString& rawPath) 
 }
 
 void CompilerDiagnosticParser::appendDiagnostic(const CompilerDiagnostic& diag) {
-  const QString key = QStringLiteral("%1\x1F%2\x1F%3\x1F%4\x1F%5")
+  if (static_cast<size_t>(m_diagnostics.size()) >= plugins::kMaxTotalParsedDiagnostics) {
+    return;
+  }
+  const QString key = QStringLiteral("%1\x1F%2\x1F%3\x1F%4\x1F%5\x1F%6")
                           .arg(diag.filePath)
                           .arg(diag.line)
                           .arg(diag.column)
                           .arg(static_cast<int>(diag.severity))
+                          .arg(diag.code)
                           .arg(diag.message);
   if (m_seenDiagnostics.contains(key)) return;
   m_seenDiagnostics.insert(key);
@@ -185,6 +190,37 @@ void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
       for (const auto& d : odinDiags) appendDiagnostic(d);
     }
     return;
+  }
+
+  // 0a. Plugin-registered ABI v2.2 diagnostic parsers (only when no multi-line built-in block is active).
+  if (!m_inJsonBlock && !m_hasPendingRustDiag && !m_hasPendingCmakeLoc && !m_hasPendingFortranLoc) {
+    QVector<plugins::PluginParsedDiagnostic> pluginDiags;
+    const QString activeDir = !m_directoryStack.isEmpty() ? m_directoryStack.last() : m_baseDirectory;
+    if (plugins::PluginDiagnosticParserStore::instance().parseLine(line, activeDir, pluginDiags)) {
+      for (const auto& pd : pluginDiags) {
+        CompilerDiagnostic d;
+        d.filePath = pd.filePath;
+        d.line = pd.line;
+        d.column = pd.column;
+        switch (pd.severity) {
+          case plugins::PluginDiagSeverity::Warning:
+            d.severity = DiagnosticSeverity::Warning;
+            break;
+          case plugins::PluginDiagSeverity::Note:
+          case plugins::PluginDiagSeverity::Info:
+            d.severity = DiagnosticSeverity::Note;
+            break;
+          case plugins::PluginDiagSeverity::Error:
+          default:
+            d.severity = DiagnosticSeverity::Error;
+            break;
+        }
+        d.code = pd.code;
+        d.message = pd.message;
+        appendDiagnostic(d);
+      }
+      return;
+    }
   }
 
   // 0b. Single-line Cargo JSON (`--message-format=json*`) or Odin JSON error object.

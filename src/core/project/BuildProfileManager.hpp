@@ -81,6 +81,8 @@ struct CompilerDiagnostic {
   DiagnosticSeverity severity = DiagnosticSeverity::Error;
   /// @brief Human-readable diagnostic message text.
   QString message;
+  /// @brief Optional compiler/linter diagnostic code (e.g. `"E01"`, `"E0425"`).
+  QString code;
 };
 
 /// @brief Shell-free command invocation synthesized by `BuildProfileManager`.

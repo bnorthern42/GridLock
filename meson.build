@@ -437,6 +437,7 @@ core_src_files = [
   'src/core/config/InitLuaLoader.cpp',
   'src/core/config/InitLuaSettings.cpp',
   'src/core/plugins/PluginIdeBridgeStores.cpp',
+  'src/core/plugins/PluginLanguagePackStores.cpp',
 ]
 
 core_moc_headers = [
@@ -635,6 +636,7 @@ plugins_src_files = [
   'src/core/plugins/extras/PluginDiagnosticsStore.cpp',
   'src/core/plugins/language/LanguageProviderRegistry.cpp',
   'src/core/plugins/ide/PluginIdeBuildAndRefactorAdapters.cpp',
+  'src/core/plugins/ide/PluginIdeLangMetadataAndDiag.cpp',
   'src/core/plugins/ide/PluginIdeProviderRegistry.cpp',
 ] + (have_plugin_playground ? ['src/core/plugins/playground/PluginPlaygroundRunner.cpp'] : [])
 

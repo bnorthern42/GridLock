@@ -4,6 +4,7 @@
  */
 
 #include "SearchEverywhereEngine.hpp"
+#include "../plugins/PluginLanguagePackStores.hpp"
 #include "../project/providers/BuildSystemRegistry.hpp"
 
 #include <QDir>
@@ -198,7 +199,7 @@ QStringList SearchEverywhereEngine::scanWorkspaceFiles(const QString& workspaceR
                               : QFileInfo(workspaceRoot).canonicalFilePath();
     if (canon.isEmpty() || !QFileInfo::exists(canon)) return files;
 
-    const QSet<QString> allowedExts = {
+    QSet<QString> allowedExts = {
         QStringLiteral("cpp"),  QStringLiteral("c"),    QStringLiteral("cc"),
         QStringLiteral("cxx"),  QStringLiteral("hpp"),  QStringLiteral("h"),
         QStringLiteral("hh"),   QStringLiteral("hxx"),  QStringLiteral("cu"),
@@ -206,9 +207,16 @@ QStringList SearchEverywhereEngine::scanWorkspaceFiles(const QString& workspaceR
         QStringLiteral("f"),    QStringLiteral("py"),   QStringLiteral("toml"),
         QStringLiteral("yaml"), QStringLiteral("yml"),  QStringLiteral("json"),
         QStringLiteral("cmake"), QStringLiteral("md"),  QStringLiteral("sh")};
+    const auto& langStore = plugins::PluginLanguageMetadataStore::instance();
+    for (const QString& pluginExt : langStore.allExtensions()) {
+        allowedExts.insert(pluginExt);
+    }
     const auto& reg = BuildSystemRegistry::instance();
     const QStringList markers = reg.allManifestMarkers();
-    const QSet<QString> allowedNames(markers.cbegin(), markers.cend());
+    QSet<QString> allowedNames(markers.cbegin(), markers.cend());
+    for (const QString& pluginName : langStore.allExactFileNames()) {
+        allowedNames.insert(pluginName);
+    }
 
     QDir rootDir(canon);
     QDirIterator it(canon, QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
@@ -224,7 +232,8 @@ QStringList SearchEverywhereEngine::scanWorkspaceFiles(const QString& workspaceR
             continue;
         }
         const QFileInfo fi(filePath);
-        if (allowedExts.contains(fi.suffix().toLower()) || allowedNames.contains(fi.fileName())) {
+        if (allowedExts.contains(fi.suffix().toLower()) || allowedNames.contains(fi.fileName()) ||
+            langStore.findForFile(fi.fileName()).has_value()) {
             files.append(relPath);
         }
     }
@@ -283,6 +292,10 @@ QVector<IndexedFile> SearchEverywhereEngine::discoverPrioritizedFilesFromList(co
         else if (ext == QStringLiteral("s") || ext == QStringLiteral("asm")) badge = QStringLiteral("Assembly");
         else if (ext == QStringLiteral("hpp") || ext == QStringLiteral("h")) badge = QStringLiteral("Header");
         else if (BuildSystemRegistry::instance().allManifestMarkers().contains(fi.fileName())) badge = QStringLiteral("Build");
+        else if (const auto meta = plugins::PluginLanguageMetadataStore::instance().findForFile(fi.fileName());
+                 meta.has_value()) {
+            badge = meta->displayName;
+        }
         result.append(IndexedFile{rel, abs, badge});
     };
     for (const QString& tutRel : {QStringLiteral("tutorial/inspection_demo.cpp"), QStringLiteral("tutorial/deadlock_ring.cpp"),

@@ -242,6 +242,9 @@ public:
     /** @brief Returns true when `SYMBOLS` and `STRINGS` tabs are visible in the left pane mode bar. */
     bool areBinaryTabsVisible() const noexcept { return m_binaryTabsVisible; }
 
+    /** @brief Returns true when @p filePathOrName is a built-in or plugin-registered source file. */
+    [[nodiscard]] static bool isRecognizedSourceFile(const QString& filePathOrName);
+
     /** @brief Appends `.cali` specific actions to @p menu when @p filePath ends with `.cali`. */
     bool appendCaliContextMenuActions(QMenu* menu, const QString& filePath);
 

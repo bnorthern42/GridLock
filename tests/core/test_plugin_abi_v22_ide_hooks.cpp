@@ -380,7 +380,7 @@ void TestPluginAbiV22IdeHooks::testPureC99HeaderStrictCompile() {
     f.write(
         "#include <gridlock/plugin_api.h>\n"
         "typedef char check_v[(GRIDLOCK_PLUGIN_API_VERSION == 0x00020002u) ? 1 : -1];\n"
-        "typedef char check_ide[(sizeof(gridlock_ide_api_t) == 88u) ? 1 : -1];\n"
+        "typedef char check_ide[(sizeof(gridlock_ide_api_t) == 120u) ? 1 : -1];\n"
         "int c99_ok(const gridlock_host_api_t* h) { return (h && h->ide && h->ide->register_build_provider) ? 1 : 0; }\n");
   }
   QProcess proc;

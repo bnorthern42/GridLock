@@ -446,7 +446,10 @@ bool LanguageProviderRegistry::hasOutlineProviderFor(const QString& filePath,
 QString LanguageProviderRegistry::activeHighlightProviderId(const QString& filePath,
                                                             const QString& languageId) const {
   const QString normExt = extractNormalizedExtension(filePath);
-  const QString normLang = languageId.trimmed().toLower();
+  QString normLang = languageId.trimmed().toLower();
+  if (normLang.isEmpty()) {
+    if (const auto meta = metadataForFile(filePath); meta.has_value()) normLang = meta->languageId;
+  }
   std::scoped_lock lock(m_mutex);
   const HighlightProviderEntry* best = nullptr;
   for (const auto& p : m_highlightProviders) {
@@ -462,7 +465,10 @@ QString LanguageProviderRegistry::activeHighlightProviderId(const QString& fileP
 QString LanguageProviderRegistry::activeOutlineProviderId(const QString& filePath,
                                                           const QString& languageId) const {
   const QString normExt = extractNormalizedExtension(filePath);
-  const QString normLang = languageId.trimmed().toLower();
+  QString normLang = languageId.trimmed().toLower();
+  if (normLang.isEmpty()) {
+    if (const auto meta = metadataForFile(filePath); meta.has_value()) normLang = meta->languageId;
+  }
   std::scoped_lock lock(m_mutex);
   const OutlineProviderEntry* best = nullptr;
   for (const auto& p : m_outlineProviders) {
@@ -484,7 +490,10 @@ PluginDocumentDataResult LanguageProviderRegistry::evaluateDocument(const QStrin
   result.revision = revision;
 
   const QString normExt = extractNormalizedExtension(filePath);
-  const QString normLang = languageId.trimmed().toLower();
+  QString normLang = languageId.trimmed().toLower();
+  if (normLang.isEmpty()) {
+    if (const auto meta = metadataForFile(filePath); meta.has_value()) normLang = meta->languageId;
+  }
 
   HighlightProviderEntry chosen;
   {
@@ -573,7 +582,10 @@ PluginOutlineResult LanguageProviderRegistry::evaluateOutline(const QString& fil
   result.revision = revision;
 
   const QString normExt = extractNormalizedExtension(filePath);
-  const QString normLang = languageId.trimmed().toLower();
+  QString normLang = languageId.trimmed().toLower();
+  if (normLang.isEmpty()) {
+    if (const auto meta = metadataForFile(filePath); meta.has_value()) normLang = meta->languageId;
+  }
 
   OutlineProviderEntry chosen;
   {

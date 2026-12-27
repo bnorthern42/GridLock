@@ -5,9 +5,11 @@
  */
 
 #include "ProjectLanguageDetector.hpp"
+#include "../../../core/plugins/PluginLanguagePackStores.hpp"
 #include "../../../core/project/providers/BuildSystemRegistry.hpp"
 
 #include <QDir>
+#include <QHash>
 
 #include <algorithm>
 #include <array>
@@ -245,6 +247,98 @@ ExplorerProjectLanguage detectDirectoryLanguage(const QString& targetPath,
   return ExplorerProjectLanguage::Unknown;
 }
 
+DetectedProjectLanguage detectDirectoryLanguageInfo(const QString& targetPath,
+                                                    const QString& workspaceRoot) {
+  DetectedProjectLanguage info;
+  info.builtin = detectDirectoryLanguage(targetPath, workspaceRoot);
+  switch (info.builtin) {
+    case ExplorerProjectLanguage::Odin:
+      info.languageId = QStringLiteral("odin");
+      info.displayName = QStringLiteral("Odin");
+      info.primaryExtension = QStringLiteral("odin");
+      return info;
+    case ExplorerProjectLanguage::Zig:
+      info.languageId = QStringLiteral("zig");
+      info.displayName = QStringLiteral("Zig");
+      info.primaryExtension = QStringLiteral("zig");
+      return info;
+    case ExplorerProjectLanguage::Rust:
+      info.languageId = QStringLiteral("rust");
+      info.displayName = QStringLiteral("Rust");
+      info.primaryExtension = QStringLiteral("rs");
+      return info;
+    case ExplorerProjectLanguage::Fortran:
+      info.languageId = QStringLiteral("fortran");
+      info.displayName = QStringLiteral("Fortran");
+      info.primaryExtension = QStringLiteral("f90");
+      return info;
+    case ExplorerProjectLanguage::C:
+      info.languageId = QStringLiteral("c");
+      info.displayName = QStringLiteral("C");
+      info.primaryExtension = QStringLiteral("c");
+      return info;
+    case ExplorerProjectLanguage::Cpp:
+      info.languageId = QStringLiteral("cpp");
+      info.displayName = QStringLiteral("C++");
+      info.primaryExtension = QStringLiteral("cpp");
+      return info;
+    case ExplorerProjectLanguage::Unknown:
+    default:
+      break;
+  }
+
+  const auto& store = gridlock::core::plugins::PluginLanguageMetadataStore::instance();
+  if (store.count() == 0u) return info;
+
+  const QString startDir = normalizeDirPath(targetPath);
+  if (startDir.isEmpty()) return info;
+  const QString canonRoot = normalizeDirPath(workspaceRoot);
+  const bool walkUpToRoot = !canonRoot.isEmpty() && isWithinRoot(startDir, canonRoot);
+
+  QString currentPath = startDir;
+  for (int depth = 0; depth < kMaxWalkDepth; ++depth) {
+    const QDir dir(currentPath);
+    if (!dir.exists()) break;
+
+    QHash<QString, int> pluginCounts;
+    const QStringList files = dir.entryList(QDir::Files | QDir::NoDotAndDotDot);
+    for (const QString& f : files) {
+      if (const auto meta = store.findForFile(f); meta.has_value()) {
+        pluginCounts[meta->languageId] += 1;
+      }
+    }
+
+    int bestCount = 0;
+    int tied = 0;
+    QString bestLangId;
+    for (auto it = pluginCounts.cbegin(); it != pluginCounts.cend(); ++it) {
+      if (it.value() > bestCount) {
+        bestCount = it.value();
+        bestLangId = it.key();
+        tied = 1;
+      } else if (it.value() == bestCount) {
+        ++tied;
+      }
+    }
+    if (bestCount > 0 && tied == 1) {
+      if (const auto meta = store.findByLanguageId(bestLangId); meta.has_value()) {
+        info.languageId = meta->languageId;
+        info.displayName = meta->displayName;
+        if (!meta->extensions.isEmpty()) info.primaryExtension = meta->extensions.first();
+        return info;
+      }
+    }
+
+    if (!walkUpToRoot || currentPath == canonRoot) break;
+    QDir parent(currentPath);
+    if (!parent.cdUp()) break;
+    const QString nextPath = normalizeDirPath(parent.absolutePath());
+    if (nextPath.isEmpty() || nextPath == currentPath) break;
+    currentPath = nextPath;
+  }
+  return info;
+}
+
 QString resolveNewFileName(const QString& rawInput, const QString& defaultExtension) {
   const QString name = rawInput.trimmed();
   const QString extTrimmed = defaultExtension.trimmed();
@@ -295,6 +389,18 @@ QByteArray starterTemplateForFile(const QFileInfo& targetInfo) {
       ext == QLatin1String("f03") || ext == QLatin1String("f08") ||
       ext == QLatin1String("f") || ext == QLatin1String("for")) {
     return QStringLiteral("! %1\n").arg(fileName).toUtf8();
+  }
+  if (const auto meta =
+          gridlock::core::plugins::PluginLanguageMetadataStore::instance().findForFile(fileName);
+      meta.has_value()) {
+    if (!meta->lineCommentPrefix.isEmpty()) {
+      return QStringLiteral("%1 %2\n").arg(meta->lineCommentPrefix, fileName).toUtf8();
+    }
+    if (!meta->blockCommentStart.isEmpty() && !meta->blockCommentEnd.isEmpty()) {
+      return QStringLiteral("%1 %2 %3\n")
+          .arg(meta->blockCommentStart, fileName, meta->blockCommentEnd)
+          .toUtf8();
+    }
   }
   return QByteArray();
 }

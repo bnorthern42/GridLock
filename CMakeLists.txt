@@ -591,6 +591,7 @@ add_library(gridlock_core STATIC
   src/core/config/InitLuaLoader.cpp
   src/core/config/InitLuaSettings.cpp
   src/core/plugins/PluginIdeBridgeStores.cpp
+  src/core/plugins/PluginLanguagePackStores.cpp
   # Headers with Q_OBJECT for AUTOMOC
   src/core/editor/SnippetRegistry.hpp
   src/core/editor/SnippetPackImporter.hpp
@@ -767,6 +768,7 @@ set(GRIDLOCK_PLUGINS_SOURCES
   src/core/plugins/extras/PluginDiagnosticsStore.cpp
   src/core/plugins/language/LanguageProviderRegistry.cpp
   src/core/plugins/ide/PluginIdeBuildAndRefactorAdapters.cpp
+  src/core/plugins/ide/PluginIdeLangMetadataAndDiag.cpp
   src/core/plugins/ide/PluginIdeProviderRegistry.cpp
   # Headers with Q_OBJECT for AUTOMOC
   src/core/plugins/PluginHostBridge.hpp

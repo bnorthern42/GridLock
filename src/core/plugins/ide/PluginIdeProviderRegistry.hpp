@@ -3,8 +3,8 @@
 /**
  * @file PluginIdeProviderRegistry.hpp
  * @brief Implements `gridlock_ide_api_t` (ABI v2.2 build-system, refactor, LSP profile,
- *        formatter, and file-tree icon hooks) with strict trust, bounds, built-in ID
- *        protection, and deterministic pre-`dlclose()` teardown across all 5 registries.
+ *        formatter, file-tree icon, language metadata, and diagnostic parser hooks) with
+ *        strict trust, bounds, built-in ID protection, and deterministic pre-`dlclose()` teardown.
  */
 
 #include "../IPluginSubsystem.hpp"
@@ -68,6 +68,8 @@ class PluginIdeProviderRegistry : public QObject, public IPluginSubsystem {
   [[nodiscard]] size_t lspProfileCount() const;
   [[nodiscard]] size_t formatterCount() const;
   [[nodiscard]] size_t fileIconCount() const;
+  [[nodiscard]] size_t languageMetadataCount() const;
+  [[nodiscard]] size_t diagnosticParserCount() const;
 
  signals:
   void ideProvidersChanged(uint32_t affectedPluginId);
@@ -106,6 +108,16 @@ class PluginIdeProviderRegistry : public QObject, public IPluginSubsystem {
   static GridLockStatus GRIDLOCK_CALL cbUnregisterFileIcon(
       void* hostCtx, uint64_t handle) noexcept;
 
+  static GridLockStatus GRIDLOCK_CALL cbRegisterLanguageMetadata(
+      void* hostCtx, const gridlock_lang_metadata_desc_t* desc, uint64_t* outHandle) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbUnregisterLanguageMetadata(
+      void* hostCtx, uint64_t handle) noexcept;
+
+  static GridLockStatus GRIDLOCK_CALL cbRegisterDiagnosticParser(
+      void* hostCtx, const gridlock_diag_parser_desc_t* desc, uint64_t* outHandle) noexcept;
+  static GridLockStatus GRIDLOCK_CALL cbUnregisterDiagnosticParser(
+      void* hostCtx, uint64_t handle) noexcept;
+
   static PluginIdeProviderRegistry* resolveRegistry(void* hostCtx,
                                                     PluginBindingContext** outCtx,
                                                     bool requireTrusted) noexcept;
@@ -118,6 +130,8 @@ class PluginIdeProviderRegistry : public QObject, public IPluginSubsystem {
   std::vector<OwnedEntry> m_lspEntries;
   std::vector<OwnedEntry> m_formatterEntries;
   std::vector<OwnedEntry> m_iconEntries;
+  std::vector<OwnedEntry> m_langMetadataEntries;
+  std::vector<OwnedEntry> m_diagParserEntries;
 };
 
 }  // namespace gridlock::core::plugins

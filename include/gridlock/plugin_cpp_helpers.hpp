@@ -681,6 +681,50 @@ inline GridLockStatus unregisterFileIcon(const gridlock_host_api_t* host,
   return host->ide->unregister_file_icon(host->host_ctx, handle);
 }
 
+/// @brief Registers v2.2 language metadata (`ide->register_language_metadata`).
+[[nodiscard]] inline std::expected<uint64_t, GridLockStatus> registerLanguageMetadata(
+    const gridlock_host_api_t* host,
+    const gridlock_lang_metadata_desc_t& desc) noexcept {
+  if (!hasIdeApi(host) || host->ide->register_language_metadata == nullptr) {
+    return std::unexpected(GRIDLOCK_ERR_UNSUPPORTED);
+  }
+  uint64_t handle = GRIDLOCK_IDE_INVALID_HANDLE;
+  const GridLockStatus st = host->ide->register_language_metadata(host->host_ctx, &desc, &handle);
+  if (st != GRIDLOCK_OK) return std::unexpected(st);
+  return handle;
+}
+
+/// @brief Unregisters language metadata (`ide->unregister_language_metadata`).
+inline GridLockStatus unregisterLanguageMetadata(const gridlock_host_api_t* host,
+                                                 uint64_t handle) noexcept {
+  if (!hasIdeApi(host) || host->ide->unregister_language_metadata == nullptr) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+  return host->ide->unregister_language_metadata(host->host_ctx, handle);
+}
+
+/// @brief Registers a v2.2 compiler/tool diagnostic parser (`ide->register_diagnostic_parser`).
+[[nodiscard]] inline std::expected<uint64_t, GridLockStatus> registerDiagnosticParser(
+    const gridlock_host_api_t* host,
+    const gridlock_diag_parser_desc_t& desc) noexcept {
+  if (!hasIdeApi(host) || host->ide->register_diagnostic_parser == nullptr) {
+    return std::unexpected(GRIDLOCK_ERR_UNSUPPORTED);
+  }
+  uint64_t handle = GRIDLOCK_IDE_INVALID_HANDLE;
+  const GridLockStatus st = host->ide->register_diagnostic_parser(host->host_ctx, &desc, &handle);
+  if (st != GRIDLOCK_OK) return std::unexpected(st);
+  return handle;
+}
+
+/// @brief Unregisters a compiler/tool diagnostic parser (`ide->unregister_diagnostic_parser`).
+inline GridLockStatus unregisterDiagnosticParser(const gridlock_host_api_t* host,
+                                                 uint64_t handle) noexcept {
+  if (!hasIdeApi(host) || host->ide->unregister_diagnostic_parser == nullptr) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+  return host->ide->unregister_diagnostic_parser(host->host_ctx, handle);
+}
+
 /// @brief Non-owning C++23 facade over `const gridlock_host_api_t*`.
 class HostView {
  public:
@@ -801,6 +845,20 @@ class HostView {
   }
   GridLockStatus unregisterFileIcon(uint64_t handle) const noexcept {
     return gridlock::plugin::unregisterFileIcon(m_host, handle);
+  }
+  [[nodiscard]] std::expected<uint64_t, GridLockStatus> registerLanguageMetadata(
+      const gridlock_lang_metadata_desc_t& desc) const noexcept {
+    return gridlock::plugin::registerLanguageMetadata(m_host, desc);
+  }
+  GridLockStatus unregisterLanguageMetadata(uint64_t handle) const noexcept {
+    return gridlock::plugin::unregisterLanguageMetadata(m_host, handle);
+  }
+  [[nodiscard]] std::expected<uint64_t, GridLockStatus> registerDiagnosticParser(
+      const gridlock_diag_parser_desc_t& desc) const noexcept {
+    return gridlock::plugin::registerDiagnosticParser(m_host, desc);
+  }
+  GridLockStatus unregisterDiagnosticParser(uint64_t handle) const noexcept {
+    return gridlock::plugin::unregisterDiagnosticParser(m_host, handle);
   }
 
  private:

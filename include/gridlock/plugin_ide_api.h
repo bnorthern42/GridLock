@@ -2,7 +2,7 @@
  * @file plugin_ide_api.h
  * @brief GridLock Plugin ABI v2.2 pure-C99 IDE provider hooks:
  *        build systems, refactoring providers, declarative LSP server profiles,
- *        code formatters, and file-tree icons.
+ *        code formatters, file-tree icons, language metadata, and diagnostic parsers.
  *
  * Pure C99 ABI header with zero C++, Qt, or STL dependencies.
  *
@@ -58,6 +58,16 @@ extern "C" {
 #define GRIDLOCK_IDE_MAX_SVG_BYTES 65536u
 /// @brief Maximum ASCII character length for a plugin file-icon badge label.
 #define GRIDLOCK_IDE_MAX_BADGE_LEN 4u
+/// @brief Maximum bracket pairs declared per language metadata descriptor.
+#define GRIDLOCK_IDE_MAX_BRACKET_PAIRS 16u
+/// @brief Maximum diagnostics emitted by plugin parsers for a single output line.
+#define GRIDLOCK_IDE_MAX_DIAGNOSTICS_PER_LINE 16u
+/// @brief Maximum total diagnostics retained per `CompilerDiagnosticParser` run.
+#define GRIDLOCK_IDE_MAX_TOTAL_DIAGNOSTICS 4096u
+/// @brief Maximum UTF-8 byte length accepted for a parsed diagnostic message.
+#define GRIDLOCK_IDE_MAX_DIAG_MESSAGE_BYTES 2048u
+/// @brief Maximum UTF-8 byte length accepted for a parsed diagnostic code.
+#define GRIDLOCK_IDE_MAX_DIAG_CODE_BYTES 64u
 
 /// @brief Optional cleanup callback releasing plugin-owned `user_data` before `dlclose()`.
 typedef void (GRIDLOCK_CALL *gridlock_ide_user_data_destroy_fn_t)(void* user_data);
@@ -500,6 +510,99 @@ typedef struct gridlock_file_icon_desc_s {
 } gridlock_file_icon_desc_t;
 
 // ============================================================================
+// Hook 6: Language Metadata / Identity (LanguageProviderRegistry & Explorers)
+// ============================================================================
+
+/// @brief Tri-state indentation style hint for a plugin-registered language.
+enum gridlock_lang_use_spaces_e {
+  GRIDLOCK_LANG_USE_SPACES_UNSET = 0u,
+  GRIDLOCK_LANG_USE_SPACES_TABS = 1u,
+  GRIDLOCK_LANG_USE_SPACES_SPACES = 2u
+};
+
+/// @brief Matching open/close delimiter pair hint (e.g. `{` / `}`).
+typedef struct gridlock_bracket_pair_s {
+  const char* open_utf8;
+  const char* close_utf8;
+} gridlock_bracket_pair_t;
+
+/// @brief Pure-C99 language identity, comment, and basic editing hint descriptor.
+typedef struct gridlock_lang_metadata_desc_s {
+  uint32_t struct_size;
+  uint32_t tab_width_hint;
+  uint32_t use_spaces_hint;
+  uint32_t reserved_flags;
+  const char* language_id_utf8;
+  const char* display_name_utf8;
+  const char* const* extensions_utf8;
+  size_t extension_count;
+  const char* const* exact_filenames_utf8;
+  size_t exact_filename_count;
+  const char* line_comment_prefix_utf8;
+  const char* block_comment_start_utf8;
+  const char* block_comment_end_utf8;
+  const gridlock_bracket_pair_t* bracket_pairs;
+  size_t bracket_pair_count;
+} gridlock_lang_metadata_desc_t;
+
+// ============================================================================
+// Hook 7: Compiler / Tool Diagnostic Parser (CompilerDiagnosticParser)
+// ============================================================================
+
+/// @brief Severity level emitted by a plugin diagnostic parser callback.
+enum gridlock_diag_parser_severity_e {
+  GRIDLOCK_DIAG_PARSER_ERROR = 0u,
+  GRIDLOCK_DIAG_PARSER_WARNING = 1u,
+  GRIDLOCK_DIAG_PARSER_NOTE = 2u,
+  GRIDLOCK_DIAG_PARSER_INFO = 3u
+};
+
+/// @brief Single structured diagnostic emitted by a plugin diagnostic parser into the host sink.
+typedef struct gridlock_parsed_diagnostic_s {
+  uint32_t struct_size;
+  uint32_t severity;
+  int32_t line;
+  int32_t col;
+  const char* file_path_utf8;
+  const char* code_utf8;
+  const char* message_utf8;
+} gridlock_parsed_diagnostic_t;
+
+/// @brief Host-owned diagnostic sink passed to `parse_line`; copies and validates payloads immediately.
+typedef struct gridlock_diag_parse_sink_s {
+  uint32_t struct_size;
+  uint32_t reserved_flags;
+  void* sink_ctx;
+  GridLockStatus (GRIDLOCK_CALL *emit_diagnostic)(
+      void* sink_ctx,
+      const gridlock_parsed_diagnostic_t* diag);
+} gridlock_diag_parse_sink_t;
+
+/// @brief Line-oriented compiler/linter output parser callback.
+///
+/// Sets `*out_matched = true` when the line belongs to this parser (preventing fallback parsers
+/// from re-interpreting the line) or `false` when the line is unrelated.
+typedef GridLockStatus (GRIDLOCK_CALL *gridlock_diag_parse_line_fn_t)(
+    void* user_data,
+    const char* line_utf8,
+    size_t byte_len,
+    const char* working_dir_utf8,
+    const gridlock_diag_parse_sink_t* diag_sink,
+    bool* out_matched);
+
+/// @brief Registration descriptor for a pure-C99 compiler/tool diagnostic parser.
+typedef struct gridlock_diag_parser_desc_s {
+  uint32_t struct_size;
+  int32_t priority;
+  const char* parser_id_utf8;
+  const char* language_id_utf8;
+  const char* build_provider_id_utf8;
+  void* user_data;
+  gridlock_diag_parse_line_fn_t parse_line;
+  gridlock_ide_user_data_destroy_fn_t destroy_user_data;
+} gridlock_diag_parser_desc_t;
+
+// ============================================================================
 // Unified IDE Provider Sub-Table (gridlock_host_api_t::ide)
 // ============================================================================
 
@@ -545,6 +648,22 @@ typedef struct gridlock_ide_api_s {
       const gridlock_file_icon_desc_t* desc,
       uint64_t* out_handle);
   GridLockStatus (GRIDLOCK_CALL *unregister_file_icon)(
+      void* host_ctx,
+      uint64_t handle);
+
+  GridLockStatus (GRIDLOCK_CALL *register_language_metadata)(
+      void* host_ctx,
+      const gridlock_lang_metadata_desc_t* desc,
+      uint64_t* out_handle);
+  GridLockStatus (GRIDLOCK_CALL *unregister_language_metadata)(
+      void* host_ctx,
+      uint64_t handle);
+
+  GridLockStatus (GRIDLOCK_CALL *register_diagnostic_parser)(
+      void* host_ctx,
+      const gridlock_diag_parser_desc_t* desc,
+      uint64_t* out_handle);
+  GridLockStatus (GRIDLOCK_CALL *unregister_diagnostic_parser)(
       void* host_ctx,
       uint64_t handle);
 } gridlock_ide_api_t;

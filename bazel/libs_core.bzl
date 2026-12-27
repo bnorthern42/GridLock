@@ -257,6 +257,7 @@ def define_core_libs():
             "src/core/config/InitLuaLoader.cpp",
             "src/core/config/InitLuaSettings.cpp",
             "src/core/plugins/PluginIdeBridgeStores.cpp",
+            "src/core/plugins/PluginLanguagePackStores.cpp",
             ":core_moc_srcs",
         ],
         hdrs = [
@@ -472,6 +473,7 @@ def define_core_libs():
         "src/core/plugins/extras/PluginDiagnosticsStore.cpp",
         "src/core/plugins/language/LanguageProviderRegistry.cpp",
         "src/core/plugins/ide/PluginIdeBuildAndRefactorAdapters.cpp",
+        "src/core/plugins/ide/PluginIdeLangMetadataAndDiag.cpp",
         "src/core/plugins/ide/PluginIdeProviderRegistry.cpp",
     ]
 

@@ -29,6 +29,21 @@ enum class ExplorerProjectLanguage : uint8_t {
 };
 
 /**
+ * @struct DetectedProjectLanguage
+ * @brief Resolved built-in or ABI v2.2 plugin-registered language identity for a directory subtree.
+ */
+struct DetectedProjectLanguage {
+  ExplorerProjectLanguage builtin = ExplorerProjectLanguage::Unknown;
+  QString languageId;
+  QString displayName;
+  QString primaryExtension;
+
+  [[nodiscard]] bool isKnown() const noexcept {
+    return builtin != ExplorerProjectLanguage::Unknown || !languageId.isEmpty();
+  }
+};
+
+/**
  * @brief Detects the dominant project language for @p targetPath by walking upward up to @p workspaceRoot.
  *
  * At each directory level (nearest decisive level wins):
@@ -39,6 +54,13 @@ enum class ExplorerProjectLanguage : uint8_t {
  */
 [[nodiscard]] ExplorerProjectLanguage detectDirectoryLanguage(const QString& targetPath,
                                                               const QString& workspaceRoot = QString());
+
+/**
+ * @brief Detects the dominant built-in or plugin-registered language for @p targetPath.
+ */
+[[nodiscard]] DetectedProjectLanguage detectDirectoryLanguageInfo(
+    const QString& targetPath,
+    const QString& workspaceRoot = QString());
 
 /**
  * @brief Resolves a user-entered filename against an optional @p defaultExtension.

@@ -707,7 +707,8 @@ void BuildDiagnosticsDockWidget::applyFilter() {
     if (m_severityFilter == SeverityFilter::ErrorsOnly && d.severity != core::DiagnosticSeverity::Error) continue;
     if (m_severityFilter == SeverityFilter::WarningsOnly && d.severity != core::DiagnosticSeverity::Warning) continue;
     if (!needle.isEmpty() && !d.filePath.contains(needle, Qt::CaseInsensitive) &&
-        !d.message.contains(needle, Qt::CaseInsensitive)) {
+        !d.message.contains(needle, Qt::CaseInsensitive) &&
+        !d.code.contains(needle, Qt::CaseInsensitive)) {
       continue;
     }
     const int row = m_table->rowCount();
@@ -731,8 +732,12 @@ void BuildDiagnosticsDockWidget::applyFilter() {
     fileItem->setToolTip(d.filePath);
     auto* lineItem = new QTableWidgetItem(QString::number(d.line));
     lineItem->setData(Qt::UserRole, (std::max)(0, d.column - 1));
-    auto* msgItem = new QTableWidgetItem(d.message);
-    msgItem->setToolTip(d.message);
+    const QString displayMsg =
+        (!d.code.isEmpty() && !d.message.contains(d.code))
+            ? QStringLiteral("[%1] %2").arg(d.code, d.message)
+            : d.message;
+    auto* msgItem = new QTableWidgetItem(displayMsg);
+    msgItem->setToolTip(displayMsg);
     m_table->setItem(row, 0, sevItem);
     m_table->setItem(row, 1, fileItem);
     m_table->setItem(row, 2, lineItem);

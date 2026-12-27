@@ -21,6 +21,7 @@
 
 #include "../../../core/FileColorHighlightService.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../../core/plugins/PluginLanguagePackStores.hpp"
 #include "../../../core/project/providers/BuildSystemRegistry.hpp"
 #include "FileIconProvider.hpp"
 
@@ -166,6 +167,29 @@ bool ProjectExplorerWidget::isIgnoredDirectoryName(const QString& dirName) {
          low == QLatin1String(".cache") || low == QLatin1String("__pycache__") ||
          low == QLatin1String(".venv") || low == QLatin1String("venv") ||
          low == QLatin1String(".svn") || low == QLatin1String(".hg");
+}
+
+bool ProjectExplorerWidget::isRecognizedSourceFile(const QString& filePathOrName) {
+  const QFileInfo fi(filePathOrName.trimmed());
+  const QString ext = fi.suffix().toLower();
+  static const QSet<QString> kBuiltinSourceExts = {
+      QStringLiteral("c"),    QStringLiteral("h"),    QStringLiteral("cpp"),  QStringLiteral("cc"),
+      QStringLiteral("cxx"),  QStringLiteral("hpp"),  QStringLiteral("hh"),   QStringLiteral("hxx"),
+      QStringLiteral("cu"),   QStringLiteral("cuh"),  QStringLiteral("f"),    QStringLiteral("for"),
+      QStringLiteral("f90"),  QStringLiteral("f95"),  QStringLiteral("f03"),  QStringLiteral("f08"),
+      QStringLiteral("s"),    QStringLiteral("asm"),  QStringLiteral("nasm"), QStringLiteral("inc"),
+      QStringLiteral("rs"),   QStringLiteral("zig"),  QStringLiteral("zon"),  QStringLiteral("odin"),
+      QStringLiteral("py"),   QStringLiteral("lua"),  QStringLiteral("org"),  QStringLiteral("md"),
+      QStringLiteral("toml"), QStringLiteral("json"), QStringLiteral("yaml"), QStringLiteral("yml"),
+      QStringLiteral("sh"),   QStringLiteral("cmake"),
+  };
+  if (kBuiltinSourceExts.contains(ext)) return true;
+  if (gridlock::core::BuildSystemRegistry::instance().allManifestMarkers().contains(fi.fileName())) {
+    return true;
+  }
+  return gridlock::core::plugins::PluginLanguageMetadataStore::instance()
+      .findForFile(fi.fileName())
+      .has_value();
 }
 
 int ProjectExplorerWidget::fuzzyMatchScore(const QString& query, const QString& candidate) {
@@ -326,9 +350,26 @@ void ProjectExplorerWidget::applyExplorerFilter(const QString& filterText) {
   };
   QVector<ScoredMatch> matches;
   matches.reserve(128);
+  const bool isLangQuery = query.startsWith(QStringLiteral("lang:"), Qt::CaseInsensitive);
+  const QString langNeedle = isLangQuery ? query.mid(5).trimmed().toLower() : QString();
+  const auto& langStore = gridlock::core::plugins::PluginLanguageMetadataStore::instance();
   for (const auto& [relPath, absPath] : m_indexedFiles) {
     const int slash = relPath.lastIndexOf(QLatin1Char('/'));
     const QString fileName = (slash >= 0) ? relPath.mid(slash + 1) : relPath;
+    if (isLangQuery) {
+      if (langNeedle.isEmpty()) continue;
+      bool langMatched = false;
+      if (const auto meta = langStore.findForFile(fileName); meta.has_value()) {
+        langMatched = (meta->languageId == langNeedle) ||
+                      meta->displayName.toLower().contains(langNeedle);
+      }
+      if (!langMatched) {
+        const QString ext = QFileInfo(fileName).suffix().toLower();
+        langMatched = !ext.isEmpty() && (ext == langNeedle);
+      }
+      if (langMatched) matches.append({900, relPath, absPath});
+      continue;
+    }
     const int nameScore = fuzzyMatchScore(query, fileName);
     const int pathScore = fuzzyMatchScore(query, relPath);
     const int best = (std::max)(nameScore >= 0 ? nameScore + 200 : -1, pathScore);

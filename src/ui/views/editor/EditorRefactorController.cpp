@@ -13,6 +13,7 @@
 #include "../../../core/lsp/LspClientRegistry.hpp"
 #include "../../../core/lsp/WorkspaceEditApplier.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/plugins/PluginLanguagePackStores.hpp"
 #include "../../../core/refactor/ast/PatchSet.hpp"
 #include "../../../core/refactor/languages/BuiltinRefactorProviders.hpp"
 #include "../../../core/refactor/languages/LineCommentAction.hpp"
@@ -96,6 +97,10 @@ LanguageContext resolveLanguageContext(const SourceCodeView* view,
     if (!ext.isEmpty()) {
       if (const ILanguageRefactorProvider* provider = registry.providerForExtension(ext)) {
         lang.languageId = provider->languageId();
+      } else if (const auto meta =
+                     core::plugins::PluginLanguageMetadataStore::instance().findForFile(path);
+                 meta.has_value()) {
+        lang.languageId = meta->languageId;
       } else {
         lang.languageId = ext;
       }
@@ -104,6 +109,12 @@ LanguageContext resolveLanguageContext(const SourceCodeView* view,
       } else if (lang.languageId == QLatin1String("asm")) {
         editor_refactor_detail::resolveAssemblyDialectAndTriple(view, path, rawSuffix, lang);
       }
+      return lang;
+    }
+    if (const auto meta =
+            core::plugins::PluginLanguageMetadataStore::instance().findForFile(path);
+        meta.has_value()) {
+      lang.languageId = meta->languageId;
       return lang;
     }
   }
@@ -818,8 +829,22 @@ bool EditorRefactorController::executeServiceAction(SourceCodeView* view,
 }
 
 bool EditorRefactorController::toggleLineComment(SourceCodeView* view, QString* outStatusMessage) {
-  return executeServiceAction(view, LineCommentAction::kActionId, ToggleCommentArgs{}, view,
-                              outStatusMessage);
+  if (executeServiceAction(view, LineCommentAction::kActionId, ToggleCommentArgs{}, view,
+                           outStatusMessage)) {
+    return true;
+  }
+  if (!view) return false;
+  const auto meta =
+      core::plugins::PluginLanguageMetadataStore::instance().findForFile(view->currentFile());
+  if (!meta.has_value() || meta->lineCommentPrefix.isEmpty()) return false;
+  const LineCommentAction fallbackAction(meta->lineCommentPrefix.toUtf8());
+  const RefactorContext ctx = buildContext(view);
+  const PlanResult planned = fallbackAction.plan(ctx, ToggleCommentArgs{});
+  if (!planned.has_value()) {
+    editor_refactor_detail::reportStatus(view, planned.error().message, outStatusMessage);
+    return false;
+  }
+  return applyPlanWithOptionalPreview(*planned, view, view, outStatusMessage);
 }
 
 bool EditorRefactorController::applyPlanWithOptionalPreview(const RefactorPlan& plan,

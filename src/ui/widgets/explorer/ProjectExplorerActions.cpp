@@ -36,6 +36,7 @@
 #include "../../utils/FileDialogHelper.hpp"
 #include "FileIconProvider.hpp"
 #include "ProjectLanguageDetector.hpp"
+#include "../../../core/plugins/PluginLanguagePackStores.hpp"
 
 namespace gridlock::ui {
 
@@ -459,6 +460,21 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
         beginInlineCreate(targetDir, kind, ext);
       });
     }
+    const auto pluginLangs =
+        gridlock::core::plugins::PluginLanguageMetadataStore::instance().allMetadata();
+    if (!pluginLangs.empty()) {
+      langMenu->addSeparator();
+      for (const auto& meta : pluginLangs) {
+        if (meta.extensions.isEmpty()) continue;
+        const QString extWithDot = QLatin1Char('.') + meta.extensions.first();
+        QAction* act = langMenu->addAction(
+            QStringLiteral("%1 (%2)").arg(meta.displayName, extWithDot));
+        act->setObjectName(QStringLiteral("explorerNewPluginLang_%1_Action").arg(meta.languageId));
+        connect(act, &QAction::triggered, this, [this, targetDir, extWithDot]() {
+          beginInlineCreate(targetDir, InlineCreateKind::SourceFile, extWithDot);
+        });
+      }
+    }
   };
 
   QString primaryLabel = tr("New File...");
@@ -495,8 +511,15 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
       secondaryHeaderExt = QStringLiteral(".hpp");
       break;
     case ExplorerProjectLanguage::Unknown:
-    default:
+    default: {
+      const DetectedProjectLanguage pluginDetected =
+          detectDirectoryLanguageInfo(targetDir, m_rootPath);
+      if (!pluginDetected.languageId.isEmpty() && !pluginDetected.primaryExtension.isEmpty()) {
+        primaryExt = QLatin1Char('.') + pluginDetected.primaryExtension;
+        primaryLabel = tr("New %1 File (%2)").arg(pluginDetected.displayName, primaryExt);
+      }
       break;
+    }
   }
 
   QAction* newPrimaryAct = menu->addAction(primaryLabel);

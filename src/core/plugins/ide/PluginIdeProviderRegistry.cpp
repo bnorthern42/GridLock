@@ -7,6 +7,7 @@
 #include "PluginIdeProviderRegistry.hpp"
 #include "../PluginHostBridge.hpp"
 #include "../PluginIdeBridgeStores.hpp"
+#include "../PluginLanguagePackStores.hpp"
 #include "../../lsp/PolyglotLspClient.hpp"
 #include "../../project/providers/BuildSystemRegistry.hpp"
 #include "../../refactor/RefactorRegistry.hpp"
@@ -164,6 +165,10 @@ PluginIdeProviderRegistry::PluginIdeProviderRegistry(QObject* parent) : QObject(
   m_vtable.unregister_formatter = &PluginIdeProviderRegistry::cbUnregisterFormatter;
   m_vtable.register_file_icon = &PluginIdeProviderRegistry::cbRegisterFileIcon;
   m_vtable.unregister_file_icon = &PluginIdeProviderRegistry::cbUnregisterFileIcon;
+  m_vtable.register_language_metadata = &PluginIdeProviderRegistry::cbRegisterLanguageMetadata;
+  m_vtable.unregister_language_metadata = &PluginIdeProviderRegistry::cbUnregisterLanguageMetadata;
+  m_vtable.register_diagnostic_parser = &PluginIdeProviderRegistry::cbRegisterDiagnosticParser;
+  m_vtable.unregister_diagnostic_parser = &PluginIdeProviderRegistry::cbUnregisterDiagnosticParser;
 }
 
 PluginIdeProviderRegistry::~PluginIdeProviderRegistry() {
@@ -183,7 +188,8 @@ PluginIdeProviderRegistry* PluginIdeProviderRegistry::resolveRegistry(
 
 void PluginIdeProviderRegistry::onPluginUnloading(uint32_t numericPluginId, const QString& pluginId) {
   Q_UNUSED(pluginId);
-  std::vector<OwnedEntry> deadIcons, deadFormatters, deadLsp, deadRefactor, deadBuild;
+  std::vector<OwnedEntry> deadIcons, deadFormatters, deadDiagParsers, deadLangMeta, deadLsp,
+      deadRefactor, deadBuild;
   auto extractOwned = [numericPluginId](std::vector<OwnedEntry>& src, std::vector<OwnedEntry>& dst) {
     src.erase(std::remove_if(src.begin(), src.end(),
                              [&](OwnedEntry& e) {
@@ -199,12 +205,14 @@ void PluginIdeProviderRegistry::onPluginUnloading(uint32_t numericPluginId, cons
     std::lock_guard<std::mutex> lock(m_mutex);
     extractOwned(m_iconEntries, deadIcons);
     extractOwned(m_formatterEntries, deadFormatters);
+    extractOwned(m_diagParserEntries, deadDiagParsers);
+    extractOwned(m_langMetadataEntries, deadLangMeta);
     extractOwned(m_lspEntries, deadLsp);
     extractOwned(m_refactorEntries, deadRefactor);
     extractOwned(m_buildEntries, deadBuild);
   }
 
-  // Deterministic pre-dlclose() teardown across all 5 registries:
+  // Deterministic pre-dlclose() teardown across all 7 IDE registries:
   // 1) File icons (bumps generation -> invalidates FileIconProvider QIcon cache immediately)
   for (const auto& e : deadIcons) {
     (void)PluginFileIconStore::instance().unregisterIcon(e.key);
@@ -214,33 +222,45 @@ void PluginIdeProviderRegistry::onPluginUnloading(uint32_t numericPluginId, cons
     (void)PluginFormatterStore::instance().unregisterFormatter(e.key);
     invokeDestroySafe(e.destroyUserData, e.userData);
   }
-  // 3) LSP server profiles (shuts down active session and removes profile)
+  // 3) Diagnostic parsers (exclusive lock drains in-flight parse calls before destroy_user_data)
+  for (const auto& e : deadDiagParsers) {
+    (void)PluginDiagnosticParserStore::instance().unregisterParser(e.key);
+    invokeDestroySafe(e.destroyUserData, e.userData);
+  }
+  // 4) Language metadata (drops language identity/comment/extension entries immediately)
+  for (const auto& e : deadLangMeta) {
+    (void)PluginLanguageMetadataStore::instance().unregisterMetadata(e.key);
+  }
+  // 5) LSP server profiles (shuts down active session and removes profile)
   for (const auto& e : deadLsp) {
     (void)PolyglotLspClient::instance().unregisterServerProfile(e.key);
   }
-  // 4) Refactor providers (removes from shared RefactorRegistry before destroy_user_data)
+  // 6) Refactor providers (removes from shared RefactorRegistry before destroy_user_data)
   for (const auto& e : deadRefactor) {
     (void)refactor::RefactorRegistry::sharedInstance().unregisterProvider(e.key);
     invokeDestroySafe(e.destroyUserData, e.userData);
   }
-  // 5) Build-system providers (removes from BuildSystemRegistry before destroy_user_data)
+  // 7) Build-system providers (removes from BuildSystemRegistry before destroy_user_data)
   for (const auto& e : deadBuild) {
     (void)BuildSystemRegistry::instance().unregisterProvider(e.key);
     invokeDestroySafe(e.destroyUserData, e.userData);
   }
 
-  if (!deadIcons.empty() || !deadFormatters.empty() || !deadLsp.empty() || !deadRefactor.empty() ||
-      !deadBuild.empty()) {
+  if (!deadIcons.empty() || !deadFormatters.empty() || !deadDiagParsers.empty() ||
+      !deadLangMeta.empty() || !deadLsp.empty() || !deadRefactor.empty() || !deadBuild.empty()) {
     emit ideProvidersChanged(numericPluginId);
   }
 }
 
 void PluginIdeProviderRegistry::clearAll() {
-  std::vector<OwnedEntry> deadIcons, deadFormatters, deadLsp, deadRefactor, deadBuild;
+  std::vector<OwnedEntry> deadIcons, deadFormatters, deadDiagParsers, deadLangMeta, deadLsp,
+      deadRefactor, deadBuild;
   {
     std::lock_guard<std::mutex> lock(m_mutex);
     deadIcons.swap(m_iconEntries);
     deadFormatters.swap(m_formatterEntries);
+    deadDiagParsers.swap(m_diagParserEntries);
+    deadLangMeta.swap(m_langMetadataEntries);
     deadLsp.swap(m_lspEntries);
     deadRefactor.swap(m_refactorEntries);
     deadBuild.swap(m_buildEntries);
@@ -249,6 +269,13 @@ void PluginIdeProviderRegistry::clearAll() {
   for (const auto& e : deadFormatters) {
     (void)PluginFormatterStore::instance().unregisterFormatter(e.key);
     invokeDestroySafe(e.destroyUserData, e.userData);
+  }
+  for (const auto& e : deadDiagParsers) {
+    (void)PluginDiagnosticParserStore::instance().unregisterParser(e.key);
+    invokeDestroySafe(e.destroyUserData, e.userData);
+  }
+  for (const auto& e : deadLangMeta) {
+    (void)PluginLanguageMetadataStore::instance().unregisterMetadata(e.key);
   }
   for (const auto& e : deadLsp) (void)PolyglotLspClient::instance().unregisterServerProfile(e.key);
   for (const auto& e : deadRefactor) {

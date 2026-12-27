@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../IPluginSubsystem.hpp"
+#include "../PluginLanguagePackStores.hpp"
 #include "../PluginUiModels.hpp"
 #include "core/editor/FoldTree.hpp"
 #include "gridlock/plugin_api.h"
@@ -145,6 +146,29 @@ class LanguageProviderRegistry : public QObject, public IPluginSubsystem {
 
   /// @brief Maps a `gridlock_outline_kind_e` code to a user-facing short label (`"Heading"`, `"Section"`, ...).
   [[nodiscard]] static QString outlineKindLabel(uint16_t kind);
+
+  /// @brief Looks up ABI v2.2 plugin-registered language metadata matching `filePath`.
+  [[nodiscard]] static std::optional<PluginLanguageMetadataSpec> metadataForFile(const QString& filePath) {
+    return PluginLanguageMetadataStore::instance().findForFile(filePath);
+  }
+
+  /// @brief Looks up ABI v2.2 plugin-registered language metadata by canonical `languageId`.
+  [[nodiscard]] static std::optional<PluginLanguageMetadataSpec> metadataForLanguageId(
+      const QString& languageId) {
+    return PluginLanguageMetadataStore::instance().findByLanguageId(languageId);
+  }
+
+  /// @brief Returns the plugin-registered language display name for `filePath`, or empty string.
+  [[nodiscard]] static QString displayNameForFile(const QString& filePath) {
+    if (const auto meta = metadataForFile(filePath); meta.has_value()) return meta->displayName;
+    return {};
+  }
+
+  /// @brief Returns the plugin-registered single-line comment prefix for `filePath`, or empty string.
+  [[nodiscard]] static QString lineCommentPrefixForFile(const QString& filePath) {
+    if (const auto meta = metadataForFile(filePath); meta.has_value()) return meta->lineCommentPrefix;
+    return {};
+  }
 
  signals:
   /// @brief Emitted synchronously whenever providers are registered, unregistered, or unloaded.
