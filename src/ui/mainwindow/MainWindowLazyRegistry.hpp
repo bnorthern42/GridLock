@@ -9,7 +9,7 @@
 
 namespace gridlock::ui {
 
-/** @brief Owns the 17 lazy widget ensure/build factories and tab/dock materialization lookups. */
+/** @brief Owns the 18 lazy widget ensure/build factories and tab/dock materialization lookups. */
 class MainWindowLazyRegistry {
  public:
   MainWindowLazyRegistry(MainWindow& mw, MainWindowState& state) noexcept

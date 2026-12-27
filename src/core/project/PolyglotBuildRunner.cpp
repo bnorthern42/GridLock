@@ -9,6 +9,7 @@
 #include "MakeAutotoolsDetector.hpp"
 #include "MakeAutotoolsRunner.hpp"
 #include "PolyglotBuildDetector.hpp"
+#include "../managers/ConfigManager.hpp"
 #include "../process/TrustedProcessRunner.hpp"
 #include "../utils/WorkspaceSecurityGuard.hpp"
 
@@ -740,6 +741,46 @@ QString PolyglotBuildRunner::resolveRustDebuggerPath(const PolyglotWorkspaceSett
   }
   if (!settings.rustGdbPath.trimmed().isEmpty()) return settings.rustGdbPath.trimmed();
   return QStandardPaths::findExecutable(QStringLiteral("rust-gdb"));
+}
+
+QString PolyglotBuildRunner::resolveTrustedRustDebuggerPath(const QString& workspaceRoot,
+                                                            bool preferLldb,
+                                                            const QString& targetBinary) {
+  QString root = workspaceRoot.trimmed();
+  auto hasCargoToml = [](const QString& dirPath) -> bool {
+    return !dirPath.isEmpty() && QFileInfo::exists(QDir(dirPath).filePath(QStringLiteral("Cargo.toml")));
+  };
+  bool isRustProject = hasCargoToml(root);
+  if (!isRustProject && !targetBinary.trimmed().isEmpty()) {
+    QDir probe(QFileInfo(targetBinary.trimmed()).absolutePath());
+    for (int depth = 0; depth < 6; ++depth) {
+      if (hasCargoToml(probe.absolutePath())) {
+        if (root.isEmpty()) root = probe.absolutePath();
+        isRustProject = true;
+        break;
+      }
+      if (!probe.cdUp()) break;
+    }
+  }
+  if (!isRustProject || root.isEmpty()) return {};
+  if (!ConfigManager::instance().isWorkspaceTrusted(root)) return {};
+
+  const PolyglotWorkspaceSettings settings = PolyglotBuildDetector::loadWorkspaceSettings(root);
+  QString candidate;
+  if (preferLldb) {
+    // Only honor an explicit user-configured rust_lldb_path for DAP; never auto-substitute CLI rust-lldb.
+    if (settings.rustLldbPath.trimmed().isEmpty()) return {};
+    candidate = resolveRustDebuggerPath(settings, true);
+  } else {
+    candidate = resolveRustDebuggerPath(settings, false);
+  }
+  candidate = candidate.trimmed();
+  if (candidate.isEmpty()) return {};
+  if (candidate.contains(QLatin1Char('/'))) {
+    const QFileInfo fi(candidate);
+    return (fi.exists() && fi.isFile() && fi.isExecutable()) ? fi.absoluteFilePath() : QString();
+  }
+  return QStandardPaths::findExecutable(candidate);
 }
 
 }  // namespace gridlock::core

@@ -372,9 +372,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make
     }
 
     if (m_state->chrome.variablesDockWidget) connect(m_state->chrome.variablesDockWidget, &gridlock::VariablesDockWidget::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
-    if (m_state->chrome.registerView) connect(m_state->chrome.registerView, &RegisterView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
-    if (m_state->chrome.memView) connect(m_state->chrome.memView, &MemView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
-    if (m_state->chrome.disassemblyView) connect(m_state->chrome.disassemblyView, &DisassemblyView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
     if (m_state->chrome.editorTabManager) {
         for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) connect(sv, &SourceCodeView::sendToCalculatorRequested, this, &MainWindow::openProgrammerCalculatorWithText, Qt::UniqueConnection);
         connect(m_state->chrome.editorTabManager, &EditorTabManager::currentChanged, this, [this](int) {

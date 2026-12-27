@@ -247,7 +247,6 @@ void EventPointEditorDialog::syncSpecToCoordinator(const EventPointSpec& spec,
       break;
     case EventPointType::Catchpoint: {
       CatchpointSpec cp;
-      bool supported = true;
       switch (spec.catchKind) {
         case CatchpointEventKind::CppThrow: cp.kind = CatchpointSpec::Kind::CppThrow; break;
         case CatchpointEventKind::CppRethrow: cp.kind = CatchpointSpec::Kind::CppRethrow; break;
@@ -258,7 +257,6 @@ void EventPointEditorDialog::syncSpecToCoordinator(const EventPointSpec& spec,
         case CatchpointEventKind::Fork: cp.kind = CatchpointSpec::Kind::Fork; break;
         case CatchpointEventKind::Exec: cp.kind = CatchpointSpec::Kind::Exec; break;
       }
-      if (!supported) break;
       cp.filter = spec.catchFilter;
       cp.enabled = true;
       coordinator->insertCatchpoint(cp);

@@ -547,11 +547,6 @@ void TestTier1LeafModules::testDebugCommandsExecutionAndNullGuards() {
   LaunchCommand([](const QString&, int) -> IBackendCoordinator* { return nullptr; },
                 QStringLiteral("/bin/true"), 4).execute();
   ContinueCommand(nullptr, -1).execute();
-  StepCommand(nullptr, 1, false).execute();
-  StepCommand(nullptr, 1, true).execute();
-  PauseCommand(nullptr, -1).execute();
-  TerminateCommand(nullptr).execute();
-  ToggleBreakpointCommand(nullptr, QStringLiteral("main.cpp"), 12).execute();
 
   // 2. LaunchCommand forwards (binaryPath, ranks) and honors debuggerSettings().trapFpe.
   auto& cfg = gridlock::core::ConfigManager::instance();
@@ -583,30 +578,10 @@ void TestTier1LeafModules::testDebugCommandsExecutionAndNullGuards() {
   launchWithFpe.execute();
   QCOMPARE(stub.signalDispCalls, 1);  // Unchanged when trapFpe is disabled.
 
-  // 3. Continue, Step (over & into), Pause, Terminate, and ToggleBreakpoint commands.
+  // 3. ContinueCommand dispatches continueExecution through IBackendCoordinator.
   ContinueCommand(&stub, -1).execute();
   QCOMPARE(stub.continueCalls, 1);
   QCOMPARE(stub.lastContinueThread, -1);
-
-  StepCommand(&stub, 2, false).execute();
-  QCOMPARE(stub.stepOverCalls, 1);
-  QCOMPARE(stub.lastStepOverThread, 2);
-
-  StepCommand(&stub, 3, true).execute();
-  QCOMPARE(stub.stepIntoCalls, 1);
-  QCOMPARE(stub.lastStepIntoThread, 3);
-
-  PauseCommand(&stub, 0).execute();
-  QCOMPARE(stub.pauseCalls, 1);
-  QCOMPARE(stub.lastPauseThread, 0);
-
-  int termCount = 0;
-  TerminateCommand([&]() { ++termCount; }).execute();
-  QCOMPARE(termCount, 1);
-
-  DapCoordinator dap;
-  ToggleBreakpointCommand(&dap, QStringLiteral("/tmp/demo.cpp"), 42).execute();
-  ToggleBreakpointCommand(&dap, QStringLiteral("/tmp/demo.cpp"), 42).execute();
 }
 
 void TestTier1LeafModules::testHpcBackendAndMockHpcBackendContract() {

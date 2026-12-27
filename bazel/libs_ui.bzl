@@ -427,6 +427,7 @@ def define_ui_libs():
             "src/ui/dialogs/debugger/AttachProcessDialog.cpp",
             "src/ui/dialogs/debugger/CheckpointDialog.cpp",
             "src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp",
+            "src/ui/dialogs/debugger/ConditionalBreakpointDialogActions.cpp",
             "src/ui/dialogs/debugger/CompletionDocFormatter.cpp",
             "src/ui/dialogs/debugger/LspCompletionPopup.cpp",
             "src/ui/dialogs/debugger/SignalCatchpointDialog.cpp",

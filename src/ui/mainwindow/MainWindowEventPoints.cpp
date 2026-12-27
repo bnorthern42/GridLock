@@ -75,6 +75,41 @@ void MainWindow::setupBreakpointsDock() {
       if (m_state->debug.coordinator) m_state->debug.coordinator->setSymbolicBreakpoint(cleanSym, QString(), -1, true);
     }
   });
+  connect(m_state->chrome.breakpointsDockWidget, &BreakpointsDockWidget::logpointAddRequested, this,
+          [this](const QString& targetOrFile, int line, const QString& logTemplate) {
+            const QString cleanTarget = targetOrFile.trimmed();
+            const QString cleanTpl = logTemplate.trimmed();
+            if (cleanTarget.isEmpty() || cleanTpl.isEmpty()) return;
+            gridlock::core::execution::EventPointSpec ep;
+            ep.type = gridlock::core::execution::EventPointType::Tracepoint;
+            ep.enabled = true;
+            ep.actions = {gridlock::core::execution::EventAction::logMessage(cleanTpl)};
+            if (line > 0) {
+              const QString absPath = QFileInfo(cleanTarget).absoluteFilePath();
+              ep.file = absPath;
+              ep.line = line;
+              m_state->debug.persistentBreakpoints[absPath].insert(line);
+              m_state->debug.breakpointRankMeta[absPath][line].logMessage = cleanTpl;
+              gridlock::core::ConfigManager::instance().saveBreakpoints(m_state->debug.persistentBreakpoints);
+              persistBreakpointMetadataToConfig();
+              if (m_state->debug.coordinator) {
+                m_state->debug.coordinator->setBreakpoint(absPath, line, QString(), -1);
+                m_state->debug.coordinator->configureBreakpointOptions(absPath, line, 0, cleanTpl);
+              }
+            } else {
+              const QString cleanSym = gridlock::core::BreakpointManager::normalizeSymbolName(cleanTarget);
+              if (cleanSym.isEmpty()) return;
+              ep.symbol = cleanSym;
+              auto& mgr = gridlock::core::BreakpointManager::instance();
+              if (mgr.addSymbolicBreakpoint(cleanSym)) mgr.saveToConfig();
+              if (m_state->debug.coordinator) {
+                m_state->debug.coordinator->setSymbolicBreakpoint(cleanSym, QString(), -1, true);
+              }
+            }
+            (void)gridlock::core::execution::EventPointRegistry::instance().addEventPoint(ep);
+            refreshBreakpointsDock();
+            if (m_state->chrome.executionControlDock) m_state->chrome.executionControlDock->refreshFromRegistry();
+          });
   connect(m_state->chrome.breakpointsDockWidget, &BreakpointsDockWidget::symbolicBreakpointRemoveRequested, this, [this](const QString& sym) {
     const QString cleanSym = gridlock::core::BreakpointManager::normalizeSymbolName(sym);
     if (cleanSym.isEmpty()) return;
@@ -432,59 +467,6 @@ void MainWindow::setupExecutionControlDock() {
               }
             }
           });
-
-  if (m_state->chrome.registerView) {
-    connect(m_state->chrome.registerView, &RegisterView::openTypedMemoryAtAddressRequested, this,
-            [this](uint64_t addr, const QString& xFmt) {
-              if (xFmt == QLatin1String("x/16i")) {
-                if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->seekToAddress(addr);
-                return;
-              }
-              if (m_state->chrome.memView) {
-                (void)m_state->chrome.memView->applyExamineFormat(addr, xFmt);
-                activateBottomTab(m_state->chrome.memView);
-              }
-            });
-    connect(m_state->chrome.registerView, &RegisterView::setAddressWatchpointRequested, this,
-            [this](int rankId, uint64_t addr, const QString& accessMode) {
-              const QString expr = QStringLiteral("*(uint64_t*)0x%1").arg(addr, 0, 16);
-              auto mode = IBackendCoordinator::WatchpointAccessMode::Write;
-              if (accessMode == QLatin1String("read")) {
-                mode = IBackendCoordinator::WatchpointAccessMode::Read;
-              } else if (accessMode == QLatin1String("readwrite")) {
-                mode = IBackendCoordinator::WatchpointAccessMode::ReadWrite;
-              }
-              gridlock::core::execution::EventPointSpec wp;
-              wp.type = gridlock::core::execution::EventPointType::Watchpoint;
-              wp.watchExpression = expr;
-              wp.watchAccess = mode;
-              wp.scope = gridlock::core::execution::TriggerScope::rankList({(std::max)(0, rankId)});
-              wp.actions = {gridlock::core::execution::EventAction::suspend()};
-              (void)gridlock::core::execution::EventPointRegistry::instance().addEventPoint(wp);
-              if (m_state->debug.coordinator) {
-                m_state->debug.coordinator->setDataWatchpoint(expr, mode, (std::max)(0, rankId));
-              }
-              if (statusBar()) {
-                statusBar()->showMessage(
-                    tr("Hardware watchpoint (%1) set on %2 (Rank %3)")
-                        .arg(accessMode, expr)
-                        .arg((std::max)(0, rankId)),
-                    4500);
-              }
-            });
-  }
-  if (m_state->chrome.mpiDiagnosticsWidget && m_state->chrome.mpiDiagnosticsWidget->messageQueueWidget()) {
-    connect(m_state->chrome.mpiDiagnosticsWidget->messageQueueWidget(),
-            &MpiMessageQueueWidget::openMemoryAtAddressRequested, this,
-            [this](int rankId, uint64_t addr) {
-              if (!m_state->chrome.memView || addr == 0ULL) return;
-              const int targetRank = (std::max)(0, rankId);
-              setFocusedRank(targetRank);
-              m_state->chrome.memView->setFocusedRank(targetRank);
-              (void)m_state->chrome.memView->seekToAddress(addr);
-              activateBottomTab(m_state->chrome.memView);
-            });
-  }
 
   if (m_state->chrome.editorTabManager) {
     connect(m_state->chrome.editorTabManager, &EditorTabManager::openTimepointHitLogRequested, this,

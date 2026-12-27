@@ -92,6 +92,15 @@ class PolyglotBuildRunner {
   /// @brief Resolves an optional Rust debugger executable (`rust-gdb` / `rust-lldb`) from settings or PATH.
   [[nodiscard]] static QString resolveRustDebuggerPath(const PolyglotWorkspaceSettings& settings,
                                                        bool preferLldb = false);
+
+  /// @brief Resolves a trust-gated Rust debugger path for a Rust/Cargo workspace or target binary.
+  /// @details Returns empty when the workspace is not a Rust/Cargo project or is untrusted (preventing
+  ///          untrusted `.gridlock/settings.toml` `rust_gdb_path`/`rust_lldb_path` execution). When
+  ///          `preferLldb` is true, only an explicit configured `rust_lldb_path` is returned (never
+  ///          auto-substituting CLI `rust-lldb` for `lldb-dap`).
+  [[nodiscard]] static QString resolveTrustedRustDebuggerPath(const QString& workspaceRoot,
+                                                              bool preferLldb = false,
+                                                              const QString& targetBinary = QString());
 };
 
 }  // namespace gridlock::core

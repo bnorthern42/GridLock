@@ -24,6 +24,7 @@
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/LaunchConfigManager.hpp"
 #include "core/mpi/MpiLimits.hpp"
+#include "core/project/PolyglotBuildRunner.hpp"
 #include <algorithm>
 #include <utility>
 
@@ -122,7 +123,12 @@ DapCoordinator::~DapCoordinator() {
 
 QString DapCoordinator::resolveAdapterExecutable(const QString& explicitProgram, QString* outError) {
   QString candidate = explicitProgram.trimmed();
-  if (candidate.isEmpty()) candidate = gridlock::core::ConfigManager::instance().globalDapAdapterPath().trimmed();
+  auto& cfg = gridlock::core::ConfigManager::instance();
+  if (candidate.isEmpty()) candidate = cfg.globalDapAdapterPath().trimmed();
+  if (candidate.isEmpty()) {
+    candidate = gridlock::core::PolyglotBuildRunner::resolveTrustedRustDebuggerPath(
+        cfg.workspacePath(), /*preferLldb=*/true);
+  }
   QString resolved;
   if (!candidate.isEmpty()) {
     if (candidate.contains(QLatin1Char('/'))) {

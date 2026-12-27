@@ -1,7 +1,7 @@
 /**
  * @file MainWindowBottomTabs.cpp
- * @brief Lazy materialization builders for secondary bottom console tabs in `MainWindow`
- *        (Expression Evaluator, MPI Diagnostics, HPC Console, Terminal, Reference Manual).
+ * @brief Managed sidebar dock registration, detachable bottom-tab host coordination,
+ *        bottom tool-group switching, and tab visibility helpers in `MainWindow`.
  */
 
 #include "MainWindow.hpp"

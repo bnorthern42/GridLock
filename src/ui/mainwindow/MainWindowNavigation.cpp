@@ -143,7 +143,7 @@ bool MainWindow::captureWorkspaceSnapshot(const QString& outputPath) {
             }
         }
         if (m_state->chrome.registerView) {
-            if (auto* regDock = findChild<QDockWidget*>(QStringLiteral("RegistersDock"))) {
+            if (auto* regDock = findChild<QDockWidget*>(QStringLiteral("RegisterViewDock"))) {
                 regDock->show();
                 regDock->raise();
             }

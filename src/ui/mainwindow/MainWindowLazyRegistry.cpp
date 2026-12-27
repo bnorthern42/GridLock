@@ -492,25 +492,7 @@ QWidget* MainWindowLazyRegistry::buildLazyMemView() {
     m_state.chrome.memDiffCoordinator = new MemoryRankDiffCoordinator(&m_mw);
     m_state.chrome.memDiffCoordinator->setRegisterResolver(
         [this](int rank, const QString& rawExpr, bool* okOut) -> uint64_t {
-          if (okOut) *okOut = false;
-          const QString expr = rawExpr.trimmed();
-          if (!expr.startsWith(QLatin1Char('$')) || !m_state.debug.latestStates.count(rank)) return 0ULL;
-          static const QHash<QString, int> kRegSlots = {
-              {QStringLiteral("rax"), 0},  {QStringLiteral("rbx"), 1},  {QStringLiteral("rcx"), 2},
-              {QStringLiteral("rdx"), 3},  {QStringLiteral("rsi"), 4},  {QStringLiteral("rdi"), 5},
-              {QStringLiteral("rbp"), 6},  {QStringLiteral("fp"), 6},   {QStringLiteral("rsp"), 7},
-              {QStringLiteral("sp"), 7},   {QStringLiteral("rip"), 16}, {QStringLiteral("pc"), 16}};
-          const int slot = kRegSlots.value(expr.mid(1).toLower(), -1);
-          if (slot < 0) return 0ULL;
-          const QString tok = m_state.debug.latestStates[rank].registers.value(slot).section(QLatin1Char(' '), 0, 0);
-          bool regOk = false;
-          const uint64_t rv =
-              tok.mid(tok.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&regOk, 16);
-          if (regOk && rv != 0ULL) {
-            if (okOut) *okOut = true;
-            return rv;
-          }
-          return 0ULL;
+          return m_mw.resolveRegisterAddressExpression(rank, rawExpr, okOut);
         });
     m_state.chrome.memDiffCoordinator->setRankStoppedCheck([this](int rank) -> bool {
       const auto it = m_state.debug.latestStates.find(rank);

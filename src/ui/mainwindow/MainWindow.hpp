@@ -33,9 +33,6 @@ public:
     /** @brief Virtual destructor shutting down live coordinators before child dock teardown. */
     ~MainWindow() override;
 
-    /** @brief Associates an initialized Vulkan instance with the main window. */
-    void setVulkanInstance(QVulkanInstance* inst);
-
     using WorkspaceSearchResult = gridlock::ui::WorkspaceSearchResult;
     using DockHomeSlot = gridlock::ui::DockHomeSlot;
 
@@ -688,6 +685,7 @@ private:
     void setupPluginRestartBanner();
     void bindVariablesDockMemoryReader();
     void bindLiveMemViewHandlers();
+    [[nodiscard]] uint64_t resolveRegisterAddressExpression(int rank, const QString& rawExpr, bool* okOut = nullptr) const;
     void appendHpcConsoleMessage(const QString& msg, bool isErr = false);
     void refreshDisassemblyForFocusedRankIfNeeded();
     void bindCallStackCoordinatorRoutes();

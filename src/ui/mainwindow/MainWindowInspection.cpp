@@ -143,13 +143,6 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
             connect(proxy, &QAbstractItemModel::rowsInserted, this, [syncVars](const QModelIndex&, int, int) { syncVars(); });
         }
     }
-    if (m_state->chrome.registerView && !m_state->chrome.registerView->property("gl_reg_edit_bound").toBool()) {
-        m_state->chrome.registerView->setProperty("gl_reg_edit_bound", true);
-        m_state->chrome.registerView->setFocusedRank(m_state->debug.focusedRank);
-        connect(m_state->chrome.registerView, &RegisterView::registerEditRequested, this, [this](int rankId, const QString& regName, const QString& newVal) {
-            if (m_state->debug.coordinator) m_state->debug.coordinator->writeRegisterValue(rankId >= 0 ? rankId : m_state->debug.focusedRank, regName, newVal);
-        });
-    }
     if (m_state->debug.coordinator && !m_state->debug.coordinator->property("gl_inline_eval_bound").toBool()) {
         m_state->debug.coordinator->setProperty("gl_inline_eval_bound", true);
         QPointer<EditorTabManager> etmPtr(m_state->chrome.editorTabManager);
@@ -346,13 +339,8 @@ void MainWindow::runCaliQueryInTerminal(const QString& filePath) {
     syncViewMenuCheckStates();
 }
 
-/** @brief Binds `GdbConsoleWidget` REPL dispatch, hardware data watchpoint triggers, and `WATCH` dock controls. */
+/** @brief Binds hardware data watchpoint triggers and `WATCH` dock controls. */
 void MainWindow::bindConsoleAndWatchpointRoutes() {
-    if (m_state->chrome.gdbConsoleWidget && !m_state->chrome.gdbConsoleWidget->property("gl_repl_bound").toBool()) {
-        m_state->chrome.gdbConsoleWidget->setProperty("gl_repl_bound", true);
-        connect(m_state->chrome.gdbConsoleWidget, &GdbConsoleWidget::commandEntered, this,
-                [this](int rank, const QString& cmd) { if (m_state->debug.coordinator) m_state->debug.coordinator->sendDebuggerCommand(rank, cmd); });
-    }
     if (auto* watchDock = findChild<QDockWidget*>(QStringLiteral("WatchExpressionsDock"));
         watchDock && !watchDock->property("gl_wp_controls_bound").toBool()) {
         if (auto* watchInput = watchDock->findChild<QLineEdit*>(QStringLiteral("watchExpressionInput"))) {
@@ -454,6 +442,26 @@ void MainWindow::bindVariablesDockMemoryReader() {
     }
 }
 
+uint64_t MainWindow::resolveRegisterAddressExpression(int rank, const QString& rawExpr, bool* okOut) const {
+    if (okOut) *okOut = false;
+    const QString expr = rawExpr.trimmed();
+    if (!expr.startsWith(QLatin1Char('$')) || !m_state->debug.latestStates.count(rank)) return 0ULL;
+    static const QHash<QString, int> kRegSlots = {
+        {QStringLiteral("rax"), 0}, {QStringLiteral("rbx"), 1}, {QStringLiteral("rcx"), 2}, {QStringLiteral("rdx"), 3},
+        {QStringLiteral("rsi"), 4}, {QStringLiteral("rdi"), 5}, {QStringLiteral("rbp"), 6}, {QStringLiteral("fp"), 6},
+        {QStringLiteral("rsp"), 7}, {QStringLiteral("sp"), 7},  {QStringLiteral("rip"), 16}, {QStringLiteral("pc"), 16}};
+    const int slot = kRegSlots.value(expr.mid(1).toLower(), -1);
+    if (slot < 0) return 0ULL;
+    const QString tok = m_state->debug.latestStates[rank].registers.value(slot).section(QLatin1Char(' '), 0, 0);
+    bool regOk = false;
+    const uint64_t rv = tok.mid(tok.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&regOk, 16);
+    if (regOk && rv != 0ULL) {
+        if (okOut) *okOut = true;
+        return rv;
+    }
+    return 0ULL;
+}
+
 /** @brief Binds `MemView` live rank address evaluation and `process_vm_readv` + debugger fallback callbacks. */
 void MainWindow::bindLiveMemViewHandlers() {
     bindVariablesDockMemoryReader();
@@ -467,17 +475,10 @@ void MainWindow::bindLiveMemViewHandlers() {
             bool hexOk = false;
             if (const uint64_t val = clean.toULongLong(&hexOk, 16); hexOk && val != 0ULL) { if (okOut) *okOut = true; return val; }
         }
-        if (expr.startsWith(QLatin1Char('$')) && m_state->debug.latestStates.count(rank)) {
-            static const QHash<QString, int> kRegSlots = {
-                {QStringLiteral("rax"), 0}, {QStringLiteral("rbx"), 1}, {QStringLiteral("rcx"), 2}, {QStringLiteral("rdx"), 3},
-                {QStringLiteral("rsi"), 4}, {QStringLiteral("rdi"), 5}, {QStringLiteral("rbp"), 6}, {QStringLiteral("fp"), 6},
-                {QStringLiteral("rsp"), 7}, {QStringLiteral("sp"), 7},  {QStringLiteral("rip"), 16}, {QStringLiteral("pc"), 16}};
-            if (const int slot = kRegSlots.value(expr.mid(1).toLower(), -1); slot >= 0) {
-                const QString tok = m_state->debug.latestStates[rank].registers.value(slot).section(QLatin1Char(' '), 0, 0);
-                bool regOk = false;
-                const uint64_t rv = tok.mid(tok.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&regOk, 16);
-                if (regOk && rv != 0ULL) { if (okOut) *okOut = true; return rv; }
-            }
+        bool regOk = false;
+        if (const uint64_t rv = resolveRegisterAddressExpression(rank, expr, &regOk); regOk) {
+            if (okOut) *okOut = true;
+            return rv;
         }
         const auto stIt = m_state->debug.latestStates.find(rank);
         if (m_state->debug.debugSessionActive && m_state->debug.coordinator && stIt != m_state->debug.latestStates.end() && stIt->second.isStopped()) {

@@ -81,26 +81,6 @@ static QString stripLineComments(const QString& rawLine, bool* inBlockComment) {
     return (sc != -1) ? line.left(sc).trimmed() : line;
 }
 
-struct MainWindowDebugMenuBootstrap : public QObject {
-    using QObject::QObject;
-    bool eventFilter(QObject* watched, QEvent* event) override {
-        if (event && (event->type() == QEvent::Show || event->type() == QEvent::Polish)) {
-            if (auto* mw = qobject_cast<MainWindow*>(watched);
-                mw && mw->property("gl_ctor_done").toBool() &&
-                !mw->findChild<QAction*>(QStringLiteral("actionSignalsAndCatchpoints"))) {
-                mw->rebuildDynamicSourceLineMap();
-            }
-        }
-        return false;
-    }
-};
-static const bool s_debugMenuHooked = []() {
-    QCoreApplication::startingUp();
-    qAddPreRoutine([]() { if (qApp) qApp->installEventFilter(new MainWindowDebugMenuBootstrap(qApp)); });
-    if (qApp) qApp->installEventFilter(new MainWindowDebugMenuBootstrap(qApp));
-    return true;
-}();
-
 void MainWindow::wireTemporaryBreakpointHit() {
     if (!m_state->debug.coordinator || m_state->debug.tbreakHitConn) return;
     m_state->debug.tbreakHitConn = connect(
@@ -157,29 +137,26 @@ void MainWindow::bindSourceCodeViewSignals(SourceCodeView* sv) {
         if (m_state->debug.coordinator) m_state->debug.coordinator->configureBreakpointOptions(f, ln, ign, logMsg);
         if (!m_state->debug.restoringEventPoints) refreshBreakpointsDock();
     });
-    if (!sv->property("gridlockSourceSyncBound").toBool()) {
-        sv->setProperty("gridlockSourceSyncBound", true);
-        const QPointer<SourceCodeView> viewGuard(sv);
-        connect(sv, &SourceCodeView::sourceLineSelected, this, [this, viewGuard](int lineOneBased) {
-            uint64_t addr = 0ULL;
-            if (viewGuard && !viewGuard->currentFile().isEmpty() && m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
-                addr = m_state->debug.elfInspector->sourceLocationToAddress(viewGuard->currentFile(), lineOneBased);
-            }
-            if (addr == 0ULL) addr = sourceLineToAddress(lineOneBased);
-            if (addr == 0ULL) return;
-            const bool keepLinear = m_state->chrome.disassemblyView && !m_state->chrome.disassemblyView->isGraphMode() &&
-                                    !m_state->chrome.disassemblyView->isDecompilerMode() &&
-                                    !m_state->chrome.disassemblyView->isSplitGraphDecompilerMode() &&
-                                    !m_state->debug.forceDecompilerFallback &&
-                                    (m_state->zen.workspacePerspective != WorkspacePerspective::Binary || m_state->zen.disassemblySplitPinned);
-            seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0')));
-            if (keepLinear && m_state->chrome.disassemblyView) {
-                m_state->debug.showingDecompilerFallback = false;
-                m_state->chrome.disassemblyView->setSplitGraphDecompilerMode(false);
-                m_state->chrome.disassemblyView->setGraphMode(false);
-            }
-        });
-    }
+    const QPointer<SourceCodeView> viewGuard(sv);
+    connect(sv, &SourceCodeView::sourceLineSelected, this, [this, viewGuard](int lineOneBased) {
+        uint64_t addr = 0ULL;
+        if (viewGuard && !viewGuard->currentFile().isEmpty() && m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+            addr = m_state->debug.elfInspector->sourceLocationToAddress(viewGuard->currentFile(), lineOneBased);
+        }
+        if (addr == 0ULL) addr = sourceLineToAddress(lineOneBased);
+        if (addr == 0ULL) return;
+        const bool keepLinear = m_state->chrome.disassemblyView && !m_state->chrome.disassemblyView->isGraphMode() &&
+                                !m_state->chrome.disassemblyView->isDecompilerMode() &&
+                                !m_state->chrome.disassemblyView->isSplitGraphDecompilerMode() &&
+                                !m_state->debug.forceDecompilerFallback &&
+                                (m_state->zen.workspacePerspective != WorkspacePerspective::Binary || m_state->zen.disassemblySplitPinned);
+        seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QChar('0')));
+        if (keepLinear && m_state->chrome.disassemblyView) {
+            m_state->debug.showingDecompilerFallback = false;
+            m_state->chrome.disassemblyView->setSplitGraphDecompilerMode(false);
+            m_state->chrome.disassemblyView->setGraphMode(false);
+        }
+    });
 }
 
 void MainWindow::setupDebugMenu(QMenuBar* menuBar) {
@@ -274,15 +251,6 @@ void MainWindow::setupDebugMenu(QMenuBar* menuBar) {
 void MainWindow::rebuildDynamicSourceLineMap() {
     gridlock::core::ShortcutManager::instance().syncMenuActionsFromMainWindow();
 
-    if (m_state->chrome.disassemblyView && !m_state->chrome.disassemblyView->property("gl_exec_wired").toBool()) {
-        m_state->chrome.disassemblyView->setProperty("gl_exec_wired", true);
-        connect(m_state->chrome.disassemblyView, &DisassemblyView::stepInstructionRequested, this, &MainWindow::stepInstructionWorkflow);
-        connect(m_state->chrome.disassemblyView, &DisassemblyView::nextInstructionRequested, this, &MainWindow::nextInstructionWorkflow);
-        connect(m_state->chrome.disassemblyView, &DisassemblyView::runToAddressRequested, this, &MainWindow::runToAddressWorkflow);
-        connect(m_state->chrome.disassemblyView, &DisassemblyView::jumpToAddressRequested, this, [this](uint64_t a) { jumpToAddressWorkflow(a); });
-        connect(m_state->chrome.disassemblyView, &DisassemblyView::addressBreakpointToggled,
-                this, &MainWindow::onDisassemblyAddressBreakpointToggled, Qt::UniqueConnection);
-    }
     wireTemporaryBreakpointHit();
     if (m_state->chrome.editorTabManager) {
         for (SourceCodeView* sv : m_state->chrome.editorTabManager->openViews()) bindSourceCodeViewSignals(sv);

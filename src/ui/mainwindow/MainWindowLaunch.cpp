@@ -7,6 +7,7 @@
 #include "MainWindowState.hpp"
 #include "../../core/hpc/threads/GridlockPthreadTrace.h"
 #include "../../core/hpc/threads/OsThreadTracker.hpp"
+#include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../views/threads/OsThreadsView.hpp"
 
 #include <algorithm>
@@ -131,6 +132,9 @@ QComboBox* MainWindow::createLaunchConfigSelector(QToolBar* toolbar) {
             const auto active = lcm.activeConfig(ws);
             if (m_state->chrome.rankCountSpin && active.mpiRanks > 0) m_state->chrome.rankCountSpin->setValue(active.mpiRanks);
             if (!active.targetBinary.isEmpty()) (void)selectTargetByName(active.targetBinary);
+            if (m_state->chrome.buildDiagnosticsDock && !active.buildProfile.trimmed().isEmpty()) {
+                m_state->chrome.buildDiagnosticsDock->setSelectedProfile(active.buildProfile.trimmed());
+            }
             if (m_state->chrome.mpiDiagnosticsWidget) {
                 m_state->chrome.mpiDiagnosticsWidget->setReplayMode(
                     gridlock::core::mpi::MpiDeterministicReplay::modeFromString(active.mpiReplayMode));

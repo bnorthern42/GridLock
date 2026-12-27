@@ -57,8 +57,6 @@ class GdbRankCoordinator : public IBackendCoordinator {
   /// @brief Terminates all child GDB workers, closes FIFO descriptors, and cleans up temporary FIFO directories.
   ~GdbRankCoordinator() override;
 
-  /// @brief Alias forwarding to `launchParallelSession(executable, rankCount)`.
-  void startDebugSession(int rankCount, const QString& executable);
   /// @brief Launches `executable` across `rankCount` ranks under the configured MPI launcher (or direct `gdb` when `rankCount <= 1`).
   void launchParallelSession(const QString& executable, int rankCount) override;
   /// @brief Launches `executable` across `rankCount` ranks with explicit `mpiArgs`.
@@ -600,9 +598,6 @@ class GdbRankCoordinator : public IBackendCoordinator {
   core::GdbMiTranscriptRecorder m_miTranscript;
 };
 
-inline void GdbRankCoordinator::startDebugSession(int rankCount, const QString& executable) {
-  launchParallelSession(executable, rankCount);
-}
 inline void GdbRankCoordinator::terminateSession() { stopAll(m_shuttingDown); }
 inline void GdbRankCoordinator::terminateAllSessions() { stopAll(m_shuttingDown); }
 inline qint64 GdbRankCoordinator::pidForRank(int rank) const {

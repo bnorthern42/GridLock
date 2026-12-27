@@ -929,6 +929,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/debugger/AttachProcessDialog.cpp
   src/ui/dialogs/debugger/CheckpointDialog.cpp
   src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp
+  src/ui/dialogs/debugger/ConditionalBreakpointDialogActions.cpp
   src/ui/dialogs/debugger/CompletionDocFormatter.cpp
   src/ui/dialogs/debugger/LspCompletionPopup.cpp
   src/ui/dialogs/debugger/SignalCatchpointDialog.cpp
@@ -2196,6 +2197,15 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_include_directories(test_backend_coordinator_polymorphism PRIVATE ${CMAKE_SOURCE_DIR}/tests)
   target_link_libraries(test_backend_coordinator_polymorphism PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(test_backend_coordinator_polymorphism test_backend_coordinator_polymorphism)
+
+  add_executable(test_cleanup_wiring
+    tests/core/test_cleanup_wiring.cpp
+    tests/support/FakeBackendCoordinator.cpp
+    tests/support/FakeBackendCoordinator.hpp
+  )
+  target_include_directories(test_cleanup_wiring PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+  target_link_libraries(test_cleanup_wiring PRIVATE gridlock_ui gridlock_hpc Qt6::Test)
+  gridlock_register_offscreen_test(test_cleanup_wiring test_cleanup_wiring)
 
   add_executable(test_fp_diagnostics tests/core/test_fp_diagnostics.cpp)
   target_link_libraries(test_fp_diagnostics PRIVATE gridlock_ui gridlock_hpc Qt6::Test)

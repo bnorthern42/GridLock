@@ -464,6 +464,4 @@ void MainWindow::flushProgramOutputBatch() {
   m_state->chrome.programOutputView->setUpdatesEnabled(true); if (sb) sb->setValue(stick ? sb->maximum() : pv);
 }
 
-void MainWindow::setVulkanInstance([[maybe_unused]] QVulkanInstance *inst) {}
-
 }  // namespace gridlock::ui

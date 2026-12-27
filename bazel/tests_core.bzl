@@ -676,6 +676,25 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "test_cleanup_wiring_moc",
+        src = "tests/core/test_cleanup_wiring.cpp",
+    )
+
+    cc_test(
+        name = "test_cleanup_wiring",
+        srcs = ["tests/core/test_cleanup_wiring.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [
+            ":fake_backend_coordinator_support",
+            ":gridlock_hpc",
+            ":gridlock_ui",
+            ":test_cleanup_wiring_moc",
+        ],
+    )
+
+    qt_moc_cpp(
         name = "test_register_simd_and_mpir_moc",
         src = "tests/core/test_register_simd_and_mpir.cpp",
     )

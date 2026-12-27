@@ -44,7 +44,6 @@ class QTabWidget;
 class QTimer;
 class QToolBar;
 class QToolButton;
-class QVulkanInstance;
 
 class IBackendCoordinator;
 struct ResolvedBreakpointInfo;

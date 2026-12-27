@@ -312,6 +312,9 @@ void LaunchConfigManager::syncProjectSettingsFromConfig(const QString& workspace
   ps.enablePmpiQueueSidecar = cfg.enablePmpiQueueSidecar;
   ps.enablePthreadTracing = cfg.enablePthreadTracing;
   ps.mpiReplayMode = cfg.mpiReplayMode.trimmed().isEmpty() ? QStringLiteral("off") : cfg.mpiReplayMode.trimmed();
+  if (!cfg.buildProfile.trimmed().isEmpty()) {
+    ps.buildProfile = cfg.buildProfile.trimmed();
+  }
   cm.saveProjectSettings(ps);
   if (!cfg.targetBinary.trimmed().isEmpty()) {
     cm.setProgramArgs(cfg.targetBinary, ps.targetArguments);

@@ -768,7 +768,7 @@ ui_src_files = [
   'src/ui/dialogs/calculator/CalculatorEngine.cpp', 'src/ui/dialogs/calculator/ProgrammerCalculatorDialog.cpp',
   'src/ui/dialogs/memory/StructLayoutDialog.cpp',
   'src/ui/dialogs/debugger/AttachProcessDialog.cpp', 'src/ui/dialogs/debugger/CheckpointDialog.cpp',
-  'src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp', 'src/ui/dialogs/debugger/CompletionDocFormatter.cpp', 'src/ui/dialogs/debugger/LspCompletionPopup.cpp',
+  'src/ui/dialogs/debugger/ConditionalBreakpointDialog.cpp', 'src/ui/dialogs/debugger/ConditionalBreakpointDialogActions.cpp', 'src/ui/dialogs/debugger/CompletionDocFormatter.cpp', 'src/ui/dialogs/debugger/LspCompletionPopup.cpp',
   'src/ui/dialogs/debugger/SignalCatchpointDialog.cpp',
   'src/ui/dialogs/debugger/EventPointEditorDialog.cpp', 'src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp',
   'src/ui/widgets/debugger/ActionPipelineEditorWidget.cpp',
@@ -2568,6 +2568,25 @@ test_backend_coordinator_polymorphism = executable('test_backend_coordinator_pol
   build_by_default : false,
 )
 test('test_backend_coordinator_polymorphism', test_backend_coordinator_polymorphism,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_cleanup_wiring = executable('test_cleanup_wiring',
+  [
+    'tests/core/test_cleanup_wiring.cpp',
+    'tests/support/FakeBackendCoordinator.cpp',
+  ],
+  qt6.compile_moc(
+    headers : 'tests/support/FakeBackendCoordinator.hpp',
+    sources : 'tests/core/test_cleanup_wiring.cpp',
+    dependencies : qt6_dep,
+  ),
+  include_directories : [inc, include_directories('tests')],
+  dependencies : [gridlock_ui_dep, gridlock_hpc_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_cleanup_wiring', test_cleanup_wiring,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

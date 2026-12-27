@@ -89,29 +89,7 @@ namespace gridlock::ui {
 void MainWindow::harmonizeBottomConsoleTabs() {
     if (!m_state->chrome.bottomTabs) return;
 
-    // 1. Harmonize GdbConsoleWidget outer layout and control bar metrics.
-    if (m_state->chrome.gdbConsoleWidget) {
-        m_state->chrome.gdbConsoleWidget->setAttribute(Qt::WA_StyledBackground, true);
-        m_state->chrome.gdbConsoleWidget->setContentsMargins(0, 0, 0, 0);
-        if (QLayout* l = m_state->chrome.gdbConsoleWidget->layout()) { l->setContentsMargins(0, 0, 0, 0); l->setSpacing(0); }
-        m_state->chrome.gdbConsoleWidget->reloadStyle();
-    }
-
-    // 2. Harmonize SpackManager (HPC Console tab) outer layout and control bar metrics.
-    if (m_state->chrome.spackManager) {
-        m_state->chrome.spackManager->setAttribute(Qt::WA_StyledBackground, true);
-        m_state->chrome.spackManager->setContentsMargins(0, 0, 0, 0);
-        if (QLayout* l = m_state->chrome.spackManager->layout()) {
-            l->setContentsMargins(0, 0, 0, 0); l->setSpacing(0);
-            if (auto* vbox = qobject_cast<QVBoxLayout*>(l)) {
-                for (int i = 0; i < vbox->count(); ++i) {
-                    if (QLayout* sub = vbox->itemAt(i)->layout()) { sub->setContentsMargins(6, 2, 6, 2); sub->setSpacing(6); }
-                }
-            }
-        }
-    }
-
-    // 3. Enforce zero-gutter outer margins and borderless frames on all bottom console tabs.
+    // 1. Enforce zero-gutter outer margins and borderless frames on eager bottom console tabs.
     for (int i = 0; i < m_state->chrome.bottomTabs->count(); ++i) {
         QWidget* page = m_state->chrome.bottomTabs->widget(i);
         if (!page) continue;
@@ -124,16 +102,13 @@ void MainWindow::harmonizeBottomConsoleTabs() {
         }
     }
 
-    // 4. Context-sensitive F1 shortcut is registered via ShortcutManager::initialize() ("docs.lookup_symbol").
-
-    // 5. Wire cross-pane workflow bridges between Evaluator/Variables -> Watch Expressions and Disassembly -> RefMan.
+    // 2. Wire eager cross-pane workflow bridge from Variables -> Watch Expressions / Memory View.
     auto addPromotedWatch = [this](const QString& expr) {
         const QString trimmed = expr.trimmed();
         if (trimmed.isEmpty() || !m_state->chrome.differentialGrid) return;
         m_state->chrome.differentialGrid->addVariableColumn(trimmed);
         if (m_state->debug.coordinator) m_state->debug.coordinator->registerWatchVariable(trimmed);
     };
-    if (m_state->chrome.expressionEvaluatorWidget) connect(m_state->chrome.expressionEvaluatorWidget, &ExpressionEvaluatorWidget::watchExpressionRequested, this, addPromotedWatch);
     if (m_state->chrome.variablesDockWidget) {
         connect(m_state->chrome.variablesDockWidget, &gridlock::VariablesDockWidget::watchExpressionRequested, this, addPromotedWatch);
         connect(m_state->chrome.variablesDockWidget, &gridlock::VariablesDockWidget::openMemoryAtAddressRequested, this,
@@ -145,14 +120,6 @@ void MainWindow::harmonizeBottomConsoleTabs() {
                         activateBottomTab(mv);
                     }
                 });
-    }
-    if (m_state->chrome.disassemblyView) {
-        connect(m_state->chrome.disassemblyView, &DisassemblyView::documentationRequested, this, &MainWindow::lookupSymbolDocumentation);
-        connect(m_state->chrome.disassemblyView, &DisassemblyView::seekInMemoryViewRequested, this, [this](uint64_t addr) {
-            selectBottomToolGroup(QStringLiteral("Debug"));
-            if (m_state->chrome.bottomTabs && m_state->chrome.memView) m_state->chrome.bottomTabs->setCurrentWidget(m_state->chrome.memView);
-            seekToAddressOrExpression(QStringLiteral("0x%1").arg(addr, 8, 16, QLatin1Char('0')));
-        });
     }
 
     // 6. Wire bidirectional SourceCodeView::sourceLineSelected -> DisassemblyView seek choreography via bindSourceCodeViewSignals.

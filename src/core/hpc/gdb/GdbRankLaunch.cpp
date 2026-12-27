@@ -9,6 +9,7 @@
 #include "../../managers/BreakpointManager.hpp"
 #include "../../managers/ConfigManager.hpp"
 #include "../../managers/LaunchConfigManager.hpp"
+#include "../../project/PolyglotBuildRunner.hpp"
 #include "../../utils/ErrorLog.hpp"
 #include "../../utils/SourcePathMapper.hpp"
 #include "../analysis/MpiQueueAnalyzer.hpp"
@@ -110,15 +111,21 @@ QStringList collectCandidatePythonPrefixes() {
   return prefixes;
 }
 
-ResolvedGdbBinary resolveEffectiveGdbLaunch(const QString& explicitOverride = QString()) {
+ResolvedGdbBinary resolveEffectiveGdbLaunch(const QString& explicitOverride = QString(),
+                                              const QString& targetBinary = QString()) {
   const auto& cfg = core::ConfigManager::instance();
   const QString engine = cfg.debuggerEngine().trimmed().toLower();
   const QString cfgGdb = explicitOverride.trimmed().isEmpty() ? cfg.gdbPath().trimmed() : explicitOverride.trimmed();
   const bool isDefaultToken = cfgGdb.isEmpty() || cfgGdb == QStringLiteral("gdb") ||
                               cfgGdb == QStringLiteral("cuda-gdb") || cfgGdb == QStringLiteral("rocgdb");
   QString targetName = cfgGdb.isEmpty() ? QStringLiteral("gdb") : cfgGdb;
-  if (explicitOverride.trimmed().isEmpty() && isDefaultToken && (engine == QStringLiteral("rocgdb") || engine == QStringLiteral("cuda-gdb")))
+  if (explicitOverride.trimmed().isEmpty() && isDefaultToken && (engine == QStringLiteral("rocgdb") || engine == QStringLiteral("cuda-gdb"))) {
     targetName = engine;
+  } else if (explicitOverride.trimmed().isEmpty() && isDefaultToken && targetName == QStringLiteral("gdb")) {
+    const QString rustGdb = core::PolyglotBuildRunner::resolveTrustedRustDebuggerPath(
+        cfg.workspacePath(), /*preferLldb=*/false, targetBinary);
+    if (!rustGdb.isEmpty()) targetName = rustGdb;
+  }
   const QString rawBin = resolveCachedToolPath(targetName, isDefaultToken ? defaultDebuggerSearchDirs() : QStringList{});
   if (rawBin.isEmpty()) return {QString(), QString(), QString(), QStringLiteral("Debugger executable ('%1') was not found in PATH.").arg(targetName)};
   const QFileInfo rawInfo(rawBin);
@@ -491,7 +498,7 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   m_currentBinaryPath = executable;
 
   const QStringList& searchDirs = defaultDebuggerSearchDirs();
-  const ResolvedGdbBinary resolvedGdb = resolveEffectiveGdbLaunch();
+  const ResolvedGdbBinary resolvedGdb = resolveEffectiveGdbLaunch(QString(), executable);
   const QString gdbPath = resolvedGdb.executablePath;
   if (gdbPath.isEmpty()) { qWarning() << "[GDB]" << resolvedGdb.errorReason; emit sessionErrorOccurred(resolvedGdb.errorReason); return; }
 
