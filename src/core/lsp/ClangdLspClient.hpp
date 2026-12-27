@@ -129,6 +129,13 @@ public:
     static QStringList parseMpiCompileFlags(const QString& rawOutput);
     static QStringList detectFallbackCompileFlags(const QString& workspaceRoot = QString());
     static QString languageIdForFile(const QString& filePath);
+    static QString languageIdForFile(const QString& filePath,
+                                     const QString& workspaceRoot,
+                                     const QString& explicitCompileCommandsDir = QString(),
+                                     QString* outSkipHint = nullptr);
+    static QString gpuSkipHintForFile(const QString& filePath,
+                                      const QString& workspaceRoot = QString(),
+                                      const QString& explicitCompileCommandsDir = QString());
     static bool isSupportedFile(const QString& filePath);
 
     void syncDocument(const QString& filePath, const QString& sourceText) override;

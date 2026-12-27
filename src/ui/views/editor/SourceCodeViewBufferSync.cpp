@@ -400,6 +400,7 @@ void SourceCodeView::updateSyntaxServiceLanguage() {
 void SourceCodeView::setCurrentFile(const QString& filePath) {
     m_probedCodeActionsByZeroLine.clear();
     m_pendingProbeZeroLineBySeq.clear();
+    m_lastGpuSkipHintPath.clear();
     const QFileInfo fi(filePath);
     m_currentFilePath = (!filePath.isEmpty() && fi.exists() && !fi.canonicalFilePath().isEmpty()) ? fi.canonicalFilePath() : filePath;
     m_fileInGitRepo = core::git::GitGutterWorker::isFileInGitRepo(m_currentFilePath);

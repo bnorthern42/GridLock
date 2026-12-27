@@ -772,6 +772,7 @@ private:
     BreakpointPluginMenuHook m_breakpointPluginMenuHook;
     QHash<QString, QString> m_inlineVarValues;
     QString m_currentFilePath;
+    QString m_lastGpuSkipHintPath;
     QString m_lastHoveredWord;
     QTimer* m_hoverTimer = nullptr;
     QTimer* m_lspSyncTimer = nullptr;

@@ -612,6 +612,7 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/lsp/PolyglotLspRequests.cpp
   src/core/lsp/ClangdLspNavigation.cpp
   src/core/lsp/ClangdLspWorkspaceSync.cpp
+  src/core/lsp/GpuSdkDetector.cpp
   src/core/lsp/LspInlayHintTypes.cpp
   src/core/lsp/LspHierarchyTypes.cpp
   src/core/lsp/LspSemanticTokenTypes.cpp
@@ -2385,6 +2386,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_zig_refactor_engine tests/core/test_zig_refactor_engine.cpp)
   target_link_libraries(test_zig_refactor_engine PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_zig_refactor_engine test_zig_refactor_engine)
+
+  add_executable(test_clangd_gpu_sdk_gating tests/core/test_clangd_gpu_sdk_gating.cpp)
+  target_link_libraries(test_clangd_gpu_sdk_gating PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_clangd_gpu_sdk_gating test_clangd_gpu_sdk_gating)
 
   add_executable(test_odin_refactor_engine tests/core/test_odin_refactor_engine.cpp)
   target_link_libraries(test_odin_refactor_engine PRIVATE gridlock_core Qt6::Test)

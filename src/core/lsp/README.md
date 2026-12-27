@@ -23,8 +23,8 @@ Polymorphic Language Server Protocol (LSP 3.17) client registry unifying `clangd
 ### `clangd` Client (C / C++ / CUDA)
 - `ClangdLspClient.hpp`, `ClangdLspClient.cpp`, `ClangdLspClientLifecycle.cpp`, `ClangdLspPendingTypes.hpp`:
   - `ClangdLspClient` (`ILspClient`) process lifecycle, workspace trust gating, bounded crash-restart backoff, `JsonRpcFramer` framing, and pending request state structs.
-- `ClangdLspWorkspaceSync.cpp`, `ClangdConfigGenerator.hpp`, `ClangdConfigGenerator.cpp`:
-  - Workspace root discovery, `compile_commands.json` search (including `build-autotools/` and custom `buildDirectory`), MPI/OpenMP fallback config generation (`ClangdCalmConfigOptions`), `didOpen`/`didChange`/`didClose` sync, and `publishDiagnostics`.
+- `ClangdLspWorkspaceSync.cpp`, `GpuSdkDetector.hpp`, `GpuSdkDetector.cpp`, `ClangdConfigGenerator.hpp`, `ClangdConfigGenerator.cpp`:
+  - Workspace root discovery, `compile_commands.json` search (including `build-autotools/` and custom `buildDirectory`), CUDA (`.cu`/`.cuh`) and ROCm/HIP (`.hip`) SDK/config gating (`GpuSdkDetector`), MPI/OpenMP fallback config generation (`ClangdCalmConfigOptions`), `didOpen`/`didChange`/`didClose` sync, and `publishDiagnostics`.
 - `ClangdLspRequests.cpp`, `ClangdLspNavigation.cpp`, `ClangdLspCodeActions.cpp`, `ClangdLspSemanticTokens.cpp`:
   - Completion/virtual-buffer completion, hover, go-to-definition (`F12`), find references, AST rename, header/source switch, `codeAction`/`codeAction/resolve`, and semantic tokens.
 - `ClangdLspScopeAnalyzer.hpp`, `ClangdLspTextHelpers.hpp`:

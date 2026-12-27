@@ -70,11 +70,12 @@ ClangdLspClient::~ClangdLspClient() {
 QString ClangdLspClient::serverId() const { return QStringLiteral("clangd"); }
 
 bool ClangdLspClient::supportsFile(const QString& filePath) const {
-    return isSupportedFile(filePath);
+    return !fileLanguageId(filePath).isEmpty();
 }
 
 QString ClangdLspClient::fileLanguageId(const QString& filePath) const {
-    return languageIdForFile(filePath);
+    return languageIdForFile(filePath, activeWorkspaceRootForFile(filePath),
+                             m_configuredCompileCommandsDir);
 }
 
 bool ClangdLspClient::isRunningForFile(const QString& filePath) const {
@@ -445,7 +446,8 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     if (spawnedFromStopped && !m_openDocumentTexts.isEmpty()) {
         const QHash<QString, QString> docs = m_openDocumentTexts;
         for (auto it = docs.constBegin(); it != docs.constEnd(); ++it) {
-            const QString langId = languageIdForFile(it.key());
+            const QString langId =
+                languageIdForFile(it.key(), cleanRoot, m_configuredCompileCommandsDir);
             if (langId.isEmpty()) continue;
             applyFallbackCompileDbOverride(it.key(), it.value());
             const QString docUri = QUrl::fromLocalFile(it.key()).toString();

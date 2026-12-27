@@ -419,6 +419,7 @@ core_src_files = [
   'src/core/lsp/PolyglotLspRequests.cpp',
   'src/core/lsp/ClangdLspNavigation.cpp',
   'src/core/lsp/ClangdLspWorkspaceSync.cpp',
+  'src/core/lsp/GpuSdkDetector.cpp',
   'src/core/lsp/LspInlayHintTypes.cpp',
   'src/core/lsp/LspHierarchyTypes.cpp',
   'src/core/lsp/LspSemanticTokenTypes.cpp',
@@ -2634,6 +2635,17 @@ test_rust_refactor_engine = executable('test_rust_refactor_engine',
   build_by_default : false,
 )
 test('test_rust_refactor_engine', test_rust_refactor_engine,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_clangd_gpu_sdk_gating = executable('test_clangd_gpu_sdk_gating',
+  ['tests/core/test_clangd_gpu_sdk_gating.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_clangd_gpu_sdk_gating.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_clangd_gpu_sdk_gating', test_clangd_gpu_sdk_gating,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 

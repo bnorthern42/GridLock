@@ -9,6 +9,7 @@
 
 #include "ClangdLspClient.hpp"
 #include "ClangdLspTextHelpers.hpp"
+#include "GpuSdkDetector.hpp"
 #include "../managers/ConfigManager.hpp"
 #include "../project/providers/BuildSystemRegistry.hpp"
 #include "../utils/ErrorLog.hpp"
@@ -176,7 +177,7 @@ bool ClangdLspClient::workspaceHasClangdEvidence(const QString& workspaceRoot,
                 }
             }
             if (fi.isFile()) {
-                if (!languageIdForFile(fi.fileName()).isEmpty()) {
+                if (!languageIdForFile(fi.absoluteFilePath(), cleanRoot, explicitOverride).isEmpty()) {
                     return true;
                 }
             } else if (fi.isDir() && depth < kMaxDepth) {
@@ -401,7 +402,16 @@ void ClangdLspClient::setWorkspaceRoot(const QString& rootDir) {
 }
 
 QString ClangdLspClient::languageIdForFile(const QString& filePath) {
-    const QString ext = QFileInfo(filePath.trimmed()).suffix().toLower();
+    return languageIdForFile(filePath, QString(), QString(), nullptr);
+}
+
+QString ClangdLspClient::languageIdForFile(const QString& filePath,
+                                           const QString& workspaceRoot,
+                                           const QString& explicitCompileCommandsDir,
+                                           QString* outSkipHint) {
+    if (outSkipHint) outSkipHint->clear();
+    const QString trimmed = filePath.trimmed();
+    const QString ext = QFileInfo(trimmed).suffix().toLower();
     if (ext == QLatin1String("c")) return QStringLiteral("c");
     if (ext == QLatin1String("cpp") || ext == QLatin1String("cc") || ext == QLatin1String("cxx") ||
         ext == QLatin1String("c++") || ext == QLatin1String("cp") || ext == QLatin1String("hpp") ||
@@ -412,10 +422,43 @@ QString ClangdLspClient::languageIdForFile(const QString& filePath) {
     }
     if (ext == QLatin1String("m")) return QStringLiteral("objective-c");
     if (ext == QLatin1String("mm")) return QStringLiteral("objective-cpp");
-    if (ext == QLatin1String("cu") || ext == QLatin1String("cuh") || ext == QLatin1String("hip")) {
-        return QStringLiteral("cuda");
+
+    const GpuLanguageKind gpuKind = GpuSdkDetector::gpuKindForFile(trimmed);
+    if (gpuKind != GpuLanguageKind::None) {
+        QString effectiveWs = workspaceRoot.trimmed();
+        if (effectiveWs.isEmpty()) {
+            const QString activeWs = normalizeLocalPath(ConfigManager::instance().workspacePath());
+            const QString normFile = normalizeLocalPath(trimmed);
+            if (!activeWs.isEmpty() && !normFile.isEmpty() &&
+                (normFile == activeWs || normFile.startsWith(activeWs + QLatin1Char('/')))) {
+                effectiveWs = activeWs;
+            }
+        }
+        if (GpuSdkDetector::isGpuFileClangdEnabled(gpuKind, trimmed, effectiveWs,
+                                                   explicitCompileCommandsDir)) {
+            // Verified with local clangd 22.1.8: `.hip` uses `languageId = "hip"` (ROCm/HIP driver mode),
+            // while `.cu`/`.cuh` use `languageId = "cuda"`.
+            return (gpuKind == GpuLanguageKind::Hip) ? QStringLiteral("hip")
+                                                     : QStringLiteral("cuda");
+        }
+        const QString hint = GpuSdkDetector::formatSkipHint(gpuKind, trimmed);
+        if (outSkipHint) *outSkipHint = hint;
+        (void)GpuSdkDetector::recordAndLogSkipOnce(gpuKind, trimmed, effectiveWs);
+        return QString();
     }
     return QString();
+}
+
+QString ClangdLspClient::gpuSkipHintForFile(const QString& filePath,
+                                            const QString& workspaceRoot,
+                                            const QString& explicitCompileCommandsDir) {
+    const GpuLanguageKind gpuKind = GpuSdkDetector::gpuKindForFile(filePath);
+    if (gpuKind == GpuLanguageKind::None) return QString();
+    QString hint;
+    if (!languageIdForFile(filePath, workspaceRoot, explicitCompileCommandsDir, &hint).isEmpty()) {
+        return QString();
+    }
+    return hint;
 }
 
 /**
@@ -426,15 +469,16 @@ void ClangdLspClient::syncDocument(const QString& filePath, const QString& sourc
     if (normPath.isEmpty() || QFileInfo(normPath).isDir()) {
         return;
     }
-    const QString langId = languageIdForFile(normPath);
+    const QString rootDir = resolveEffectiveRootDir(QFileInfo(normPath).absolutePath());
+    const QString langId = languageIdForFile(normPath, rootDir, m_configuredCompileCommandsDir);
     if (langId.isEmpty()) {
+        m_latestDiagnostics.remove(normPath);
         return;
     }
     if (m_restartScheduled) {
         m_openDocumentTexts.insert(normPath, sourceText);
         return;
     }
-    const QString rootDir = resolveEffectiveRootDir(QFileInfo(normPath).absolutePath());
     if (!ensureServerInitialized(rootDir) && !m_captureOutboundForTest) {
         return;
     }

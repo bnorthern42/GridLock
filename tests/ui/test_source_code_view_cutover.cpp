@@ -8,6 +8,7 @@
 #include "core/execution_control/EventPointRegistry.hpp"
 #include "core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "core/lsp/ClangdLspClient.hpp"
+#include "core/lsp/GpuSdkDetector.hpp"
 #include "core/lsp/WorkspaceEditApplier.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
@@ -525,13 +526,31 @@ class SourceCodeViewCutoverTests : public QObject {
   void testPolyglotLspRoutingSkipsClangdForNonCppFiles() {
     using gridlock::core::ClangdLspClient;
 
-    // 1. Supported C/C++/ObjC/CUDA extensions map to exact clangd language IDs.
+    // 1. Supported C/C++/ObjC extensions map to exact clangd language IDs; CUDA requires SDK/config.
     QCOMPARE(ClangdLspClient::languageIdForFile(QStringLiteral("/tmp/app.c")), QStringLiteral("c"));
     QCOMPARE(ClangdLspClient::languageIdForFile(QStringLiteral("/tmp/app.cpp")), QStringLiteral("cpp"));
     QCOMPARE(ClangdLspClient::languageIdForFile(QStringLiteral("/tmp/app.h")), QStringLiteral("cpp"));
     QCOMPARE(ClangdLspClient::languageIdForFile(QStringLiteral("/tmp/app.hpp")), QStringLiteral("cpp"));
-    QCOMPARE(ClangdLspClient::languageIdForFile(QStringLiteral("/tmp/kernel.cu")), QStringLiteral("cuda"));
     QCOMPARE(ClangdLspClient::languageIdForFile(QStringLiteral("/tmp/bridge.mm")), QStringLiteral("objective-cpp"));
+    {
+      QTemporaryDir fakeCuda;
+      QVERIFY(fakeCuda.isValid());
+      QDir().mkpath(fakeCuda.filePath(QStringLiteral("include")));
+      QDir().mkpath(fakeCuda.filePath(QStringLiteral("nvvm/libdevice")));
+      { QFile f(fakeCuda.filePath(QStringLiteral("include/cuda_runtime.h"))); QVERIFY(f.open(QIODevice::WriteOnly)); }
+      { QFile f(fakeCuda.filePath(QStringLiteral("nvvm/libdevice/libdevice.10.bc"))); QVERIFY(f.open(QIODevice::WriteOnly)); }
+      gridlock::core::GpuSdkProbeOptions opts;
+      opts.envLookup = [](const QString&) { return QString(); };
+      opts.findExecutable = [](const QString&) { return QString(); };
+      opts.cudaCandidateDirs = QStringList{fakeCuda.path()};
+      opts.hipCandidateDirs = QStringList{};
+      gridlock::core::GpuSdkDetector::setProbeOptionsForTesting(opts);
+      const auto resetGpuProbe = qScopeGuard([]() {
+        gridlock::core::GpuSdkDetector::setProbeOptionsForTesting(std::nullopt);
+        gridlock::core::GpuSdkDetector::invalidateCache();
+      });
+      QCOMPARE(ClangdLspClient::languageIdForFile(QStringLiteral("/tmp/kernel.cu")), QStringLiteral("cuda"));
+    }
     QVERIFY(ClangdLspClient::isSupportedFile(QStringLiteral("/tmp/app.c")));
     QVERIFY(ClangdLspClient::isSupportedFile(QStringLiteral("/tmp/app.hpp")));
 

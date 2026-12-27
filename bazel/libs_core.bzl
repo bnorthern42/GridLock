@@ -239,6 +239,7 @@ def define_core_libs():
             "src/core/lsp/PolyglotLspRequests.cpp",
             "src/core/lsp/ClangdLspNavigation.cpp",
             "src/core/lsp/ClangdLspWorkspaceSync.cpp",
+            "src/core/lsp/GpuSdkDetector.cpp",
             "src/core/lsp/LspInlayHintTypes.cpp",
             "src/core/lsp/LspHierarchyTypes.cpp",
             "src/core/lsp/LspSemanticTokenTypes.cpp",

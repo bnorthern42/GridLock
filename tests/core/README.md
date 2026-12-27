@@ -52,6 +52,7 @@ Standalone unit and integration tests for GridLock's core libraries (`src/core/`
 ### LSP Clients & Language Services
 
 - `test_lsp_client_registry.cpp`: Unit tests for `ILspClient` and `LspClientRegistry` file routing and dynamic server registration.
+- `test_clangd_gpu_sdk_gating.cpp` (`test_clangd_gpu_sdk_gating`): Headless Red-Green TDD tests for CUDA (`.cu`/`.cuh`) and ROCm/HIP (`.hip`) `clangd` gating (`GpuSdkDetector`), SDK isolation, `libdevice` policy, `compile_commands.json`/trusted `.clangd` overrides, cache invalidation, workspace-open GPU-only gating, and skip-log deduplication.
 - `test_polyglot_lsp_client.cpp`: Unit tests for `PolyglotLspClient` (`rust-analyzer`, `zls`, `ols`), trust gating, and transactional `WorkspaceEdit` application.
 - `test_lsp_code_actions.cpp` (`lsp_code_actions_tests`): Unit tests for LSP `textDocument/codeAction` capabilities, serialization, and `codeAction/resolve`.
 - `test_lsp_code_actions_ui.cpp` (`lsp_code_actions_ui_tests`): Offscreen editor UI tests for gutter lightbulb non-collision and `Alt+Enter` / Vim `ga` triggers.

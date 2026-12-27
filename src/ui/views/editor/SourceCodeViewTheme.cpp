@@ -137,6 +137,15 @@ void SourceCodeView::syncLspDocument() {
                 m_latestSemanticTokensGen =
                     client->requestSemanticTokensForFileAsync(m_currentFilePath, src);
             }
+        } else {
+            const auto& clangd = core::ClangdLspClient::instance();
+            const QString wsRoot = clangd.activeWorkspaceRootForFile(m_currentFilePath);
+            const QString skipHint = core::ClangdLspClient::gpuSkipHintForFile(
+                m_currentFilePath, wsRoot, clangd.compileCommandsDir());
+            if (!skipHint.isEmpty() && m_lastGpuSkipHintPath != m_currentFilePath) {
+                m_lastGpuSkipHintPath = m_currentFilePath;
+                emit timepointStatusMessage(skipHint);
+            }
         }
     }
 }

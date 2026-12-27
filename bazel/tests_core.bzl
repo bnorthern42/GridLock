@@ -347,6 +347,20 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "test_clangd_gpu_sdk_gating_moc",
+        src = "tests/core/test_clangd_gpu_sdk_gating.cpp",
+    )
+
+    cc_test(
+        name = "test_clangd_gpu_sdk_gating",
+        srcs = ["tests/core/test_clangd_gpu_sdk_gating.cpp"],
+        copts = HOST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_clangd_gpu_sdk_gating_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_odin_refactor_engine_moc",
         src = "tests/core/test_odin_refactor_engine.cpp",
     )
