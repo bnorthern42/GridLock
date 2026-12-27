@@ -323,6 +323,19 @@ set_target_properties(sparse_matrix_viz PROPERTIES
 target_include_directories(sparse_matrix_viz PRIVATE "${CMAKE_SOURCE_DIR}/include")
 target_compile_options(sparse_matrix_viz PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
+add_library(lang_pack_template MODULE
+  plugins/examples/lang_pack_template/lang_pack_template.c
+)
+set_target_properties(lang_pack_template PROPERTIES
+  PREFIX "lib"
+  OUTPUT_NAME "lang_pack_template"
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/plugins/examples"
+  C_STANDARD 99
+  C_STANDARD_REQUIRED ON
+)
+target_include_directories(lang_pack_template PRIVATE "${CMAKE_SOURCE_DIR}/include")
+target_compile_options(lang_pack_template PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
 # ---------------------------------------------------------------------------
 # Optional lightweight PMPI shared-memory sidecar (`libgridlock_pmpi.so`)
 # ---------------------------------------------------------------------------
@@ -1729,6 +1742,16 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(test_plugin_abi_v22_ide_hooks PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_plugin_abi_v22_ide_hooks test_plugin_abi_v22_ide_hooks)
+
+  add_executable(test_plugin_language_pack_c99 tests/core/test_plugin_language_pack_c99.cpp)
+  target_compile_definitions(test_plugin_language_pack_c99 PRIVATE
+    GRIDLOCK_TEST_INCLUDE_DIR="${CMAKE_SOURCE_DIR}/include"
+    GRIDLOCK_LANG_PACK_TEMPLATE_SRC="${CMAKE_SOURCE_DIR}/plugins/examples/lang_pack_template/lang_pack_template.c"
+    GRIDLOCK_EXAMPLE_LANG_PACK_SO="$<TARGET_FILE:lang_pack_template>"
+  )
+  target_link_libraries(test_plugin_language_pack_c99 PRIVATE gridlock_ui Qt6::Test)
+  add_dependencies(test_plugin_language_pack_c99 lang_pack_template)
+  gridlock_register_offscreen_test(test_plugin_language_pack_c99 test_plugin_language_pack_c99)
 
   add_executable(gridlock_struct_layouts_tests tests/core/test_struct_layouts.cpp)
   target_link_libraries(gridlock_struct_layouts_tests PRIVATE gridlock_hpc Qt6::Test)

@@ -1324,6 +1324,32 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_plugin_language_pack_c99_moc",
+        src = "tests/core/test_plugin_language_pack_c99.cpp",
+    )
+
+    cc_test(
+        name = "test_plugin_language_pack_c99",
+        srcs = [
+            "tests/core/test_plugin_language_pack_c99.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        data = native.glob(["include/**"]) + [
+            ":liblang_pack_template.so",
+            "plugins/examples/lang_pack_template/lang_pack_template.c",
+        ],
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        local_defines = [
+            'GRIDLOCK_TEST_INCLUDE_DIR=\\"include\\"',
+            'GRIDLOCK_LANG_PACK_TEMPLATE_SRC=\\"plugins/examples/lang_pack_template/lang_pack_template.c\\"',
+            'GRIDLOCK_EXAMPLE_LANG_PACK_SO=\\"./liblang_pack_template.so\\"',
+        ],
+        deps = [":gridlock_ui", ":test_plugin_language_pack_c99_moc"],
+    )
+
+    qt_moc_cpp(
         name = "plugin_playground_tests_moc",
         src = "tests/ui/test_ui_plugin_playground.cpp",
     )

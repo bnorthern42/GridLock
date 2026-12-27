@@ -1609,6 +1609,22 @@ test_plugin_abi_v22_ide_hooks = executable('test_plugin_abi_v22_ide_hooks',
 )
 test('test_plugin_abi_v22_ide_hooks', test_plugin_abi_v22_ide_hooks, env: ['QT_QPA_PLATFORM=offscreen'])
 
+test_plugin_language_pack_c99 = executable('test_plugin_language_pack_c99',
+  ['tests/core/test_plugin_language_pack_c99.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_plugin_language_pack_c99.cpp', dependencies : qt6_dep),
+  cpp_args : [
+    '-DGRIDLOCK_TEST_INCLUDE_DIR="' + meson.current_source_dir() + '/include"',
+    '-DGRIDLOCK_LANG_PACK_TEMPLATE_SRC="' + meson.current_source_dir() + '/plugins/examples/lang_pack_template/lang_pack_template.c"',
+    '-DGRIDLOCK_EXAMPLE_LANG_PACK_SO="' + example_lang_pack_template.full_path() + '"',
+  ],
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_plugin_language_pack_c99', test_plugin_language_pack_c99,
+  depends : [example_lang_pack_template],
+  env: ['QT_QPA_PLATFORM=offscreen'])
+
 gridlock_struct_layouts_tests = executable('gridlock_struct_layouts_tests',
   ['tests/core/test_struct_layouts.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_struct_layouts.cpp', dependencies : qt6_dep),

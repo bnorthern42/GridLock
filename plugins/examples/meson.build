@@ -10,3 +10,11 @@ example_sparse_matrix_viz = shared_module('sparse_matrix_viz',
   build_by_default : true,
   install : false,
 )
+
+example_lang_pack_template = shared_module('lang_pack_template',
+  ['lang_pack_template/lang_pack_template.c'],
+  include_directories : examples_inc,
+  c_args : ['-std=c99', '-Wall', '-Wextra', '-Wpedantic', '-Werror'],
+  build_by_default : true,
+  install : false,
+)

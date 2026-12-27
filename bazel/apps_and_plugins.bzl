@@ -150,6 +150,20 @@ def define_apps_and_plugins():
     )
 
     cc_binary(
+        name = "liblang_pack_template.so",
+        srcs = ["plugins/examples/lang_pack_template/lang_pack_template.c"],
+        copts = [
+            "-std=c99",
+            "-Wall",
+            "-Wextra",
+            "-Wpedantic",
+            "-Werror",
+        ],
+        linkshared = True,
+        deps = [":plugin_api_headers"],
+    )
+
+    cc_binary(
         name = "libtest_dummy_plugin.so",
         testonly = True,
         srcs = ["tests/core/test_dummy_plugin.c"],
