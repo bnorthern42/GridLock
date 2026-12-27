@@ -121,9 +121,13 @@ class TestLaunchConfigStyleAndA11y : public QObject {
     gridlock::ui::LaunchConfigDialog dlg(wsDir.path());
     const QString dlgCss = dlg.styleSheet();
 
-    // Execution Target Settings toggle must share the styled toggle selector.
-    QVERIFY2(dlgCss.contains(QStringLiteral("QToolButton#launchConfigExecTargetToggle")),
-             "launchConfigExecTargetToggle must share section toggle styling");
+    // Tab bar focus and secondary drawer toggles must share themed styling.
+    QVERIFY2(dlgCss.contains(QStringLiteral("QTabBar::tab:focus")),
+             "Section tabs must declare QTabBar::tab:focus ring");
+    QVERIFY2(dlgCss.contains(QStringLiteral("QToolButton#launchConfigHpcToggle")),
+             "launchConfigHpcToggle must share section toggle styling");
+    QVERIFY2(dlgCss.contains(QStringLiteral("QToolButton#launchConfigBeforeLaunchToggle")),
+             "launchConfigBeforeLaunchToggle must share section toggle styling");
 
     // Trust banner must use warningHex border (not accentHex) and show a non-color warning prefix.
     const QString expectedBannerRule =

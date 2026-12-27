@@ -22,10 +22,10 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QEvent>
+#include <QFont>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
@@ -33,8 +33,10 @@
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStyle>
+#include <QTabWidget>
 #include <QTimer>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QWidgetAction>
 
 namespace gridlock::ui {
@@ -44,6 +46,7 @@ namespace {
 constexpr int kStackNative = 0;
 constexpr int kStackToolchain = 1;
 constexpr int kStackMakeAutotools = 2;
+constexpr int kRoleConfigIndex = Qt::UserRole + 1;
 
 }  // namespace
 
@@ -235,8 +238,36 @@ void LaunchConfigDialog::syncActiveExecutionTargetPage(const QString& targetId) 
     }
   }
   m_execTargetGroup->setVisible(true);
-  if (m_execTargetToggle) m_execTargetStack->setVisible(m_execTargetToggle->isChecked());
+  m_execTargetStack->setVisible(true);
   m_execTargetStack->updateGeometry();
+}
+
+void LaunchConfigDialog::syncContextualTabs(bool autoSwitchToParallel, bool autoSwitchToExecTarget) {
+  if (!m_sectionTabs) return;
+  bool showParallel = false;
+  bool showExec = false;
+  if (m_selectedIndex >= 0 && m_selectedIndex < m_configs.size()) {
+    const auto& cfg = m_configs.at(m_selectedIndex);
+    showParallel = (cfg.parallel.mode != core::ParallelRuntimeMode::None);
+    const QString tid = cfg.executionTarget.targetId.trimmed().toLower();
+    showExec = !tid.isEmpty() && tid != QLatin1String("local") && m_execTargetWidgets.contains(tid);
+  }
+  const int genIdx = m_sectionTabs->indexOf(m_tabGeneral);
+  const int parIdx = m_sectionTabs->indexOf(m_tabParallel);
+  const int execIdx = m_sectionTabs->indexOf(m_tabExecTarget);
+  if (parIdx >= 0) m_sectionTabs->setTabVisible(parIdx, showParallel);
+  if (execIdx >= 0) m_sectionTabs->setTabVisible(execIdx, showExec);
+
+  if (autoSwitchToExecTarget && showExec && execIdx >= 0) {
+    m_sectionTabs->setCurrentIndex(execIdx);
+  } else if (autoSwitchToParallel && showParallel && parIdx >= 0) {
+    m_sectionTabs->setCurrentIndex(parIdx);
+  } else {
+    const int cur = m_sectionTabs->currentIndex();
+    if (cur < 0 || !m_sectionTabs->isTabVisible(cur)) {
+      if (genIdx >= 0) m_sectionTabs->setCurrentIndex(genIdx);
+    }
+  }
 }
 
 void LaunchConfigDialog::syncHpcMpiRowVisibility(core::ParallelRuntimeMode mode) {
@@ -372,26 +403,92 @@ void LaunchConfigDialog::syncActiveProviderPage(const QString& providerId) {
   m_providerStack->updateGeometry();
 }
 
-void LaunchConfigDialog::refreshListLabels() {
-  const QSignalBlocker blocker(m_configList);
-  m_configList->clear();
-  for (const auto& c : m_configs) {
-    const QString badge = core::providerDisplayBadge(c.providerId);
-    auto* item = new QListWidgetItem(QStringLiteral("[%1] %2").arg(badge, c.name), m_configList);
-    item->setToolTip(tr("%1 (%2)").arg(c.name, core::templateGroupForProviderId(c.providerId)));
+QTreeWidgetItem* LaunchConfigDialog::treeItemForConfigIndex(int index) const {
+  if (!m_configTree || index < 0) return nullptr;
+  for (int g = 0; g < m_configTree->topLevelItemCount(); ++g) {
+    QTreeWidgetItem* groupItem = m_configTree->topLevelItem(g);
+    if (!groupItem) continue;
+    for (int c = 0; c < groupItem->childCount(); ++c) {
+      QTreeWidgetItem* child = groupItem->child(c);
+      if (child && child->data(0, kRoleConfigIndex).toInt() == index) {
+        return child;
+      }
+    }
   }
-  m_removeBtn->setEnabled(m_configs.size() > 1);
+  return nullptr;
+}
+
+void LaunchConfigDialog::selectConfigIndexInTree(int index) {
+  if (!m_configTree) return;
+  const QSignalBlocker blocker(m_configTree);
+  if (QTreeWidgetItem* item = treeItemForConfigIndex(index)) {
+    if (QTreeWidgetItem* parent = item->parent()) {
+      parent->setExpanded(true);
+      m_groupCollapsedState.insert(parent->text(0), false);
+    }
+    m_configTree->setCurrentItem(item);
+    m_configTree->scrollToItem(item);
+  }
+}
+
+void LaunchConfigDialog::refreshListLabels() {
+  if (!m_configTree) return;
+  const QSignalBlocker blocker(m_configTree);
+  m_configTree->clear();
+
+  QHash<QString, QTreeWidgetItem*> groupMap;
+  QFont headerFont = m_configTree->font();
+  headerFont.setBold(true);
+
+  for (int i = 0; i < m_configs.size(); ++i) {
+    const auto& c = m_configs.at(i);
+    const QString groupName = core::templateGroupForProviderId(c.providerId);
+    QTreeWidgetItem* groupItem = groupMap.value(groupName, nullptr);
+    if (!groupItem) {
+      groupItem = new QTreeWidgetItem(m_configTree);
+      groupItem->setText(0, groupName);
+      groupItem->setFont(0, headerFont);
+      groupItem->setData(0, kRoleConfigIndex, -1);
+      groupItem->setFlags(Qt::ItemIsEnabled);
+      groupItem->setExpanded(!m_groupCollapsedState.value(groupName, false));
+      groupMap.insert(groupName, groupItem);
+    }
+    const QString badge = core::providerDisplayBadge(c.providerId);
+    auto* leaf = new QTreeWidgetItem(groupItem);
+    leaf->setText(0, QStringLiteral("[%1] %2").arg(badge, c.name));
+    leaf->setToolTip(0, tr("%1 (%2)").arg(c.name, groupName));
+    leaf->setData(0, kRoleConfigIndex, i);
+    leaf->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+  }
+  if (m_removeBtn) m_removeBtn->setEnabled(m_configs.size() > 1);
   applyConfigListFilter();
 }
 
 void LaunchConfigDialog::applyConfigListFilter() {
-  if (!m_configFilterEdit || !m_configList) return;
+  if (!m_configFilterEdit || !m_configTree) return;
   const QString needle = m_configFilterEdit->text().trimmed();
-  for (int i = 0; i < m_configList->count(); ++i) {
-    auto* item = m_configList->item(i);
-    if (!item) continue;
-    const bool match = needle.isEmpty() || item->text().contains(needle, Qt::CaseInsensitive);
-    item->setHidden(!match);
+  for (int g = 0; g < m_configTree->topLevelItemCount(); ++g) {
+    QTreeWidgetItem* groupItem = m_configTree->topLevelItem(g);
+    if (!groupItem) continue;
+    const bool groupMatches = !needle.isEmpty() &&
+                              groupItem->text(0).contains(needle, Qt::CaseInsensitive);
+    int visibleChildren = 0;
+    for (int c = 0; c < groupItem->childCount(); ++c) {
+      QTreeWidgetItem* child = groupItem->child(c);
+      if (!child) continue;
+      const bool match = needle.isEmpty() || groupMatches ||
+                         child->text(0).contains(needle, Qt::CaseInsensitive);
+      child->setHidden(!match);
+      if (match) ++visibleChildren;
+    }
+    groupItem->setHidden(visibleChildren == 0);
+    if (!needle.isEmpty() && visibleChildren > 0) {
+      groupItem->setExpanded(true);
+    } else if (needle.isEmpty()) {
+      QTreeWidgetItem* sel = treeItemForConfigIndex(m_selectedIndex);
+      const bool hasSelectedChild = (sel && sel->parent() == groupItem);
+      groupItem->setExpanded(hasSelectedChild || !m_groupCollapsedState.value(groupItem->text(0), false));
+    }
   }
 }
 
@@ -446,6 +543,7 @@ void LaunchConfigDialog::loadCurrentSelectionToForm() {
     syncActiveExecutionTargetPage(tid);
   }
   syncActiveProviderPage(pid);
+  syncContextualTabs(false, false);
   m_loadingForm = false;
 }
 
@@ -519,12 +617,9 @@ void LaunchConfigDialog::addNewConfiguration() {
   cfg.buildProfile = QStringLiteral("Debug");
   cfg.beforeLaunchSteps = core::LaunchConfigManager::defaultBeforeLaunchStepsForProvider(cfg.providerId);
   m_configs.append(std::move(cfg));
-  refreshListLabels();
   m_selectedIndex = static_cast<int>(m_configs.size()) - 1;
-  {
-    const QSignalBlocker blocker(m_configList);
-    m_configList->setCurrentRow(m_selectedIndex);
-  }
+  refreshListLabels();
+  selectConfigIndexInTree(m_selectedIndex);
   loadCurrentSelectionToForm();
 }
 
@@ -550,14 +645,15 @@ void LaunchConfigDialog::addConfigurationFromTemplate(const QString& templateId)
 
   const QString uniqueId = generateUniqueId(chosen.providerId);
   auto cfg = core::createConfigurationFromTemplate(chosen, m_workspacePath, uniqueId);
+  const bool isParallel = (cfg.parallel.mode != core::ParallelRuntimeMode::None);
   m_configs.append(std::move(cfg));
-  refreshListLabels();
   m_selectedIndex = static_cast<int>(m_configs.size()) - 1;
-  {
-    const QSignalBlocker blocker(m_configList);
-    m_configList->setCurrentRow(m_selectedIndex);
-  }
+  refreshListLabels();
+  selectConfigIndexInTree(m_selectedIndex);
   loadCurrentSelectionToForm();
+  if (isParallel) {
+    syncContextualTabs(true, false);
+  }
 }
 
 void LaunchConfigDialog::selectOrCreateProviderConfig(const QString& providerId) {
@@ -569,10 +665,7 @@ void LaunchConfigDialog::selectOrCreateProviderConfig(const QString& providerId)
         (core::isMakeAutotoolsProviderId(target) && core::isMakeAutotoolsProviderId(cid))) {
       commitFormToSelected();
       m_selectedIndex = i;
-      {
-        const QSignalBlocker blocker(m_configList);
-        m_configList->setCurrentRow(i);
-      }
+      selectConfigIndexInTree(i);
       loadCurrentSelectionToForm();
       return;
     }
@@ -587,12 +680,9 @@ void LaunchConfigDialog::duplicateSelectedConfiguration() {
   copy.id = generateUniqueId(copy.id + QStringLiteral("_copy"));
   copy.name = tr("%1 (Copy)").arg(copy.name);
   m_configs.append(std::move(copy));
-  refreshListLabels();
   m_selectedIndex = static_cast<int>(m_configs.size()) - 1;
-  {
-    const QSignalBlocker blocker(m_configList);
-    m_configList->setCurrentRow(m_selectedIndex);
-  }
+  refreshListLabels();
+  selectConfigIndexInTree(m_selectedIndex);
   loadCurrentSelectionToForm();
 }
 
@@ -604,12 +694,9 @@ void LaunchConfigDialog::removeSelectedConfiguration() {
   m_lastDeletedConfig = std::make_pair(removedIdx, removedCfg);
   m_configs.removeAt(removedIdx);
   const int nextIdx = (std::min)(removedIdx, static_cast<int>(m_configs.size()) - 1);
-  refreshListLabels();
   m_selectedIndex = nextIdx;
-  {
-    const QSignalBlocker blocker(m_configList);
-    m_configList->setCurrentRow(m_selectedIndex);
-  }
+  refreshListLabels();
+  selectConfigIndexInTree(m_selectedIndex);
   loadCurrentSelectionToForm();
   if (m_undoDeleteBtn) m_undoDeleteBtn->setVisible(true);
   showStatusMessage(tr("Removed '%1'.").arg(removedCfg.name), false);
@@ -625,12 +712,9 @@ void LaunchConfigDialog::undoRemoveConfiguration() {
   const auto restoredCfg = m_lastDeletedConfig->second;
   m_configs.insert(insertAt, restoredCfg);
   clearPendingUndoDelete();
-  refreshListLabels();
   m_selectedIndex = insertAt;
-  {
-    const QSignalBlocker blocker(m_configList);
-    m_configList->setCurrentRow(m_selectedIndex);
-  }
+  refreshListLabels();
+  selectConfigIndexInTree(m_selectedIndex);
   loadCurrentSelectionToForm();
   showStatusMessage(tr("Restored '%1'.").arg(restoredCfg.name), false);
 }

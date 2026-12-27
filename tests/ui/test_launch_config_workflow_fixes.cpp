@@ -15,8 +15,10 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QtTest/QtTest>
 
 #include "core/managers/ConfigManager.hpp"
@@ -71,9 +73,11 @@ class TestLaunchConfigWorkflowFixes : public QObject {
       dlg.show();
       QApplication::processEvents();
 
+      auto* tabs = dlg.findChild<QTabWidget*>(QStringLiteral("launchConfigSectionTabs"));
+      auto* buildTab = dlg.findChild<QWidget*>(QStringLiteral("launchConfigTabBuild"));
       auto* subtypeCombo = dlg.findChild<QComboBox*>(QStringLiteral("launchConfigNativeSubtypeCombo"));
       auto* infoLabel = dlg.findChild<QLabel*>(QStringLiteral("nativeProviderInfoLabel"));
-      QVERIFY(subtypeCombo && infoLabel);
+      QVERIFY(tabs && buildTab && subtypeCombo && infoLabel);
 
       const QStringList parallelTemplates = {
           QStringLiteral("mpi_app"),
@@ -83,6 +87,7 @@ class TestLaunchConfigWorkflowFixes : public QObject {
       };
       for (const QString& tmplId : parallelTemplates) {
         dlg.addConfigurationFromTemplate(tmplId);
+        tabs->setCurrentWidget(buildTab);
         QApplication::processEvents();
         QVERIFY2(subtypeCombo->isVisibleTo(&dlg),
                  qPrintable(QStringLiteral("Expected Build System selector visible for %1").arg(tmplId)));
@@ -160,6 +165,8 @@ class TestLaunchConfigWorkflowFixes : public QObject {
     dlg.show();
     QApplication::processEvents();
 
+    auto* tabs = dlg.findChild<QTabWidget*>(QStringLiteral("launchConfigSectionTabs"));
+    auto* instTab = dlg.findChild<QWidget*>(QStringLiteral("launchConfigTabInstrumentation"));
     auto* hpcToggle = dlg.findChild<QToolButton*>(QStringLiteral("launchConfigHpcToggle"));
     auto* hpcSection = dlg.findChild<QWidget*>(QStringLiteral("launchConfigHpcSection"));
     auto* beforeToggle = dlg.findChild<QToolButton*>(QStringLiteral("launchConfigBeforeLaunchToggle"));
@@ -168,8 +175,11 @@ class TestLaunchConfigWorkflowFixes : public QObject {
     auto* hpcMpiArgsEdit = dlg.findChild<QLineEdit*>(QStringLiteral("launchConfigMpiArgsEdit"));
     auto* mpiGroup = dlg.findChild<QWidget*>(QStringLiteral("launchConfigMpiGroup"));
     auto* parallelRanksSpin = dlg.findChild<QSpinBox*>(QStringLiteral("launchConfigParallelRanksSpin"));
-    QVERIFY(hpcToggle && hpcSection && beforeToggle && beforeWidget &&
+    QVERIFY(tabs && instTab && hpcToggle && hpcSection && beforeToggle && beforeWidget &&
             hpcRanksSpin && hpcMpiArgsEdit && mpiGroup && parallelRanksSpin);
+
+    tabs->setCurrentWidget(instTab);
+    QApplication::processEvents();
 
     // Secondary drawers start collapsed by default.
     QVERIFY(!hpcToggle->isChecked());
@@ -189,6 +199,8 @@ class TestLaunchConfigWorkflowFixes : public QObject {
     QApplication::processEvents();
     QVERIFY(hpcToggle->isChecked());
     QVERIFY(mpiGroup->isVisibleTo(&dlg));
+    tabs->setCurrentWidget(instTab);
+    QApplication::processEvents();
     QVERIFY(!hpcRanksSpin->isVisibleTo(&dlg));
     QVERIFY(!hpcMpiArgsEdit->isVisibleTo(&dlg));
     parallelRanksSpin->setValue(8);
@@ -198,6 +210,8 @@ class TestLaunchConfigWorkflowFixes : public QObject {
     dlg.addConfigurationFromTemplate(QStringLiteral("hybrid_mpi_openmp"));
     QApplication::processEvents();
     QVERIFY(mpiGroup->isVisibleTo(&dlg));
+    tabs->setCurrentWidget(instTab);
+    QApplication::processEvents();
     QVERIFY(!hpcRanksSpin->isVisibleTo(&dlg));
     QVERIFY(!hpcMpiArgsEdit->isVisibleTo(&dlg));
 
@@ -205,6 +219,8 @@ class TestLaunchConfigWorkflowFixes : public QObject {
     dlg.addConfigurationFromTemplate(QStringLiteral("openmp_app"));
     QApplication::processEvents();
     QVERIFY(!mpiGroup->isVisibleTo(&dlg));
+    tabs->setCurrentWidget(instTab);
+    QApplication::processEvents();
     QVERIFY(hpcRanksSpin->isVisibleTo(&dlg));
     QVERIFY(hpcMpiArgsEdit->isVisibleTo(&dlg));
   }
@@ -223,14 +239,31 @@ class TestLaunchConfigWorkflowFixes : public QObject {
     dlg.show();
     QApplication::processEvents();
 
-    auto* list = dlg.findChild<QListWidget*>(QStringLiteral("launchConfigList"));
+    auto* tree = dlg.findChild<QTreeWidget*>(QStringLiteral("launchConfigTree"));
     auto* addBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigAddBtn"));
     auto* remBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigRemoveBtn"));
     auto* undoBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigUndoDeleteBtn"));
     auto* nameEdit = dlg.findChild<QLineEdit*>(QStringLiteral("launchConfigNameEdit"));
     auto* argsEdit = dlg.findChild<QLineEdit*>(QStringLiteral("launchConfigArgsEdit"));
     auto* statusLbl = dlg.findChild<QLabel*>(QStringLiteral("launchConfigStatusLabel"));
-    QVERIFY(list && addBtn && remBtn && undoBtn && nameEdit && argsEdit && statusLbl);
+    QVERIFY(tree && addBtn && remBtn && undoBtn && nameEdit && argsEdit && statusLbl);
+
+    auto countLeaves = [&]() {
+      int total = 0;
+      for (int g = 0; g < tree->topLevelItemCount(); ++g) {
+        total += tree->topLevelItem(g)->childCount();
+      }
+      return total;
+    };
+    auto leafByConfigIndex = [&](int idx) -> QTreeWidgetItem* {
+      for (int g = 0; g < tree->topLevelItemCount(); ++g) {
+        auto* grp = tree->topLevelItem(g);
+        for (int c = 0; c < grp->childCount(); ++c) {
+          if (grp->child(c)->data(0, Qt::UserRole + 1).toInt() == idx) return grp->child(c);
+        }
+      }
+      return nullptr;
+    };
 
     QVERIFY(!undoBtn->isVisibleTo(&dlg));
     QVERIFY(!undoBtn->accessibleName().trimmed().isEmpty());
@@ -241,22 +274,23 @@ class TestLaunchConfigWorkflowFixes : public QObject {
     argsEdit->setText(QStringLiteral("--beta-flag 42"));
     addBtn->click();
     nameEdit->setText(QStringLiteral("Gamma"));
-    QCOMPARE(list->count(), 3);
+    QCOMPARE(countLeaves(), 3);
 
     // Delete middle row (Beta) -> inline Undo button appears with status feedback.
-    list->setCurrentRow(1);
+    tree->setCurrentItem(leafByConfigIndex(1));
     QApplication::processEvents();
     remBtn->click();
     QApplication::processEvents();
-    QCOMPARE(list->count(), 2);
+    QCOMPARE(countLeaves(), 2);
     QVERIFY(undoBtn->isVisibleTo(&dlg));
     QVERIFY(statusLbl->text().contains(QStringLiteral("Beta")));
 
     // Click Undo -> exact config restored at original index 1.
     undoBtn->click();
     QApplication::processEvents();
-    QCOMPARE(list->count(), 3);
-    QCOMPARE(list->currentRow(), 1);
+    QCOMPARE(countLeaves(), 3);
+    QVERIFY(tree->currentItem() != nullptr);
+    QCOMPARE(tree->currentItem()->data(0, Qt::UserRole + 1).toInt(), 1);
     QCOMPARE(nameEdit->text(), QStringLiteral("Beta"));
     QCOMPARE(argsEdit->text(), QStringLiteral("--beta-flag 42"));
     QVERIFY(!undoBtn->isVisibleTo(&dlg));
@@ -265,7 +299,7 @@ class TestLaunchConfigWorkflowFixes : public QObject {
     // Removing down to 1 configuration disables the Remove button.
     remBtn->click();
     remBtn->click();
-    QCOMPARE(list->count(), 1);
+    QCOMPARE(countLeaves(), 1);
     QVERIFY(!remBtn->isEnabled());
   }
 

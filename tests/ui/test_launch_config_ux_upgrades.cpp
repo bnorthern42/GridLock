@@ -12,16 +12,20 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QtTest/QtTest>
 
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/LaunchConfigManager.hpp"
 #include "core/managers/LaunchConfigParallel.hpp"
+#include "core/managers/ThemeManager.hpp"
 #include "tests/ui/ScopedEnvGuard.hpp"
 #include "ui/dialogs/project/EnvVarsEditorWidget.hpp"
 #include "ui/dialogs/project/LaunchConfigDialog.hpp"
+#include "ui/dialogs/project/ProjectDialogStyle.hpp"
 
 class TestLaunchConfigUxUpgrades : public QObject {
   Q_OBJECT
@@ -208,6 +212,162 @@ class TestLaunchConfigUxUpgrades : public QObject {
     QCOMPARE(nameEdit->text(), QStringLiteral("Custom Hybrid Solver"));
     QCOMPARE(targetCombo->currentText(), QStringLiteral("./build/hybrid_solver"));
     QCOMPARE(envEditor->environmentMap().value(QStringLiteral("FOO")), QStringLiteral("bar"));
+  }
+
+  void testSectionTabsContextualVisibilityFallbackFocusAnd1280x720Fit() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    const gridlock::ui_test::ScopedEnvGuard cfgGuard("GRIDLOCK_TEST_CONFIG_DIR",
+                                                     cfgDir.path().toUtf8());
+    auto& cm = gridlock::core::ConfigManager::instance();
+    cm.setConfigDirectoryOverride(cfgDir.path());
+    cm.setWorkspace(wsDir.path());
+
+    // QTabBar::tab:focus rule must exist across both dark and light themes with accentHex.
+    auto& tm = gridlock::core::ThemeManager::instance();
+    for (const bool darkMode : {true, false}) {
+      tm.setDarkMode(darkMode);
+      const auto pal = gridlock::core::ThemeManager::activePalette();
+      const QString css = gridlock::ui::workstationDialogStyleSheet();
+      QVERIFY2(css.contains(QStringLiteral("QTabBar::tab:focus")),
+               "Shared dialog stylesheet must define QTabBar::tab:focus");
+      QVERIFY2(css.contains(pal.accentHex, Qt::CaseInsensitive),
+               "Shared dialog stylesheet must use active theme accentHex");
+    }
+
+    gridlock::ui::LaunchConfigDialog dlg(wsDir.path());
+    dlg.resize(1040, 680);
+    dlg.show();
+    QApplication::processEvents();
+
+    auto* tabs = dlg.findChild<QTabWidget*>(QStringLiteral("launchConfigSectionTabs"));
+    auto* runOnCombo = dlg.findChild<QComboBox*>(QStringLiteral("launchConfigExecutionTargetCombo"));
+    auto* providerCombo = dlg.findChild<QComboBox*>(QStringLiteral("launchConfigProviderCombo"));
+    QVERIFY(tabs && runOnCombo && providerCombo);
+    QVERIFY(!tabs->accessibleName().trimmed().isEmpty());
+    QVERIFY(dlg.width() <= 1280 && dlg.height() <= 720);
+
+    auto tabIndexByObj = [&](const QString& objName) {
+      for (int i = 0; i < tabs->count(); ++i) {
+        if (tabs->widget(i) && tabs->widget(i)->objectName() == objName) return i;
+      }
+      return -1;
+    };
+    const int genIdx = tabIndexByObj(QStringLiteral("launchConfigTabGeneral"));
+    const int buildIdx = tabIndexByObj(QStringLiteral("launchConfigTabBuild"));
+    const int parIdx = tabIndexByObj(QStringLiteral("launchConfigTabParallel"));
+    const int execIdx = tabIndexByObj(QStringLiteral("launchConfigTabExecTarget"));
+    const int instIdx = tabIndexByObj(QStringLiteral("launchConfigTabInstrumentation"));
+    QVERIFY(genIdx >= 0 && buildIdx >= 0 && parIdx >= 0 && execIdx >= 0 && instIdx >= 0);
+
+    // Default plain C/C++ + Local Host hides Parallel Runtime and Execution Target tabs.
+    QVERIFY(tabs->isTabVisible(genIdx));
+    QVERIFY(tabs->isTabVisible(buildIdx));
+    QVERIFY(!tabs->isTabVisible(parIdx));
+    QVERIFY(!tabs->isTabVisible(execIdx));
+    QVERIFY(tabs->isTabVisible(instIdx));
+
+    // Adding an MPI config shows Parallel Runtime tab; switching Type back to native hides it and falls back cleanly.
+    dlg.addConfigurationFromTemplate(QStringLiteral("mpi_app"));
+    QApplication::processEvents();
+    QVERIFY(tabs->isTabVisible(parIdx));
+    QCOMPARE(tabs->currentIndex(), parIdx);
+
+    providerCombo->setCurrentIndex(providerCombo->findData(QStringLiteral("native")));
+    QApplication::processEvents();
+    QVERIFY(!tabs->isTabVisible(parIdx));
+    QVERIFY(tabs->isTabVisible(tabs->currentIndex()));
+
+    // Switching Run On to Container shows Execution Target tab; switching back to Local hides it safely.
+    runOnCombo->setCurrentIndex(runOnCombo->findData(QStringLiteral("container")));
+    QApplication::processEvents();
+    QVERIFY(tabs->isTabVisible(execIdx));
+    QCOMPARE(tabs->currentIndex(), execIdx);
+
+    runOnCombo->setCurrentIndex(runOnCombo->findData(QStringLiteral("local")));
+    QApplication::processEvents();
+    QVERIFY(!tabs->isTabVisible(execIdx));
+    QVERIFY(tabs->isTabVisible(tabs->currentIndex()));
+  }
+
+  void testGroupedSidebarHeadersSearchHidesEmptyGroupsAndUndoRestoresGroup() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    const gridlock::ui_test::ScopedEnvGuard cfgGuard("GRIDLOCK_TEST_CONFIG_DIR",
+                                                     cfgDir.path().toUtf8());
+    auto& cm = gridlock::core::ConfigManager::instance();
+    cm.setConfigDirectoryOverride(cfgDir.path());
+    cm.setWorkspace(wsDir.path());
+
+    gridlock::ui::LaunchConfigDialog dlg(wsDir.path());
+    dlg.show();
+    QApplication::processEvents();
+
+    auto* tree = dlg.findChild<QTreeWidget*>(QStringLiteral("launchConfigTree"));
+    auto* filterEdit = dlg.findChild<QLineEdit*>(QStringLiteral("launchConfigFilterEdit"));
+    auto* nameEdit = dlg.findChild<QLineEdit*>(QStringLiteral("launchConfigNameEdit"));
+    auto* remBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigRemoveBtn"));
+    auto* undoBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigUndoDeleteBtn"));
+    QVERIFY(tree && filterEdit && nameEdit && remBtn && undoBtn);
+    QVERIFY(!tree->accessibleName().trimmed().isEmpty());
+
+    nameEdit->setText(QStringLiteral("AlphaCpp"));
+    dlg.addConfigurationFromTemplate(QStringLiteral("mpi_app"));
+    nameEdit->setText(QStringLiteral("RankSolver"));
+    dlg.addConfigurationFromTemplate(QStringLiteral("cargo"));
+    nameEdit->setText(QStringLiteral("RustKernel"));
+    QApplication::processEvents();
+
+    auto findGroupItem = [&](const QString& groupTitle) -> QTreeWidgetItem* {
+      for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+        QTreeWidgetItem* item = tree->topLevelItem(i);
+        if (item && item->text(0) == groupTitle) return item;
+      }
+      return nullptr;
+    };
+
+    QTreeWidgetItem* cppGroup = findGroupItem(QStringLiteral("C/C++ Application"));
+    QTreeWidgetItem* mpiGroup = findGroupItem(QStringLiteral("MPI Application"));
+    QTreeWidgetItem* rustGroup = findGroupItem(QStringLiteral("Rust (Cargo)"));
+    QVERIFY(cppGroup && mpiGroup && rustGroup);
+    QVERIFY(!(cppGroup->flags() & Qt::ItemIsSelectable));
+    QVERIFY(!(mpiGroup->flags() & Qt::ItemIsSelectable));
+    QCOMPARE(mpiGroup->childCount(), 1);
+
+    // Search hides non-matching items and empty groups automatically.
+    filterEdit->setText(QStringLiteral("RankSolver"));
+    QApplication::processEvents();
+    QVERIFY(!mpiGroup->isHidden());
+    QVERIFY(cppGroup->isHidden());
+    QVERIFY(rustGroup->isHidden());
+
+    filterEdit->clear();
+    QApplication::processEvents();
+    QVERIFY(!cppGroup->isHidden());
+    QVERIFY(!mpiGroup->isHidden());
+    QVERIFY(!rustGroup->isHidden());
+
+    // Delete RankSolver -> MPI group disappears; Undo restores RankSolver inside MPI Application group.
+    tree->setCurrentItem(mpiGroup->child(0));
+    QApplication::processEvents();
+    QCOMPARE(nameEdit->text(), QStringLiteral("RankSolver"));
+
+    remBtn->click();
+    QApplication::processEvents();
+    QVERIFY(findGroupItem(QStringLiteral("MPI Application")) == nullptr);
+    QVERIFY(undoBtn->isVisibleTo(&dlg));
+
+    undoBtn->click();
+    QApplication::processEvents();
+    QTreeWidgetItem* restoredMpiGroup = findGroupItem(QStringLiteral("MPI Application"));
+    QVERIFY(restoredMpiGroup != nullptr);
+    QCOMPARE(restoredMpiGroup->childCount(), 1);
+    QVERIFY(restoredMpiGroup->isExpanded());
+    QCOMPARE(tree->currentItem(), restoredMpiGroup->child(0));
+    QCOMPARE(nameEdit->text(), QStringLiteral("RankSolver"));
+    QVERIFY(!undoBtn->isVisibleTo(&dlg));
   }
 };
 

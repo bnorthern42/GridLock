@@ -24,12 +24,14 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
-class QListWidget;
 class QMenu;
 class QPushButton;
 class QSpinBox;
 class QStackedWidget;
+class QTabWidget;
 class QToolButton;
+class QTreeWidget;
+class QTreeWidgetItem;
 class QWidget;
 
 namespace gridlock::ui {
@@ -130,8 +132,11 @@ class LaunchConfigDialog : public QDialog {
   void clearPendingUndoDelete();
   void refreshListLabels();
   void applyConfigListFilter();
+  [[nodiscard]] QTreeWidgetItem* treeItemForConfigIndex(int index) const;
+  void selectConfigIndexInTree(int index);
   void syncActiveProviderPage(const QString& providerId);
   void syncActiveExecutionTargetPage(const QString& targetId);
+  void syncContextualTabs(bool autoSwitchToParallel = false, bool autoSwitchToExecTarget = false);
   void syncHpcMpiRowVisibility(core::ParallelRuntimeMode mode);
   void syncTargetBeforeLaunchSteps();
   void refreshParallelPreview();
@@ -156,13 +161,20 @@ class LaunchConfigDialog : public QDialog {
   QPushButton* m_dupBtn = nullptr;
   QPushButton* m_removeBtn = nullptr;
   QLineEdit* m_configFilterEdit = nullptr;
-  QListWidget* m_configList = nullptr;
+  QTreeWidget* m_configTree = nullptr;
+  QHash<QString, bool> m_groupCollapsedState;
 
-  // Right pane: trust banner + common header
+  // Right pane: trust banner + fixed Name/Type header + compact section tabs
   WorkspaceTrustBannerWidget* m_trustBanner = nullptr;
   QLineEdit* m_nameEdit = nullptr;
   QLabel* m_nameHintLabel = nullptr;
   QComboBox* m_providerCombo = nullptr;
+  QTabWidget* m_sectionTabs = nullptr;
+  QWidget* m_tabGeneral = nullptr;
+  QWidget* m_tabBuild = nullptr;
+  QWidget* m_tabParallel = nullptr;
+  QWidget* m_tabExecTarget = nullptr;
+  QWidget* m_tabInstrumentation = nullptr;
   QComboBox* m_execTargetCombo = nullptr;
   QComboBox* m_targetCombo = nullptr;
   QPushButton* m_targetBrowseBtn = nullptr;
@@ -171,21 +183,19 @@ class LaunchConfigDialog : public QDialog {
   QPushButton* m_workDirBrowseBtn = nullptr;
   EnvVarsEditorWidget* m_envEditor = nullptr;
 
-  // Collapsible Execution Target Settings section (hidden for Local Host)
+  // Execution Target Settings tab content (hidden when Local Host is selected)
   QWidget* m_execTargetGroup = nullptr;
-  QToolButton* m_execTargetToggle = nullptr;
   QStackedWidget* m_execTargetStack = nullptr;
   QHash<QString, ExecutionTargetSettingsWidget*> m_execTargetWidgets;
 
-  // Collapsible Build Settings section
-  QToolButton* m_buildSettingsToggle = nullptr;
+  // Build Settings tab content (dynamic per provider)
   QWidget* m_buildSettingsSection = nullptr;
   QStackedWidget* m_providerStack = nullptr;
   NativeProviderSettingsWidget* m_nativeSettings = nullptr;
   ToolchainProviderSettingsWidget* m_toolchainSettings = nullptr;
   MakeAutotoolsProviderSettingsWidget* m_makeAutotoolsSettings = nullptr;
 
-  // Contextual Parallel Runtime sections (MPI / OpenMP / Hybrid / Pthreads + Live Preview)
+  // Contextual Parallel Runtime tab content (MPI / OpenMP / Hybrid / Pthreads + Live Preview)
   RunConfigParallelSections* m_parallelSections = nullptr;
 
   // Collapsible HPC & Instrumentation section

@@ -12,6 +12,7 @@
 #include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTreeWidget>
 #include <QtTest/QtTest>
 
 #include <cstring>
@@ -210,34 +211,51 @@ class TestUiModelsAndTeardown : public QObject {
     QTemporaryDir wsDir;
     QVERIFY(wsDir.isValid());
     gridlock::ui::LaunchConfigDialog dlg(wsDir.path());
-    auto* list = dlg.findChild<QListWidget*>(QStringLiteral("launchConfigList"));
+    auto* tree = dlg.findChild<QTreeWidget*>(QStringLiteral("launchConfigTree"));
     auto* addBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigAddBtn"));
     auto* dupBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigDuplicateBtn"));
     auto* remBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigRemoveBtn"));
     auto* nameEdit = dlg.findChild<QLineEdit*>(QStringLiteral("launchConfigNameEdit"));
     auto* argsEdit = dlg.findChild<QLineEdit*>(QStringLiteral("launchConfigArgsEdit"));
-    QVERIFY(list && addBtn && dupBtn && remBtn && nameEdit && argsEdit);
+    QVERIFY(tree && addBtn && dupBtn && remBtn && nameEdit && argsEdit);
+
+    auto countLeaves = [&]() {
+      int total = 0;
+      for (int g = 0; g < tree->topLevelItemCount(); ++g) {
+        total += tree->topLevelItem(g)->childCount();
+      }
+      return total;
+    };
+    auto leafByConfigIndex = [&](int idx) -> QTreeWidgetItem* {
+      for (int g = 0; g < tree->topLevelItemCount(); ++g) {
+        auto* grp = tree->topLevelItem(g);
+        for (int c = 0; c < grp->childCount(); ++c) {
+          if (grp->child(c)->data(0, Qt::UserRole + 1).toInt() == idx) return grp->child(c);
+        }
+      }
+      return nullptr;
+    };
 
     // 1. Edit first config, add a second -> second must NOT inherit first's args via re-entrant signal.
     nameEdit->setText(QStringLiteral("Alpha"));
     argsEdit->setText(QStringLiteral("--alpha 1"));
     addBtn->click();
-    QCOMPARE(list->count(), 2);
+    QCOMPARE(countLeaves(), 2);
     QCOMPARE(argsEdit->text(), QString());
     nameEdit->setText(QStringLiteral("Beta"));
     argsEdit->setText(QStringLiteral("--beta 2"));
 
     // 2. Duplicate Beta -> copy gets --beta 2; switch to Alpha -> Alpha still has --alpha 1.
     dupBtn->click();
-    QCOMPARE(list->count(), 3);
+    QCOMPARE(countLeaves(), 3);
     QCOMPARE(argsEdit->text(), QStringLiteral("--beta 2"));
-    list->setCurrentRow(0);
+    tree->setCurrentItem(leafByConfigIndex(0));
     QCOMPARE(argsEdit->text(), QStringLiteral("--alpha 1"));
 
     // 3. Remove Beta (row 1), add & duplicate again -> all IDs must remain strictly unique after save.
-    list->setCurrentRow(1);
+    tree->setCurrentItem(leafByConfigIndex(1));
     remBtn->click();
-    QCOMPARE(list->count(), 2);
+    QCOMPARE(countLeaves(), 2);
     addBtn->click();
     nameEdit->setText(QStringLiteral("Gamma"));
     argsEdit->setText(QStringLiteral("--gamma 3"));

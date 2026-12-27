@@ -36,7 +36,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
 #include <QScreen>
@@ -45,7 +44,9 @@
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QTabWidget>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidgetAction>
 
@@ -73,6 +74,16 @@ void bindCollapsibleSection(QToolButton* toggle, QWidget* content) {
     toggle->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
     content->setVisible(on);
   });
+}
+
+QScrollArea* wrapInTabScrollArea(const QString& objName, QWidget* content, QWidget* parent) {
+  auto* scroll = new QScrollArea(parent);
+  scroll->setObjectName(objName);
+  scroll->setWidgetResizable(true);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setWidget(content);
+  return scroll;
 }
 
 }  // namespace
@@ -123,9 +134,8 @@ LaunchConfigDialog::LaunchConfigDialog(const QString& workspacePath,
   }
   refreshListLabels();
   if (!m_configs.isEmpty()) {
-    const QSignalBlocker blocker(m_configList);
-    m_configList->setCurrentRow(activeRow);
     m_selectedIndex = activeRow;
+    selectConfigIndexInTree(activeRow);
     loadCurrentSelectionToForm();
   }
 
@@ -145,24 +155,22 @@ void LaunchConfigDialog::applyDialogStyle() {
   setStyleSheet(
       workstationDialogStyleSheet() +
       QStringLiteral(
-          "QListWidget#launchConfigList { background-color: %1; color: %2; selection-background-color: %4; "
+          "QTreeWidget#launchConfigTree { background-color: %1; color: %2; selection-background-color: %4; "
           "selection-color: %5; border: 1px solid %3; border-radius: 4px; font-size: %6pt; padding: 4px; outline: none; }"
-          "QListWidget#launchConfigList::item { padding: 6px 8px; border-radius: 3px; }"
-          "QListWidget#launchConfigList::item:selected, "
-          "QListWidget#launchConfigList::item:selected:focus, "
-          "QListWidget#launchConfigList::item:selected:active, "
-          "QListWidget#launchConfigList::item:selected:!active { background-color: %4; color: %5; font-weight: 600; }"
+          "QTreeWidget#launchConfigTree:focus { border: 1.5px solid %8; outline: none; }"
+          "QTreeWidget#launchConfigTree::item { padding: 4px 6px; border-radius: 3px; }"
+          "QTreeWidget#launchConfigTree::item:selected, "
+          "QTreeWidget#launchConfigTree::item:selected:focus, "
+          "QTreeWidget#launchConfigTree::item:selected:active, "
+          "QTreeWidget#launchConfigTree::item:selected:!active { background-color: %4; color: %5; font-weight: 600; }"
           "QFrame#launchConfigTrustBanner { background-color: %7; border: 1px solid %9; border-radius: 4px; }"
           "QLabel#launchConfigStatusLabel[isError=\"true\"] { color: %10; font-weight: 600; }"
           "QPushButton#launchConfigOkBtn { background-color: %4; color: %5; border: 1px solid %4; font-weight: 600; }"
           "QPushButton#launchConfigOkBtn:hover { background-color: %4; color: %5; border: 1px solid %2; }"
           "QPushButton#launchConfigOkBtn:focus { border: 1.5px solid %2; outline: none; }"
-          "QToolButton#launchConfigExecTargetToggle, QToolButton#launchConfigBuildSettingsToggle, "
           "QToolButton#launchConfigHpcToggle, QToolButton#launchConfigBeforeLaunchToggle { font-weight: 600; text-align: left; "
           "padding: 5px 8px; background-color: %7; color: %2; border: 1px solid %3; border-radius: 4px; }"
-          "QToolButton#launchConfigExecTargetToggle:checked, QToolButton#launchConfigBuildSettingsToggle:checked, "
           "QToolButton#launchConfigHpcToggle:checked, QToolButton#launchConfigBeforeLaunchToggle:checked { background-color: %7; color: %2; border: 1px solid %3; }"
-          "QToolButton#launchConfigExecTargetToggle:focus, QToolButton#launchConfigBuildSettingsToggle:focus, "
           "QToolButton#launchConfigHpcToggle:focus, QToolButton#launchConfigBeforeLaunchToggle:focus { border: 1.5px solid %8; outline: none; }")
           .arg(pal.inputHex, pal.textHex, pal.borderHex, selBg, selFg, uiPt,
                pal.surfaceHex, pal.accentHex, pal.warningHex, pal.errorHex));
@@ -234,36 +242,35 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   m_configFilterEdit->setClearButtonEnabled(true);
   leftLayout->addWidget(m_configFilterEdit);
 
-  m_configList = new QListWidget(leftPane);
-  m_configList->setObjectName(QStringLiteral("launchConfigList"));
-  m_configList->setAccessibleName(tr("Run and Debug configurations list"));
-  leftLayout->addWidget(m_configList, 1);
+  m_configTree = new QTreeWidget(leftPane);
+  m_configTree->setObjectName(QStringLiteral("launchConfigTree"));
+  m_configTree->setAccessibleName(tr("Run and Debug configurations tree"));
+  m_configTree->setHeaderHidden(true);
+  m_configTree->setRootIsDecorated(true);
+  m_configTree->setIndentation(14);
+  m_configTree->setUniformRowHeights(true);
+  m_configTree->setExpandsOnDoubleClick(true);
+  m_configTree->setSelectionMode(QAbstractItemView::SingleSelection);
+  leftLayout->addWidget(m_configTree, 1);
 
-  // --- Right Pane: Scrollable common header + provider settings + HPC + Before Launch ---
-  auto* rightScroll = new QScrollArea(splitter);
-  rightScroll->setObjectName(QStringLiteral("launchConfigFormScrollArea"));
-  rightScroll->setWidgetResizable(true);
-  rightScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  rightScroll->setFrameShape(QFrame::NoFrame);
-
-  auto* rightContainer = new QWidget(rightScroll);
-  rightContainer->setMinimumWidth(0);
-  auto* rightLayout = new QVBoxLayout(rightContainer);
-  rightLayout->setContentsMargins(6, 2, 10, 6);
-  rightLayout->setSpacing(8);
+  // --- Right Pane: Fixed trust banner + Name/Type header + Compact Section Tabs ---
+  auto* rightPane = new QWidget(splitter);
+  rightPane->setObjectName(QStringLiteral("launchConfigRightPane"));
+  rightPane->setMinimumWidth(0);
+  auto* rightLayout = new QVBoxLayout(rightPane);
+  rightLayout->setContentsMargins(6, 2, 4, 2);
+  rightLayout->setSpacing(6);
 
   // Shared Untrusted Workspace Banner across all providers.
-  m_trustBanner = new WorkspaceTrustBannerWidget(rightContainer);
+  m_trustBanner = new WorkspaceTrustBannerWidget(rightPane);
   m_trustBanner->setWorkspaceRoot(m_workspacePath);
   rightLayout->addWidget(m_trustBanner);
 
-  // Common Header Group
-  auto* commonGroup = new QGroupBox(tr("Configuration"), rightContainer);
-  auto* commonForm = new QFormLayout(commonGroup);
-  commonForm->setContentsMargins(10, 12, 10, 8);
-  commonForm->setSpacing(6);
-
-  auto* nameBox = new QWidget(commonGroup);
+  // Fixed compact header: Name + Type (always visible across tabs)
+  auto* headerForm = new QFormLayout();
+  headerForm->setContentsMargins(2, 0, 2, 0);
+  headerForm->setSpacing(4);
+  auto* nameBox = new QWidget(rightPane);
   auto* nameVBox = new QVBoxLayout(nameBox);
   nameVBox->setContentsMargins(0, 0, 0, 0);
   nameVBox->setSpacing(2);
@@ -283,9 +290,22 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
       QStringLiteral("launchConfigNameValidationHint"), nameBox);
   nameVBox->addLayout(nameTypeRow);
   nameVBox->addWidget(m_nameHintLabel);
-  commonForm->addRow(tr("Name:"), nameBox);
+  headerForm->addRow(tr("Name:"), nameBox);
+  rightLayout->addLayout(headerForm);
 
-  m_targetCombo = new QComboBox(commonGroup);
+  // Compact Tab Widget organizing General, Build, Parallel Runtime, Execution Target, Instrumentation
+  m_sectionTabs = new QTabWidget(rightPane);
+  m_sectionTabs->setObjectName(QStringLiteral("launchConfigSectionTabs"));
+  m_sectionTabs->setAccessibleName(tr("Configuration Sections"));
+  m_sectionTabs->setDocumentMode(false);
+
+  // Tab 1: General (Target, Args, WorkDir, Run On, Environment Variables)
+  auto* generalBody = new QWidget(m_sectionTabs);
+  auto* generalForm = new QFormLayout(generalBody);
+  generalForm->setContentsMargins(10, 10, 10, 8);
+  generalForm->setSpacing(6);
+
+  m_targetCombo = new QComboBox(generalBody);
   m_targetCombo->setObjectName(QStringLiteral("launchConfigTargetCombo"));
   m_targetCombo->setAccessibleName(tr("Target binary or source"));
   m_targetCombo->setEditable(true);
@@ -299,7 +319,7 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
       }
     }
   }
-  m_targetBrowseBtn = new QPushButton(tr("Browse..."), commonGroup);
+  m_targetBrowseBtn = new QPushButton(tr("Browse..."), generalBody);
   m_targetBrowseBtn->setObjectName(QStringLiteral("launchConfigTargetBrowseBtn"));
   m_targetBrowseBtn->setAccessibleName(tr("Browse Target Executable"));
   m_targetBrowseBtn->setAutoDefault(false);
@@ -307,18 +327,18 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   targetRow->setSpacing(6);
   targetRow->addWidget(m_targetCombo, 1);
   targetRow->addWidget(m_targetBrowseBtn);
-  commonForm->addRow(tr("Target Binary / Source:"), targetRow);
+  generalForm->addRow(tr("Target Binary / Source:"), targetRow);
 
-  m_argsEdit = new QLineEdit(commonGroup);
+  m_argsEdit = new QLineEdit(generalBody);
   m_argsEdit->setObjectName(QStringLiteral("launchConfigArgsEdit"));
   m_argsEdit->setAccessibleName(tr("Program Arguments"));
   m_argsEdit->setPlaceholderText(tr("e.g., --mesh fine.msh --tol 1e-6"));
-  commonForm->addRow(tr("Program Arguments:"), m_argsEdit);
+  generalForm->addRow(tr("Program Arguments:"), m_argsEdit);
 
-  m_workDirEdit = new QLineEdit(commonGroup);
+  m_workDirEdit = new QLineEdit(generalBody);
   m_workDirEdit->setObjectName(QStringLiteral("launchConfigWorkDirEdit"));
   m_workDirEdit->setAccessibleName(tr("Working Directory"));
-  m_workDirBrowseBtn = new QPushButton(tr("Browse..."), commonGroup);
+  m_workDirBrowseBtn = new QPushButton(tr("Browse..."), generalBody);
   m_workDirBrowseBtn->setObjectName(QStringLiteral("launchConfigWorkDirBrowseBtn"));
   m_workDirBrowseBtn->setAccessibleName(tr("Browse Working Directory"));
   m_workDirBrowseBtn->setAutoDefault(false);
@@ -326,29 +346,66 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   wdRow->setSpacing(6);
   wdRow->addWidget(m_workDirEdit, 1);
   wdRow->addWidget(m_workDirBrowseBtn);
-  commonForm->addRow(tr("Working Directory:"), wdRow);
+  generalForm->addRow(tr("Working Directory:"), wdRow);
 
-  m_execTargetCombo = new QComboBox(commonGroup);
+  m_execTargetCombo = new QComboBox(generalBody);
   m_execTargetCombo->setObjectName(QStringLiteral("launchConfigExecutionTargetCombo"));
   m_execTargetCombo->setAccessibleName(tr("Execution target (Run On)"));
   populateExecutionTargetCombo();
-  commonForm->addRow(tr("Run On:"), m_execTargetCombo);
+  generalForm->addRow(tr("Run On:"), m_execTargetCombo);
 
-  m_envEditor = new EnvVarsEditorWidget(commonGroup);
-  m_envEditor->setMaximumHeight(135);
-  commonForm->addRow(tr("Environment Variables:"), m_envEditor);
-  rightLayout->addWidget(commonGroup);
+  m_envEditor = new EnvVarsEditorWidget(generalBody);
+  m_envEditor->setMaximumHeight(160);
+  generalForm->addRow(tr("Environment Variables:"), m_envEditor);
+  m_tabGeneral = wrapInTabScrollArea(QStringLiteral("launchConfigTabGeneral"), generalBody, m_sectionTabs);
+  m_sectionTabs->addTab(m_tabGeneral, tr("General"));
 
-  // Collapsible Execution Target Settings section (hidden when Local Host is selected)
-  auto* execGroup = new QFrame(rightContainer);
+  // Tab 2: Build (dynamic per provider)
+  auto* buildBody = new QWidget(m_sectionTabs);
+  auto* buildBodyLay = new QVBoxLayout(buildBody);
+  buildBodyLay->setContentsMargins(10, 8, 10, 8);
+  buildBodyLay->setSpacing(6);
+  m_buildSettingsSection = new QWidget(buildBody);
+  m_buildSettingsSection->setObjectName(QStringLiteral("launchConfigBuildSettingsSection"));
+  auto* buildSecLay = new QVBoxLayout(m_buildSettingsSection);
+  buildSecLay->setContentsMargins(0, 0, 0, 0);
+  m_providerStack = new QStackedWidget(m_buildSettingsSection);
+  m_providerStack->setObjectName(QStringLiteral("launchConfigProviderStack"));
+  m_providerStack->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  m_nativeSettings = new NativeProviderSettingsWidget(m_providerStack);
+  m_toolchainSettings = new ToolchainProviderSettingsWidget(m_workspacePath, m_targetPath, m_providerStack);
+  m_makeAutotoolsSettings = new MakeAutotoolsProviderSettingsWidget(m_workspacePath, m_targetPath, m_providerStack);
+  m_providerStack->addWidget(m_nativeSettings);
+  m_providerStack->addWidget(m_toolchainSettings);
+  m_providerStack->addWidget(m_makeAutotoolsSettings);
+  buildSecLay->addWidget(m_providerStack);
+  buildBodyLay->addWidget(m_buildSettingsSection);
+  buildBodyLay->addStretch(1);
+  m_tabBuild = wrapInTabScrollArea(QStringLiteral("launchConfigTabBuild"), buildBody, m_sectionTabs);
+  m_sectionTabs->addTab(m_tabBuild, tr("Build"));
+
+  // Tab 3: Parallel Runtime (contextual: visible for MPI / OpenMP / Hybrid / Pthreads)
+  auto* parallelBody = new QWidget(m_sectionTabs);
+  auto* parallelBodyLay = new QVBoxLayout(parallelBody);
+  parallelBodyLay->setContentsMargins(10, 8, 10, 8);
+  parallelBodyLay->setSpacing(6);
+  m_parallelSections = new RunConfigParallelSections(parallelBody);
+  parallelBodyLay->addWidget(m_parallelSections);
+  parallelBodyLay->addStretch(1);
+  m_tabParallel = wrapInTabScrollArea(QStringLiteral("launchConfigTabParallel"), parallelBody, m_sectionTabs);
+  m_sectionTabs->addTab(m_tabParallel, tr("Parallel Runtime"));
+
+  // Tab 4: Execution Target (contextual: visible when Run On != Local Host)
+  auto* execBody = new QWidget(m_sectionTabs);
+  auto* execBodyLay = new QVBoxLayout(execBody);
+  execBodyLay->setContentsMargins(10, 8, 10, 8);
+  execBodyLay->setSpacing(6);
+  auto* execGroup = new QFrame(execBody);
   execGroup->setObjectName(QStringLiteral("launchConfigExecTargetGroup"));
-  execGroup->setFrameShape(QFrame::StyledPanel);
+  execGroup->setFrameShape(QFrame::NoFrame);
   auto* execGroupLay = new QVBoxLayout(execGroup);
-  execGroupLay->setContentsMargins(8, 6, 8, 8);
+  execGroupLay->setContentsMargins(0, 0, 0, 0);
   execGroupLay->setSpacing(4);
-  m_execTargetToggle = makeSectionToggle(tr("Execution Target Settings"),
-                                         QStringLiteral("launchConfigExecTargetToggle"), true, execGroup);
-  execGroupLay->addWidget(m_execTargetToggle);
   m_execTargetStack = new QStackedWidget(execGroup);
   m_execTargetStack->setObjectName(QStringLiteral("launchConfigExecTargetStack"));
   auto& execReg = core::execution::ExecutionTargetRegistry::instance();
@@ -377,47 +434,20 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
     }
   }
   execGroupLay->addWidget(m_execTargetStack);
-  connect(m_execTargetToggle, &QToolButton::toggled, this, [this](bool expanded) {
-    m_execTargetToggle->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
-    if (m_execTargetStack) m_execTargetStack->setVisible(expanded);
-  });
   m_execTargetGroup = execGroup;
   m_execTargetGroup->setVisible(false);
-  rightLayout->addWidget(execGroup);
+  execBodyLay->addWidget(execGroup);
+  execBodyLay->addStretch(1);
+  m_tabExecTarget = wrapInTabScrollArea(QStringLiteral("launchConfigTabExecTarget"), execBody, m_sectionTabs);
+  m_sectionTabs->addTab(m_tabExecTarget, tr("Execution Target"));
 
-  // Collapsible Build Settings section (dynamic per provider)
-  auto* buildGroup = new QFrame(rightContainer);
-  buildGroup->setFrameShape(QFrame::StyledPanel);
-  auto* buildGroupLay = new QVBoxLayout(buildGroup);
-  buildGroupLay->setContentsMargins(8, 6, 8, 8);
-  buildGroupLay->setSpacing(4);
-  m_buildSettingsToggle = makeSectionToggle(tr("Build Settings"), QStringLiteral("launchConfigBuildSettingsToggle"), true, buildGroup);
-  buildGroupLay->addWidget(m_buildSettingsToggle);
+  // Tab 5: Instrumentation & Before Launch (collapsible drawers, collapsed by default)
+  auto* instBody = new QWidget(m_sectionTabs);
+  auto* instBodyLay = new QVBoxLayout(instBody);
+  instBodyLay->setContentsMargins(10, 8, 10, 8);
+  instBodyLay->setSpacing(8);
 
-  m_buildSettingsSection = new QWidget(buildGroup);
-  m_buildSettingsSection->setObjectName(QStringLiteral("launchConfigBuildSettingsSection"));
-  auto* buildSecLay = new QVBoxLayout(m_buildSettingsSection);
-  buildSecLay->setContentsMargins(0, 2, 0, 0);
-  m_providerStack = new QStackedWidget(m_buildSettingsSection);
-  m_providerStack->setObjectName(QStringLiteral("launchConfigProviderStack"));
-  m_providerStack->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-  m_nativeSettings = new NativeProviderSettingsWidget(m_providerStack);
-  m_toolchainSettings = new ToolchainProviderSettingsWidget(m_workspacePath, m_targetPath, m_providerStack);
-  m_makeAutotoolsSettings = new MakeAutotoolsProviderSettingsWidget(m_workspacePath, m_targetPath, m_providerStack);
-  m_providerStack->addWidget(m_nativeSettings);
-  m_providerStack->addWidget(m_toolchainSettings);
-  m_providerStack->addWidget(m_makeAutotoolsSettings);
-  buildSecLay->addWidget(m_providerStack);
-  buildGroupLay->addWidget(m_buildSettingsSection);
-  bindCollapsibleSection(m_buildSettingsToggle, m_buildSettingsSection);
-  rightLayout->addWidget(buildGroup);
-
-  // Contextual Parallel Runtime sections (hidden for plain C/C++ Application)
-  m_parallelSections = new RunConfigParallelSections(rightContainer);
-  rightLayout->addWidget(m_parallelSections);
-
-  // Collapsible HPC & Instrumentation section (collapsed by default to keep form focused)
-  auto* hpcGroup = new QFrame(rightContainer);
+  auto* hpcGroup = new QFrame(instBody);
   hpcGroup->setFrameShape(QFrame::StyledPanel);
   auto* hpcGroupLay = new QVBoxLayout(hpcGroup);
   hpcGroupLay->setContentsMargins(8, 6, 8, 8);
@@ -474,10 +504,9 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
 
   hpcGroupLay->addWidget(m_hpcSection);
   bindCollapsibleSection(m_hpcToggle, m_hpcSection);
-  rightLayout->addWidget(hpcGroup);
+  instBodyLay->addWidget(hpcGroup);
 
-  // Collapsible Before Launch pipeline section (collapsed by default to reduce scroll height)
-  auto* beforeGroup = new QFrame(rightContainer);
+  auto* beforeGroup = new QFrame(instBody);
   beforeGroup->setFrameShape(QFrame::StyledPanel);
   auto* beforeGroupLay = new QVBoxLayout(beforeGroup);
   beforeGroupLay->setContentsMargins(8, 6, 8, 8);
@@ -488,12 +517,17 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   m_beforeLaunchWidget = new BeforeLaunchStepsWidget(beforeGroup);
   beforeGroupLay->addWidget(m_beforeLaunchWidget);
   bindCollapsibleSection(m_beforeLaunchToggle, m_beforeLaunchWidget);
-  rightLayout->addWidget(beforeGroup);
-  rightLayout->addStretch(1);
+  instBodyLay->addWidget(beforeGroup);
+  instBodyLay->addStretch(1);
 
-  rightScroll->setWidget(rightContainer);
+  m_tabInstrumentation =
+      wrapInTabScrollArea(QStringLiteral("launchConfigTabInstrumentation"), instBody, m_sectionTabs);
+  m_sectionTabs->addTab(m_tabInstrumentation, tr("Instrumentation && Before Launch"));
+
+  rightLayout->addWidget(m_sectionTabs, 1);
+
   splitter->addWidget(leftPane);
-  splitter->addWidget(rightScroll);
+  splitter->addWidget(rightPane);
   splitter->setStretchFactor(0, 0);
   splitter->setStretchFactor(1, 1);
   splitter->setSizes({255, 785});
@@ -580,11 +614,24 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   connect(dbgAct, &QAction::triggered, this, [this]() { triggerFooterAction(LaunchDialogAction::Debug); });
   connect(buildAct, &QAction::triggered, this, [this]() { triggerFooterAction(LaunchDialogAction::BuildOnly); });
 
-  connect(m_configList, &QListWidget::currentRowChanged, this, [this](int row) {
-    if (m_loadingForm) return;
-    commitFormToSelected();
-    m_selectedIndex = row;
-    loadCurrentSelectionToForm();
+  connect(m_configTree, &QTreeWidget::currentItemChanged, this,
+          [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
+            if (m_loadingForm || !current) return;
+            const int idx = current->data(0, Qt::UserRole + 1).toInt();
+            if (idx < 0 || idx >= m_configs.size()) return;
+            commitFormToSelected();
+            m_selectedIndex = idx;
+            loadCurrentSelectionToForm();
+          });
+  connect(m_configTree, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem* item) {
+    if (item && item->parent() == nullptr) {
+      m_groupCollapsedState.insert(item->text(0), true);
+    }
+  });
+  connect(m_configTree, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem* item) {
+    if (item && item->parent() == nullptr) {
+      m_groupCollapsedState.insert(item->text(0), false);
+    }
   });
   connect(m_addBtn, &QPushButton::clicked, this, &LaunchConfigDialog::addNewConfiguration);
   connect(m_dupBtn, &QPushButton::clicked, this, &LaunchConfigDialog::duplicateSelectedConfiguration);
@@ -594,27 +641,26 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
     updateNameValidationHint();
     if (m_loadingForm || m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
     m_configs[m_selectedIndex].name = txt.trimmed().isEmpty() ? tr("Unnamed") : txt.trimmed();
-    if (QListWidgetItem* item = m_configList->item(m_selectedIndex)) {
+    if (QTreeWidgetItem* item = treeItemForConfigIndex(m_selectedIndex)) {
       const QString badge = core::providerDisplayBadge(m_configs.at(m_selectedIndex).providerId);
-      item->setText(QStringLiteral("[%1] %2").arg(badge, m_configs.at(m_selectedIndex).name));
+      item->setText(0, QStringLiteral("[%1] %2").arg(badge, m_configs.at(m_selectedIndex).name));
     }
   });
   connect(m_providerCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
     if (m_loadingForm || idx < 0 || m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
     const QString pid = m_providerCombo->itemData(idx).toString().trimmed().toLower();
     m_configs[m_selectedIndex].providerId = pid.isEmpty() ? QStringLiteral("native") : pid;
-    m_configs[m_selectedIndex].parallel.mode =
-        core::LaunchConfigParallel::modeFromProviderId(m_configs.at(m_selectedIndex).providerId);
+    const auto mode = core::LaunchConfigParallel::modeFromProviderId(m_configs.at(m_selectedIndex).providerId);
+    m_configs[m_selectedIndex].parallel.mode = mode;
     if (m_parallelSections) {
-      m_parallelSections->setMode(m_configs.at(m_selectedIndex).parallel.mode);
+      m_parallelSections->setMode(mode);
     }
-    syncHpcMpiRowVisibility(m_configs.at(m_selectedIndex).parallel.mode);
+    syncHpcMpiRowVisibility(mode);
     syncActiveProviderPage(m_configs.at(m_selectedIndex).providerId);
+    syncContextualTabs(mode != core::ParallelRuntimeMode::None, false);
     refreshParallelPreview();
-    if (QListWidgetItem* item = m_configList->item(m_selectedIndex)) {
-      const QString badge = core::providerDisplayBadge(m_configs.at(m_selectedIndex).providerId);
-      item->setText(QStringLiteral("[%1] %2").arg(badge, m_configs.at(m_selectedIndex).name));
-    }
+    refreshListLabels();
+    selectConfigIndexInTree(m_selectedIndex);
   });
   if (m_parallelSections) {
     connect(m_parallelSections, &RunConfigParallelSections::ranksChanged, this, [this](int r) {
@@ -652,8 +698,10 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   connect(m_execTargetCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
     if (m_loadingForm || idx < 0 || m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
     const QString tid = m_execTargetCombo->itemData(idx).toString().trimmed().toLower();
-    m_configs[m_selectedIndex].executionTarget.targetId = tid.isEmpty() ? QStringLiteral("local") : tid;
-    syncActiveExecutionTargetPage(m_configs.at(m_selectedIndex).executionTarget.targetId);
+    const QString effectiveTid = tid.isEmpty() ? QStringLiteral("local") : tid;
+    m_configs[m_selectedIndex].executionTarget.targetId = effectiveTid;
+    syncActiveExecutionTargetPage(effectiveTid);
+    syncContextualTabs(false, effectiveTid != QLatin1String("local"));
     syncTargetBeforeLaunchSteps();
   });
   connect(m_replayModeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
