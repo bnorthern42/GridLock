@@ -416,6 +416,7 @@ core_src_files = [
   'src/core/project/providers/BazelBuildProvider.cpp',
   'src/core/project/providers/MakeAutotoolsBuildProviders.cpp',
   'src/core/project/providers/SingleFileMpiBuildProvider.cpp',
+  'src/core/project/providers/EcosystemBuildProviders.cpp',
   'src/core/project/providers/PolyglotBuildProviders.cpp',
   'src/core/project/providers/BuildSystemRegistry.cpp',
   'src/core/project/MakeAutotoolsDetector.cpp',

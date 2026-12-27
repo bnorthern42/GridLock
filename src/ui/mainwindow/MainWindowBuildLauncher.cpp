@@ -11,6 +11,7 @@
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/project/BuildProfileManager.hpp"
+#include "../../core/project/PolyglotBuildDetector.hpp"
 #include "../../core/project/providers/BuildSystemRegistry.hpp"
 #include "../../core/utils/WorkspaceSecurityGuard.hpp"
 #include "../EditorTabManager.hpp"
@@ -199,10 +200,16 @@ void MainWindowBuildLauncher::ensureTargetBinaryCompiledAsync(std::function<void
                              : gridlock::core::ConfigManager::instance().workspacePath();
   const auto projSettings = gridlock::core::ConfigManager::instance().loadProjectSettings();
   const QString buildProbe = !srcPath.isEmpty() ? srcPath : binPath;
-  const auto detectedSys = !wsRoot.trimmed().isEmpty()
-                               ? gridlock::core::BuildProfileManager::detectBuildSystem(buildProbe, wsRoot)
-                               : gridlock::core::BuildToolKind::SingleFileMPI;
-  const auto detectedProvider = gridlock::core::BuildSystemRegistry::instance().providerForToolKind(detectedSys);
+  const auto& buildReg = gridlock::core::BuildSystemRegistry::instance();
+  const QString wsBuildOverride =
+      wsRoot.trimmed().isEmpty()
+          ? QString()
+          : gridlock::core::PolyglotBuildDetector::loadWorkspaceSettings(wsRoot.trimmed()).buildSystemOverride;
+  const auto detectedMatch =
+      !wsRoot.trimmed().isEmpty() ? buildReg.detectBest(buildProbe, wsRoot, wsBuildOverride)
+                                  : gridlock::core::BuildDetectionMatch{};
+  const auto detectedProvider =
+      detectedMatch.matched ? buildReg.providerById(detectedMatch.providerId) : nullptr;
   const bool isProjectBuildSys = (detectedProvider != nullptr && detectedProvider->isProjectBuildSystem());
   const QString wsClean = wsRoot.trimmed().isEmpty() ? QString() : QDir(wsRoot).absolutePath();
   const bool binInsideWs = !wsClean.isEmpty() && binInfo.absoluteFilePath().startsWith(wsClean + QLatin1Char('/'));
@@ -462,8 +469,13 @@ QString MainWindowBuildLauncher::detectBuildSystem(const QString& targetPath) co
   const QString root =
       !m_state.debug.activeWorkspaceDir.isEmpty() ? m_state.debug.activeWorkspaceDir : QDir::currentPath();
   const QString resolved = targetPath.trimmed().isEmpty() ? root : MainWindow::resolveWorkspacePath(targetPath);
+  const QString wsRoot = m_state.debug.activeWorkspaceDir.trimmed();
+  const QString overrideId =
+      wsRoot.isEmpty() ? QString() : gridlock::core::PolyglotBuildDetector::loadWorkspaceSettings(wsRoot).buildSystemOverride;
+  const auto match = gridlock::core::BuildSystemRegistry::instance().detectBest(resolved, wsRoot, overrideId);
+  if (match.matched && !match.displayName.isEmpty()) return match.displayName;
   return gridlock::core::BuildProfileManager::buildSystemName(
-      gridlock::core::BuildProfileManager::detectBuildSystem(resolved, m_state.debug.activeWorkspaceDir));
+      match.matched ? match.toolKind : gridlock::core::BuildToolKind::SingleFileMPI);
 }
 
 QString MainWindowBuildLauncher::buildCommandForPath(const QString& targetPath) const {
@@ -626,8 +638,13 @@ bool MainWindowBuildLauncher::reconfigureTargetWorkflow() {
   const QString probe = (!m_state.debug.currentFile.trimmed().isEmpty())
                             ? MainWindow::resolveWorkspacePath(m_state.debug.currentFile)
                             : wsRoot;
-  const auto kind = gridlock::core::BuildProfileManager::detectBuildSystem(probe, wsRoot);
-  const QString sysName = gridlock::core::BuildProfileManager::buildSystemName(kind);
+  const QString overrideId = gridlock::core::PolyglotBuildDetector::loadWorkspaceSettings(wsRoot).buildSystemOverride;
+  const auto match = gridlock::core::BuildSystemRegistry::instance().detectBest(probe, wsRoot, overrideId);
+  const QString sysName =
+      (match.matched && !match.displayName.isEmpty())
+          ? match.displayName
+          : gridlock::core::BuildProfileManager::buildSystemName(
+                match.matched ? match.toolKind : gridlock::core::BuildToolKind::SingleFileMPI);
   const bool ok = m_state.chrome.buildDiagnosticsDock->reconfigureProject(probe);
   if (ok) m_mw.updateDebugToolbarState();
   m_mw.updateStatusTelemetry(m_state.debug.currentSeekOrPc,

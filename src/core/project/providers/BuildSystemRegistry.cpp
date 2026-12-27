@@ -6,6 +6,7 @@
 
 #include "BuildSystemRegistry.hpp"
 
+#include "EcosystemBuildProviders.hpp"
 #include "NativeBuildProviders.hpp"
 #include "PolyglotBuildProviders.hpp"
 
@@ -55,11 +56,15 @@ void BuildSystemRegistry::registerBuiltInsLocked() {
   m_providers.append(std::make_shared<MesonBuildProvider>());
   m_providers.append(std::make_shared<BazelBuildProvider>());
   m_providers.append(std::make_shared<CMakeBuildProvider>());
+  m_providers.append(std::make_shared<XmakeBuildProvider>());
+  m_providers.append(std::make_shared<FpmBuildProvider>());
   m_providers.append(std::make_shared<AutotoolsBuildProvider>());
   m_providers.append(std::make_shared<MakeBuildProvider>());
   m_providers.append(std::make_shared<CargoBuildProvider>());
   m_providers.append(std::make_shared<OdinBuildProvider>());
   m_providers.append(std::make_shared<ZigBuildProvider>());
+  m_providers.append(std::make_shared<NinjaBuildProvider>());
+  m_providers.append(std::make_shared<SpackBuildProvider>());
   m_providers.append(std::make_shared<SingleFileMpiBuildProvider>());
   std::stable_sort(m_providers.begin(), m_providers.end(),
                    [](const std::shared_ptr<IBuildSystemProvider>& a,
@@ -118,6 +123,7 @@ std::shared_ptr<IBuildSystemProvider> BuildSystemRegistry::providerById(const QS
 }
 
 std::shared_ptr<IBuildSystemProvider> BuildSystemRegistry::providerForToolKind(BuildToolKind kind) const {
+  if (kind == BuildToolKind::Custom) return nullptr;
   std::lock_guard<std::mutex> lock(m_mutex);
   for (const auto& p : m_providers) {
     if (p && p->legacyToolKind() == kind) return p;
@@ -297,6 +303,73 @@ BuildDetectionMatch BuildSystemRegistry::detectBest(const ProjectFileSnapshot& s
   }
 
   return {};
+}
+
+QVector<BuildDetectionMatch> BuildSystemRegistry::detectAll(const QString& targetPath,
+                                                            const QString& workspaceRoot) const {
+  return detectAll(ProjectFileSnapshot::fromDisk(targetPath, workspaceRoot));
+}
+
+QVector<BuildDetectionMatch> BuildSystemRegistry::detectAll(const ProjectFileSnapshot& snapshot) const {
+  const auto list = providers();
+  const QStringList chain = snapshot.ancestorChain(snapshot.targetPath(), snapshot.workspaceRoot());
+  const QString leafDir = chain.isEmpty() ? snapshot.leafDirectory(snapshot.targetPath()) : chain.first();
+
+  QVector<BuildDetectionMatch> matches;
+  QSet<QString> matchedIds;
+
+  // 1. Collect nearest non-fallback match per project build-system provider.
+  for (int dist = 0; dist < chain.size(); ++dist) {
+    const QString& dir = chain.at(dist);
+    for (const auto& p : list) {
+      if (!p || !p->isProjectBuildSystem()) continue;
+      const QString key = p->id().trimmed().toLower();
+      if (matchedIds.contains(key)) continue;
+      BuildDetectionMatch cand = p->detect(dir, snapshot);
+      if (!cand.matched || cand.isFallback) continue;
+      cand.distanceFromTarget = dist;
+      matchedIds.insert(key);
+      matches.append(std::move(cand));
+    }
+  }
+
+  // 2. Include enclosing outer Meson project() root if Meson did not already match in-chain.
+  if (!matchedIds.contains(QStringLiteral("meson")) && !leafDir.isEmpty()) {
+    if (const QString outerMeson = MesonBuildProvider::findMesonProjectRoot(leafDir, snapshot);
+        !outerMeson.isEmpty()) {
+      if (auto mp = providerById(QStringLiteral("meson"))) {
+        BuildDetectionMatch m = mp->detect(outerMeson, snapshot);
+        if (m.matched) {
+          m.distanceFromTarget = static_cast<int>(chain.size());
+          matchedIds.insert(QStringLiteral("meson"));
+          matches.append(std::move(m));
+        }
+      }
+    }
+  }
+
+  // 3. Only include fallback providers when no manifest-backed project provider matched.
+  if (matches.isEmpty() && !leafDir.isEmpty()) {
+    for (const auto& p : list) {
+      if (!p) continue;
+      const QString key = p->id().trimmed().toLower();
+      if (matchedIds.contains(key)) continue;
+      BuildDetectionMatch cand = p->detect(leafDir, snapshot);
+      if (!cand.matched) continue;
+      cand.distanceFromTarget = (std::numeric_limits<int>::max)();
+      matchedIds.insert(key);
+      matches.append(std::move(cand));
+    }
+  }
+
+  std::stable_sort(matches.begin(), matches.end(),
+                   [](const BuildDetectionMatch& a, const BuildDetectionMatch& b) {
+                     if (a.distanceFromTarget != b.distanceFromTarget) {
+                       return a.distanceFromTarget < b.distanceFromTarget;
+                     }
+                     return a.precedence < b.precedence;
+                   });
+  return matches;
 }
 
 QString BuildSystemRegistry::resolveNearestRoot(const QString& startPath,

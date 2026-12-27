@@ -70,6 +70,14 @@ class BuildSystemRegistry {
   [[nodiscard]] BuildDetectionMatch detectBest(const ProjectFileSnapshot& snapshot,
                                                const QString& overrideId = QString()) const;
 
+  /// @brief Detects all matching build-system providers (including environment overlays such as Spack)
+  ///        ordered by ascending manifest distance then ascending provider precedence.
+  [[nodiscard]] QVector<BuildDetectionMatch> detectAll(const QString& targetPath,
+                                                       const QString& workspaceRoot = QString()) const;
+
+  /// @brief Detects all matching build-system providers against a real or virtual `ProjectFileSnapshot`.
+  [[nodiscard]] QVector<BuildDetectionMatch> detectAll(const ProjectFileSnapshot& snapshot) const;
+
   /// @brief Resolves the nearest owning project root for `startPath` bounded by `workspaceRoot`.
   [[nodiscard]] QString resolveNearestRoot(const QString& startPath,
                                            const QString& workspaceRoot = QString(),

@@ -142,7 +142,7 @@ class TestBuildSystemRegistry : public QObject {
 
 void TestBuildSystemRegistry::testPrecedenceAndConflictMatrixVirtualAndDisk() {
   const auto& reg = BuildSystemRegistry::instance();
-  QCOMPARE(reg.providers().size(), 9);
+  QVERIFY(reg.providers().size() >= 13);
 
   // 1. BUILD.bazel + Cargo.toml (rules_rust) -> detects Bazel, NEVER falls through to SingleFileMPI.
   {

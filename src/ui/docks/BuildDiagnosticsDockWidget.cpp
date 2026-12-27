@@ -26,6 +26,7 @@
 #include <QVBoxLayout>
 
 #include "../../core/managers/ThemeManager.hpp"
+#include "../../core/project/PolyglotBuildDetector.hpp"
 #include "../../core/project/providers/BuildSystemRegistry.hpp"
 #include "../../core/utils/WorkspaceSecurityGuard.hpp"
 #include "../widgets/EmptyStateItemView.hpp"
@@ -349,26 +350,36 @@ void BuildDiagnosticsDockWidget::showStatusDiagnostic(const QString& statusText,
 bool BuildDiagnosticsDockWidget::reconfigureProject(const QString& targetPath) {
   const QString wsRoot = !m_workspaceRoot.isEmpty() ? m_workspaceRoot : QDir::currentPath();
   const QString probe = !targetPath.trimmed().isEmpty() ? targetPath.trimmed() : wsRoot;
-  const auto kind = core::BuildProfileManager::detectBuildSystem(probe, wsRoot);
-  const QString projRoot = core::BuildProfileManager::resolveProjectRoot(probe, wsRoot);
-  const auto provider = core::BuildSystemRegistry::instance().providerForToolKind(kind);
+  const auto& reg = core::BuildSystemRegistry::instance();
+  const QString overrideId = core::PolyglotBuildDetector::loadWorkspaceSettings(wsRoot).buildSystemOverride;
+  const core::BuildDetectionMatch match = reg.detectBest(probe, wsRoot, overrideId);
+  const QString projRoot =
+      match.matched && !match.projectRoot.isEmpty() ? match.projectRoot
+                                                    : core::BuildProfileManager::resolveProjectRoot(probe, wsRoot);
+  const auto provider = match.matched ? reg.providerById(match.providerId) : nullptr;
   if (!provider || !provider->supportsReconfigure()) {
     showStatusDiagnostic(
-        tr("Reconfigure Unavailable (no Meson, CMake, or Autotools project)"),
-        tr("No meson.build, CMakeLists.txt, or configure.ac found in %1. Reconfigure Build Directory requires a Meson, CMake, or Autotools workspace.")
+        tr("Reconfigure Unavailable (no Meson, CMake, Autotools, Xmake, or Spack project)"),
+        tr("No reconfigurable build manifest found in %1. Reconfigure Build Directory requires a provider that supports configure/reconfigure.")
             .arg(projRoot),
         projRoot);
     return false;
   }
   const auto prof = core::BuildProfileManager::profileFromString(selectedProfile());
-  const bool alreadyConfigured =
-      core::BuildProfileManager::isBuildDirectoryConfigured(kind, projRoot, m_configuredBuildDir);
+  const bool alreadyConfigured = provider->isBuildDirectoryConfigured(projRoot, m_configuredBuildDir);
   QString err;
-  const core::BuildCommandSpec spec =
-      alreadyConfigured
-          ? core::BuildProfileManager::reconfigureCommand(kind, projRoot, prof, m_configuredBuildDir, true, &err)
-          : core::BuildProfileManager::configureCommand(kind, projRoot, prof, m_configuredBuildDir, false, &err);
-  if (spec.isEmpty()) {
+  core::BuildContext ctx;
+  ctx.targetPath = probe;
+  ctx.workspaceRoot = wsRoot;
+  ctx.projectRoot = projRoot;
+  ctx.configuredBuildDir = m_configuredBuildDir;
+  ctx.profile = prof;
+  ctx.reconfigure = alreadyConfigured;
+  ctx.fallbackIfUnconfigured = true;
+  ctx.buildSystemOverride = overrideId;
+  ctx.errorOut = &err;
+  const QVector<core::BuildCommandSpec> steps = provider->configureSteps(ctx);
+  if (steps.isEmpty()) {
     if (!err.isEmpty()) {
       showStatusDiagnostic(err.contains(QStringLiteral("untrusted"), Qt::CaseInsensitive)
                                ? tr("Workspace Untrusted")
@@ -380,10 +391,10 @@ bool BuildDiagnosticsDockWidget::reconfigureProject(const QString& targetPath) {
   if (m_rawLogToggleBtn && !m_rawLogToggleBtn->isChecked()) {
     m_rawLogToggleBtn->setChecked(true);
   }
-  const QString sysName = core::BuildProfileManager::buildSystemName(kind);
+  const QString sysName = provider->displayName();
   const QString label = alreadyConfigured ? tr("RECONFIGURING [%1]").arg(sysName)
                                           : tr("CONFIGURING [%1]").arg(sysName);
-  startBuildCommand(spec, label);
+  startBuildQueue(steps, label);
   return true;
 }
 
