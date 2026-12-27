@@ -22,6 +22,8 @@ Standalone infrastructure utilities for CLI argument parsing, logging, crash rec
   - Lightweight, non-blocking multi-VCS workspace status probe (`GitBranchSnapshot`) for the bottom status bar supporting Git, Jujutsu, Mercurial, Perforce, Subversion, Sapling, Fossil, Pijul, Plastic SCM, and Darcs.
 - `SourceCodeFoldEngine.hpp`, `SourceCodeFoldEngine.cpp`:
   - Non-GUI C/C++ and Fortran structural, preprocessor, and comment code-folding range parser (`FoldLanguage`, `FoldRegionKind`, `FoldRegion`).
+- `SourceFileDialogFilters.hpp`, `SourceFileDialogFilters.cpp`:
+  - Shared `QFileDialog` filter builder (`SourceFilterGroup`, `SourceFileDialogFilters`) aggregating built-in language groups, build/config/script files, dynamic ABI v2.2 `PluginLanguageMetadataStore` entries, and `All Files (*)`.
 - `SourcePathMapper.hpp`, `SourcePathMapper.cpp`:
   - DWARF build-time to local source-path remapping and GDB/MI `-gdb-set substitute-path` command synthesis (`SourcePathMapper`).
 - `JsonRpcFramer.hpp`:

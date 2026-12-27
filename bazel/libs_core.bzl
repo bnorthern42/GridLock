@@ -215,6 +215,7 @@ def define_core_libs():
             "src/core/hpc/dwarf/LibdwDwarfReader.cpp",
             "src/core/utils/SearchEverywhereEngine.cpp",
             "src/core/utils/SourceCodeFoldEngine.cpp",
+            "src/core/utils/SourceFileDialogFilters.cpp",
             "src/core/utils/SourcePathMapper.cpp",
             "src/core/utils/WorkspaceGitBranchProbe.cpp",
             "src/core/utils/WorkspaceReplaceEngine.cpp",

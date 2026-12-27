@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Made optional Bazel integrations (`qtermwidget6`, `capstone`, `libdw`, `treesitter`, `lua`, `hwloc`) configurable build flags, documented tested baseline Rust/Odin/Zig versions and language focus tiers (C, C++, Fortran, and Assembly primary; Rust, Odin, and Zig secondary), linked `bnorthern42/GridLock-Testbed`, and synced repository and subdirectory documentation.
 
 ### Fixed
+- Fixed **File -> Open Source File...** (`Ctrl+O`) and recent-file opening so you can open Fortran, Assembly, Rust, Odin, Zig, GPU, build/config, plugin-added language, and arbitrary plain-text files (`All Files (*)`) instead of being restricted to C/C++ files.
 - Fixed C++ container expressions like `.size()` showing `<Out of Scope>` in the Watch view when debugging with GDB, while still blocking project-local `.gdbinit` files and untrusted workspace scripts.
 - Fixed duplicate output appearing in the GDB Console for internal debugger commands.
 - Stopped Run without Debugger (`Ctrl+F5`) from applying workspace environment variables or MPI flags in untrusted workspaces, matching GDB and LLDB-DAP behavior.

@@ -214,7 +214,9 @@ void MainWindow::rebuildRecentSessionsMenu() {
         connect(act, &QAction::triggered, this, [this, path]() {
             const QFileInfo fiPath(path);
             if (fiPath.isFile() && !path.endsWith(QStringLiteral(".toml"), Qt::CaseInsensitive)) {
-                loadBinaryTarget(path);
+                if (!loadBinaryTarget(path)) {
+                    loadSourceFile(path);
+                }
                 return;
             }
             if (fiPath.isDir()) {

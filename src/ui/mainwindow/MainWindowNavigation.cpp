@@ -33,6 +33,7 @@
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/project/BuildProfileManager.hpp"
 #include "../../core/utils/SearchEverywhereEngine.hpp"
+#include "../../core/utils/SourceFileDialogFilters.hpp"
 #include "../EditorTabManager.hpp"
 #include "../dialogs/calculator/ProgrammerCalculatorDialog.hpp"
 #include "../dialogs/memory/StructLayoutDialog.hpp"
@@ -189,10 +190,14 @@ bool MainWindow::captureWorkspaceSnapshot(const QString& outputPath) {
 /** @brief Prompts user for a source file via file dialog and opens it. */
 void MainWindow::openFile() {
     auto& cfg = gridlock::core::ConfigManager::instance();
-    const QString startDir = cfg.lastOpenDir();
+    QString startDir = cfg.lastOpenDir();
+    if (startDir.isEmpty() || !QDir(startDir).exists()) {
+        startDir = m_state->debug.activeWorkspaceDir;
+    }
 
     const QString fileName = QFileDialog::getOpenFileName(
-        this, tr("Open Source File"), startDir, tr("C/C++ Files (*.cpp *.hpp *.h *.c)"),
+        this, tr("Open Source File"), startDir,
+        gridlock::core::utils::SourceFileDialogFilters::buildOpenSourceFileFilter(),
         nullptr, QFileDialog::DontUseNativeDialog);
 
     if (!fileName.isEmpty()) {

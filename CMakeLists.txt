@@ -588,6 +588,7 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/hpc/dwarf/LibdwDwarfReader.cpp
   src/core/utils/SearchEverywhereEngine.cpp
   src/core/utils/SourceCodeFoldEngine.cpp
+  src/core/utils/SourceFileDialogFilters.cpp
   src/core/utils/SourcePathMapper.cpp
   src/core/utils/WorkspaceGitBranchProbe.cpp
   src/core/utils/WorkspaceReplaceEngine.cpp
@@ -1665,6 +1666,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(test_execution_target_ui PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_execution_target_ui test_execution_target_ui)
+
+  add_executable(test_open_source_file_filters
+    tests/ui/test_open_source_file_filters.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_open_source_file_filters PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_open_source_file_filters test_open_source_file_filters)
 
   add_executable(gridlock_file_icon_registry_tests
     tests/ui/test_file_icon_registry.cpp

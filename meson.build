@@ -395,6 +395,7 @@ core_src_files = [
   'src/core/hpc/dwarf/LibdwDwarfReader.cpp',
   'src/core/utils/SearchEverywhereEngine.cpp',
   'src/core/utils/SourceCodeFoldEngine.cpp',
+  'src/core/utils/SourceFileDialogFilters.cpp',
   'src/core/utils/SourcePathMapper.cpp',
   'src/core/utils/WorkspaceGitBranchProbe.cpp',
   'src/core/utils/WorkspaceReplaceEngine.cpp',
@@ -1403,6 +1404,17 @@ test_execution_target_ui = executable('test_execution_target_ui',
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false)
 test('test_execution_target_ui', test_execution_target_ui,
+  env: ['QT_QPA_PLATFORM=offscreen'])
+
+test_open_source_file_filters = executable('test_open_source_file_filters',
+  ['tests/ui/test_open_source_file_filters.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_open_source_file_filters.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_open_source_file_filters', test_open_source_file_filters,
   env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_file_icon_registry_tests = executable('gridlock_file_icon_registry_tests',
