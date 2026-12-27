@@ -10,6 +10,8 @@
 
 #pragma once
 
+#include "../execution/ExecutionTargetTypes.hpp"
+
 #include <QHash>
 #include <QList>
 #include <QProcessEnvironment>
@@ -66,6 +68,8 @@ struct LaunchConfiguration {
   QString mpiReplayMode = QStringLiteral("off");
   /// @brief Active build profile (`Debug`, `Release`, `RelWithDebInfo`, `Sanitizers`, or `FP-Trap`).
   QString buildProfile = QStringLiteral("Debug");
+  /// @brief Execution target configuration (`local`, `container`, `lxd_lxc`, `remote`, or custom).
+  execution::ExecutionTargetConfig executionTarget;
 
   /// @brief Serializes `environmentMap` into sorted newline-separated `KEY=VALUE` lines.
   QString serializedEnvironment() const;

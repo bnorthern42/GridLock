@@ -373,6 +373,12 @@ core_src_files = [
   'src/core/managers/ConfigManagerTomlTools.cpp',
   'src/core/managers/ConfigManagerLayoutProfiles.cpp',
   'src/core/managers/ConfigManagerWorkspace.cpp',
+  'src/core/execution/ContainerExecutionTarget.cpp',
+  'src/core/execution/ExecutionTargetRegistry.cpp',
+  'src/core/execution/ExecutionTargetSecurity.cpp',
+  'src/core/execution/LocalExecutionTarget.cpp',
+  'src/core/execution/LxdLxcExecutionTarget.cpp',
+  'src/core/execution/RemoteExecutionTarget.cpp',
   'src/core/managers/LaunchConfigManager.cpp',
   'src/core/managers/LaunchConfigTemplates.cpp',
   'src/core/managers/SessionManager.cpp',
@@ -796,7 +802,7 @@ ui_src_files = [
   'src/ui/dialogs/debugger/EventPointEditorDialog.cpp', 'src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp',
   'src/ui/widgets/debugger/ActionPipelineEditorWidget.cpp',
   'src/ui/dialogs/debugger/XrefInspectorDialog.cpp',
-  'src/ui/dialogs/project/ProjectSettingsDialog.cpp', 'src/ui/dialogs/project/BeforeLaunchStepsWidget.cpp', 'src/ui/dialogs/project/LaunchConfigDialog.cpp', 'src/ui/dialogs/project/LaunchConfigDialogActions.cpp', 'src/ui/dialogs/project/MakeAutotoolsProviderSettingsWidget.cpp', 'src/ui/dialogs/project/NativeProviderSettingsWidget.cpp', 'src/ui/dialogs/project/ToolchainProviderSettingsActions.cpp', 'src/ui/dialogs/project/ToolchainProviderSettingsWidget.cpp', 'src/ui/dialogs/project/WorkspaceTrustBannerWidget.cpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.cpp', 'src/ui/dialogs/project/AboutDialog.cpp', 'src/ui/dialogs/project/ProjectWizard.cpp', 'src/ui/dialogs/project/ProjectWizardMpi.cpp', 'src/ui/dialogs/project/UiShowcaseDialog.cpp',
+  'src/ui/dialogs/project/ProjectSettingsDialog.cpp', 'src/ui/dialogs/project/BeforeLaunchStepsWidget.cpp', 'src/ui/dialogs/project/ContainerTargetSettingsWidget.cpp', 'src/ui/dialogs/project/LaunchConfigDialog.cpp', 'src/ui/dialogs/project/LaunchConfigDialogActions.cpp', 'src/ui/dialogs/project/LxdLxcTargetSettingsWidget.cpp', 'src/ui/dialogs/project/MakeAutotoolsProviderSettingsWidget.cpp', 'src/ui/dialogs/project/NativeProviderSettingsWidget.cpp', 'src/ui/dialogs/project/RemoteTargetSettingsWidget.cpp', 'src/ui/dialogs/project/ToolchainProviderSettingsActions.cpp', 'src/ui/dialogs/project/ToolchainProviderSettingsWidget.cpp', 'src/ui/dialogs/project/WorkspaceTrustBannerWidget.cpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.cpp', 'src/ui/dialogs/project/AboutDialog.cpp', 'src/ui/dialogs/project/ProjectWizard.cpp', 'src/ui/dialogs/project/ProjectWizardMpi.cpp', 'src/ui/dialogs/project/UiShowcaseDialog.cpp',
   'src/ui/style/WorkstationProxyStyle.cpp',
   'src/ui/dialogs/search/CommandPaletteDialog.cpp', 'src/ui/dialogs/search/CommandPaletteCatalog.cpp', 'src/ui/dialogs/search/CommandPaletteMatcher.cpp', 'src/ui/dialogs/search/CommandPaletteRender.cpp',
   'src/ui/EditorTabManager.cpp', 'src/ui/EditorTabManagerTabs.cpp', 'src/ui/EditorTabManagerSplits.cpp', 'src/ui/EditorTabManagerActions.cpp', 'src/ui/EditorTabManagerPlugins.cpp',
@@ -883,7 +889,7 @@ ui_moc_headers = [
   'src/ui/widgets/debugger/ActionPipelineEditorWidget.hpp',
   'src/ui/dialogs/debugger/SignalCatchpointDialog.hpp', 'src/ui/dialogs/debugger/XrefInspectorDialog.hpp',
   'src/ui/dialogs/project/AboutDialog.hpp', 'src/ui/dialogs/project/UiShowcaseDialog.hpp',
-  'src/ui/dialogs/project/ProjectSettingsDialog.hpp', 'src/ui/dialogs/project/BeforeLaunchStepsWidget.hpp', 'src/ui/dialogs/project/LaunchConfigDialog.hpp', 'src/ui/dialogs/project/MakeAutotoolsProviderSettingsWidget.hpp', 'src/ui/dialogs/project/NativeProviderSettingsWidget.hpp', 'src/ui/dialogs/project/ToolchainProviderSettingsWidget.hpp', 'src/ui/dialogs/project/WorkspaceTrustBannerWidget.hpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.hpp', 'src/ui/dialogs/project/ProjectWizard.hpp',
+  'src/ui/dialogs/project/ProjectSettingsDialog.hpp', 'src/ui/dialogs/project/BeforeLaunchStepsWidget.hpp', 'src/ui/dialogs/project/ContainerTargetSettingsWidget.hpp', 'src/ui/dialogs/project/ExecutionTargetSettingsWidget.hpp', 'src/ui/dialogs/project/LaunchConfigDialog.hpp', 'src/ui/dialogs/project/LxdLxcTargetSettingsWidget.hpp', 'src/ui/dialogs/project/MakeAutotoolsProviderSettingsWidget.hpp', 'src/ui/dialogs/project/NativeProviderSettingsWidget.hpp', 'src/ui/dialogs/project/RemoteTargetSettingsWidget.hpp', 'src/ui/dialogs/project/ToolchainProviderSettingsWidget.hpp', 'src/ui/dialogs/project/WorkspaceTrustBannerWidget.hpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.hpp', 'src/ui/dialogs/project/ProjectWizard.hpp',
   'src/ui/style/WorkstationProxyStyle.hpp',
   'src/ui/dialogs/search/CommandPaletteDialog.hpp',
   'src/ui/EditorTabManager.hpp', 'src/ui/utils/FileColorHighlightUi.hpp', 'src/ui/utils/FileDialogHelper.hpp', 'src/ui/views/editor/SourceCodeTypes.hpp',
@@ -1388,6 +1394,17 @@ test_file_trust_workspace = executable('test_file_trust_workspace',
 test('test_file_trust_workspace', test_file_trust_workspace,
   env: ['QT_QPA_PLATFORM=offscreen'])
 
+test_execution_target_ui = executable('test_execution_target_ui',
+  ['tests/ui/test_execution_target_ui.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_execution_target_ui.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_execution_target_ui', test_execution_target_ui,
+  env: ['QT_QPA_PLATFORM=offscreen'])
+
 gridlock_file_icon_registry_tests = executable('gridlock_file_icon_registry_tests',
   ['tests/ui/test_file_icon_registry.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_file_icon_registry.cpp', dependencies : qt6_dep),
@@ -1606,6 +1623,11 @@ gridlock_launch_config_tests = executable('gridlock_launch_config_tests', ['test
   qt6.compile_moc(sources : 'tests/core/test_launch_config.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('launch_config_tests', gridlock_launch_config_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+gridlock_execution_targets_tests = executable('gridlock_execution_targets_tests', ['tests/core/test_execution_targets.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_execution_targets.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
+test('execution_targets_tests', gridlock_execution_targets_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_build_profiles_tests = executable('gridlock_build_profiles_tests', ['tests/core/test_build_profiles.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_build_profiles.cpp', dependencies : qt6_dep),

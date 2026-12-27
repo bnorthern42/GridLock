@@ -15,6 +15,8 @@
 
 #include <toml++/toml.hpp>
 #include "ConfigManager.hpp"
+#include "../execution/ExecutionTargetRegistry.hpp"
+#include "../execution/ExecutionTargetSecurity.hpp"
 
 namespace gridlock::core {
 namespace {
@@ -182,6 +184,27 @@ QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& 
               }
             }
           }
+          cfg.executionTarget.targetId =
+              QString::fromStdString((*entry)["execution_target"].value_or("local")).trimmed().toLower();
+          if (cfg.executionTarget.targetId.isEmpty()) {
+            cfg.executionTarget.targetId = QStringLiteral("local");
+          }
+          if (const auto* etTbl = (*entry)["execution_target_options"].as_table()) {
+            QHash<QString, QString> etOpts;
+            for (const auto& [k, v] : *etTbl) {
+              const QString key = QString::fromStdString(std::string(k.str()));
+              if (execution::isForbiddenCredentialKey(key)) continue;
+              if (v.is_string()) {
+                etOpts.insert(key, QString::fromStdString(v.as_string()->get()));
+              }
+            }
+            if (auto* prov = execution::ExecutionTargetRegistry::instance().providerById(
+                    cfg.executionTarget.targetId)) {
+              prov->deserialize(etOpts, cfg.executionTarget);
+            } else {
+              cfg.executionTarget.customOptions = std::move(etOpts);
+            }
+          }
           if (const auto* stepsArr = (*entry)["before_launch"].as_array()) {
             for (const auto& stepNode : *stepsArr) {
               const auto* stepTbl = stepNode.as_table();
@@ -297,6 +320,29 @@ bool LaunchConfigManager::saveForWorkspace(const QString& workspacePath,
         }
       }
       entry.insert("provider_options", std::move(optTbl));
+    }
+
+    const QString execTargetId = cfg.executionTarget.targetId.trimmed().isEmpty()
+                                     ? QStringLiteral("local")
+                                     : cfg.executionTarget.targetId.trimmed().toLower();
+    entry.insert("execution_target", execTargetId.toStdString());
+    QHash<QString, QString> etOpts;
+    if (auto* prov = execution::ExecutionTargetRegistry::instance().providerById(execTargetId)) {
+      etOpts = prov->serialize(cfg.executionTarget);
+    } else {
+      etOpts = cfg.executionTarget.customOptions;
+    }
+    if (!etOpts.isEmpty()) {
+      toml::table etTbl;
+      QStringList etKeys = etOpts.keys();
+      std::sort(etKeys.begin(), etKeys.end());
+      for (const QString& rawKey : etKeys) {
+        const QString key = rawKey.trimmed();
+        if (!key.isEmpty() && !execution::isForbiddenCredentialKey(key)) {
+          etTbl.insert(key.toStdString(), etOpts.value(rawKey).toStdString());
+        }
+      }
+      if (!etTbl.empty()) entry.insert("execution_target_options", std::move(etTbl));
     }
 
     toml::array stepsArr;

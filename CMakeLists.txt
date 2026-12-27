@@ -566,6 +566,12 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/managers/ConfigManagerTomlTools.cpp
   src/core/managers/ConfigManagerLayoutProfiles.cpp
   src/core/managers/ConfigManagerWorkspace.cpp
+  src/core/execution/ContainerExecutionTarget.cpp
+  src/core/execution/ExecutionTargetRegistry.cpp
+  src/core/execution/ExecutionTargetSecurity.cpp
+  src/core/execution/LocalExecutionTarget.cpp
+  src/core/execution/LxdLxcExecutionTarget.cpp
+  src/core/execution/RemoteExecutionTarget.cpp
   src/core/managers/LaunchConfigManager.cpp
   src/core/managers/LaunchConfigTemplates.cpp
   src/core/managers/SessionManager.cpp
@@ -1002,10 +1008,13 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/debugger/XrefInspectorDialog.cpp
   src/ui/dialogs/project/ProjectSettingsDialog.cpp
   src/ui/dialogs/project/BeforeLaunchStepsWidget.cpp
+  src/ui/dialogs/project/ContainerTargetSettingsWidget.cpp
   src/ui/dialogs/project/LaunchConfigDialog.cpp
   src/ui/dialogs/project/LaunchConfigDialogActions.cpp
+  src/ui/dialogs/project/LxdLxcTargetSettingsWidget.cpp
   src/ui/dialogs/project/MakeAutotoolsProviderSettingsWidget.cpp
   src/ui/dialogs/project/NativeProviderSettingsWidget.cpp
+  src/ui/dialogs/project/RemoteTargetSettingsWidget.cpp
   src/ui/dialogs/project/ToolchainProviderSettingsActions.cpp
   src/ui/dialogs/project/ToolchainProviderSettingsWidget.cpp
   src/ui/dialogs/project/WorkspaceTrustBannerWidget.cpp
@@ -1178,9 +1187,13 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/project/UiShowcaseDialog.hpp
   src/ui/dialogs/project/ProjectSettingsDialog.hpp
   src/ui/dialogs/project/BeforeLaunchStepsWidget.hpp
+  src/ui/dialogs/project/ContainerTargetSettingsWidget.hpp
+  src/ui/dialogs/project/ExecutionTargetSettingsWidget.hpp
   src/ui/dialogs/project/LaunchConfigDialog.hpp
+  src/ui/dialogs/project/LxdLxcTargetSettingsWidget.hpp
   src/ui/dialogs/project/MakeAutotoolsProviderSettingsWidget.hpp
   src/ui/dialogs/project/NativeProviderSettingsWidget.hpp
+  src/ui/dialogs/project/RemoteTargetSettingsWidget.hpp
   src/ui/dialogs/project/ToolchainProviderSettingsWidget.hpp
   src/ui/dialogs/project/WorkspaceTrustBannerWidget.hpp
   src/ui/dialogs/project/EnvVarsEditorWidget.hpp
@@ -1646,6 +1659,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_file_trust_workspace PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_file_trust_workspace test_file_trust_workspace)
 
+  add_executable(test_execution_target_ui
+    tests/ui/test_execution_target_ui.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_execution_target_ui PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_execution_target_ui test_execution_target_ui)
+
   add_executable(gridlock_file_icon_registry_tests
     tests/ui/test_file_icon_registry.cpp
     ${GRIDLOCK_QRC_FILES}
@@ -1795,6 +1815,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_launch_config_tests tests/core/test_launch_config.cpp)
   target_link_libraries(gridlock_launch_config_tests PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(launch_config_tests gridlock_launch_config_tests)
+
+  add_executable(gridlock_execution_targets_tests tests/core/test_execution_targets.cpp)
+  target_link_libraries(gridlock_execution_targets_tests PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(execution_targets_tests gridlock_execution_targets_tests)
 
   add_executable(gridlock_build_profiles_tests tests/core/test_build_profiles.cpp)
   target_link_libraries(gridlock_build_profiles_tests PRIVATE gridlock_core Qt6::Test)

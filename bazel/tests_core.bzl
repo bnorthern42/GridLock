@@ -519,6 +519,20 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "test_execution_targets_moc",
+        src = "tests/core/test_execution_targets.cpp",
+    )
+
+    cc_test(
+        name = "test_execution_targets",
+        srcs = ["tests/core/test_execution_targets.cpp"],
+        copts = HOST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_execution_targets_moc"],
+    )
+
+    qt_moc_cpp(
         name = "state_recovery_tests_moc",
         src = "tests/core/test_state_recovery.cpp",
     )

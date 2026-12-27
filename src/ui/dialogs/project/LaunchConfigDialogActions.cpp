@@ -5,9 +5,11 @@
 
 #include "LaunchConfigDialog.hpp"
 
+#include "../../../core/execution/ExecutionTargetRegistry.hpp"
 #include "../../../core/project/providers/BuildSystemRegistry.hpp"
 #include "BeforeLaunchStepsWidget.hpp"
 #include "EnvVarsEditorWidget.hpp"
+#include "ExecutionTargetSettingsWidget.hpp"
 #include "MakeAutotoolsProviderSettingsWidget.hpp"
 #include "NativeProviderSettingsWidget.hpp"
 #include "ToolchainProviderSettingsWidget.hpp"
@@ -116,6 +118,99 @@ void LaunchConfigDialog::populateProviderCombo() {
   }
 }
 
+void LaunchConfigDialog::populateExecutionTargetCombo() {
+  if (!m_execTargetCombo) return;
+  const QSignalBlocker blocker(m_execTargetCombo);
+  m_execTargetCombo->clear();
+  for (const auto& prov : core::execution::ExecutionTargetRegistry::instance().providers()) {
+    if (!prov) continue;
+    m_execTargetCombo->addItem(prov->displayName(), prov->id().trimmed().toLower());
+  }
+}
+
+void LaunchConfigDialog::syncActiveExecutionTargetPage(const QString& targetId) {
+  if (!m_execTargetGroup || !m_execTargetStack) return;
+  const QString tid = targetId.trimmed().isEmpty() ? QStringLiteral("local")
+                                                   : targetId.trimmed().toLower();
+  ExecutionTargetSettingsWidget* widget = m_execTargetWidgets.value(tid, nullptr);
+  if (!widget || tid == QLatin1String("local")) {
+    m_execTargetGroup->setVisible(false);
+    return;
+  }
+  if (m_selectedIndex >= 0 && m_selectedIndex < m_configs.size()) {
+    widget->loadFromConfig(m_configs.at(m_selectedIndex));
+  }
+  widget->setWorkspaceTrusted(isWorkspaceTrusted());
+  m_execTargetStack->setCurrentWidget(widget);
+  for (int i = 0; i < m_execTargetStack->count(); ++i) {
+    if (QWidget* page = m_execTargetStack->widget(i)) {
+      page->setSizePolicy(page == widget ? QSizePolicy::Preferred : QSizePolicy::Ignored,
+                          page == widget ? QSizePolicy::Preferred : QSizePolicy::Ignored);
+    }
+  }
+  m_execTargetGroup->setVisible(true);
+  if (m_execTargetToggle) m_execTargetStack->setVisible(m_execTargetToggle->isChecked());
+  m_execTargetStack->updateGeometry();
+}
+
+void LaunchConfigDialog::syncTargetBeforeLaunchSteps() {
+  if (m_loadingForm || !m_beforeLaunchWidget || m_selectedIndex < 0 ||
+      m_selectedIndex >= m_configs.size()) {
+    return;
+  }
+  auto& cfg = m_configs[m_selectedIndex];
+  const QString tid = m_execTargetCombo ? m_execTargetCombo->currentData().toString().trimmed().toLower()
+                                        : QStringLiteral("local");
+  cfg.executionTarget.targetId = tid.isEmpty() ? QStringLiteral("local") : tid;
+  if (auto* w = m_execTargetWidgets.value(cfg.executionTarget.targetId, nullptr)) {
+    w->applyToConfig(cfg);
+  }
+
+  QVector<core::LaunchBeforeStep> steps = m_beforeLaunchWidget->steps();
+  auto removeAutoKinds = [&](const QString& keepKind) {
+    steps.erase(std::remove_if(steps.begin(), steps.end(),
+                               [&](const core::LaunchBeforeStep& st) {
+                                 const bool isTargetStep =
+                                     (st.kind == QLatin1String("container_build") ||
+                                      st.kind == QLatin1String("lxd_push") ||
+                                      st.kind == QLatin1String("remote_deploy"));
+                                 return isTargetStep && st.kind != keepKind;
+                               }),
+                steps.end());
+  };
+  auto ensureStep = [&](const QString& kind, const QString& label, const QString& arg) {
+    for (auto& st : steps) {
+      if (st.kind == kind) {
+        st.label = label;
+        st.argument = arg;
+        st.enabled = true;
+        return;
+      }
+    }
+    steps.append(core::LaunchBeforeStep{kind, label, arg, true});
+  };
+
+  QString desiredKind;
+  if (cfg.executionTarget.targetId == QLatin1String("container") &&
+      cfg.executionTarget.container.sourceMode == QLatin1String("dockerfile")) {
+    desiredKind = QStringLiteral("container_build");
+    ensureStep(desiredKind, tr("Build Container Image"), cfg.executionTarget.container.dockerfilePath);
+  } else if (cfg.executionTarget.targetId == QLatin1String("lxd_lxc") &&
+             cfg.executionTarget.lxdLxc.mode != QLatin1String("lxc") &&
+             cfg.executionTarget.lxdLxc.pushBinaryBeforeLaunch) {
+    desiredKind = QStringLiteral("lxd_push");
+    ensureStep(desiredKind, tr("Push Binary to LXD Instance"), cfg.executionTarget.lxdLxc.instanceName);
+  } else if (cfg.executionTarget.targetId == QLatin1String("remote") &&
+             (cfg.executionTarget.remote.deployMethod == QLatin1String("scp") ||
+              cfg.executionTarget.remote.deployMethod == QLatin1String("rsync"))) {
+    desiredKind = QStringLiteral("remote_deploy");
+    ensureStep(desiredKind, tr("Deploy to Remote Host"), cfg.executionTarget.remote.deployMethod);
+  }
+  removeAutoKinds(desiredKind);
+  m_beforeLaunchWidget->setSteps(steps);
+  cfg.beforeLaunchSteps = steps;
+}
+
 bool LaunchConfigDialog::isWorkspaceTrusted() const {
   return m_trustBanner ? m_trustBanner->isWorkspaceTrusted() : false;
 }
@@ -132,6 +227,9 @@ void LaunchConfigDialog::syncTrustStateAcrossProviders() {
   if (m_nativeSettings) m_nativeSettings->setWorkspaceTrusted(trusted);
   if (m_toolchainSettings) m_toolchainSettings->setWorkspaceTrusted(trusted);
   if (m_makeAutotoolsSettings) m_makeAutotoolsSettings->setWorkspaceTrusted(trusted);
+  for (auto* tw : m_execTargetWidgets) {
+    if (tw) tw->setWorkspaceTrusted(trusted);
+  }
 }
 
 void LaunchConfigDialog::syncActiveProviderPage(const QString& providerId) {
@@ -229,6 +327,15 @@ void LaunchConfigDialog::loadCurrentSelectionToForm() {
   }
   m_envEditor->setEnvironmentMap(cfg.environmentMap);
   m_beforeLaunchWidget->setSteps(cfg.beforeLaunchSteps);
+  if (m_execTargetCombo) {
+    const QString tid = cfg.executionTarget.targetId.trimmed().isEmpty()
+                            ? QStringLiteral("local")
+                            : cfg.executionTarget.targetId.trimmed().toLower();
+    const int etIdx = m_execTargetCombo->findData(tid);
+    const QSignalBlocker eb(m_execTargetCombo);
+    m_execTargetCombo->setCurrentIndex(etIdx >= 0 ? etIdx : 0);
+    syncActiveExecutionTargetPage(tid);
+  }
   syncActiveProviderPage(pid);
   m_loadingForm = false;
 }
@@ -253,6 +360,14 @@ void LaunchConfigDialog::commitFormToSelected() {
   }
   cfg.environmentMap = m_envEditor->environmentMap();
   cfg.beforeLaunchSteps = m_beforeLaunchWidget->steps();
+
+  if (m_execTargetCombo) {
+    const QString tid = m_execTargetCombo->currentData().toString().trimmed().toLower();
+    cfg.executionTarget.targetId = tid.isEmpty() ? QStringLiteral("local") : tid;
+    if (auto* tw = m_execTargetWidgets.value(cfg.executionTarget.targetId, nullptr)) {
+      tw->applyToConfig(cfg);
+    }
+  }
 
   const int stackIdx = m_providerStack->currentIndex();
   if (stackIdx == kStackToolchain) {

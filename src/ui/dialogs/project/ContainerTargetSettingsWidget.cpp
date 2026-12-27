@@ -1,0 +1,303 @@
+/**
+ * @file ContainerTargetSettingsWidget.cpp
+ * @brief Implementation of Docker / Podman container settings widget for `LaunchConfigDialog`.
+ */
+
+#include "ContainerTargetSettingsWidget.hpp"
+
+#include "../../../core/execution/ContainerExecutionTarget.hpp"
+
+#include <QAbstractItemView>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+namespace gridlock::ui {
+
+namespace {
+constexpr int kColHost = 0;
+constexpr int kColContainer = 1;
+constexpr int kColRo = 2;
+}  // namespace
+
+ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
+    : ExecutionTargetSettingsWidget(parent) {
+  setObjectName(QStringLiteral("ContainerTargetSettingsWidget"));
+  auto* form = new QFormLayout(this);
+  form->setContentsMargins(0, 4, 0, 0);
+  form->setSpacing(6);
+
+  // Runtime + availability probe row
+  auto* rtRow = new QHBoxLayout();
+  rtRow->setSpacing(6);
+  m_runtimeCombo = new QComboBox(this);
+  m_runtimeCombo->setObjectName(QStringLiteral("containerTargetRuntimeCombo"));
+  m_runtimeCombo->setAccessibleName(tr("Container runtime"));
+  m_runtimeCombo->addItem(tr("Auto (Docker / Podman)"), QStringLiteral("auto"));
+  m_runtimeCombo->addItem(tr("Docker"), QStringLiteral("docker"));
+  m_runtimeCombo->addItem(tr("Podman"), QStringLiteral("podman"));
+
+  m_availBadge = new QLabel(tr("Not probed"), this);
+  m_availBadge->setObjectName(QStringLiteral("containerTargetAvailBadge"));
+  m_probeBtn = new QPushButton(tr("Probe"), this);
+  m_probeBtn->setObjectName(QStringLiteral("containerTargetProbeBtn"));
+  m_probeBtn->setAccessibleName(tr("Probe container runtime availability"));
+  m_probeBtn->setEnabled(false);
+
+  rtRow->addWidget(m_runtimeCombo, 1);
+  rtRow->addWidget(m_availBadge);
+  rtRow->addWidget(m_probeBtn);
+  form->addRow(tr("Runtime:"), rtRow);
+
+  // Source mode + image tag
+  auto* srcRow = new QHBoxLayout();
+  srcRow->setSpacing(6);
+  m_sourceModeCombo = new QComboBox(this);
+  m_sourceModeCombo->setObjectName(QStringLiteral("containerTargetSourceModeCombo"));
+  m_sourceModeCombo->setAccessibleName(tr("Container image source mode"));
+  m_sourceModeCombo->addItem(tr("Existing Image"), QStringLiteral("image"));
+  m_sourceModeCombo->addItem(tr("Dockerfile"), QStringLiteral("dockerfile"));
+
+  m_imageEdit = new QLineEdit(this);
+  m_imageEdit->setObjectName(QStringLiteral("containerTargetImageEdit"));
+  m_imageEdit->setAccessibleName(tr("Container image tag"));
+  m_imageEdit->setPlaceholderText(tr("e.g., ubuntu:24.04 or hpc-dev:latest"));
+  srcRow->addWidget(m_sourceModeCombo);
+  srcRow->addWidget(m_imageEdit, 1);
+  form->addRow(tr("Image / Source:"), srcRow);
+
+  // Dockerfile options (shown only in dockerfile mode)
+  m_dockerfileRowWidget = new QWidget(this);
+  m_dockerfileRowWidget->setObjectName(QStringLiteral("containerTargetDockerfileBox"));
+  auto* dfLay = new QHBoxLayout(m_dockerfileRowWidget);
+  dfLay->setContentsMargins(0, 0, 0, 0);
+  dfLay->setSpacing(6);
+  m_dockerfileEdit = new QLineEdit(m_dockerfileRowWidget);
+  m_dockerfileEdit->setObjectName(QStringLiteral("containerTargetDockerfileEdit"));
+  m_dockerfileEdit->setPlaceholderText(tr("Dockerfile"));
+  m_buildContextEdit = new QLineEdit(m_dockerfileRowWidget);
+  m_buildContextEdit->setObjectName(QStringLiteral("containerTargetBuildContextEdit"));
+  m_buildContextEdit->setPlaceholderText(tr("Context (.)"));
+  m_buildTargetEdit = new QLineEdit(m_dockerfileRowWidget);
+  m_buildTargetEdit->setObjectName(QStringLiteral("containerTargetBuildTargetEdit"));
+  m_buildTargetEdit->setPlaceholderText(tr("Target stage (optional)"));
+  dfLay->addWidget(m_dockerfileEdit, 2);
+  dfLay->addWidget(m_buildContextEdit, 1);
+  dfLay->addWidget(m_buildTargetEdit, 1);
+  form->addRow(tr("Dockerfile / Context:"), m_dockerfileRowWidget);
+
+  // Bind mounts table
+  auto* mountBox = new QWidget(this);
+  auto* mountLay = new QVBoxLayout(mountBox);
+  mountLay->setContentsMargins(0, 0, 0, 0);
+  mountLay->setSpacing(4);
+
+  auto* mountBar = new QHBoxLayout();
+  mountBar->setSpacing(4);
+  m_addMountBtn = new QPushButton(tr("+ Mount"), mountBox);
+  m_addMountBtn->setObjectName(QStringLiteral("containerTargetAddMountBtn"));
+  m_mountWsBtn = new QPushButton(tr("Mount Workspace"), mountBox);
+  m_mountWsBtn->setObjectName(QStringLiteral("containerTargetMountWorkspaceBtn"));
+  m_removeMountBtn = new QPushButton(tr("-"), mountBox);
+  m_removeMountBtn->setObjectName(QStringLiteral("containerTargetRemoveMountBtn"));
+  m_removeMountBtn->setFixedWidth(28);
+  mountBar->addWidget(m_addMountBtn);
+  mountBar->addWidget(m_mountWsBtn);
+  mountBar->addWidget(m_removeMountBtn);
+  mountBar->addStretch(1);
+  mountLay->addLayout(mountBar);
+
+  m_mountsTable = new QTableWidget(0, 3, mountBox);
+  m_mountsTable->setObjectName(QStringLiteral("containerTargetMountsTable"));
+  m_mountsTable->setHorizontalHeaderLabels({tr("Host Path"), tr("Container Path"), tr("RO")});
+  m_mountsTable->verticalHeader()->setVisible(false);
+  m_mountsTable->horizontalHeader()->setSectionResizeMode(kColHost, QHeaderView::Stretch);
+  m_mountsTable->horizontalHeader()->setSectionResizeMode(kColContainer, QHeaderView::Stretch);
+  m_mountsTable->horizontalHeader()->setSectionResizeMode(kColRo, QHeaderView::ResizeToContents);
+  m_mountsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+  m_mountsTable->setMaximumHeight(96);
+  mountLay->addWidget(m_mountsTable);
+  form->addRow(tr("Bind Mounts:"), mountBox);
+
+  // Ports + WorkDir
+  auto* pwRow = new QHBoxLayout();
+  pwRow->setSpacing(6);
+  m_portsEdit = new QLineEdit(this);
+  m_portsEdit->setObjectName(QStringLiteral("containerTargetPortsEdit"));
+  m_portsEdit->setPlaceholderText(tr("2345:2345, 8080:8080"));
+  m_workDirEdit = new QLineEdit(this);
+  m_workDirEdit->setObjectName(QStringLiteral("containerTargetWorkDirEdit"));
+  m_workDirEdit->setPlaceholderText(tr("/workspace"));
+  pwRow->addWidget(m_portsEdit, 1);
+  pwRow->addWidget(new QLabel(tr("WorkDir:"), this));
+  pwRow->addWidget(m_workDirEdit, 1);
+  form->addRow(tr("Ports / WorkDir:"), pwRow);
+
+  // User + Extra Flags
+  auto* ufRow = new QHBoxLayout();
+  ufRow->setSpacing(6);
+  m_userEdit = new QLineEdit(this);
+  m_userEdit->setObjectName(QStringLiteral("containerTargetUserEdit"));
+  m_userEdit->setPlaceholderText(tr("uid:gid (optional)"));
+  m_extraFlagsEdit = new QLineEdit(this);
+  m_extraFlagsEdit->setObjectName(QStringLiteral("containerTargetExtraFlagsEdit"));
+  m_extraFlagsEdit->setPlaceholderText(tr("Extra argv flags (e.g., --shm-size=2g)"));
+  ufRow->addWidget(m_userEdit, 1);
+  ufRow->addWidget(m_extraFlagsEdit, 2);
+  form->addRow(tr("User / Extra Flags:"), ufRow);
+
+  // Build inside container + debug server row
+  auto* dbgRow = new QHBoxLayout();
+  dbgRow->setSpacing(6);
+  m_runBuildInsideCheck = new QCheckBox(tr("Run build inside container"), this);
+  m_runBuildInsideCheck->setObjectName(QStringLiteral("containerTargetRunBuildInsideCheck"));
+  m_debugServerCombo = new QComboBox(this);
+  m_debugServerCombo->setObjectName(QStringLiteral("containerTargetDebugServerCombo"));
+  m_debugServerCombo->addItem(tr("gdbserver"), QStringLiteral("gdbserver"));
+  m_debugServerCombo->addItem(tr("lldb-server"), QStringLiteral("lldb-server"));
+  m_debugServerCombo->addItem(tr("None (Run Direct)"), QStringLiteral("none"));
+  m_debugPortSpin = new QSpinBox(this);
+  m_debugPortSpin->setObjectName(QStringLiteral("containerTargetDebugPortSpin"));
+  m_debugPortSpin->setRange(1, 65535);
+  m_debugPortSpin->setValue(2345);
+  dbgRow->addWidget(m_runBuildInsideCheck);
+  dbgRow->addWidget(new QLabel(tr("Debug Server:"), this));
+  dbgRow->addWidget(m_debugServerCombo);
+  dbgRow->addWidget(m_debugPortSpin);
+  form->addRow(tr("Build / Debug:"), dbgRow);
+
+  connect(m_probeBtn, &QPushButton::clicked, this, &ContainerTargetSettingsWidget::onProbeRuntime);
+  connect(m_sourceModeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+    updateSourceModeVisibility();
+    if (!m_loading) {
+      emit settingsChanged();
+      emit beforeLaunchHintChanged();
+    }
+  });
+  connect(m_addMountBtn, &QPushButton::clicked, this, [this]() {
+    addMountRow(QString(), QStringLiteral("/data"), false);
+    emit settingsChanged();
+  });
+  connect(m_mountWsBtn, &QPushButton::clicked, this, [this]() {
+    addMountRow(m_workspaceRoot, QStringLiteral("/workspace"), false);
+    emit settingsChanged();
+  });
+  connect(m_removeMountBtn, &QPushButton::clicked, this, [this]() {
+    const int row = m_mountsTable->currentRow();
+    if (row >= 0) {
+      m_mountsTable->removeRow(row);
+      emit settingsChanged();
+    }
+  });
+  updateSourceModeVisibility();
+}
+
+void ContainerTargetSettingsWidget::setWorkspaceTrusted(bool trusted) {
+  ExecutionTargetSettingsWidget::setWorkspaceTrusted(trusted);
+  if (m_probeBtn) {
+    m_probeBtn->setEnabled(trusted);
+    m_probeBtn->setToolTip(trusted ? tr("Check whether Docker or Podman is installed")
+                                   : tr("Trust this workspace to probe container runtimes"));
+  }
+}
+
+void ContainerTargetSettingsWidget::updateSourceModeVisibility() {
+  const bool isDf = (m_sourceModeCombo->currentData().toString() == QLatin1String("dockerfile"));
+  if (m_dockerfileRowWidget) m_dockerfileRowWidget->setVisible(isDf);
+}
+
+void ContainerTargetSettingsWidget::addMountRow(const QString& hostPath,
+                                                const QString& containerPath,
+                                                bool readOnly) {
+  const int row = m_mountsTable->rowCount();
+  m_mountsTable->insertRow(row);
+  m_mountsTable->setItem(row, kColHost, new QTableWidgetItem(hostPath));
+  m_mountsTable->setItem(row, kColContainer, new QTableWidgetItem(containerPath));
+  auto* roItem = new QTableWidgetItem();
+  roItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+  roItem->setCheckState(readOnly ? Qt::Checked : Qt::Unchecked);
+  m_mountsTable->setItem(row, kColRo, roItem);
+}
+
+void ContainerTargetSettingsWidget::onProbeRuntime() {
+  if (!m_workspaceTrusted) {
+    emit statusMessageChanged(tr("Trust this workspace before probing Docker or Podman."), true);
+    return;
+  }
+  core::execution::ContainerExecutionTarget provider;
+  const auto res = provider.checkAvailabilityForRuntime(
+      m_runtimeCombo->currentData().toString(), m_workspaceRoot);
+  m_availBadge->setText(res.available ? tr("Ready (%1)").arg(res.resolvedTool) : tr("Unavailable"));
+  m_availBadge->setToolTip(res.detail);
+  emit statusMessageChanged(res.detail, !res.available);
+}
+
+void ContainerTargetSettingsWidget::loadFromConfig(const core::LaunchConfiguration& cfg) {
+  m_loading = true;
+  const auto& c = cfg.executionTarget.container;
+  const QSignalBlocker b1(m_runtimeCombo);
+  const QSignalBlocker b2(m_sourceModeCombo);
+  const int rtIdx = m_runtimeCombo->findData(c.runtime.trimmed().toLower());
+  m_runtimeCombo->setCurrentIndex(rtIdx >= 0 ? rtIdx : 0);
+  const int srcIdx = m_sourceModeCombo->findData(c.sourceMode.trimmed().toLower());
+  m_sourceModeCombo->setCurrentIndex(srcIdx >= 0 ? srcIdx : 0);
+  m_imageEdit->setText(c.image);
+  m_dockerfileEdit->setText(c.dockerfilePath.isEmpty() ? QStringLiteral("Dockerfile") : c.dockerfilePath);
+  m_buildContextEdit->setText(c.buildContext.isEmpty() ? QStringLiteral(".") : c.buildContext);
+  m_buildTargetEdit->setText(c.buildTarget);
+
+  m_mountsTable->setRowCount(0);
+  for (const auto& bm : c.bindMounts) {
+    addMountRow(bm.hostPath, bm.containerPath, bm.readOnly);
+  }
+  m_portsEdit->setText(c.portMappings.join(QStringLiteral(", ")));
+  m_workDirEdit->setText(c.containerWorkDir.isEmpty() ? QStringLiteral("/workspace") : c.containerWorkDir);
+  m_userEdit->setText(c.userSpec);
+  m_extraFlagsEdit->setText(c.extraFlags);
+  m_runBuildInsideCheck->setChecked(c.runBuildInsideContainer);
+  const int dbgIdx = m_debugServerCombo->findData(c.debugServer.trimmed().toLower());
+  m_debugServerCombo->setCurrentIndex(dbgIdx >= 0 ? dbgIdx : 0);
+  m_debugPortSpin->setValue(std::clamp(c.debugPort, 1, 65535));
+  updateSourceModeVisibility();
+  m_loading = false;
+}
+
+void ContainerTargetSettingsWidget::applyToConfig(core::LaunchConfiguration& cfg) const {
+  auto& c = cfg.executionTarget.container;
+  c.runtime = m_runtimeCombo->currentData().toString();
+  c.sourceMode = m_sourceModeCombo->currentData().toString();
+  c.image = m_imageEdit->text().trimmed();
+  c.dockerfilePath = m_dockerfileEdit->text().trimmed();
+  c.buildContext = m_buildContextEdit->text().trimmed();
+  c.buildTarget = m_buildTargetEdit->text().trimmed();
+
+  c.bindMounts.clear();
+  for (int row = 0; row < m_mountsTable->rowCount(); ++row) {
+    const QString host = m_mountsTable->item(row, kColHost) ? m_mountsTable->item(row, kColHost)->text().trimmed() : QString();
+    const QString cont = m_mountsTable->item(row, kColContainer) ? m_mountsTable->item(row, kColContainer)->text().trimmed() : QString();
+    if (host.isEmpty() && cont.isEmpty()) continue;
+    const bool ro = m_mountsTable->item(row, kColRo) && m_mountsTable->item(row, kColRo)->checkState() == Qt::Checked;
+    c.bindMounts.push_back({host, cont, ro});
+  }
+  c.portMappings.clear();
+  for (const QString& raw : m_portsEdit->text().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+    if (!raw.trimmed().isEmpty()) c.portMappings.append(raw.trimmed());
+  }
+  c.containerWorkDir = m_workDirEdit->text().trimmed();
+  c.userSpec = m_userEdit->text().trimmed();
+  c.extraFlags = m_extraFlagsEdit->text().trimmed();
+  c.runBuildInsideContainer = m_runBuildInsideCheck->isChecked();
+  c.debugServer = m_debugServerCombo->currentData().toString();
+  c.debugPort = m_debugPortSpin->value();
+}
+
+}  // namespace gridlock::ui

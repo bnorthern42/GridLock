@@ -17,7 +17,9 @@ Modal dialogs managing HPC/MPI project creation, workspace imports, Make/Autotoo
 - `MakeAutotoolsProviderSettingsWidget.hpp`, `MakeAutotoolsProviderSettingsWidget.cpp`:
   - Embeddable GNU Make and GNU Autotools settings panel: VPATH/in-tree layout, static and introspected Make targets, `./configure` option runner, `config.status --config` viewer, and `bear`/`compiledb` compile-commands generation.
 - `BeforeLaunchStepsWidget.hpp`, `BeforeLaunchStepsWidget.cpp`:
-  - Ordered Before Launch step editor (`+`, `-`, `Edit`, `Up`, `Down`) persisted under `[[launch_config.before_launch]]`.
+  - Ordered Before Launch step editor (`+`, `-`, `Edit`, `Up`, `Down`) persisted under `[[launch_config.before_launch]]`, including container build, LXD binary push, and remote deploy steps.
+- `ExecutionTargetSettingsWidget.hpp`, `ContainerTargetSettingsWidget.{hpp,cpp}`, `LxdLxcTargetSettingsWidget.{hpp,cpp}`, `RemoteTargetSettingsWidget.{hpp,cpp}`:
+  - Contextual `Run On:` execution target forms embedded in `LaunchConfigDialog` for Docker/Podman containers, LXD/LXC system containers, and Remote SSH/`gdbserver` hosts.
 - `WorkspaceTrustBannerWidget.hpp`, `WorkspaceTrustBannerWidget.cpp`:
   - Shared untrusted-workspace warning banner reused across all embedded provider sections in `LaunchConfigDialog`.
 - `EnvVarsEditorWidget.hpp`, `EnvVarsEditorWidget.cpp`:

@@ -11,6 +11,7 @@ Standalone unit and integration tests for GridLock's core libraries (`src/core/`
 - `test_config_autoreload.cpp`: Tests config template creation, debounced `QFileSystemWatcher` autoreload, and invalid-TOML rollback safety.
 - `test_layout_profiles.cpp` (`layout_profiles_tests`): Tests default layout profile seeding, CRUD operations, and TOML round-trip persistence.
 - `test_launch_config.cpp` (`launch_config_tests`): Tests `LaunchConfigManager` TOML persistence, newline-delimited environment variable parsing, and legacy config migration.
+- `test_execution_targets.cpp` (`test_execution_targets`): Tests `IExecutionTargetProvider`, `ExecutionTargetRegistry`, Local/Container/LXD-LXC/Remote TOML round-trip & legacy migration, safe argv generation (with mocked `IProcessRunner` for LXD/LXC), injection rejection, and untrusted workspace gating.
 - `test_docset.hpp`, `test_docset.cpp` (`docset_tests`): Exercises `DocsetManager` SQLite `docSet.dsidx` indexing, symbol search ranking, and HTML doc entry path resolution.
 - `test_filesystem_resilience.cpp` (`filesystem_resilience_tests`): Verifies `SafeFileLoader` guardrails against special files (FIFOs, devices), oversized reads, and broken symlinks.
 - `test_state_recovery.cpp` (`state_recovery_tests`): Verifies `BufferRecoveryJournal` crash recovery and handling of corrupted or truncated journal frames.

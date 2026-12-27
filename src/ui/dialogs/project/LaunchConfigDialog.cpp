@@ -5,15 +5,21 @@
 
 #include "LaunchConfigDialog.hpp"
 
+#include "../../../core/execution/ExecutionTargetRegistry.hpp"
+#include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/mpi/MpiLimits.hpp"
 #include "../../../core/project/providers/BuildSystemRegistry.hpp"
 #include "../../utils/FileDialogHelper.hpp"
 #include "BeforeLaunchStepsWidget.hpp"
+#include "ContainerTargetSettingsWidget.hpp"
 #include "EnvVarsEditorWidget.hpp"
+#include "ExecutionTargetSettingsWidget.hpp"
+#include "LxdLxcTargetSettingsWidget.hpp"
 #include "MakeAutotoolsProviderSettingsWidget.hpp"
 #include "NativeProviderSettingsWidget.hpp"
 #include "ProjectDialogStyle.hpp"
+#include "RemoteTargetSettingsWidget.hpp"
 #include "ToolchainProviderSettingsWidget.hpp"
 #include "WorkspaceTrustBannerWidget.hpp"
 
@@ -295,10 +301,62 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   wdRow->addWidget(m_workDirBrowseBtn);
   commonForm->addRow(tr("Working Directory:"), wdRow);
 
+  m_execTargetCombo = new QComboBox(commonGroup);
+  m_execTargetCombo->setObjectName(QStringLiteral("launchConfigExecutionTargetCombo"));
+  m_execTargetCombo->setAccessibleName(tr("Execution target (Run On)"));
+  populateExecutionTargetCombo();
+  commonForm->addRow(tr("Run On:"), m_execTargetCombo);
+
   m_envEditor = new EnvVarsEditorWidget(commonGroup);
   m_envEditor->setMaximumHeight(135);
   commonForm->addRow(tr("Environment Variables:"), m_envEditor);
   rightLayout->addWidget(commonGroup);
+
+  // Collapsible Execution Target Settings section (hidden when Local Host is selected)
+  auto* execGroup = new QFrame(rightContainer);
+  execGroup->setObjectName(QStringLiteral("launchConfigExecTargetGroup"));
+  execGroup->setFrameShape(QFrame::StyledPanel);
+  auto* execGroupLay = new QVBoxLayout(execGroup);
+  execGroupLay->setContentsMargins(8, 6, 8, 8);
+  execGroupLay->setSpacing(4);
+  m_execTargetToggle = makeSectionToggle(tr("Execution Target Settings"),
+                                         QStringLiteral("launchConfigExecTargetToggle"), true, execGroup);
+  execGroupLay->addWidget(m_execTargetToggle);
+  m_execTargetStack = new QStackedWidget(execGroup);
+  m_execTargetStack->setObjectName(QStringLiteral("launchConfigExecTargetStack"));
+  auto& execReg = core::execution::ExecutionTargetRegistry::instance();
+  execReg.registerWidgetFactory(QStringLiteral("container"), [](QWidget* p) -> QWidget* {
+    return new ContainerTargetSettingsWidget(p);
+  });
+  execReg.registerWidgetFactory(QStringLiteral("lxd_lxc"), [](QWidget* p) -> QWidget* {
+    return new LxdLxcTargetSettingsWidget(p);
+  });
+  execReg.registerWidgetFactory(QStringLiteral("remote"), [](QWidget* p) -> QWidget* {
+    return new RemoteTargetSettingsWidget(p);
+  });
+  for (const auto& prov : execReg.providers()) {
+    if (!prov) continue;
+    QWidget* rawWidget = execReg.createSettingsWidget(prov->id(), m_execTargetStack);
+    if (auto* tw = qobject_cast<ExecutionTargetSettingsWidget*>(rawWidget)) {
+      tw->setWorkspaceRoot(m_workspacePath);
+      m_execTargetStack->addWidget(tw);
+      m_execTargetWidgets.insert(prov->id().trimmed().toLower(), tw);
+      connect(tw, &ExecutionTargetSettingsWidget::beforeLaunchHintChanged, this,
+              &LaunchConfigDialog::syncTargetBeforeLaunchSteps);
+      connect(tw, &ExecutionTargetSettingsWidget::statusMessageChanged, this,
+              &LaunchConfigDialog::showStatusMessage);
+    } else if (rawWidget) {
+      m_execTargetStack->addWidget(rawWidget);
+    }
+  }
+  execGroupLay->addWidget(m_execTargetStack);
+  connect(m_execTargetToggle, &QToolButton::toggled, this, [this](bool expanded) {
+    m_execTargetToggle->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+    if (m_execTargetStack) m_execTargetStack->setVisible(expanded);
+  });
+  m_execTargetGroup = execGroup;
+  m_execTargetGroup->setVisible(false);
+  rightLayout->addWidget(execGroup);
 
   // Collapsible Build Settings section (dynamic per provider)
   auto* buildGroup = new QFrame(rightContainer);
@@ -477,6 +535,13 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
       const QString badge = core::providerDisplayBadge(m_configs.at(m_selectedIndex).providerId);
       item->setText(QStringLiteral("[%1] %2").arg(badge, m_configs.at(m_selectedIndex).name));
     }
+  });
+  connect(m_execTargetCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+    if (m_loadingForm || idx < 0 || m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
+    const QString tid = m_execTargetCombo->itemData(idx).toString().trimmed().toLower();
+    m_configs[m_selectedIndex].executionTarget.targetId = tid.isEmpty() ? QStringLiteral("local") : tid;
+    syncActiveExecutionTargetPage(m_configs.at(m_selectedIndex).executionTarget.targetId);
+    syncTargetBeforeLaunchSteps();
   });
   connect(m_replayModeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
     if (!m_loadingForm && idx > 0 && m_pmpiSidecarCheck && !m_pmpiSidecarCheck->isChecked()) {

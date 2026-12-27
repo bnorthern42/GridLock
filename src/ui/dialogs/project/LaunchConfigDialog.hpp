@@ -33,6 +33,7 @@ namespace gridlock::ui {
 
 class BeforeLaunchStepsWidget;
 class EnvVarsEditorWidget;
+class ExecutionTargetSettingsWidget;
 class MakeAutotoolsProviderSettingsWidget;
 class NativeProviderSettingsWidget;
 class ToolchainProviderSettingsWidget;
@@ -105,6 +106,7 @@ class LaunchConfigDialog : public QDialog {
   void setupTemplatePickerMenu();
   void rebuildTemplateMenuActions(const QString& filterText = QString());
   void populateProviderCombo();
+  void populateExecutionTargetCombo();
   void applyDialogStyle();
   void loadCurrentSelectionToForm();
   void commitFormToSelected();
@@ -115,6 +117,8 @@ class LaunchConfigDialog : public QDialog {
   void refreshListLabels();
   void applyConfigListFilter();
   void syncActiveProviderPage(const QString& providerId);
+  void syncActiveExecutionTargetPage(const QString& targetId);
+  void syncTargetBeforeLaunchSteps();
   void syncTrustStateAcrossProviders();
   void showStatusMessage(const QString& text, bool isError = false);
   void triggerFooterAction(LaunchDialogAction action);
@@ -142,12 +146,19 @@ class LaunchConfigDialog : public QDialog {
   WorkspaceTrustBannerWidget* m_trustBanner = nullptr;
   QLineEdit* m_nameEdit = nullptr;
   QComboBox* m_providerCombo = nullptr;
+  QComboBox* m_execTargetCombo = nullptr;
   QComboBox* m_targetCombo = nullptr;
   QPushButton* m_targetBrowseBtn = nullptr;
   QLineEdit* m_argsEdit = nullptr;
   QLineEdit* m_workDirEdit = nullptr;
   QPushButton* m_workDirBrowseBtn = nullptr;
   EnvVarsEditorWidget* m_envEditor = nullptr;
+
+  // Collapsible Execution Target Settings section (hidden for Local Host)
+  QWidget* m_execTargetGroup = nullptr;
+  QToolButton* m_execTargetToggle = nullptr;
+  QStackedWidget* m_execTargetStack = nullptr;
+  QHash<QString, ExecutionTargetSettingsWidget*> m_execTargetWidgets;
 
   // Collapsible Build Settings section
   QToolButton* m_buildSettingsToggle = nullptr;

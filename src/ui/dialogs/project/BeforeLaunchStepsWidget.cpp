@@ -29,6 +29,9 @@ QString defaultLabelForKind(const QString& kind) {
   if (k == QLatin1String("test")) return QStringLiteral("Run Tests");
   if (k == QLatin1String("compile_db")) return QStringLiteral("Generate compile_commands.json");
   if (k == QLatin1String("clean")) return QStringLiteral("Clean");
+  if (k == QLatin1String("container_build")) return QStringLiteral("Build Container Image");
+  if (k == QLatin1String("lxd_push")) return QStringLiteral("Push Binary to LXD Instance");
+  if (k == QLatin1String("remote_deploy")) return QStringLiteral("Deploy to Remote Host");
   return QStringLiteral("Build");
 }
 
@@ -51,6 +54,9 @@ BeforeLaunchStepsWidget::BeforeLaunchStepsWidget(QWidget* parent) : QWidget(pare
   m_kindCombo->addItem(tr("Run Tests"), QStringLiteral("test"));
   m_kindCombo->addItem(tr("Generate compile_commands.json"), QStringLiteral("compile_db"));
   m_kindCombo->addItem(tr("Clean"), QStringLiteral("clean"));
+  m_kindCombo->addItem(tr("Build Container Image"), QStringLiteral("container_build"));
+  m_kindCombo->addItem(tr("Push Binary to LXD Instance"), QStringLiteral("lxd_push"));
+  m_kindCombo->addItem(tr("Deploy to Remote Host"), QStringLiteral("remote_deploy"));
 
   m_addBtn = new QPushButton(tr("+"), this);
   m_addBtn->setObjectName(QStringLiteral("beforeLaunchAddBtn"));

@@ -1,0 +1,199 @@
+/**
+ * @file LxdLxcTargetSettingsWidget.cpp
+ * @brief Implementation of LXD / LXC execution target settings widget for `LaunchConfigDialog`.
+ */
+
+#include "LxdLxcTargetSettingsWidget.hpp"
+
+#include "../../../core/execution/LxdLxcExecutionTarget.hpp"
+
+#include <algorithm>
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QSpinBox>
+
+namespace gridlock::ui {
+
+LxdLxcTargetSettingsWidget::LxdLxcTargetSettingsWidget(QWidget* parent)
+    : ExecutionTargetSettingsWidget(parent) {
+  setObjectName(QStringLiteral("LxdLxcTargetSettingsWidget"));
+  auto* form = new QFormLayout(this);
+  form->setContentsMargins(0, 4, 0, 0);
+  form->setSpacing(6);
+
+  auto* modeRow = new QHBoxLayout();
+  modeRow->setSpacing(6);
+  m_modeCombo = new QComboBox(this);
+  m_modeCombo->setObjectName(QStringLiteral("lxdTargetModeCombo"));
+  m_modeCombo->setAccessibleName(tr("LXD or LXC execution mode"));
+  m_modeCombo->addItem(tr("LXD (lxc exec)"), QStringLiteral("lxd"));
+  m_modeCombo->addItem(tr("LXC (lxc-attach)"), QStringLiteral("lxc"));
+
+  m_availBadge = new QLabel(tr("Not probed"), this);
+  m_availBadge->setObjectName(QStringLiteral("lxdTargetAvailBadge"));
+  m_probeBtn = new QPushButton(tr("Probe"), this);
+  m_probeBtn->setObjectName(QStringLiteral("lxdTargetProbeBtn"));
+  m_probeBtn->setAccessibleName(tr("Probe LXD or LXC availability"));
+  m_probeBtn->setEnabled(false);
+
+  modeRow->addWidget(m_modeCombo, 1);
+  modeRow->addWidget(m_availBadge);
+  modeRow->addWidget(m_probeBtn);
+  form->addRow(tr("Mode:"), modeRow);
+
+  m_instanceEdit = new QLineEdit(this);
+  m_instanceEdit->setObjectName(QStringLiteral("lxdTargetInstanceEdit"));
+  m_instanceEdit->setAccessibleName(tr("Container or instance name"));
+  m_instanceEdit->setPlaceholderText(tr("Required container / instance name (e.g., hpc-dev-01)"));
+  form->addRow(tr("Instance Name:"), m_instanceEdit);
+
+  m_lxdScopeRowWidget = new QWidget(this);
+  auto* scopeLay = new QHBoxLayout(m_lxdScopeRowWidget);
+  scopeLay->setContentsMargins(0, 0, 0, 0);
+  scopeLay->setSpacing(6);
+  m_remoteEdit = new QLineEdit(m_lxdScopeRowWidget);
+  m_remoteEdit->setObjectName(QStringLiteral("lxdTargetRemoteEdit"));
+  m_remoteEdit->setPlaceholderText(tr("local"));
+  m_projectEdit = new QLineEdit(m_lxdScopeRowWidget);
+  m_projectEdit->setObjectName(QStringLiteral("lxdTargetProjectEdit"));
+  m_projectEdit->setPlaceholderText(tr("default"));
+  scopeLay->addWidget(new QLabel(tr("Remote:"), m_lxdScopeRowWidget));
+  scopeLay->addWidget(m_remoteEdit, 1);
+  scopeLay->addWidget(new QLabel(tr("Project:"), m_lxdScopeRowWidget));
+  scopeLay->addWidget(m_projectEdit, 1);
+  form->addRow(tr("LXD Scope:"), m_lxdScopeRowWidget);
+
+  auto* pathRow = new QHBoxLayout();
+  pathRow->setSpacing(6);
+  m_workDirEdit = new QLineEdit(this);
+  m_workDirEdit->setObjectName(QStringLiteral("lxdTargetWorkDirEdit"));
+  m_workDirEdit->setPlaceholderText(tr("/root"));
+  m_remoteBinaryEdit = new QLineEdit(this);
+  m_remoteBinaryEdit->setObjectName(QStringLiteral("lxdTargetRemoteBinaryEdit"));
+  m_remoteBinaryEdit->setPlaceholderText(tr("/root/app"));
+  pathRow->addWidget(m_workDirEdit, 1);
+  pathRow->addWidget(new QLabel(tr("Binary:"), this));
+  pathRow->addWidget(m_remoteBinaryEdit, 1);
+  form->addRow(tr("Container WorkDir:"), pathRow);
+
+  m_pushBinaryCheck = new QCheckBox(tr("Push binary before launch (lxc file push)"), this);
+  m_pushBinaryCheck->setObjectName(QStringLiteral("lxdTargetPushBinaryCheck"));
+  form->addRow(QString(), m_pushBinaryCheck);
+
+  auto* ufRow = new QHBoxLayout();
+  ufRow->setSpacing(6);
+  m_userEdit = new QLineEdit(this);
+  m_userEdit->setObjectName(QStringLiteral("lxdTargetUserEdit"));
+  m_userEdit->setPlaceholderText(tr("UID/GID or user (optional)"));
+  m_extraFlagsEdit = new QLineEdit(this);
+  m_extraFlagsEdit->setObjectName(QStringLiteral("lxdTargetExtraFlagsEdit"));
+  m_extraFlagsEdit->setPlaceholderText(tr("Extra argv flags"));
+  ufRow->addWidget(m_userEdit, 1);
+  ufRow->addWidget(m_extraFlagsEdit, 2);
+  form->addRow(tr("User / Extra Flags:"), ufRow);
+
+  auto* dbgRow = new QHBoxLayout();
+  dbgRow->setSpacing(6);
+  m_debugModeCombo = new QComboBox(this);
+  m_debugModeCombo->setObjectName(QStringLiteral("lxdTargetDebugModeCombo"));
+  m_debugModeCombo->addItem(tr("Launch gdbserver"), QStringLiteral("gdbserver"));
+  m_debugModeCombo->addItem(tr("Launch lldb-server"), QStringLiteral("lldb-server"));
+  m_debugModeCombo->addItem(tr("Run directly"), QStringLiteral("direct"));
+  m_debugPortSpin = new QSpinBox(this);
+  m_debugPortSpin->setObjectName(QStringLiteral("lxdTargetDebugPortSpin"));
+  m_debugPortSpin->setRange(1, 65535);
+  m_debugPortSpin->setValue(2345);
+  dbgRow->addWidget(m_debugModeCombo, 1);
+  dbgRow->addWidget(new QLabel(tr("Port:"), this));
+  dbgRow->addWidget(m_debugPortSpin);
+  form->addRow(tr("Debug Mode:"), dbgRow);
+
+  connect(m_probeBtn, &QPushButton::clicked, this, &LxdLxcTargetSettingsWidget::onProbeLxdLxc);
+  connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+    updateModeVisibility();
+    if (!m_loading) {
+      emit settingsChanged();
+      emit beforeLaunchHintChanged();
+    }
+  });
+  connect(m_pushBinaryCheck, &QCheckBox::toggled, this, [this](bool) {
+    if (!m_loading) {
+      emit settingsChanged();
+      emit beforeLaunchHintChanged();
+    }
+  });
+  updateModeVisibility();
+}
+
+void LxdLxcTargetSettingsWidget::setWorkspaceTrusted(bool trusted) {
+  ExecutionTargetSettingsWidget::setWorkspaceTrusted(trusted);
+  if (m_probeBtn) {
+    m_probeBtn->setEnabled(trusted);
+    m_probeBtn->setToolTip(trusted ? tr("Check whether lxc or lxc-attach is installed")
+                                   : tr("Trust this workspace to probe LXD/LXC"));
+  }
+}
+
+void LxdLxcTargetSettingsWidget::updateModeVisibility() {
+  const bool isLxd = (m_modeCombo->currentData().toString() != QLatin1String("lxc"));
+  if (m_lxdScopeRowWidget) m_lxdScopeRowWidget->setVisible(isLxd);
+  if (m_pushBinaryCheck) m_pushBinaryCheck->setVisible(isLxd);
+}
+
+void LxdLxcTargetSettingsWidget::onProbeLxdLxc() {
+  if (!m_workspaceTrusted) {
+    emit statusMessageChanged(tr("Trust this workspace before probing LXD/LXC."), true);
+    return;
+  }
+  core::execution::LxdLxcExecutionTarget provider;
+  const auto res = provider.checkAvailabilityForMode(m_modeCombo->currentData().toString(), m_workspaceRoot);
+  m_availBadge->setText(res.available ? tr("Ready (%1)").arg(res.resolvedTool) : tr("Unavailable"));
+  m_availBadge->setToolTip(res.detail);
+  emit statusMessageChanged(res.detail, !res.available);
+}
+
+void LxdLxcTargetSettingsWidget::loadFromConfig(const core::LaunchConfiguration& cfg) {
+  m_loading = true;
+  const auto& s = cfg.executionTarget.lxdLxc;
+  const QSignalBlocker b1(m_modeCombo);
+  const QSignalBlocker b2(m_pushBinaryCheck);
+  const int mIdx = m_modeCombo->findData(s.mode.trimmed().toLower());
+  m_modeCombo->setCurrentIndex(mIdx >= 0 ? mIdx : 0);
+  m_instanceEdit->setText(s.instanceName);
+  m_remoteEdit->setText(s.remoteName.isEmpty() ? QStringLiteral("local") : s.remoteName);
+  m_projectEdit->setText(s.projectName.isEmpty() ? QStringLiteral("default") : s.projectName);
+  m_workDirEdit->setText(s.containerWorkDir.isEmpty() ? QStringLiteral("/root") : s.containerWorkDir);
+  m_remoteBinaryEdit->setText(s.remoteBinaryPath);
+  m_pushBinaryCheck->setChecked(s.pushBinaryBeforeLaunch);
+  m_userEdit->setText(s.userSpec);
+  m_extraFlagsEdit->setText(s.extraFlags);
+  const int dIdx = m_debugModeCombo->findData(s.debugMode.trimmed().toLower());
+  m_debugModeCombo->setCurrentIndex(dIdx >= 0 ? dIdx : 0);
+  m_debugPortSpin->setValue(std::clamp(s.debugPort, 1, 65535));
+  updateModeVisibility();
+  m_loading = false;
+}
+
+void LxdLxcTargetSettingsWidget::applyToConfig(core::LaunchConfiguration& cfg) const {
+  auto& s = cfg.executionTarget.lxdLxc;
+  s.mode = m_modeCombo->currentData().toString();
+  s.instanceName = m_instanceEdit->text().trimmed();
+  s.remoteName = m_remoteEdit->text().trimmed();
+  s.projectName = m_projectEdit->text().trimmed();
+  s.containerWorkDir = m_workDirEdit->text().trimmed();
+  s.remoteBinaryPath = m_remoteBinaryEdit->text().trimmed();
+  s.pushBinaryBeforeLaunch = m_pushBinaryCheck->isChecked();
+  s.userSpec = m_userEdit->text().trimmed();
+  s.extraFlags = m_extraFlagsEdit->text().trimmed();
+  s.debugMode = m_debugModeCombo->currentData().toString();
+  s.debugPort = m_debugPortSpin->value();
+}
+
+}  // namespace gridlock::ui
