@@ -75,7 +75,7 @@ private slots:
     void onSelectionChanged(int currentRow);
 
     /**
-     * @brief Validates file existence, injects breakpoints, and emits launch request.
+     * @brief Validates file existence and emits launch request (breakpoint injection runs after workspace switch).
      */
     void onLaunchClicked();
 

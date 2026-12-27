@@ -301,11 +301,15 @@ QSet<int> TutorialDialog::getBreakpointsForFile(const QString& filePath) {
  * @param absPath Absolute resolved source file path.
  */
 void TutorialDialog::injectBreakpoints(const QString& relativePath, const QString& absPath) {
-    QSet<int> tutorialBps = getBreakpointsForFile(relativePath);
+    const QSet<int> tutorialBps = getBreakpointsForFile(relativePath);
     if (!tutorialBps.isEmpty()) {
-        // Merge demo breakpoints into persistent breakpoints map.
+        const QFileInfo afi(absPath);
+        const QString keyPath = !afi.canonicalFilePath().isEmpty()
+                                    ? afi.canonicalFilePath()
+                                    : afi.absoluteFilePath();
+        // Merge demo breakpoints into persistent breakpoints map for the active workspace.
         auto currentBps = gridlock::core::ConfigManager::instance().breakpoints();
-        currentBps[absPath].unite(tutorialBps);
+        currentBps[keyPath].unite(tutorialBps);
         gridlock::core::ConfigManager::instance().saveBreakpoints(currentBps);
     }
 }
@@ -321,7 +325,7 @@ void TutorialDialog::onSelectionChanged(int currentRow) {
 }
 
 /**
- * @brief Validates file existence, injects breakpoints, and emits launch request.
+ * @brief Validates file existence and emits launch request; MainWindow injects breakpoints after switching to tutorial/.
  */
 void TutorialDialog::onLaunchClicked() {
     QWidget* currentPage = m_stackedWidget->currentWidget();
@@ -356,11 +360,9 @@ void TutorialDialog::onLaunchClicked() {
         return;
     }
 
-    // Persist default educational breakpoints for this demo.
-    QString absPath = fi.absoluteFilePath();
-    injectBreakpoints(relativePath, absPath);
-
-    // Emit launch signal to MainWindow and close dialog.
+    // Emit launch signal to MainWindow and close dialog; MainWindow injects tutorial breakpoints
+    // after setRootPath() switches ConfigManager to the tutorial workspace.
+    const QString absPath = fi.absoluteFilePath();
     emit launchTutorialRequested(absPath);
     accept();
 }

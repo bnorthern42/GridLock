@@ -465,10 +465,37 @@ void MainWindow::openUiControlShowcase() {
  * @param absoluteFilePath Path to the tutorial C/C++ source file.
  */
 void MainWindow::onTutorialLaunchRequested(const QString& absoluteFilePath) {
-    loadSourceFile(absoluteFilePath);
-
     const QFileInfo fi(absoluteFilePath);
-    if (m_state->chrome.projectExplorerWidget) m_state->chrome.projectExplorerWidget->setRootPath(fi.absolutePath());
+    const QString resolvedAbs = !fi.canonicalFilePath().isEmpty()
+                                    ? fi.canonicalFilePath()
+                                    : fi.absoluteFilePath();
+    const QString tutorialDir = fi.absolutePath();
+    const QFileInfo tutDirInfo(tutorialDir);
+    const QString resolvedTutDir = !tutDirInfo.canonicalFilePath().isEmpty()
+                                       ? tutDirInfo.canonicalFilePath()
+                                       : QDir::cleanPath(tutDirInfo.absoluteFilePath());
+
+    // Switch Project Explorer & ConfigManager to the tutorial directory BEFORE injecting
+    // educational breakpoints so they persist to tutorial/.gridlock/workspace.toml rather
+    // than leaking into the previously active workspace.
+    if (m_state->chrome.projectExplorerWidget) {
+        m_state->chrome.projectExplorerWidget->setRootPath(tutorialDir);
+    }
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const auto normalizedPath = [](const QString& raw) {
+        const QFileInfo info(raw);
+        return !info.canonicalFilePath().isEmpty() ? info.canonicalFilePath()
+                                                   : QDir::cleanPath(info.absoluteFilePath());
+    };
+    if (normalizedPath(cfg.workspacePath()) != resolvedTutDir) {
+        (void)switchWorkspaceDirectory(tutorialDir);
+    }
+    if (normalizedPath(cfg.workspacePath()) == resolvedTutDir) {
+        gridlock::ui::TutorialDialog::injectBreakpoints(resolvedAbs, resolvedAbs);
+    }
+
+    loadSourceFile(resolvedAbs);
+    loadBreakpointMetadataFromConfig();
 
     const QString extLower = fi.suffix().toLower();
     const bool isAsm = gridlock::core::BuildProfileManager::isAssemblySourceExt(extLower);

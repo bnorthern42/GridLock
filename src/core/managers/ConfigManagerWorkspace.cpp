@@ -181,8 +181,12 @@ void ConfigManager::saveBreakpoints(const QHash<QString, QSet<int>>& breakpoints
   toml::table targetBpsTable;
   QHash<QString, QSet<int>> normalizedBps;
   for (auto it = breakpoints.constBegin(); it != breakpoints.constEnd(); ++it) {
+    QList<int> sortedLines(it->cbegin(), it->cend());
+    std::sort(sortedLines.begin(), sortedLines.end());
     toml::array linesArr;
-    for (int line : *it) linesArr.push_back(line);
+    for (int line : sortedLines) {
+      if (line > 0) linesArr.push_back(line);
+    }
     const QFileInfo fi(it.key());
     const QString absPath = fi.absoluteFilePath();
     const QString canonPath = fi.canonicalFilePath().isEmpty() ? absPath : fi.canonicalFilePath();
