@@ -14,12 +14,22 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # ---------------------------------------------------------------------------
 # Build options (mirroring meson_options.txt)
 # ---------------------------------------------------------------------------
 include(CTest)
 option(GRIDLOCK_BUILD_TESTS "Build and register GridLock CTest suites" ${BUILD_TESTING})
+option(GRIDLOCK_SHARED_INTERNAL_LIBS
+  "Build internal GridLock libraries as shared objects (avoids duplicating DWARF/code across test binaries)"
+  ${GRIDLOCK_BUILD_TESTS}
+)
+if(GRIDLOCK_SHARED_INTERNAL_LIBS)
+  set(GRIDLOCK_INTERNAL_LIB_TYPE SHARED)
+else()
+  set(GRIDLOCK_INTERNAL_LIB_TYPE STATIC)
+endif()
 set(GRIDLOCK_ENABLE_QTERMWIDGET "AUTO" CACHE STRING "Use external qtermwidget6 (AUTO/ON/OFF)")
 set(GRIDLOCK_ENABLE_SVG "AUTO" CACHE STRING "Enable optional Qt6::Svg export support (AUTO/ON/OFF)")
 set(GRIDLOCK_ENABLE_SQL "AUTO" CACHE STRING "Enable optional Qt6::Sql docset support (AUTO/ON/OFF)")
@@ -41,6 +51,18 @@ endif()
 check_cxx_compiler_flag(-Wno-c++26-extensions HAVE_WNO_CXX26_EXTENSIONS)
 if(HAVE_WNO_CXX26_EXTENSIONS)
   list(APPEND GRIDLOCK_CXX_WARNINGS -Wno-c++26-extensions)
+endif()
+
+# Compress DWARF debug sections when supported by the toolchain to keep Debug/RelWithDebInfo builds compact
+set(GRIDLOCK_DEBUG_COMPRESS_FLAGS "")
+check_cxx_compiler_flag(-gz=zstd HAVE_GZ_ZSTD)
+if(HAVE_GZ_ZSTD)
+  set(GRIDLOCK_DEBUG_COMPRESS_FLAGS -gz=zstd)
+else()
+  check_cxx_compiler_flag(-gz HAVE_GZ_ZLIB)
+  if(HAVE_GZ_ZLIB)
+    set(GRIDLOCK_DEBUG_COMPRESS_FLAGS -gz)
+  endif()
 endif()
 
 # ---------------------------------------------------------------------------
@@ -230,8 +252,8 @@ else()
   set(GRIDLOCK_ACSS_DEP gridlock_acss)
 endif()
 
-# Ensure locally built executables and tests locate libqtadvancedcss.so
-set(CMAKE_BUILD_RPATH "$ORIGIN/../lib;${GRIDLOCK_ACSS_LIB_DIR}")
+# Ensure locally built executables and tests locate internal shared libraries and libqtadvancedcss.so
+set(CMAKE_BUILD_RPATH "$ORIGIN;$ORIGIN/../lib;${GRIDLOCK_ACSS_LIB_DIR}")
 set(CMAKE_INSTALL_RPATH "$ORIGIN/../lib")
 
 # Common host interface target carrying project-wide defines, warnings, and includes
@@ -243,6 +265,10 @@ target_include_directories(gridlock_host_opts INTERFACE
 )
 target_compile_options(gridlock_host_opts INTERFACE
   $<$<COMPILE_LANGUAGE:CXX>:${GRIDLOCK_CXX_WARNINGS}>
+  $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:${GRIDLOCK_DEBUG_COMPRESS_FLAGS}>
+)
+target_link_options(gridlock_host_opts INTERFACE
+  $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:${GRIDLOCK_DEBUG_COMPRESS_FLAGS}>
 )
 target_compile_definitions(gridlock_host_opts INTERFACE
   GRIDLOCK_BUILDING_HOST
@@ -396,7 +422,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 # Vendored Kitpp logging & systems utilities
-add_library(kitpp STATIC
+add_library(kitpp ${GRIDLOCK_INTERNAL_LIB_TYPE}
   third_party/kitpp/src/kitpp.cpp
 )
 target_include_directories(kitpp SYSTEM PUBLIC
@@ -405,7 +431,7 @@ target_include_directories(kitpp SYSTEM PUBLIC
 target_compile_options(kitpp PRIVATE -w)
 
 # Vendored QtAwesome icon provider
-add_library(qtawesome STATIC
+add_library(qtawesome ${GRIDLOCK_INTERNAL_LIB_TYPE}
   third_party/QtAwesome/QtAwesome.cpp
   third_party/QtAwesome/QtAwesomeAnim.cpp
   third_party/QtAwesome/QtAwesome.h
@@ -419,11 +445,11 @@ target_compile_options(qtawesome PRIVATE -w)
 target_link_libraries(qtawesome PUBLIC ${GRIDLOCK_QT6_APP_LIBS})
 
 # ---------------------------------------------------------------------------
-# Layered internal static libraries (exact parity with meson.build)
+# Layered internal libraries (SHARED when tests enabled, STATIC otherwise)
 # ---------------------------------------------------------------------------
 
 # 0. Headless Qt-free C++23 Editor Core
-add_library(gridlock_editor_core STATIC
+add_library(gridlock_editor_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/editor/PieceTable.cpp
   src/core/editor/SelectionSet.cpp
   src/core/editor/AnchorStore.cpp
@@ -441,7 +467,7 @@ add_library(gridlock_editor_core STATIC
 target_link_libraries(gridlock_editor_core PUBLIC gridlock_host_opts)
 
 # 1. Core library
-add_library(gridlock_core STATIC
+add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/Version.cpp
   src/core/editor/SnippetRegistry.cpp
   src/core/editor/SnippetRegistryToml.cpp
@@ -649,7 +675,7 @@ target_link_libraries(gridlock_core PUBLIC
 )
 
 # 2. HPC library
-add_library(gridlock_hpc STATIC
+add_library(gridlock_hpc ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/hpc/memory/NativeMemoryReader.cpp
   src/core/hpc/memory/MemoryBoundsValidator.cpp
   src/core/hpc/memory/MemoryExporter.cpp
@@ -816,11 +842,11 @@ if(GRIDLOCK_PLUGIN_PLAYGROUND)
     src/core/plugins/playground/PluginPlaygroundRunner.hpp
   )
 endif()
-add_library(gridlock_plugins STATIC ${GRIDLOCK_PLUGINS_SOURCES})
+add_library(gridlock_plugins ${GRIDLOCK_INTERNAL_LIB_TYPE} ${GRIDLOCK_PLUGINS_SOURCES})
 target_link_libraries(gridlock_plugins PUBLIC gridlock_hpc)
 
 # 3b. Editor UI library
-add_library(gridlock_editor_ui STATIC
+add_library(gridlock_editor_ui ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/ui/editor/TextLayoutCache.cpp
   src/ui/editor/EditorViewport.cpp
   src/ui/editor/EditorViewportSync.cpp
@@ -846,7 +872,7 @@ target_link_libraries(gridlock_editor_ui PUBLIC
 )
 
 # 3c. Editor Services library
-add_library(gridlock_editor_services STATIC
+add_library(gridlock_editor_services ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/services/editor/TreeSitterService.cpp
   src/services/editor/LanguageAstOutlineProviders.cpp
   src/services/editor/TreeSitterLexer.cpp
@@ -1240,7 +1266,7 @@ if(GRIDLOCK_PLUGIN_PLAYGROUND)
   )
 endif()
 
-add_library(gridlock_ui STATIC ${GRIDLOCK_UI_SOURCES})
+add_library(gridlock_ui ${GRIDLOCK_INTERNAL_LIB_TYPE} ${GRIDLOCK_UI_SOURCES})
 target_link_libraries(gridlock_ui PUBLIC
   gridlock_editor_services
   gridlock_editor_ui
@@ -1253,10 +1279,13 @@ target_link_libraries(gridlock_ui PUBLIC
 # ---------------------------------------------------------------------------
 # Main application executable
 # ---------------------------------------------------------------------------
-set(GRIDLOCK_QRC_FILES
+# Compile Qt resource bundles once and reuse the compiled objects across gridlock and UI tests
+add_library(gridlock_resources OBJECT
   resources/gridlock.qrc
   resources/styles.qrc
 )
+target_link_libraries(gridlock_resources PRIVATE Qt6::Core)
+set(GRIDLOCK_QRC_FILES $<TARGET_OBJECTS:gridlock_resources>)
 
 add_executable(gridlock
   src/main.cpp
@@ -1271,6 +1300,20 @@ target_link_libraries(gridlock PRIVATE gridlock_ui)
 
 include(GNUInstallDirs)
 install(TARGETS gridlock RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+if(GRIDLOCK_SHARED_INTERNAL_LIBS)
+  install(TARGETS
+    kitpp
+    qtawesome
+    gridlock_editor_core
+    gridlock_core
+    gridlock_hpc
+    gridlock_plugins
+    gridlock_editor_ui
+    gridlock_editor_services
+    gridlock_ui
+    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+  )
+endif()
 install(FILES data/gridlock.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 foreach(_icon_size IN ITEMS 16 32 48 64 128 256 512)
   install(FILES "resources/icons/hicolor/${_icon_size}x${_icon_size}/apps/gridlock.png"
@@ -2303,4 +2346,5 @@ message(STATUS "  Syntax engine       : HAVE_TREESITTER=${HAVE_TREESITTER}")
 message(STATUS "  Lua plugin host     : ${GRIDLOCK_LUA_PROVIDER} (HAVE_LUA=${HAVE_LUA})")
 message(STATUS "  PMPI sidecar        : HAVE_PMPI_SIDECAR=${HAVE_PMPI_SIDECAR}")
 message(STATUS "  Qt6::Svg / Qt6::Sql : ${HAVE_QT6_SVG} / ${HAVE_QT6_SQL}")
+message(STATUS "  Internal libraries  : ${GRIDLOCK_INTERNAL_LIB_TYPE} (debug compress: ${GRIDLOCK_DEBUG_COMPRESS_FLAGS})")
 message(STATUS "  CTest suites        : ${GRIDLOCK_BUILD_TESTS} (Qt6::Test=${HAVE_QT6_TEST})")
