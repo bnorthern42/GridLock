@@ -2184,6 +2184,17 @@ test_theme_importer_and_prefs_rollback = executable('test_theme_importer_and_pre
 )
 test('test_theme_importer_and_prefs_rollback', test_theme_importer_and_prefs_rollback, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
 
+test_layout_profile_state_persistence = executable('test_layout_profile_state_persistence',
+  ['tests/ui/test_layout_profile_state_persistence.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_layout_profile_state_persistence.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_layout_profile_state_persistence', test_layout_profile_state_persistence, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
+
 test_plugin_settings_page = executable('test_plugin_settings_page',
   ['tests/ui/test_plugin_settings_page.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_plugin_settings_page.cpp', dependencies : qt6_dep),

@@ -5,6 +5,9 @@
 
 #pragma once
 
+#include <functional>
+
+#include <QByteArray>
 #include <QPointer>
 #include <QStringList>
 #include <QVector>
@@ -28,7 +31,18 @@ class DocksPanelsSettingsPage final : public QWidget {
   Q_OBJECT
 
  public:
-  explicit DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget* parent = nullptr);
+  using WindowStateCaptureCallback = std::function<QString()>;
+  using WindowStateRestoreCallback = std::function<bool(const QByteArray&)>;
+
+  explicit DocksPanelsSettingsPage(MainWindow* mainWindow,
+                                   QWidget* parent = nullptr,
+                                   WindowStateCaptureCallback captureWindowState = {},
+                                   WindowStateRestoreCallback restoreWindowState = {});
+
+  /// @brief Overrides the callback used to capture QMainWindow::saveState() base64 snapshots.
+  void setWindowStateCaptureCallback(WindowStateCaptureCallback callback);
+  /// @brief Overrides the callback used to restore QMainWindow::restoreState() byte snapshots.
+  void setWindowStateRestoreCallback(WindowStateRestoreCallback callback);
 
   /// @brief Returns the embedded 3-column DocksAndPanelsGridWidget.
   [[nodiscard]] DocksAndPanelsGridWidget* gridWidget() const noexcept { return m_gridWidget; }
@@ -57,14 +71,19 @@ class DocksPanelsSettingsPage final : public QWidget {
     QString id;
     QString name;
     QStringList visibleDocks;
+    QString windowStateBase64;
   };
 
   void reloadStagedProfilesFromConfig();
   void refreshProfileList();
   void loadSelectedProfileToGrid();
   QStringList collectVisibleDockNames() const;
+  QString captureWindowStateBase64() const;
+  bool restoreWindowStateBytes(const QByteArray& rawState) const;
 
   QPointer<MainWindow> m_mainWindow;
+  WindowStateCaptureCallback m_captureWindowState;
+  WindowStateRestoreCallback m_restoreWindowState;
   DocksAndPanelsGridWidget* m_gridWidget = nullptr;
   QComboBox* m_profileCombo = nullptr;
   QPushButton* m_saveProfileBtn = nullptr;

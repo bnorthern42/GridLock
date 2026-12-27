@@ -53,6 +53,10 @@ public:
     /// Returns the Docks & Panels layout page.
     DocksPanelsSettingsPage* docksPanelsPage() { ensurePageCreated(11); return m_docksPanelsPage; }
     const DocksPanelsSettingsPage* docksPanelsPage() const noexcept { return m_docksPanelsPage; }
+    /// Overrides the callback used by DocksPanelsSettingsPage to capture QMainWindow::saveState() snapshots.
+    void setWindowStateCaptureCallback(DocksPanelsSettingsPage::WindowStateCaptureCallback callback);
+    /// Overrides the callback used by DocksPanelsSettingsPage to restore QMainWindow::restoreState() snapshots.
+    void setWindowStateRestoreCallback(DocksPanelsSettingsPage::WindowStateRestoreCallback callback);
     /// Returns the Refactor & Code Generation settings page.
     PreferencesRefactorPage* refactorPage() { ensurePageCreated(13); return m_refactorPage; }
     const PreferencesRefactorPage* refactorPage() const noexcept { return m_refactorPage; }
@@ -135,6 +139,8 @@ private:
     PreferencesGitPage* m_gitPage = nullptr;
     QComboBox* m_searchPopupSizeCombo = nullptr;
     QCheckBox* m_menuBarWindowControlsCheck = nullptr;
+    DocksPanelsSettingsPage::WindowStateCaptureCallback m_windowStateCaptureCallback;
+    DocksPanelsSettingsPage::WindowStateRestoreCallback m_windowStateRestoreCallback;
 };
 
 }  // namespace gridlock::ui

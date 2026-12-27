@@ -61,8 +61,9 @@ void writeProfilesToTomlAndState(ConfigTomlState& state,
   toml::array arr;
   toml::table winStates;
   for (const auto& p : profiles) {
-    if (!p.windowStateBase64.isEmpty()) {
-      winStates.insert_or_assign(p.id.toStdString(), p.windowStateBase64.toStdString());
+    const QString trimmedState = p.windowStateBase64.trimmed();
+    if (!p.id.isEmpty() && !trimmedState.isEmpty()) {
+      winStates.insert_or_assign(p.id.toStdString(), trimmedState.toStdString());
     }
     if (p.isBuiltIn && matchesDefaultBuiltIn(p, defaults)) {
       continue;
@@ -197,7 +198,7 @@ QString ConfigManager::addLayoutProfile(const QString& name,
   added.id = slugifyProfileId(trimmed, profiles);
   added.name = trimmed;
   added.isBuiltIn = false;
-  added.windowStateBase64 = windowStateBase64;
+  added.windowStateBase64 = windowStateBase64.trimmed();
   added.visibleDocks = visibleDocks;
   profiles.append(added);
 
@@ -213,11 +214,33 @@ bool ConfigManager::updateLayoutProfileState(const QString& id,
   if (!m_tomlState) return false;
   if (m_globalConfigPath.isEmpty()) loadConfig();
   auto profiles = layoutProfiles();
+  const QString trimmedState = windowStateBase64.trimmed();
   bool updated = false;
   for (auto& p : profiles) {
     if (p.id == id) {
-      p.windowStateBase64 = windowStateBase64;
+      if (!trimmedState.isEmpty()) {
+        p.windowStateBase64 = trimmedState;
+      }
       p.visibleDocks = visibleDocks;
+      updated = true;
+      break;
+    }
+  }
+  if (!updated) return false;
+  writeProfilesToTomlAndState(*m_tomlState, activeLayoutProfileId(), profiles);
+  saveGlobalConfig();
+  saveState();
+  return true;
+}
+
+bool ConfigManager::clearLayoutProfileWindowState(const QString& id) {
+  if (!m_tomlState) return false;
+  if (m_globalConfigPath.isEmpty()) loadConfig();
+  auto profiles = layoutProfiles();
+  bool updated = false;
+  for (auto& p : profiles) {
+    if (p.id == id) {
+      p.windowStateBase64.clear();
       updated = true;
       break;
     }

@@ -8,6 +8,9 @@
 #include "../../mainwindow/MainWindow.hpp"
 #include "../../widgets/DocksAndPanelsGridWidget.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/utils/BufferRecoveryJournal.hpp"
+
+#include <utility>
 
 #include <QComboBox>
 #include <QHBoxLayout>
@@ -21,8 +24,14 @@
 
 namespace gridlock::ui {
 
-DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget* parent)
-    : QWidget(parent), m_mainWindow(mainWindow) {
+DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow,
+                                                 QWidget* parent,
+                                                 WindowStateCaptureCallback captureWindowState,
+                                                 WindowStateRestoreCallback restoreWindowState)
+    : QWidget(parent),
+      m_mainWindow(mainWindow),
+      m_captureWindowState(std::move(captureWindowState)),
+      m_restoreWindowState(std::move(restoreWindowState)) {
   setObjectName(QStringLiteral("preferencesDocksPanelsPage"));
   auto* root = new QVBoxLayout(this);
   root->setContentsMargins(20, 16, 20, 24);
@@ -87,13 +96,17 @@ DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget
     if (!m_profileCombo) return;
     const QString id = m_profileCombo->currentData().toString();
     const QStringList docks = collectVisibleDockNames();
+    const QString capturedState = captureWindowStateBase64();
     for (auto& p : m_stagedProfiles) {
       if (p.id == id) {
         p.visibleDocks = docks;
+        if (!capturedState.isEmpty()) {
+          p.windowStateBase64 = capturedState;
+        }
         break;
       }
     }
-    m_stagedOps.append({StagedProfileOp::Kind::SaveState, id, QString(), docks});
+    m_stagedOps.append({StagedProfileOp::Kind::SaveState, id, QString(), docks, capturedState});
     m_profilesDirty = true;
   });
   connect(m_newProfileBtn, &QPushButton::clicked, this, [this]() {
@@ -111,14 +124,16 @@ DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget
     }
     const QString tempId = QStringLiteral("__staged_profile_%1").arg(m_nextTempProfileSeq++);
     const QStringList docks = collectVisibleDockNames();
+    const QString capturedState = captureWindowStateBase64();
     core::LayoutProfile np;
     np.id = tempId;
     np.name = trimmed;
+    np.windowStateBase64 = capturedState;
     np.visibleDocks = docks;
     np.isBuiltIn = false;
     m_stagedProfiles.append(np);
     m_stagedActiveId = tempId;
-    m_stagedOps.append({StagedProfileOp::Kind::Add, tempId, trimmed, docks});
+    m_stagedOps.append({StagedProfileOp::Kind::Add, tempId, trimmed, docks, capturedState});
     m_profilesDirty = true;
     refreshProfileList();
     loadSelectedProfileToGrid();
@@ -145,7 +160,7 @@ DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget
         break;
       }
     }
-    m_stagedOps.append({StagedProfileOp::Kind::Rename, id, trimmed, {}});
+    m_stagedOps.append({StagedProfileOp::Kind::Rename, id, trimmed, {}, QString()});
     m_profilesDirty = true;
     refreshProfileList();
   });
@@ -156,7 +171,7 @@ DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget
       if (m_stagedProfiles.at(i).id == id) {
         if (m_stagedProfiles.at(i).isBuiltIn || m_stagedProfiles.size() <= 1) return;
         m_stagedProfiles.removeAt(i);
-        m_stagedOps.append({StagedProfileOp::Kind::Delete, id, QString(), {}});
+        m_stagedOps.append({StagedProfileOp::Kind::Delete, id, QString(), {}, QString()});
         m_profilesDirty = true;
         if (m_stagedActiveId == id) {
           m_stagedActiveId = m_stagedProfiles.isEmpty() ? QStringLiteral("source") : m_stagedProfiles.first().id;
@@ -180,7 +195,7 @@ DocksPanelsSettingsPage::DocksPanelsSettingsPage(MainWindow* mainWindow, QWidget
         }
       }
     }
-    m_stagedOps.append({StagedProfileOp::Kind::ResetBuiltIns, QString(), QString(), {}});
+    m_stagedOps.append({StagedProfileOp::Kind::ResetBuiltIns, QString(), QString(), {}, QString()});
     m_profilesDirty = true;
     m_stagedActiveId = selectedId;
     refreshProfileList();
@@ -326,6 +341,37 @@ void DocksPanelsSettingsPage::syncFromMainWindow() {
   }
 }
 
+void DocksPanelsSettingsPage::setWindowStateCaptureCallback(WindowStateCaptureCallback callback) {
+  m_captureWindowState = std::move(callback);
+}
+
+void DocksPanelsSettingsPage::setWindowStateRestoreCallback(WindowStateRestoreCallback callback) {
+  m_restoreWindowState = std::move(callback);
+}
+
+QString DocksPanelsSettingsPage::captureWindowStateBase64() const {
+  if (m_captureWindowState) {
+    return m_captureWindowState().trimmed();
+  }
+  if (m_mainWindow) {
+    return QString::fromLatin1(m_mainWindow->saveState().toBase64());
+  }
+  return {};
+}
+
+bool DocksPanelsSettingsPage::restoreWindowStateBytes(const QByteArray& rawState) const {
+  if (!core::utils::BufferRecoveryJournal::isPlausibleQtStateBlob(rawState)) {
+    return false;
+  }
+  if (m_restoreWindowState) {
+    return m_restoreWindowState(rawState);
+  }
+  if (m_mainWindow) {
+    return m_mainWindow->restoreState(rawState);
+  }
+  return false;
+}
+
 void DocksPanelsSettingsPage::applySettings() {
   if (m_applyingSettings) return;
   struct ApplyGuard {
@@ -341,11 +387,20 @@ void DocksPanelsSettingsPage::applySettings() {
   };
   for (const auto& op : std::as_const(m_stagedOps)) {
     switch (op.kind) {
-      case StagedProfileOp::Kind::SaveState:
-        cfg.updateLayoutProfileState(resolveId(op.id), QString(), op.visibleDocks);
+      case StagedProfileOp::Kind::SaveState: {
+        QString effectiveState = op.windowStateBase64.trimmed();
+        if (effectiveState.isEmpty()) {
+          effectiveState = captureWindowStateBase64();
+        }
+        cfg.updateLayoutProfileState(resolveId(op.id), effectiveState, op.visibleDocks);
         break;
+      }
       case StagedProfileOp::Kind::Add: {
-        const QString createdId = cfg.addLayoutProfile(op.name, QString(), op.visibleDocks);
+        QString effectiveState = op.windowStateBase64.trimmed();
+        if (effectiveState.isEmpty()) {
+          effectiveState = captureWindowStateBase64();
+        }
+        const QString createdId = cfg.addLayoutProfile(op.name, effectiveState, op.visibleDocks);
         if (!createdId.isEmpty()) tempToRealId.insert(op.id, createdId);
         break;
       }
@@ -361,14 +416,25 @@ void DocksPanelsSettingsPage::applySettings() {
     }
   }
   const bool applyFullProfile = m_profilesDirty || m_profileExplicitlySelected;
+  QString appliedProfileId;
   if (applyFullProfile && m_profileCombo) {
     const QString id = resolveId(m_profileCombo->currentData().toString());
     if (!id.isEmpty()) {
       cfg.setActiveLayoutProfile(id);
+      appliedProfileId = id;
     }
   }
   reloadStagedProfilesFromConfig();
   refreshProfileList();
+  if (applyFullProfile && !appliedProfileId.isEmpty()) {
+    for (const auto& p : std::as_const(m_stagedProfiles)) {
+      if (p.id == appliedProfileId && !p.windowStateBase64.isEmpty()) {
+        const QByteArray rawState = QByteArray::fromBase64(p.windowStateBase64.toLatin1());
+        (void)restoreWindowStateBytes(rawState);
+        break;
+      }
+    }
+  }
   if (m_mainWindow) {
     m_mainWindow->syncViewMenuCheckStates();
     if (m_gridWidget) {

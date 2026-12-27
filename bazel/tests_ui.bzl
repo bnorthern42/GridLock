@@ -742,6 +742,23 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_layout_profile_state_persistence_moc",
+        src = "tests/ui/test_layout_profile_state_persistence.cpp",
+    )
+
+    cc_test(
+        name = "test_layout_profile_state_persistence",
+        srcs = [
+            "tests/ui/test_layout_profile_state_persistence.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_layout_profile_state_persistence_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_plugin_settings_page_moc",
         src = "tests/ui/test_plugin_settings_page.cpp",
     )

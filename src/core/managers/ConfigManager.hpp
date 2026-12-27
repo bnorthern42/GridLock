@@ -762,10 +762,12 @@ class ConfigManager {
   QString addLayoutProfile(const QString& name,
                            const QString& windowStateBase64 = {},
                            const QStringList& visibleDocks = {});
-  /** @brief Updates the saved Qt window state and visible dock list of an existing profile. */
+  /** @brief Updates the saved Qt window state (preserving existing state when empty) and visible dock list. */
   bool updateLayoutProfileState(const QString& id,
                                 const QString& windowStateBase64,
                                 const QStringList& visibleDocks = {});
+  /** @brief Explicitly clears the saved Qt window state of an existing layout profile. */
+  bool clearLayoutProfileWindowState(const QString& id);
   /** @brief Renames an existing layout profile (rejects empty or duplicate names). */
   bool renameLayoutProfile(const QString& id, const QString& newName);
   /** @brief Deletes a custom layout profile (protects built-in profiles and falls back to `"source"`). */

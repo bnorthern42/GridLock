@@ -14,6 +14,7 @@
 #include <QtAwesome.h>
 
 #include <algorithm>
+#include <utility>
 
 #include <QApplication>
 #include <QComboBox>
@@ -29,9 +30,11 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidgetItem>
+#include <QMainWindow>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
+#include <QPointer>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
@@ -358,7 +361,29 @@ void PreferencesDialog::ensurePageCreated(int pageIdx) {
         case 8: m_docsetPage = new DocsetSettingsPage(scroll); page = m_docsetPage; break;
         case 9: m_toolbarPage = new ToolbarSettingsPage(scroll); page = m_toolbarPage; break;
         case 10: m_pluginPage = new PluginSettingsPage(hostPlugMgr, scroll); page = m_pluginPage; break;
-        case 11: m_docksPanelsPage = new DocksPanelsSettingsPage(hostMainWin, scroll); page = m_docksPanelsPage; break;
+        case 11: {
+            DocksPanelsSettingsPage::WindowStateCaptureCallback captureCb = m_windowStateCaptureCallback;
+            DocksPanelsSettingsPage::WindowStateRestoreCallback restoreCb = m_windowStateRestoreCallback;
+            if (!captureCb) {
+                if (auto* hostQmw = qobject_cast<QMainWindow*>(parentWidget())) {
+                    captureCb = [mw = QPointer<QMainWindow>(hostQmw)]() -> QString {
+                        return mw ? QString::fromLatin1(mw->saveState().toBase64()) : QString();
+                    };
+                }
+            }
+            if (!restoreCb) {
+                if (auto* hostQmw = qobject_cast<QMainWindow*>(parentWidget())) {
+                    restoreCb = [mw = QPointer<QMainWindow>(hostQmw)](const QByteArray& rawState) -> bool {
+                        return mw ? mw->restoreState(rawState) : false;
+                    };
+                }
+            }
+            m_docksPanelsPage = new DocksPanelsSettingsPage(hostMainWin, scroll,
+                                                            std::move(captureCb),
+                                                            std::move(restoreCb));
+            page = m_docksPanelsPage;
+            break;
+        }
         case 12: m_snippetPage = new SnippetSettingsPage(scroll); page = m_snippetPage; break;
         case 13: {
             m_refactorPage = new PreferencesRefactorPage(scroll);
@@ -747,6 +772,22 @@ void PreferencesDialog::updateCategoryItemIcon(QTreeWidgetItem* item, bool selec
         default: break;
     }
     item->setIcon(0, gridlock::core::ThemeManager::iconForRole(role, fg));
+}
+
+void PreferencesDialog::setWindowStateCaptureCallback(
+    DocksPanelsSettingsPage::WindowStateCaptureCallback callback) {
+    m_windowStateCaptureCallback = std::move(callback);
+    if (m_docksPanelsPage) {
+        m_docksPanelsPage->setWindowStateCaptureCallback(m_windowStateCaptureCallback);
+    }
+}
+
+void PreferencesDialog::setWindowStateRestoreCallback(
+    DocksPanelsSettingsPage::WindowStateRestoreCallback callback) {
+    m_windowStateRestoreCallback = std::move(callback);
+    if (m_docksPanelsPage) {
+        m_docksPanelsPage->setWindowStateRestoreCallback(m_windowStateRestoreCallback);
+    }
 }
 
 void PreferencesDialog::selectCategoryPage(int pageIndex) {
