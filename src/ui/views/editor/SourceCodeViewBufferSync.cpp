@@ -365,6 +365,7 @@ bool SourceCodeView::revertGitHunk(const core::git::GitDiffHunk& hunk) {
 void SourceCodeView::updateSyntaxServiceLanguage() {
     if (!m_treeSitter) return;
     if (m_largeFileMode) {
+        m_engine.set_indent_with_spaces(true);
         m_treeSitter->set_language(services::editor::EditorLanguage::PlainText);
         if (m_editorViewport) m_editorViewport->layout_cache().clear_all_base_formats();
         return;
@@ -372,6 +373,7 @@ void SourceCodeView::updateSyntaxServiceLanguage() {
     const QString ext = QFileInfo(m_currentFilePath).suffix().toLower();
     const bool isUnstructuredData = (ext == QStringLiteral("dat") || ext == QStringLiteral("log"));
     if (isUnstructuredData) {
+        m_engine.set_indent_with_spaces(true);
         m_treeSitter->set_language(services::editor::EditorLanguage::PlainText);
         if (m_editorViewport) m_editorViewport->layout_cache().clear_all_base_formats();
         return;
@@ -382,6 +384,7 @@ void SourceCodeView::updateSyntaxServiceLanguage() {
     const auto detected = services::editor::TreeSitterService::detect_from_filename_and_shebang(
         m_currentFilePath.toStdString(), firstLine, &tsCfg);
     const auto resolved = (detected != services::editor::EditorLanguage::PlainText) ? detected : m_languageMode;
+    m_engine.set_indent_with_spaces(resolved != services::editor::EditorLanguage::Makefile);
     if (!m_dataDocHighlightingEnabled &&
         services::editor::TreeSitterService::is_data_doc_language(resolved)) {
         m_treeSitter->set_language(services::editor::EditorLanguage::PlainText);

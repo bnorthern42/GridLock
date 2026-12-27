@@ -44,6 +44,10 @@ struct LexerLineState {
   bool shellHeredocStripTabs = false;
   bool shellHeredocExpand = false;
   std::string shellHeredocDelim;
+  bool makeInDefine = false;
+  bool makeInRule = false;
+  bool makeContinuation = false;
+  bool makeContinuationRecipe = false;
 };
 
 /** @brief Optional custom line-tokenizer hook for bespoke dialects (NASM, Markdown, TOML, YAML, CSV). */
@@ -187,6 +191,10 @@ void lex_shell_csh_line(std::string_view line,
                         size_t line_idx,
                         LexerLineState& state,
                         std::vector<HighlightSpan>& out);
+void lex_makefile_line(std::string_view line,
+                       size_t line_idx,
+                       LexerLineState& state,
+                       std::vector<HighlightSpan>& out);
 void lex_markdown_line(std::string_view line, LexerLineState& state, std::vector<HighlightSpan>& out);
 void lex_toml_line(std::string_view line, std::vector<HighlightSpan>& out);
 void lex_yaml_line(std::string_view line, std::vector<HighlightSpan>& out);

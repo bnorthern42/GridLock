@@ -60,6 +60,7 @@ enum class EditorLanguage : uint8_t {
   ShellPosix = 14,
   Fish = 15,
   Csh = 16,
+  Makefile = 17,
 };
 
 /** @brief Semantic/lexical highlight token categories. */

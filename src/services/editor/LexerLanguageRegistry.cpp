@@ -461,6 +461,25 @@ void normalizeWordTable(std::vector<std::string>& words, bool caseInsensitive) {
   }
   {
     LexerLanguageSpec s;
+    s.languageId = QStringLiteral("makefile");
+    s.displayName = QStringLiteral("Makefile");
+    s.aliases = {QStringLiteral("makefile"), QStringLiteral("make"), QStringLiteral("gnumake"),
+                 QStringLiteral("gmake"), QStringLiteral("mk")};
+    s.extensions = {QStringLiteral(".mk"), QStringLiteral(".mak"), QStringLiteral(".make")};
+    s.exactFileNames = {QStringLiteral("Makefile"),      QStringLiteral("makefile"),
+                        QStringLiteral("GNUmakefile"),   QStringLiteral("Makefile.am"),
+                        QStringLiteral("Makefile.in"),   QStringLiteral("Makefile.inc"),
+                        QStringLiteral("Makefile.defs"), QStringLiteral("Makefile.rules")};
+    s.editorLanguage = EditorLanguage::Makefile;
+    s.lineCommentPrefixes = {QStringLiteral("#")};
+    s.customLineTokenizer = [](std::string_view line, size_t lineIdx, LexerLineState& st,
+                               std::vector<HighlightSpan>& out) {
+      detail::lex_makefile_line(line, lineIdx, st, out);
+    };
+    specs.push_back(std::move(s));
+  }
+  {
+    LexerLanguageSpec s;
     s.languageId = QStringLiteral("json");
     s.displayName = QStringLiteral("JSON");
     s.aliases = {QStringLiteral("json")};
@@ -760,6 +779,8 @@ std::shared_ptr<const LexerLanguageSpec> LexerLanguageRegistry::detectLanguageFr
     langId = QStringLiteral("fish");
   } else if (lower == "csh" || lower == "tcsh") {
     langId = QStringLiteral("csh");
+  } else if (lower == "make" || lower == "gmake") {
+    langId = QStringLiteral("makefile");
   } else {
     return nullptr;
   }

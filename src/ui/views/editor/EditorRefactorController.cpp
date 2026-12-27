@@ -18,6 +18,7 @@
 #include "../../../core/refactor/ast/PatchSet.hpp"
 #include "../../../core/refactor/languages/BuiltinRefactorProviders.hpp"
 #include "../../../core/refactor/languages/LineCommentAction.hpp"
+#include "../../../services/editor/TreeSitterLexer.hpp"
 
 #include <QAction>
 #include <QDir>
@@ -854,10 +855,19 @@ bool EditorRefactorController::toggleLineComment(SourceCodeView* view, QString* 
     return true;
   }
   if (!view) return false;
-  const auto meta =
-      core::plugins::PluginLanguageMetadataStore::instance().findForFile(view->currentFile());
-  if (!meta.has_value() || meta->lineCommentPrefix.isEmpty()) return false;
-  const LineCommentAction fallbackAction(meta->lineCommentPrefix.toUtf8());
+  QString prefix;
+  if (const auto meta =
+          core::plugins::PluginLanguageMetadataStore::instance().findForFile(view->currentFile());
+      meta.has_value() && !meta->lineCommentPrefix.isEmpty()) {
+    prefix = meta->lineCommentPrefix;
+  } else if (const auto spec =
+                 services::editor::LexerLanguageRegistry::instance().findByEditorLanguage(
+                     view->languageMode());
+             spec && !spec->lineCommentPrefixes.isEmpty()) {
+    prefix = spec->lineCommentPrefixes.first();
+  }
+  if (prefix.isEmpty()) return false;
+  const LineCommentAction fallbackAction(prefix.toUtf8());
   const RefactorContext ctx = buildContext(view);
   const PlanResult planned = fallbackAction.plan(ctx, ToggleCommentArgs{});
   if (!planned.has_value()) {

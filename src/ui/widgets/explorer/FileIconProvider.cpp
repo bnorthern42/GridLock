@@ -263,7 +263,12 @@ void populateBuiltInDescriptorsLocked(IconRegistryState &reg) {
 
     // Collect native build-system manifest filenames (keeping language/config files like
     // `build.zig.zon`, `Cargo.toml`, and `ols.json` on their language/config icons).
-    QStringList buildManifestNames = {QStringLiteral("build.ninja"), QStringLiteral("config.h.in")};
+    QStringList buildManifestNames = {
+        QStringLiteral("build.ninja"),   QStringLiteral("config.h.in"),
+        QStringLiteral("Makefile.am"),   QStringLiteral("Makefile.in"),
+        QStringLiteral("Makefile.inc"),  QStringLiteral("Makefile.defs"),
+        QStringLiteral("Makefile.rules"),
+    };
     for (const auto &prov : buildReg.providers()) {
         if (!prov) continue;
         const auto kind = prov->legacyToolKind();
@@ -307,7 +312,8 @@ void populateBuiltInDescriptorsLocked(IconRegistryState &reg) {
         makeRoleIcon(QStringLiteral("build"), QStringLiteral("file_build"),
                      QStringLiteral("#f59e0b"), QStringLiteral("#b45309"),
                      buildManifestNames,
-                     {QStringLiteral(".cmake"), QStringLiteral(".mk"), QStringLiteral(".m4")}),
+                     {QStringLiteral(".cmake"), QStringLiteral(".mk"), QStringLiteral(".mak"),
+                      QStringLiteral(".make"), QStringLiteral(".m4")}),
 
         // Core source, header, scripting, data, documentation, and artifact role icons
         makeRoleIcon(QStringLiteral("cpp"), QStringLiteral("file_cpp"),
