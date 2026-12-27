@@ -65,6 +65,12 @@ class SnippetSession {
   /// @brief Replaces the active primary placeholder text and mirrors the edit to all sibling spans.
   bool editActivePlaceholder(BufferEngine& engine, std::string_view newText);
 
+  /// @brief Updates tracked UTF-8 byte spans for a single half-open buffer edit `[startByte, oldEndByte) -> [startByte, newEndByte)`.
+  void applyBufferEdit(size_t startByte, size_t oldEndByte, size_t newEndByte) noexcept;
+
+  /// @brief Updates tracked UTF-8 byte spans from a `BufferChangeEvent` emitted by `BufferEngine`.
+  void applyBufferChange(const BufferChangeEvent& ev) noexcept;
+
   /// @brief Advances to the next tab-stop (`Tab`). Ends session upon reaching `$0`.
   bool advanceTabStop(BufferEngine& engine);
 
@@ -82,6 +88,7 @@ class SnippetSession {
   void shiftSpansAfter(size_t editEndByte, ptrdiff_t delta);
 
   bool m_active = false;
+  bool m_applyingInternalEdit = false;
   size_t m_sessionStartByte = 0;
   size_t m_sessionEndByte = 0;
   size_t m_currentStopPos = 0;

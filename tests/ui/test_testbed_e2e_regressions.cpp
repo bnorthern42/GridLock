@@ -15,6 +15,7 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include "core/editor/SnippetEngine.hpp"
 #include "core/lsp/ClangdLspClient.hpp"
 #include "core/managers/ConfigManager.hpp"
 #include "core/utils/BufferRecoveryJournal.hpp"
@@ -175,6 +176,105 @@ class TestTestbedE2eRegressions : public QObject {
     QCOMPARE(restoredAfterClean, 0);
     QCOMPARE(tabs->count(), 0);
     QVERIFY(QFileInfo::exists(journalDir.filePath(QStringLiteral("session.active"))));
+  }
+
+  void testSnippetSessionShiftsTabStopsOnLiveEdits() {
+    const std::string kSnippet = "def_type ${1:var_name} = ${2:};\n$0";
+
+    // 1. Shortening active placeholder via live typing (8 bytes -> 6 bytes) + Tab + "777".
+    {
+      gridlock::ui::SourceCodeView view;
+      view.setSourceCode(QString());
+      auto& eng = view.bufferEngine();
+      QVERIFY(view.snippetSession().start(eng, 0, 0, kSnippet));
+      QVERIFY(view.snippetSession().isActive());
+      QCOMPARE(view.snippetSession().activeTabStopIndex(), 1);
+
+      // Type "my_val" char-by-char replacing selected "var_name" (exact live keyboard path).
+      for (const char ch : std::string_view("my_val")) {
+        eng.insert_text(std::string_view(&ch, 1));
+      }
+      QVERIFY(view.snippetSession().advanceTabStop(eng));
+      QCOMPARE(view.snippetSession().activeTabStopIndex(), 2);
+      eng.insert_text("777");
+      QVERIFY(view.snippetSession().advanceTabStop(eng));
+      QVERIFY(!view.snippetSession().isActive());
+      QCOMPARE(view.toPlainText(), QStringLiteral("def_type my_val = 777;\n"));
+    }
+
+    // 2. Lengthening active placeholder (8 bytes -> 23 bytes) + Tab + "42".
+    {
+      gridlock::ui::SourceCodeView view;
+      view.setSourceCode(QString());
+      auto& eng = view.bufferEngine();
+      QVERIFY(view.snippetSession().start(eng, 0, 0, kSnippet));
+      eng.insert_text("very_long_variable_name");
+      QVERIFY(view.snippetSession().advanceTabStop(eng));
+      eng.insert_text("42");
+      QCOMPARE(view.toPlainText(), QStringLiteral("def_type very_long_variable_name = 42;\n"));
+    }
+
+    // 3. Backspace inside placeholder + retype + Tab + "9".
+    {
+      gridlock::ui::SourceCodeView view;
+      view.setSourceCode(QString());
+      auto& eng = view.bufferEngine();
+      QVERIFY(view.snippetSession().start(eng, 0, 0, kSnippet));
+      // Collapse selection to end of "var_name" (offset 17), backspace 4 bytes ("name"), type "x".
+      eng.set_selection(gridlock::core::editor::SelectionRange{17, 17});
+      for (int i = 0; i < 4; ++i) eng.backspace();
+      eng.insert_text("x");
+      QVERIFY(view.snippetSession().advanceTabStop(eng));
+      eng.insert_text("9");
+      QCOMPARE(view.toPlainText(), QStringLiteral("def_type var_x = 9;\n"));
+    }
+
+    // 4. Multi-byte UTF-8 replacement ("caf\xC3\xA9" = 5 UTF-8 bytes) + Tab + "777".
+    {
+      gridlock::ui::SourceCodeView view;
+      view.setSourceCode(QString());
+      auto& eng = view.bufferEngine();
+      QVERIFY(view.snippetSession().start(eng, 0, 0, kSnippet));
+      eng.insert_text("caf\xC3\xA9");
+      QVERIFY(view.snippetSession().advanceTabStop(eng));
+      eng.insert_text("777");
+      QCOMPARE(view.toPlainText(), QString::fromUtf8("def_type caf\xC3\xA9 = 777;\n"));
+    }
+
+    // 5. No double-shifting when using editActivePlaceholder() with live handleEngineChange wired.
+    {
+      gridlock::ui::SourceCodeView view;
+      view.setSourceCode(QString());
+      auto& eng = view.bufferEngine();
+      const std::string mirrored = "for (size_t ${1:i} = 0; $1 < ${2:n}; ++$1) {\n  $0\n}";
+      QVERIFY(view.snippetSession().start(eng, 0, 0, mirrored));
+      QVERIFY(view.snippetSession().editActivePlaceholder(eng, "idx"));
+      QVERIFY(view.snippetSession().advanceTabStop(eng));
+      QCOMPARE(view.snippetSession().activeTabStopIndex(), 2);
+      QVERIFY(view.snippetSession().editActivePlaceholder(eng, "count"));
+      QCOMPARE(view.toPlainText(),
+               QStringLiteral("for (size_t idx = 0; idx < count; ++idx) {\n  \n}"));
+    }
+
+    // 6. Undo inside placeholder keeps spans synchronized; undoing snippet start cancels cleanly.
+    {
+      gridlock::ui::SourceCodeView view;
+      view.setSourceCode(QStringLiteral("pref"));
+      auto& eng = view.bufferEngine();
+      QVERIFY(view.snippetSession().start(eng, 0, 4, kSnippet));
+      eng.insert_text("my_val");
+      QVERIFY(eng.undo());  // Restores "var_name".
+      QVERIFY(view.snippetSession().isActive());
+      QVERIFY(view.snippetSession().advanceTabStop(eng));
+      eng.insert_text("123");
+      QCOMPARE(view.toPlainText(), QStringLiteral("def_type var_name = 123;\n"));
+
+      // Undo back through snippet expansion must not crash or leave stale active session.
+      QVERIFY(view.snippetSession().start(eng, 0, eng.byte_length(), kSnippet));
+      QVERIFY(view.snippetSession().isActive());
+      QVERIFY(eng.undo());
+      QVERIFY(!view.snippetSession().isActive());
+    }
   }
 };
 

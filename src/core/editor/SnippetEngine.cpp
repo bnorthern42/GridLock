@@ -206,6 +206,11 @@ bool SnippetSession::start(BufferEngine& engine,
   if (replaceEndByte < replaceStartByte) replaceEndByte = replaceStartByte;
 
   {
+    struct InternalEditGuard {
+      bool& flag;
+      ~InternalEditGuard() { flag = false; }
+    } internalGuard{m_applyingInternalEdit};
+    m_applyingInternalEdit = true;
     BufferEngine::ScopedUndoGroup undoGroup(engine, /*breakPriorCoalesce=*/true);
     engine.replace_range(replaceStartByte, replaceEndByte - replaceStartByte, parsed.expandedText);
   }
@@ -267,6 +272,12 @@ bool SnippetSession::editActivePlaceholder(BufferEngine& engine, std::string_vie
     return stop.spans[a].start > stop.spans[b].start;
   });
 
+  struct InternalEditGuard {
+    bool& flag;
+    ~InternalEditGuard() { flag = false; }
+  } internalGuard{m_applyingInternalEdit};
+  m_applyingInternalEdit = true;
+
   BufferEngine::ScopedUndoGroup undoGroup(engine, /*breakPriorCoalesce=*/false);
   for (size_t idx : order) {
     const size_t s = stop.spans[idx].start;
@@ -280,6 +291,80 @@ bool SnippetSession::editActivePlaceholder(BufferEngine& engine, std::string_vie
   }
   selectCurrentTabStop(engine);
   return true;
+}
+
+void SnippetSession::applyBufferEdit(size_t startByte, size_t oldEndByte, size_t newEndByte) noexcept {
+  if (!m_active || m_applyingInternalEdit) return;
+  if (oldEndByte < startByte) oldEndByte = startByte;
+  if (newEndByte < startByte) newEndByte = startByte;
+  if (startByte < m_sessionStartByte || oldEndByte > m_sessionEndByte) {
+    m_active = false;
+    return;
+  }
+
+  SnippetSpan* activeSp =
+      (m_currentStopPos < m_stops.size() && !m_stops[m_currentStopPos].spans.empty())
+          ? &m_stops[m_currentStopPos].spans.front()
+          : nullptr;
+  const bool insideActive =
+      (activeSp != nullptr && startByte >= activeSp->start && oldEndByte <= activeSp->end);
+
+  // Full-session replacement (e.g., undoing the snippet expansion itself) cancels cleanly.
+  if (startByte <= m_sessionStartByte && oldEndByte >= m_sessionEndByte && !insideActive) {
+    m_active = false;
+    return;
+  }
+
+  const ptrdiff_t delta = static_cast<ptrdiff_t>(newEndByte) - static_cast<ptrdiff_t>(oldEndByte);
+  if (delta == 0 && oldEndByte == startByte) return;
+
+  const ptrdiff_t nextSessionEnd = static_cast<ptrdiff_t>(m_sessionEndByte) + delta;
+  if (nextSessionEnd < static_cast<ptrdiff_t>(m_sessionStartByte)) {
+    m_active = false;
+    return;
+  }
+  m_sessionEndByte = static_cast<size_t>(nextSessionEnd);
+
+  auto clampPos = [&](size_t pos, bool rightGravity) noexcept -> size_t {
+    if (pos < startByte) return pos;
+    if (pos == startByte) {
+      return (rightGravity && oldEndByte == startByte) ? newEndByte : pos;
+    }
+    if (pos >= oldEndByte) {
+      const ptrdiff_t shifted = static_cast<ptrdiff_t>(pos) + delta;
+      return shifted > 0 ? static_cast<size_t>(shifted) : 0u;
+    }
+    return startByte;
+  };
+
+  for (auto& stop : m_stops) {
+    for (auto& sp : stop.spans) {
+      if (&sp == activeSp && insideActive) {
+        const ptrdiff_t nextEnd = static_cast<ptrdiff_t>(sp.end) + delta;
+        sp.end = (nextEnd > static_cast<ptrdiff_t>(sp.start)) ? static_cast<size_t>(nextEnd) : sp.start;
+      } else if (sp.start >= oldEndByte) {
+        const ptrdiff_t ns = static_cast<ptrdiff_t>(sp.start) + delta;
+        const ptrdiff_t ne = static_cast<ptrdiff_t>(sp.end) + delta;
+        sp.start = ns > 0 ? static_cast<size_t>(ns) : 0u;
+        sp.end = (ne > static_cast<ptrdiff_t>(sp.start)) ? static_cast<size_t>(ne) : sp.start;
+      } else if (sp.end <= startByte) {
+        // Strictly before edit: unchanged.
+      } else {
+        const size_t ns = clampPos(sp.start, /*rightGravity=*/false);
+        const size_t ne = clampPos(sp.end, /*rightGravity=*/true);
+        sp.start = ns;
+        sp.end = (ne >= ns) ? ne : ns;
+      }
+    }
+  }
+}
+
+void SnippetSession::applyBufferChange(const BufferChangeEvent& ev) noexcept {
+  if (!m_active || m_applyingInternalEdit) return;
+  for (const BufferEditDelta& d : ev.deltas) {
+    applyBufferEdit(d.start_byte, d.old_end_byte, d.new_end_byte);
+    if (!m_active) return;
+  }
 }
 
 bool SnippetSession::advanceTabStop(BufferEngine& engine) {
@@ -313,7 +398,8 @@ void SnippetSession::cancelIfOutside(size_t byteOffset) noexcept {
 void SnippetSession::selectCurrentTabStop(BufferEngine& engine) {
   if (m_currentStopPos >= m_stops.size() || m_stops[m_currentStopPos].spans.empty()) return;
   const auto& sp = m_stops[m_currentStopPos].spans.front();
-  engine.set_selection(SelectionRange{sp.start, sp.end});
+  const size_t docLen = engine.byte_length();
+  engine.set_selection(SelectionRange{(std::min)(sp.start, docLen), (std::min)(sp.end, docLen)});
 }
 
 }  // namespace gridlock::core::editor

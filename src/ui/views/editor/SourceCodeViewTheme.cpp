@@ -37,8 +37,14 @@ QStringList activeAppSwatchColors() {
 }
 }  // namespace
 
-void SourceCodeView::handleEngineChange(const core::editor::BufferChangeEvent&) {
-    if (m_updatingFromLoad) return;
+void SourceCodeView::handleEngineChange(const core::editor::BufferChangeEvent& ev) {
+    if (m_updatingFromLoad) {
+        m_snippetSession.cancel();
+        return;
+    }
+    if (m_snippetSession.isActive()) {
+        m_snippetSession.applyBufferChange(ev);
+    }
     dismissSymbolHoverCard();
     m_lastHoveredWord.clear();
     const bool fromPlugin = m_pluginBridge && m_bufferId != 0u &&
