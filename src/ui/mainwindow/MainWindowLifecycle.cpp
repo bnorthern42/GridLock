@@ -48,6 +48,7 @@
 #include <QShortcut>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QTextBlock>
 #include <QThreadPool>
@@ -688,7 +689,10 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     if (persistLayout) {
         persistWindowLayoutState();
     }
-    if (interactive) { gridlock::core::utils::BufferRecoveryJournal journal; journal.markCleanShutdown(); }
+    if (interactive || QStandardPaths::isTestModeEnabled()) {
+        gridlock::core::utils::BufferRecoveryJournal journal;
+        journal.markCleanShutdown();
+    }
     shutdownActiveSessionSync();
     if (m_state->chrome.terminalDock) m_state->chrome.terminalDock->shutdownTerminalSession();
     if (m_state->chrome.editorTabManager) QObject::disconnect(m_state->chrome.editorTabManager, nullptr, this, nullptr);
@@ -698,6 +702,36 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     gridlock::core::LspClientRegistry::instance().shutdownAll();
     QThreadPool::globalInstance()->waitForDone(500);
     if (event) QMainWindow::closeEvent(event);
+}
+
+int MainWindow::runStartupCrashRecovery(const QString& journalOverrideDir) {
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return 0;
+    const bool allowRecovery = !journalOverrideDir.trimmed().isEmpty() ||
+                               QGuiApplication::platformName() != QStringLiteral("offscreen") ||
+                               QStandardPaths::isTestModeEnabled();
+    if (!allowRecovery) return 0;
+
+    gridlock::core::utils::BufferRecoveryJournal journal(journalOverrideDir);
+    int restoredCount = 0;
+    if (journal.hasUncleanShutdownMarker() && m_state->chrome.editorTabManager) {
+        QStringList restoredLabels;
+        restoredCount = m_state->chrome.editorTabManager->restoreRecoverySnapshots(
+            m_state->debug.activeWorkspaceDir, journalOverrideDir, &restoredLabels);
+        if (restoredCount > 0) {
+            if (auto* sv = sourceCodeView(); sv && !sv->currentFile().isEmpty()) {
+                m_state->debug.currentFile = sv->currentFile();
+            }
+            if (statusBar()) {
+                statusBar()->showMessage(
+                    tr("Recovered %1 unsaved file(s) from previous session (%2). Review and save or close.")
+                        .arg(restoredCount)
+                        .arg(restoredLabels.join(QStringLiteral(", "))),
+                    8000);
+            }
+        }
+    }
+    (void)journal.markSessionActive();
+    return restoredCount;
 }
 
 void MainWindow::applyInitLuaStartupReport() {

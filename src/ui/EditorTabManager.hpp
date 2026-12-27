@@ -240,6 +240,17 @@ public:
     /** @brief Reloads any open tabs matching @p filePaths from disk while preserving cursor position and breakpoints. */
     void syncFilesFromDisk(const QStringList& filePaths);
 
+    /**
+     * @brief Restores pending crash-recovery journal snapshots into modified editor tabs without writing to disk.
+     * @param workspaceRootFilter Optional workspace root filter (empty restores all valid pending snapshots).
+     * @param journalOverrideDir Optional custom journal directory (empty uses default AppLocalDataLocation/recovery).
+     * @param restoredLabelsOut Optional output list populated with human-readable restored tab labels.
+     * @return Number of snapshots restored into open tabs.
+     */
+    int restoreRecoverySnapshots(const QString& workspaceRootFilter = QString(),
+                                 const QString& journalOverrideDir = QString(),
+                                 QStringList* restoredLabelsOut = nullptr);
+
     /** @brief Returns the interactive path/symbol breadcrumb bar mounted above the editor panes. */
     EditorBreadcrumbBar* breadcrumbBar() const noexcept { return m_breadcrumbBar; }
 
@@ -464,6 +475,7 @@ private:
     int m_activeFocusRank = 0;
     core::editor::CursorJumpHistory m_jumpHistory;
     bool m_isNavigatingJumpHistory = false;
+    bool m_restoringRecovery = false;
 };
 
 }  // namespace gridlock::ui

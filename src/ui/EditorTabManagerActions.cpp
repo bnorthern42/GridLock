@@ -164,7 +164,9 @@ bool EditorTabManager::closeTabInPane(QTabWidget* tabWidget, int tabIndex) {
         const auto choice = promptUnsavedDecision(filePath);
         if (choice == QMessageBox::Save) {
             if (!savePaneTab(tabWidget, tabIndex)) return false;
-        } else if (choice != QMessageBox::Discard) {
+        } else if (choice == QMessageBox::Discard) {
+            clearRecoverySnapshotForView(view);
+        } else {
             return false;
         }
     }
@@ -319,7 +321,7 @@ void EditorTabManager::syncFilesFromDisk(const QStringList& filePaths) {
 }
 
 void EditorTabManager::scheduleRecoverySnapshot(SourceCodeView* view) {
-    if (!view || !view->isModified()) return;
+    if (!view || !view->isModified() || m_restoringRecovery) return;
     if (QGuiApplication::platformName() == QStringLiteral("offscreen") &&
         !QStandardPaths::isTestModeEnabled()) {
         return;
@@ -360,14 +362,121 @@ void EditorTabManager::clearRecoverySnapshotForView(const SourceCodeView* view) 
     if (auto it = m_recoveryTimers.find(view); it != m_recoveryTimers.end() && it.value()) {
         it.value()->stop();
     }
-    if (QGuiApplication::platformName() == QStringLiteral("offscreen") &&
+    const QString overrideDir = view->property("recoveredJournalDir").toString();
+    if (overrideDir.isEmpty() &&
+        QGuiApplication::platformName() == QStringLiteral("offscreen") &&
         !QStandardPaths::isTestModeEnabled()) {
         return;
     }
-    const QString path = view->property("absolutePath").toString();
-    if (path.isEmpty()) return;
-    core::utils::BufferRecoveryJournal journal;
-    (void)journal.clearSnapshot(core::ConfigManager::instance().workspacePath(), path);
+    const QString path = !view->property("recoveredOriginalPath").toString().isEmpty()
+                             ? view->property("recoveredOriginalPath").toString()
+                             : view->property("absolutePath").toString();
+    const QString untitledId = view->property("recoveredUntitledId").toString();
+    if (path.isEmpty() && untitledId.isEmpty()) return;
+    const QString wsRoot = view->property("recoveredWorkspaceRoot").isValid()
+                               ? view->property("recoveredWorkspaceRoot").toString()
+                               : core::ConfigManager::instance().workspacePath();
+    core::utils::BufferRecoveryJournal journal(overrideDir);
+    (void)journal.clearSnapshot(wsRoot, path, untitledId);
+}
+
+int EditorTabManager::restoreRecoverySnapshots(const QString& workspaceRootFilter,
+                                               const QString& journalOverrideDir,
+                                               QStringList* restoredLabelsOut) {
+    core::utils::BufferRecoveryJournal journal(journalOverrideDir);
+    if (!journal.hasUncleanShutdownMarker()) return 0;
+
+    const auto allEntries = journal.pendingSnapshots();
+    if (allEntries.isEmpty()) return 0;
+
+    auto canonicalize = [](const QString& raw) -> QString {
+        const QString trimmed = raw.trimmed();
+        if (trimmed.isEmpty()) return {};
+        const QFileInfo fi(trimmed);
+        const QString canon = fi.canonicalFilePath();
+        return !canon.isEmpty() ? canon : QDir::cleanPath(fi.absoluteFilePath());
+    };
+    const QString normFilter = canonicalize(workspaceRootFilter);
+    const QString filterPrefix = normFilter.isEmpty() ? QString() : (normFilter + QLatin1Char('/'));
+
+    const bool prevRestoring = m_restoringRecovery;
+    m_restoringRecovery = true;
+    auto restoreGuard = qScopeGuard([this, prevRestoring]() { m_restoringRecovery = prevRestoring; });
+
+    int restoredCount = 0;
+    for (const auto& entry : allEntries) {
+        if (entry.originalPath.contains(QChar(0)) ||
+            entry.originalPath.contains(QLatin1Char('\r')) ||
+            entry.originalPath.contains(QLatin1Char('\n'))) {
+            continue;
+        }
+        if (!normFilter.isEmpty()) {
+            const QString entryWs = canonicalize(entry.workspaceRoot);
+            if (!entryWs.isEmpty()) {
+                if (entryWs != normFilter) continue;
+            } else if (!entry.originalPath.isEmpty()) {
+                const QString normOrig = canonicalize(entry.originalPath);
+                if (!normOrig.startsWith(filterPrefix) && normOrig != normFilter) continue;
+            }
+        }
+
+        QString recoveredText = entry.utf8Content;
+        recoveredText.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+
+        SourceCodeView* view = nullptr;
+        QString label;
+        const QFileInfo origInfo(entry.originalPath);
+        if (!entry.originalPath.isEmpty() && origInfo.exists() && origInfo.isFile()) {
+            view = openFile(entry.originalPath);
+            if (!view) continue;
+            view->bufferEngine().replace_range(0, view->bufferEngine().byte_length(),
+                                               recoveredText.toStdString());
+            view->setModified(true);
+            const int clampedLine = std::clamp(entry.cursorLine, 1, (std::max)(1, view->blockCount()));
+            view->setCursorPosition(clampedLine, (std::max)(0, entry.cursorColumn));
+            view->setProperty("recoveredWorkspaceRoot", entry.workspaceRoot);
+            view->setProperty("recoveredOriginalPath", entry.originalPath);
+            if (!journalOverrideDir.isEmpty()) {
+                view->setProperty("recoveredJournalDir", journalOverrideDir);
+            }
+            updateTabTitleForView(view);
+            label = origInfo.fileName();
+        } else {
+            view = new SourceCodeView(m_primaryTabWidget);
+            const QString baseName = !entry.originalPath.isEmpty()
+                                         ? (origInfo.fileName() + QStringLiteral(" (Recovered)"))
+                                         : QStringLiteral("Untitled (Recovered)");
+            view->setProperty("tabBaseTitle", baseName);
+            view->setProperty("recoveredWorkspaceRoot", entry.workspaceRoot);
+            view->setProperty("recoveredOriginalPath", entry.originalPath);
+            view->setProperty("recoveredUntitledId", entry.tempUntitledId);
+            if (!journalOverrideDir.isEmpty()) {
+                view->setProperty("recoveredJournalDir", journalOverrideDir);
+            }
+            view->setSourceCode(recoveredText);
+            view->setActiveFocusRank(m_activeFocusRank);
+            view->setModified(true);
+            const int clampedLine = std::clamp(entry.cursorLine, 1, (std::max)(1, view->blockCount()));
+            view->setCursorPosition(clampedLine, (std::max)(0, entry.cursorColumn));
+            wireEditorView(view);
+            const int idx = m_primaryTabWidget->addTab(view, QStringLiteral("● ") + baseName);
+            m_primaryTabWidget->setTabToolTip(
+                idx,
+                entry.originalPath.isEmpty()
+                    ? baseName
+                    : tr("%1 (original file missing on disk)").arg(entry.originalPath));
+            setFocusedPaneInternal(SplitPane::Primary, false);
+            m_primaryTabWidget->setCurrentIndex(idx);
+            if (m_primaryTabWidget->tabBar() && m_primaryTabWidget->tabBar()->isHidden()) {
+                m_primaryTabWidget->tabBar()->show();
+            }
+            updateTabTitleForView(view);
+            label = baseName;
+        }
+        ++restoredCount;
+        if (restoredLabelsOut && !label.isEmpty()) restoredLabelsOut->append(label);
+    }
+    return restoredCount;
 }
 
 bool EditorTabManager::confirmCloseAllModifiedTabs() {
@@ -381,7 +490,9 @@ bool EditorTabManager::confirmCloseAllModifiedTabs() {
             const auto choice = promptUnsavedDecision(filePath);
             if (choice == QMessageBox::Save) {
                 if (!savePaneTab(tabs, i)) return false;
-            } else if (choice != QMessageBox::Discard) {
+            } else if (choice == QMessageBox::Discard) {
+                clearRecoverySnapshotForView(view);
+            } else {
                 return false;
             }
         }

@@ -245,6 +245,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make
     const QPointer<MainWindow> deferredSelf(this);
     QTimer::singleShot(0, this, [deferredSelf]() {
         if (!deferredSelf || deferredSelf->m_state->debug.isClosing || deferredSelf->m_state->debug.isShuttingDown) return;
+        (void)deferredSelf->runStartupCrashRecovery();
+        if (!deferredSelf || deferredSelf->m_state->debug.isClosing || deferredSelf->m_state->debug.isShuttingDown) return;
         if (!deferredSelf->m_state->debug.currentFile.isEmpty() ||
             (deferredSelf->m_state->chrome.editorTabManager && deferredSelf->m_state->chrome.editorTabManager->count() > 0)) {
             return;

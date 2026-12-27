@@ -509,6 +509,8 @@ public:
     void saveRemoteTargetDialogState(const RemoteTargetDialogState& state);
     /** @brief Populates preview fixtures for automated headless snapshots. */
     void loadPreviewFixture();
+    /** @brief Restores pending BufferRecoveryJournal snapshots non-blockingly before marking this session active. */
+    int runStartupCrashRecovery(const QString& journalOverrideDir = QString());
     /** @brief Resets session, target, dock, and editor state so headless test suites can reuse one window cleanly. */
     void resetForTestReuse(int width = 1440, int height = 900);
     /** @brief Returns the canonical or absolute path of the active workspace directory. */

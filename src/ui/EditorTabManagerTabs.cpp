@@ -119,12 +119,16 @@ void EditorTabManager::closePaneTabUnchecked(QTabWidget* tabWidget, int index) {
     if (!path.isEmpty() && m_openPreviewTabs.value(path) == w) {
         m_openPreviewTabs.remove(path);
     }
-    if (auto* sv = qobject_cast<SourceCodeView*>(w); sv && !path.isEmpty() && viewsForFile(path).isEmpty()) {
-        clearRecoverySnapshotForView(sv);
-        if (auto* client = gridlock::core::LspClientRegistry::instance().clientForFile(path)) {
-            client->closeDocument(path);
+    if (auto* sv = qobject_cast<SourceCodeView*>(w); sv) {
+        if (path.isEmpty()) {
+            clearRecoverySnapshotForView(sv);
+        } else if (viewsForFile(path).isEmpty()) {
+            clearRecoverySnapshotForView(sv);
+            if (auto* client = gridlock::core::LspClientRegistry::instance().clientForFile(path)) {
+                client->closeDocument(path);
+            }
+            emit fileClosed(path);
         }
-        emit fileClosed(path);
     }
     w->deleteLater();
     if (tabWidget == m_secondaryTabWidget) {
