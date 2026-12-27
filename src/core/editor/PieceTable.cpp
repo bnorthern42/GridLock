@@ -1,6 +1,35 @@
 /**
  * @file PieceTable.cpp
  * @brief Persistent AVL-tree piece table with O(log N) byte/line lookup and lock-free snapshots.
+ *
+ * GridLock and VS Code share the same piece-table foundation (immutable original buffer +
+ * append-only add buffer indexed by a balanced binary tree storing per-node byte/newline
+ * aggregates), but choose different balancing strategies: GridLock uses a persistent AVL tree,
+ * whereas VS Code uses a mutable red-black tree.
+ *
+ * | Property                     | AVL                      | Red-black           |
+ * |------------------------------|--------------------------|---------------------|
+ * | Balance requirement          | Strict                   | Relaxed             |
+ * | Worst-case height            | ~1.44 log₂(n)            | ~2 log₂(n+1)        |
+ * | Lookup                       | O(log n)                 | O(log n)            |
+ * | Insertion                    | O(log n)                 | O(log n)            |
+ * | Deletion                     | O(log n)                 | O(log n)            |
+ * | Standard insertion rotations | ≤ 2                      | ≤ 2                 |
+ * | Standard deletion rotations  | O(log n)                 | ≤ 3                 |
+ * | Balance metadata             | Height or balance factor | Color               |
+ * | Read-heavy workloads         | Generally favorable      | Good                |
+ * | Write-heavy workloads        | Good                     | Generally favorable |
+ * | Structural sharing           | Supported                | Supported           |
+ * | Used by                      | GridLock                 | VS Code             |
+ *
+ * Design rationale:
+ * - Editor workloads are heavily read-biased (viewport painting, line/column mapping, syntax
+ *   highlighting, and concurrent background Snapshot reads), where AVL's stricter height bound
+ *   reduces pointer-chasing depth on every traversal.
+ * - Immutable path-copying split/join operations (`split_at_byte`, `join_trees`, `rebalance`)
+ *   remain straightforward with integer `height` metadata and enable O(1) lock-free snapshots.
+ * - Bulk mutations (`apply_batch`) bypass per-edit deletion rotations entirely with a single
+ *   O(M) bottom-up balanced AVL rebuild, offsetting AVL's worst-case single-delete rotation cost.
  */
 
 #include "PieceTable.hpp"
@@ -16,6 +45,7 @@
 #include <utility>
 #include <vector>
 
+// GridLock uses a persistent AVL tree here; VS Code uses the same piece-table model with a red-black tree.
 namespace gridlock::core::editor {
 
 namespace {
