@@ -571,6 +571,7 @@ add_library(gridlock_core STATIC
   src/core/project/providers/MakeAutotoolsBuildProviders.cpp
   src/core/project/providers/SingleFileMpiBuildProvider.cpp
   src/core/project/providers/EcosystemBuildProviders.cpp
+  src/core/project/providers/GenericScriptBuildProvider.cpp
   src/core/project/providers/PolyglotBuildProviders.cpp
   src/core/project/providers/BuildSystemRegistry.cpp
   src/core/project/MakeAutotoolsDetector.cpp
@@ -2194,6 +2195,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_build_system_registry tests/core/test_build_system_registry.cpp)
   target_link_libraries(test_build_system_registry PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(test_build_system_registry test_build_system_registry)
+
+  add_executable(test_extra_core_build_providers tests/core/test_extra_core_build_providers.cpp)
+  target_link_libraries(test_extra_core_build_providers PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_extra_core_build_providers test_extra_core_build_providers)
 
   add_executable(test_backend_coordinator_polymorphism
     tests/core/test_backend_coordinator_polymorphism.cpp

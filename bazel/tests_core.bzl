@@ -657,6 +657,20 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "test_extra_core_build_providers_moc",
+        src = "tests/core/test_extra_core_build_providers.cpp",
+    )
+
+    cc_test(
+        name = "test_extra_core_build_providers",
+        srcs = ["tests/core/test_extra_core_build_providers.cpp"],
+        copts = HOST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_extra_core_build_providers_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_backend_coordinator_polymorphism_moc",
         src = "tests/core/test_backend_coordinator_polymorphism.cpp",
     )

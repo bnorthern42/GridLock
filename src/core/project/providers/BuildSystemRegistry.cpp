@@ -7,6 +7,7 @@
 #include "BuildSystemRegistry.hpp"
 
 #include "EcosystemBuildProviders.hpp"
+#include "GenericScriptBuildProvider.hpp"
 #include "NativeBuildProviders.hpp"
 #include "PolyglotBuildProviders.hpp"
 
@@ -26,6 +27,9 @@ QString canonicalOverrideId(const QString& raw) {
   if (low == QLatin1String("zig_build") || low == QLatin1String("zig_standalone")) return QStringLiteral("zig");
   if (low == QLatin1String("singlefilempi") || low == QLatin1String("single_file")) {
     return QStringLiteral("single_file_mpi");
+  }
+  if (low == QLatin1String("generic")) {
+    return QStringLiteral("generic_script");
   }
   return low;
 }
@@ -66,6 +70,7 @@ void BuildSystemRegistry::registerBuiltInsLocked() {
   m_providers.append(std::make_shared<NinjaBuildProvider>());
   m_providers.append(std::make_shared<SpackBuildProvider>());
   m_providers.append(std::make_shared<SingleFileMpiBuildProvider>());
+  m_providers.append(std::make_shared<GenericScriptBuildProvider>());
   std::stable_sort(m_providers.begin(), m_providers.end(),
                    [](const std::shared_ptr<IBuildSystemProvider>& a,
                       const std::shared_ptr<IBuildSystemProvider>& b) {

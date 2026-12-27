@@ -417,6 +417,7 @@ core_src_files = [
   'src/core/project/providers/MakeAutotoolsBuildProviders.cpp',
   'src/core/project/providers/SingleFileMpiBuildProvider.cpp',
   'src/core/project/providers/EcosystemBuildProviders.cpp',
+  'src/core/project/providers/GenericScriptBuildProvider.cpp',
   'src/core/project/providers/PolyglotBuildProviders.cpp',
   'src/core/project/providers/BuildSystemRegistry.cpp',
   'src/core/project/MakeAutotoolsDetector.cpp',
@@ -2555,6 +2556,18 @@ test_build_system_registry = executable('test_build_system_registry',
   build_by_default : false,
 )
 test('test_build_system_registry', test_build_system_registry,
+  env : ['QT_QPA_PLATFORM=offscreen'],
+)
+
+test_extra_core_build_providers = executable('test_extra_core_build_providers',
+  ['tests/core/test_extra_core_build_providers.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_extra_core_build_providers.cpp', dependencies : qt6_dep),
+  include_directories : inc,
+  dependencies : [gridlock_core_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_extra_core_build_providers', test_extra_core_build_providers,
   env : ['QT_QPA_PLATFORM=offscreen'],
 )
 
