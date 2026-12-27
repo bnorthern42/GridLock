@@ -155,6 +155,7 @@ struct ChromeControls {
     QAction* toggleDisassemblySplitAction = nullptr;
     QAction* zenModeAction = nullptr;
     QAction* revertAllPatchesAction = nullptr;
+    QAction* trustWorkspaceAction = nullptr;
     QPushButton* perspSourceBtn = nullptr;
     QPushButton* perspDebugBtn = nullptr;
     QPushButton* perspBinaryBtn = nullptr;

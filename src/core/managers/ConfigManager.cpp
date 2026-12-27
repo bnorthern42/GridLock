@@ -598,6 +598,30 @@ void ConfigManager::registerGitBlameGutterListener(QObject* context,
   m_gitBlameGutterListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
 }
 
+void ConfigManager::registerWorkspaceTrustListener(
+    QObject* context, std::function<void(const QString&, bool)> callback) {
+  if (!context || !callback) return;
+  m_workspaceTrustListeners.erase(
+      std::remove_if(m_workspaceTrustListeners.begin(), m_workspaceTrustListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_workspaceTrustListeners.end());
+  m_workspaceTrustListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
+}
+
+void ConfigManager::notifyWorkspaceTrustListeners(const QString& canonicalWorkspacePath,
+                                                  bool trusted) {
+  m_workspaceTrustListeners.erase(
+      std::remove_if(m_workspaceTrustListeners.begin(), m_workspaceTrustListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_workspaceTrustListeners.end());
+  const auto snapshot = m_workspaceTrustListeners;
+  for (const auto& entry : snapshot) {
+    if (!entry.first.isNull() && entry.second) {
+      entry.second(canonicalWorkspacePath, trusted);
+    }
+  }
+}
+
 bool ConfigManager::semanticHighlightingEnabled() const {
   ensureDebuggerIniCacheFresh();
   if (m_cachedSemanticHl >= 0) return m_cachedSemanticHl != 0;

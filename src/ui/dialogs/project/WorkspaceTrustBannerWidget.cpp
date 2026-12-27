@@ -36,6 +36,13 @@ WorkspaceTrustBannerWidget::WorkspaceTrustBannerWidget(QWidget* parent) : QFrame
 
   lay->addWidget(m_messageLabel, 1);
   lay->addWidget(m_trustBtn);
+
+  core::ConfigManager::instance().registerWorkspaceTrustListener(
+      this, [this](const QString&, bool) {
+        if (!m_workspaceRoot.isEmpty()) {
+          setWorkspaceTrusted(isWorkspaceTrusted());
+        }
+      });
 }
 
 void WorkspaceTrustBannerWidget::setWorkspaceRoot(const QString& workspaceRoot) {

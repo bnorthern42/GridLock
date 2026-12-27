@@ -638,6 +638,17 @@ void MainWindow::setupMenu() {
     openWsCfgAct->setProperty("accessibleName", tr("Open Workspace Config"));
     openWsCfgAct->setToolTip(tr("Edit the active workspace .gridlock TOML configuration in the built-in editor"));
     connect(openWsCfgAct, &QAction::triggered, this, [this]() { (void)openWorkspaceConfigInEditor(); });
+    projectConfigMenu->addSeparator();
+    m_state->chrome.trustWorkspaceAction = projectConfigMenu->addAction(tr("&Trust Workspace..."));
+    m_state->chrome.trustWorkspaceAction->setObjectName(QStringLiteral("actionFileTrustWorkspace"));
+    m_state->chrome.trustWorkspaceAction->setProperty("accessibleName", tr("Trust Workspace"));
+    connect(m_state->chrome.trustWorkspaceAction, &QAction::triggered, this,
+            &MainWindow::openWorkspaceTrustDialog);
+    connect(projectConfigMenu, &QMenu::aboutToShow, this, &MainWindow::refreshWorkspaceTrustAction);
+    connect(fileMenu, &QMenu::aboutToShow, this, &MainWindow::refreshWorkspaceTrustAction);
+    gridlock::core::ConfigManager::instance().registerWorkspaceTrustListener(
+        this, [this](const QString& root, bool trusted) { onWorkspaceTrustStateChanged(root, trusted); });
+    refreshWorkspaceTrustAction();
     fileMenu->addSeparator();
     QAction* exitAct = fileMenu->addAction(tr("E&xit"), this, &MainWindow::close);
     exitAct->setObjectName(QStringLiteral("actionExit"));

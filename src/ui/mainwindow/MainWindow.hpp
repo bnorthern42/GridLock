@@ -523,6 +523,12 @@ public slots:
     bool applyScaffoldedProject(const gridlock::core::ProjectScaffoldResult& result, int ranks);
     /** @brief Atomically switches the workstation to an opened folder or `.toml` workspace root. */
     bool switchWorkspaceDirectory(const QString& dirPath);
+    /** @brief Synchronizes `File -> Project & Config -> Trust Workspace...` label and enabled state. */
+    void refreshWorkspaceTrustAction();
+    /** @brief Opens the explicit workspace trust / revocation confirmation dialog for the active workspace. */
+    void openWorkspaceTrustDialog();
+    /** @brief Propagates workspace trust grants and revocations across menus, LSP, plugins, and banners. */
+    void onWorkspaceTrustStateChanged(const QString& canonicalRoot, bool trusted);
     /** @brief Enforces DisassemblyView pseudo-C decompiler and CFG/Linear visibility policy. */
     void syncDisassemblyDecompilerVisibility(bool applyDefaultMode);
     void syncDisassemblyDecompilerVisibility() { syncDisassemblyDecompilerVisibility(true); }

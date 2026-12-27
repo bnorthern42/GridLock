@@ -1639,6 +1639,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_dynamic_menu_caps PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_dynamic_menu_caps test_dynamic_menu_caps)
 
+  add_executable(test_file_trust_workspace
+    tests/ui/test_file_trust_workspace.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_file_trust_workspace PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_file_trust_workspace test_file_trust_workspace)
+
   add_executable(gridlock_file_icon_registry_tests
     tests/ui/test_file_icon_registry.cpp
     ${GRIDLOCK_QRC_FILES}

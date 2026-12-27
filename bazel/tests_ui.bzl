@@ -374,6 +374,23 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_file_trust_workspace_moc",
+        src = "tests/ui/test_file_trust_workspace.cpp",
+    )
+
+    cc_test(
+        name = "test_file_trust_workspace",
+        srcs = [
+            "tests/ui/test_file_trust_workspace.cpp",
+            "tests/ui/ScopedEnvGuard.hpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_file_trust_workspace_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_file_icon_registry_moc",
         src = "tests/ui/test_file_icon_registry.cpp",
     )

@@ -661,6 +661,8 @@ class ConfigManager {
   void trustWorkspace(const QString& workspacePath);
   /** @brief Removes @p workspacePath from `[plugins] trusted_workspaces` in global `config.toml`. */
   void revokeWorkspaceTrust(const QString& workspacePath);
+  /** @brief Registers a live observer invoked whenever workspace trust is granted or revoked. */
+  void registerWorkspaceTrustListener(QObject* context, std::function<void(const QString&, bool)> callback);
 
   /** @brief Sets an explicit process-wide config directory override (from `--config-dir <path>`). */
   static void setConfigDirectoryOverride(const QString& path) {
@@ -789,6 +791,7 @@ class ConfigManager {
   ConfigManager& operator=(const ConfigManager&) = delete;
 
   void ensureDebuggerIniCacheFresh() const;
+  void notifyWorkspaceTrustListeners(const QString& canonicalWorkspacePath, bool trusted);
 
   std::unique_ptr<ConfigTomlState> m_tomlState; ///< Opaque in-memory representation of global `config.toml` and `state.toml`.
   mutable QString m_cachedDebuggerIniPath;
@@ -818,6 +821,7 @@ class ConfigManager {
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_dataDocHighlightingListeners; ///< Live TOML/YAML/Markdown/CSV highlighting observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_showWhitespaceListeners; ///< Live editor whitespace glyph visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(CompletionPreviewMode)>>> m_completionPreviewModeListeners; ///< Live completion documentation preview mode observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(const QString&, bool)>>> m_workspaceTrustListeners; ///< Live workspace trust grant/revoke observers.
 
   static constexpr const char* kOrg = "gridlock"; ///< QSettings organization identifier.
   static constexpr const char* kApp = "debugger"; ///< QSettings application identifier.

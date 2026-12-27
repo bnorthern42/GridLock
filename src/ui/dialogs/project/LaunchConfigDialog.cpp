@@ -498,6 +498,8 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
     syncTrustStateAcrossProviders();
     showStatusMessage(tr("Trusted workspace %1 in global config.toml.").arg(root));
   });
+  core::ConfigManager::instance().registerWorkspaceTrustListener(
+      this, [this](const QString&, bool) { syncTrustStateAcrossProviders(); });
   connect(m_toolchainSettings, &ToolchainProviderSettingsWidget::runBuildCommandRequested, this,
           [this](const core::BuildCommandSpec& spec, const QString& label, const QString& bin) {
             emit runBuildCommandRequested(spec, label, bin, false);

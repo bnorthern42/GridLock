@@ -340,6 +340,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     if (m_state->chrome.findInFilesDock) m_state->chrome.findInFilesDock->setWorkspaceRoot(resolvedDir);
     if (m_state->chrome.gitDockWidget) m_state->chrome.gitDockWidget->setRepositoryRoot(resolvedDir);
     refreshVcsMenuActionStates();
+    refreshWorkspaceTrustAction();
     gridlock::core::LspClientRegistry::instance().setWorkspaceRootAll(resolvedDir);
     if (m_state->chrome.projectExplorerWidget && (m_state->chrome.projectExplorerWidget->rootPath() != resolvedDir || m_state->chrome.projectExplorerWidget->isSymbolsMode() || m_state->chrome.projectExplorerWidget->isStringsMode()))
         m_state->chrome.projectExplorerWidget->setRootPath(resolvedDir);
@@ -602,6 +603,135 @@ void MainWindow::openRustOdinZigDialog(const QString& targetPath) {
     const QString providerId = gridlock::core::detectPreferredProviderForWorkspace(
         wsRoot, effTarget, QStringLiteral("toolchain"));
     openUnifiedLaunchConfigurationsDialog(providerId, effTarget, true);
+}
+
+void MainWindow::refreshWorkspaceTrustAction() {
+    QAction* act = m_state->chrome.trustWorkspaceAction;
+    if (!act) return;
+    const QString wsRoot = m_state->debug.activeWorkspaceDir.trimmed();
+    if (wsRoot.isEmpty() || !QFileInfo(wsRoot).isDir()) {
+        act->setEnabled(false);
+        act->setText(tr("&Trust Workspace..."));
+        act->setProperty("accessibleName", tr("Trust Workspace"));
+        const QString tip = tr("Open a workspace folder first to manage workspace trust.");
+        act->setToolTip(tip);
+        act->setStatusTip(tip);
+        return;
+    }
+    const bool trusted = gridlock::core::ConfigManager::instance().isWorkspaceTrusted(wsRoot);
+    act->setEnabled(true);
+    if (trusted) {
+        act->setText(tr("Manage Workspace &Trust..."));
+        act->setProperty("accessibleName", tr("Manage Workspace Trust"));
+        const QString tip = tr("Workspace %1 is trusted. Review or revoke workspace trust.").arg(wsRoot);
+        act->setToolTip(tip);
+        act->setStatusTip(tip);
+    } else {
+        act->setText(tr("&Trust Workspace..."));
+        act->setProperty("accessibleName", tr("Trust Workspace"));
+        const QString tip =
+            tr("Review and grant trust for %1 to enable LSP servers, formatters, builds, debugger init scripts, and workspace plugins.")
+                .arg(wsRoot);
+        act->setToolTip(tip);
+        act->setStatusTip(tip);
+    }
+}
+
+void MainWindow::openWorkspaceTrustDialog() {
+    const QString wsRoot = m_state->debug.activeWorkspaceDir.trimmed();
+    if (wsRoot.isEmpty() || !QFileInfo(wsRoot).isDir()) {
+        refreshWorkspaceTrustAction();
+        return;
+    }
+    const QFileInfo fi(wsRoot);
+    const QString cleanRoot = !fi.canonicalFilePath().isEmpty()
+                                  ? fi.canonicalFilePath()
+                                  : QDir::cleanPath(fi.absoluteFilePath());
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const bool trusted = cfg.isWorkspaceTrusted(cleanRoot);
+
+    QMessageBox box(this);
+    box.setObjectName(QStringLiteral("WorkspaceTrustConfirmDialog"));
+    if (!trusted) {
+        box.setIcon(QMessageBox::Question);
+        box.setWindowTitle(tr("Trust Workspace"));
+        box.setText(tr("Do you trust the workspace at:\n%1").arg(cleanRoot));
+        box.setInformativeText(tr(
+            "Trusting this workspace persists it in global config.toml and enables:\n"
+            "  - Language servers (LSP: clangd, fortls, rust-analyzer, zls, ols)\n"
+            "  - External code formatters\n"
+            "  - Build systems, tool probes, and custom build scripts\n"
+            "  - Project-local debugger init scripts (.gdbinit / .lldbinit)\n"
+            "  - Workspace-local pinned plugins\n\n"
+            "Only trust workspaces from authors you trust."));
+        QPushButton* trustBtn = box.addButton(tr("Trust Workspace"), QMessageBox::AcceptRole);
+        trustBtn->setObjectName(QStringLiteral("workspaceTrustConfirmBtn"));
+        QPushButton* cancelBtn = box.addButton(QMessageBox::Cancel);
+        cancelBtn->setObjectName(QStringLiteral("workspaceTrustCancelBtn"));
+        box.setDefaultButton(cancelBtn);
+        box.exec();
+        if (box.clickedButton() == trustBtn) {
+            cfg.trustWorkspace(cleanRoot);
+        }
+        return;
+    }
+
+    QString matchedTrustedRoot = cleanRoot;
+    for (const QString& entry : cfg.trustedWorkspaces()) {
+        if (cleanRoot == entry || cleanRoot.startsWith(entry + QLatin1Char('/'))) {
+            matchedTrustedRoot = entry;
+            break;
+        }
+    }
+    const bool inherited = (matchedTrustedRoot != cleanRoot);
+    box.setIcon(QMessageBox::Information);
+    box.setWindowTitle(tr("Manage Workspace Trust"));
+    box.setText(inherited
+                    ? tr("Workspace %1 is currently trusted via parent folder:\n%2")
+                          .arg(cleanRoot, matchedTrustedRoot)
+                    : tr("Workspace is currently trusted:\n%1").arg(cleanRoot));
+    box.setInformativeText(tr(
+        "Revoking trust immediately re-enables untrusted-workspace guardrails: "
+        "stopping workspace LSP servers, blocking external formatters, build commands, "
+        "project-local .gdbinit/.lldbinit scripts, and restoring untrusted banners."));
+    QPushButton* revokeBtn = box.addButton(tr("Revoke Trust"), QMessageBox::DestructiveRole);
+    revokeBtn->setObjectName(QStringLiteral("workspaceTrustRevokeBtn"));
+    QPushButton* keepBtn = box.addButton(tr("Keep Trusted"), QMessageBox::RejectRole);
+    keepBtn->setObjectName(QStringLiteral("workspaceTrustKeepBtn"));
+    box.setDefaultButton(keepBtn);
+    box.exec();
+    if (box.clickedButton() == revokeBtn) {
+        cfg.revokeWorkspaceTrust(matchedTrustedRoot);
+    }
+}
+
+void MainWindow::onWorkspaceTrustStateChanged(const QString& canonicalRoot, bool trusted) {
+    if (m_state->debug.isShuttingDown || m_state->debug.isClosing) return;
+    refreshWorkspaceTrustAction();
+    refreshVcsMenuActionStates();
+
+    const QString activeWs = m_state->debug.activeWorkspaceDir.trimmed();
+    if (!activeWs.isEmpty()) {
+        if (trusted) {
+            gridlock::core::LspClientRegistry::instance().setWorkspaceRootAll(activeWs);
+            if (m_state->debug.pluginManager != nullptr) {
+                (void)m_state->debug.pluginManager->discoverAndLoad();
+                rebuildToolsPluginsMenu();
+            }
+        } else {
+            gridlock::core::LspClientRegistry::instance().shutdownAll();
+            if (m_state->debug.pluginManager != nullptr) {
+                rebuildToolsPluginsMenu();
+            }
+        }
+    }
+    if (statusBar()) {
+        const QString displayRoot = !canonicalRoot.isEmpty() ? canonicalRoot : activeWs;
+        statusBar()->showMessage(
+            trusted ? tr("Workspace trusted: %1").arg(displayRoot)
+                    : tr("Workspace trust revoked: %1").arg(displayRoot),
+            4000);
+    }
 }
 
 }  // namespace gridlock::ui

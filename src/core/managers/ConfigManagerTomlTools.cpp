@@ -180,6 +180,7 @@ void ConfigManager::trustWorkspace(const QString& workspacePath) {
   for (const QString& entry : list) arr.push_back(entry.toStdString());
   ensureChildTable(m_tomlState->config, "plugins").insert_or_assign("trusted_workspaces", std::move(arr));
   saveGlobalConfig();
+  notifyWorkspaceTrustListeners(pathKey, true);
 }
 
 void ConfigManager::revokeWorkspaceTrust(const QString& workspacePath) {
@@ -191,6 +192,7 @@ void ConfigManager::revokeWorkspaceTrust(const QString& workspacePath) {
   for (const QString& entry : list) arr.push_back(entry.toStdString());
   ensureChildTable(m_tomlState->config, "plugins").insert_or_assign("trusted_workspaces", std::move(arr));
   saveGlobalConfig();
+  notifyWorkspaceTrustListeners(pathKey, false);
 }
 
 QByteArray ConfigManager::eventPointsJson(const QString& targetExecutable) const {
