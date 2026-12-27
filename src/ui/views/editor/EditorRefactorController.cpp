@@ -107,6 +107,8 @@ LanguageContext resolveLanguageContext(const SourceCodeView* view,
                  view->languageMode() == SourceCodeView::LanguageMode::Fish ||
                  view->languageMode() == SourceCodeView::LanguageMode::Csh) {
         lang.languageId = QStringLiteral("shell");
+      } else if (view->languageMode() == SourceCodeView::LanguageMode::Makefile) {
+        lang.languageId = QStringLiteral("makefile");
       } else {
         lang.languageId = ext;
       }
@@ -157,6 +159,9 @@ LanguageContext resolveLanguageContext(const SourceCodeView* view,
     case SourceCodeView::LanguageMode::Fish:
     case SourceCodeView::LanguageMode::Csh:
       lang.languageId = QStringLiteral("shell");
+      break;
+    case SourceCodeView::LanguageMode::Makefile:
+      lang.languageId = QStringLiteral("makefile");
       break;
     default:
       break;
@@ -855,6 +860,10 @@ bool EditorRefactorController::toggleLineComment(SourceCodeView* view, QString* 
     return true;
   }
   if (!view) return false;
+  const RefactorContext ctx = buildContext(view);
+  if (sharedRegistry().providerForLanguage(ctx.language.languageId) != nullptr) {
+    return false;
+  }
   QString prefix;
   if (const auto meta =
           core::plugins::PluginLanguageMetadataStore::instance().findForFile(view->currentFile());
@@ -868,7 +877,6 @@ bool EditorRefactorController::toggleLineComment(SourceCodeView* view, QString* 
   }
   if (prefix.isEmpty()) return false;
   const LineCommentAction fallbackAction(prefix.toUtf8());
-  const RefactorContext ctx = buildContext(view);
   const PlanResult planned = fallbackAction.plan(ctx, ToggleCommentArgs{});
   if (!planned.has_value()) {
     editor_refactor_detail::reportStatus(view, planned.error().message, outStatusMessage);

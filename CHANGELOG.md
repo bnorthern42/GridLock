@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Global plugins are now verified against their recorded SHA-256 checksums in `plugins-lock.toml` before loading, and freshly compiled plugins are no longer auto-trusted without confirmation.
 
 ### Added
+- Added offline Makefile / GNU Make refactoring actions (rename variables, targets, and `define` macros; extract variables, `define` functions with `$(call ...)`, and `.PHONY` helper targets; inline variables and `define` calls; convert `=` and `:=` assignments; invert `ifeq`/`ifneq`/`ifdef`/`ifndef` conditionals; sync `.PHONY`; convert explicit rules to pattern rules with `$@`/`$<`; and organize `.PHONY` and `include` blocks) plus outline, breadcrumbs, sticky scopes, and code folding.
 - Added syntax highlighting for `Makefile`, `GNUmakefile`, `Makefile.am`, `Makefile.in`, `.mk`, and `.mak` files (including targets, `.PHONY`, variable assignments, automatic variables, GNU Make functions, conditionals, and tab-indented recipes).
 - Added syntax highlighting (including shebang and dotfile detection) for sh, bash, zsh, ksh, dash, fish, csh, and tcsh shell scripts.
 - Added opening a project directly by selecting its main build file (such as `CMakeLists.txt`, `meson.build`, `MODULE.bazel`, `Makefile`, `build.ninja`, `fpm.toml`, `xmake.lua`, `Cargo.toml`, `ols.json`, `build.zig`, `spack.yaml`, or plugin-registered build files).

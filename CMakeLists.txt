@@ -525,6 +525,10 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/refactor/zig/ZigImportsAndControlFlow.cpp
   src/core/refactor/zig/ZigIdiomsAndGenerators.cpp
   src/core/refactor/zig/ZigRefactorProvider.cpp
+  src/core/refactor/makefile/MakefileParser.cpp
+  src/core/refactor/makefile/MakefileCoreRefactors.cpp
+  src/core/refactor/makefile/MakefileStructuralRefactors.cpp
+  src/core/refactor/makefile/MakefileRefactorProvider.cpp
   src/core/refactor/odin/OdinParser.cpp
   src/core/refactor/odin/OdinParserBodies.cpp
   src/core/refactor/odin/OdinRenameAndVarRefactors.cpp
@@ -886,6 +890,7 @@ target_link_libraries(gridlock_editor_ui PUBLIC
 add_library(gridlock_editor_services ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/services/editor/TreeSitterService.cpp
   src/services/editor/LanguageAstOutlineProviders.cpp
+  src/services/editor/MakefileAstOutlineProvider.cpp
   src/services/editor/TreeSitterLexer.cpp
   src/services/editor/LexerLanguageRegistry.cpp
   src/services/editor/TreeSitterNasmLexer.cpp
@@ -2513,6 +2518,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_makefile_syntax_highlighting tests/core/test_makefile_syntax_highlighting.cpp)
   target_link_libraries(test_makefile_syntax_highlighting PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_makefile_syntax_highlighting test_makefile_syntax_highlighting)
+
+  add_executable(test_makefile_refactor_engine tests/core/test_makefile_refactor_engine.cpp)
+  target_link_libraries(test_makefile_refactor_engine PRIVATE gridlock_editor_services Qt6::Test)
+  gridlock_register_offscreen_test(test_makefile_refactor_engine test_makefile_refactor_engine)
 endif()
 
 message(STATUS "GridLock ${PROJECT_VERSION} (CMake) summary:")

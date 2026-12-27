@@ -1739,3 +1739,17 @@ def define_ui_tests():
         deps = [":gridlock_ui", ":test_makefile_syntax_highlighting_moc"],
     )
 
+    qt_moc_cpp(
+        name = "test_makefile_refactor_engine_moc",
+        src = "tests/core/test_makefile_refactor_engine.cpp",
+    )
+
+    cc_test(
+        name = "test_makefile_refactor_engine",
+        srcs = ["tests/core/test_makefile_refactor_engine.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_editor_services", ":test_makefile_refactor_engine_moc"],
+    )
+

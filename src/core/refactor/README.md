@@ -28,6 +28,7 @@ Pure C++23 multi-language refactoring engine: immutable byte-offset coordinate t
 - [zig/](zig/README.md): Full AST-backed Zig (`.zig`) refactoring suite complementing `zls`.
 - [odin/](odin/README.md): Full AST-backed Odin (`.odin`) refactoring suite complementing `ols`.
 - [asm/](asm/README.md): AST + basic-block CFG + register/flag liveness Assembly refactoring engine (`NASM`, GAS x86-64, AArch64, ARM32).
+- [makefile/](makefile/README.md): Full AST-backed GNU Make / Makefile refactoring engine (rename, extract variable/`define`/target, inline, flavor conversion, conditional inversion, pattern rules, `.PHONY` sync, and organize).
 
 ## Architecture
 
@@ -37,7 +38,7 @@ Arrows below show refactor discovery, planning, validation, and atomic commit fl
 flowchart LR
   UI["EditorRefactorController"] --> Svc["RefactorService"]
   Svc --> Reg["RefactorRegistry"]
-  Reg --> Builtin["languages/ + rust/ + zig/ + odin/ + asm/"]
+  Reg --> Builtin["languages/ + rust/ + zig/ + odin/ + asm/ + makefile/"]
   Reg --> Plug["ABI v2.2 Plugin Providers"]
   Builtin --> Ast["ast/ (AstArena / ScopeGraph / PatchSet)"]
   LSP["LspRefactorAdapter"] --> UI

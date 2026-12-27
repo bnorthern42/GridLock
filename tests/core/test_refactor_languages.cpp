@@ -93,7 +93,8 @@ class TestRefactorLanguages final : public QObject {
     QCOMPARE(registry.registeredLanguages(),
              QStringList({QStringLiteral("c"), QStringLiteral("cpp"), QStringLiteral("fortran"),
                           QStringLiteral("asm"), QStringLiteral("odin"), QStringLiteral("rust"),
-                          QStringLiteral("zig"), QStringLiteral("shell")}));
+                          QStringLiteral("zig"), QStringLiteral("shell"),
+                          QStringLiteral("makefile")}));
 
     QVERIFY(registry.providerForLanguage(u"c") != nullptr);
     QVERIFY(registry.providerForLanguage(u"cpp") != nullptr);
@@ -103,6 +104,7 @@ class TestRefactorLanguages final : public QObject {
     QVERIFY(registry.providerForLanguage(u"rust") != nullptr);
     QVERIFY(registry.providerForLanguage(u"zig") != nullptr);
     QVERIFY(registry.providerForLanguage(u"shell") != nullptr);
+    QVERIFY(registry.providerForLanguage(u"makefile") != nullptr);
 
     QCOMPARE(registry.providerForExtension(u".c")->languageId(), QStringLiteral("c"));
     QCOMPARE(registry.providerForExtension(u".h")->languageId(), QStringLiteral("c"));
@@ -123,6 +125,9 @@ class TestRefactorLanguages final : public QObject {
     QCOMPARE(registry.providerForExtension(u".sh")->languageId(), QStringLiteral("shell"));
     QCOMPARE(registry.providerForExtension(u".fish")->languageId(), QStringLiteral("shell"));
     QCOMPARE(registry.providerForExtension(u".csh")->languageId(), QStringLiteral("shell"));
+    QCOMPARE(registry.providerForExtension(u".mk")->languageId(), QStringLiteral("makefile"));
+    QCOMPARE(registry.providerForExtension(u".mak")->languageId(), QStringLiteral("makefile"));
+    QCOMPARE(registry.providerForExtension(u".make")->languageId(), QStringLiteral("makefile"));
 
     // Zig exposes line comments, local rename, extract constant, and extract function (never block comment).
     const auto zigActions = registry.providerForLanguage(u"zig")->actions();

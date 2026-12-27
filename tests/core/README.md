@@ -79,6 +79,7 @@ Standalone unit and integration tests for GridLock's core libraries (`src/core/`
 - `test_odin_refactor_engine.cpp`: Unit tests for the AST-backed Odin refactoring engine (`src/core/refactor/odin/`).
 - `test_asm_refactor_engine.cpp`: Unit and conditional host-assembler tests for the AST/CFG-backed Assembly refactoring engine (`src/core/refactor/asm/`).
 - `test_asm_refactor_gates.cpp`: Real host assembler verification gates (NASM, GAS x86-64 `as --64`, AArch64, ARM32 when installed).
+- `test_makefile_refactor_engine.cpp` (`test_makefile_refactor_engine`): Headless Red-Green TDD tests for the AST-backed Makefile refactoring engine (`src/core/refactor/makefile/`) and Makefile outline/fold extraction.
 
 ### Plugin ABI v2.0-v2.2, Plugin Manager & LuaJIT Host
 

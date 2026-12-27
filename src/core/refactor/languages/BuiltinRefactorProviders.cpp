@@ -13,6 +13,7 @@
 #include "../odin/OdinRefactorProvider.hpp"
 #include "../rust/RustRefactorProvider.hpp"
 #include "../zig/ZigRefactorProvider.hpp"
+#include "../makefile/MakefileRefactorProvider.hpp"
 
 #include <memory>
 
@@ -27,6 +28,7 @@ void registerBuiltinRefactorProviders(RefactorRegistry& registry) {
   registry.registerProvider(std::make_unique<rust::RustRefactorProvider>());
   registry.registerProvider(std::make_unique<zig::ZigRefactorProvider>());
   registry.registerProvider(std::make_unique<ShellRefactorProvider>());
+  registry.registerProvider(std::make_unique<makefile::MakefileRefactorProvider>());
 }
 
 }  // namespace gridlock::core::refactor

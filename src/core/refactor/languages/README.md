@@ -5,7 +5,7 @@ Composition-based `ILanguageRefactorProvider` implementations for C, C++, Fortra
 ## Contents
 
 - `BuiltinRefactorProviders.hpp`, `BuiltinRefactorProviders.cpp`:
-  - `registerBuiltinRefactorProviders()` registering all built-in providers (`c`, `cpp`, `fortran`, `asm`, `odin`, `rust`, `zig`, `shell`) into a `RefactorRegistry`.
+  - `registerBuiltinRefactorProviders()` registering all built-in providers (`c`, `cpp`, `fortran`, `asm`, `odin`, `rust`, `zig`, `shell`, `makefile`) into a `RefactorRegistry`.
 - `LineCommentAction.hpp`, `LineCommentAction.cpp`:
   - Reusable pure UTF-8 byte-offset line-comment toggling action (`LineCommentAction`) parameterized by explicit comment prefix.
 - `BlockCommentAction.hpp`, `BlockCommentAction.cpp`:

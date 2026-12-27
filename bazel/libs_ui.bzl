@@ -156,6 +156,7 @@ def define_ui_libs():
         srcs = [
             "src/services/editor/TreeSitterService.cpp",
             "src/services/editor/LanguageAstOutlineProviders.cpp",
+            "src/services/editor/MakefileAstOutlineProvider.cpp",
             "src/services/editor/TreeSitterLexer.cpp",
             "src/services/editor/LexerLanguageRegistry.cpp",
             "src/services/editor/TreeSitterNasmLexer.cpp",

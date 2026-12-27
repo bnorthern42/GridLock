@@ -756,11 +756,13 @@ LanguageAstOutlineRegistry& LanguageAstOutlineRegistry::instance() {
 LanguageAstOutlineRegistry::LanguageAstOutlineRegistry() { registerBuiltinProviders(); }
 
 void LanguageAstOutlineRegistry::registerBuiltinProviders() {
+  extern std::shared_ptr<const ILanguageAstOutlineProvider> makeMakefileAstOutlineProvider();
   m_providers.push_back(std::make_shared<CppFortranOutlineProvider>());
   m_providers.push_back(std::make_shared<RustOutlineProvider>());
   m_providers.push_back(std::make_shared<ZigOutlineProvider>());
   m_providers.push_back(std::make_shared<OdinOutlineProvider>());
   m_providers.push_back(std::make_shared<AsmOutlineProvider>());
+  m_providers.push_back(makeMakefileAstOutlineProvider());
 }
 
 void LanguageAstOutlineRegistry::registerProvider(
