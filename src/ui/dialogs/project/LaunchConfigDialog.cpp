@@ -151,14 +151,17 @@ void LaunchConfigDialog::applyDialogStyle() {
           "QListWidget#launchConfigList::item:selected:focus, "
           "QListWidget#launchConfigList::item:selected:active, "
           "QListWidget#launchConfigList::item:selected:!active { background-color: %4; color: %5; font-weight: 600; }"
-          "QFrame#launchConfigTrustBanner { background-color: %7; border: 1px solid %8; border-radius: 4px; }"
-          "QToolButton#launchConfigBuildSettingsToggle, QToolButton#launchConfigHpcToggle, "
-          "QToolButton#launchConfigBeforeLaunchToggle { font-weight: 600; text-align: left; "
+          "QFrame#launchConfigTrustBanner { background-color: %7; border: 1px solid %9; border-radius: 4px; }"
+          "QLabel#launchConfigStatusLabel[isError=\"true\"] { color: %10; font-weight: 600; }"
+          "QToolButton#launchConfigExecTargetToggle, QToolButton#launchConfigBuildSettingsToggle, "
+          "QToolButton#launchConfigHpcToggle, QToolButton#launchConfigBeforeLaunchToggle { font-weight: 600; text-align: left; "
           "padding: 5px 8px; background-color: %7; color: %2; border: 1px solid %3; border-radius: 4px; }"
-          "QToolButton#launchConfigBuildSettingsToggle:checked, QToolButton#launchConfigHpcToggle:checked, "
-          "QToolButton#launchConfigBeforeLaunchToggle:checked { background-color: %7; color: %2; border: 1px solid %3; }")
+          "QToolButton#launchConfigExecTargetToggle:checked, QToolButton#launchConfigBuildSettingsToggle:checked, "
+          "QToolButton#launchConfigHpcToggle:checked, QToolButton#launchConfigBeforeLaunchToggle:checked { background-color: %7; color: %2; border: 1px solid %3; }"
+          "QToolButton#launchConfigExecTargetToggle:focus, QToolButton#launchConfigBuildSettingsToggle:focus, "
+          "QToolButton#launchConfigHpcToggle:focus, QToolButton#launchConfigBeforeLaunchToggle:focus { border: 1.5px solid %8; outline: none; }")
           .arg(pal.inputHex, pal.textHex, pal.borderHex, selBg, selFg, uiPt,
-               pal.surfaceHex, pal.accentHex));
+               pal.surfaceHex, pal.accentHex, pal.warningHex, pal.errorHex));
   if (m_parallelSections) m_parallelSections->applyThemeStyle();
 }
 
@@ -172,8 +175,9 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
 
   // --- Left Sidebar: mini-toolbar (+, Templates, -, Duplicate) + filter + configuration list ---
   auto* leftPane = new QWidget(splitter);
-  leftPane->setMinimumWidth(230);
-  leftPane->setMaximumWidth(290);
+  leftPane->setObjectName(QStringLiteral("launchConfigLeftPane"));
+  leftPane->setMinimumWidth((std::max)(220, fontMetrics().horizontalAdvance(tr("Configurations")) + 140));
+  leftPane->setMaximumWidth(QWIDGETSIZE_MAX);
   auto* leftLayout = new QVBoxLayout(leftPane);
   leftLayout->setContentsMargins(0, 0, 6, 0);
   leftLayout->setSpacing(6);
@@ -188,7 +192,7 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   m_addBtn->setObjectName(QStringLiteral("launchConfigAddBtn"));
   m_addBtn->setAccessibleName(tr("Add configuration"));
   m_addBtn->setToolTip(tr("Add a new configuration"));
-  m_addBtn->setFixedWidth(28);
+  configureFontScaledCompactButton(m_addBtn);
 
   m_templateMenuBtn = new QToolButton(leftPane);
   m_templateMenuBtn->setObjectName(QStringLiteral("launchConfigTemplateMenuBtn"));
@@ -206,7 +210,7 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   m_removeBtn->setObjectName(QStringLiteral("launchConfigRemoveBtn"));
   m_removeBtn->setAccessibleName(tr("Remove selected configuration"));
   m_removeBtn->setToolTip(tr("Remove selected configuration"));
-  m_removeBtn->setFixedWidth(28);
+  configureFontScaledCompactButton(m_removeBtn);
 
   topBar->addWidget(m_addBtn);
   topBar->addWidget(m_templateMenuBtn, 1);

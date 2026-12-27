@@ -8,11 +8,31 @@
 #include <algorithm>
 
 #include <QFontMetrics>
+#include <QPushButton>
+#include <QSizePolicy>
 #include <QString>
 
 #include "core/managers/ThemeManager.hpp"
 
 namespace gridlock::ui {
+
+/**
+ * @brief Configures a compact button (`+`, `-`, preset digits, `Auto`) with a font-scaled
+ *        minimum width and uncapped maximum width so Large OS fonts and translations never clip.
+ */
+inline void configureFontScaledCompactButton(QPushButton* btn,
+                                             int horizontalPadding = 16,
+                                             int baseMinWidth = 28) {
+    if (!btn) return;
+    const QString txt = btn->text();
+    const int textW = (std::max)(
+        (std::max)(btn->fontMetrics().horizontalAdvance(txt),
+                   QFontMetrics(btn->font()).horizontalAdvance(txt)),
+        QFontMetrics(gridlock::core::ThemeManager::uiFont()).horizontalAdvance(txt));
+    btn->setMinimumWidth((std::max)(baseMinWidth, textW + horizontalPadding));
+    btn->setMaximumWidth(QWIDGETSIZE_MAX);
+    btn->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+}
 
 /**
  * @brief Returns the shared workstation stylesheet for modal project dialogs routed through ThemeManager.
@@ -34,6 +54,9 @@ inline QString workstationDialogStyleSheet() {
         "QDialog > QLabel, QDialog > QCheckBox, QDialog > QGroupBox QLabel, QDialog > QGroupBox QCheckBox, "
         "QDialog > QScrollArea QLabel, QDialog > QScrollArea QCheckBox, QDialog > QTabWidget QLabel, QDialog > QTabWidget QCheckBox { "
         "color: %2; font-family: %10; font-size: %11pt; }"
+        "QDialog QCheckBox { border: 1.5px solid transparent; border-radius: 2px; padding: 1px 2px; }"
+        "QDialog QCheckBox:focus { border: 1.5px solid %9; }"
+        "QDialog QLabel[isError=\"true\"] { color: %15; font-weight: 600; }"
         "QDialog > QGroupBox QLineEdit, QDialog > QGroupBox QComboBox, QDialog > QGroupBox QSpinBox, "
         "QDialog > QScrollArea QLineEdit, QDialog > QScrollArea QComboBox, QDialog > QScrollArea QSpinBox, "
         "QDialog > QTabWidget QLineEdit, QDialog > QTabWidget QComboBox, QDialog > QTabWidget QSpinBox, "
@@ -42,7 +65,8 @@ inline QString workstationDialogStyleSheet() {
         "min-height: %12px; font-family: %10; font-size: %11pt; }"
         "QDialog > QGroupBox QLineEdit:focus, QDialog > QGroupBox QComboBox:focus, QDialog > QGroupBox QSpinBox:focus, "
         "QDialog > QScrollArea QLineEdit:focus, QDialog > QScrollArea QComboBox:focus, QDialog > QScrollArea QSpinBox:focus, "
-        "QDialog > QTabWidget QLineEdit:focus, QDialog > QTabWidget QComboBox:focus, QDialog > QTabWidget QSpinBox:focus { "
+        "QDialog > QTabWidget QLineEdit:focus, QDialog > QTabWidget QComboBox:focus, QDialog > QTabWidget QSpinBox:focus, "
+        "QDialog > QLineEdit:focus, QDialog > QComboBox:focus, QDialog > QSpinBox:focus { "
         "border: 1.5px solid %9; }"
         "QDialog > QPushButton, QDialog > QDialogButtonBox QPushButton, QDialog > QGroupBox QPushButton, "
         "QDialog > QScrollArea QPushButton, QDialog > QTabWidget QPushButton { "
@@ -56,10 +80,13 @@ inline QString workstationDialogStyleSheet() {
         "border: 1.5px solid %9; }"
         "QDialog > QPushButton:disabled, QDialog > QDialogButtonBox QPushButton:disabled, QDialog > QGroupBox QPushButton:disabled, "
         "QDialog > QScrollArea QPushButton:disabled, QDialog > QTabWidget QPushButton:disabled { "
-        "background: %13; color: %14; border: 1px solid %4; }")
+        "background: %13; color: %14; border: 1px solid %4; }"
+        "QDialog QToolButton:focus, QDialog > QToolButton:focus { border: 1.5px solid %9; outline: none; }"
+        "QDialog QTableWidget { border: 1px solid %4; border-radius: 2px; }"
+        "QDialog QTableWidget:focus { border: 1.5px solid %9; }")
         .arg(pal.canvasHex, pal.textHex, pal.headerHex, pal.borderHex, pal.infoHex,
              pal.inputHex, pal.surfaceHex, pal.hoverHex, pal.accentHex, uiStack,
-             uiPt, ctrlMinH, pal.disabledBgHex, pal.disabledTextHex);
+             uiPt, ctrlMinH, pal.disabledBgHex, pal.disabledTextHex, pal.errorHex);
 }
 
 }  // namespace gridlock::ui

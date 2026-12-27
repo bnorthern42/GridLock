@@ -5,6 +5,7 @@
 
 #include "MakeAutotoolsProviderSettingsWidget.hpp"
 
+#include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/project/MakeAutotoolsDetector.hpp"
 #include "../../../core/project/MakeAutotoolsRunner.hpp"
 #include "../../utils/FileDialogHelper.hpp"
@@ -86,6 +87,20 @@ MakeAutotoolsProviderSettingsWidget::MakeAutotoolsProviderSettingsWidget(const Q
   m_tools = core::MakeAutotoolsRunner::detectTools();
   applyWorkspaceSettingsToUi(core::MakeAutotoolsDetector::loadWorkspaceSettings(m_workspaceRoot));
   refreshProjectState();
+}
+
+void MakeAutotoolsProviderSettingsWidget::applyThemeStyle() {
+  if (!m_configStatusView) return;
+  const auto pal = core::ThemeManager::activePalette();
+  m_configStatusView->setStyleSheet(
+      QStringLiteral(
+          "QPlainTextEdit#makeAutotoolsConfigStatusView { "
+          "background-color: %1; color: %2; border: 1px solid %3; "
+          "border-radius: 3px; padding: 4px 6px; font-family: %4; } "
+          "QPlainTextEdit#makeAutotoolsConfigStatusView:focus { "
+          "border: 1.5px solid %5; }")
+          .arg(pal.inputHex, pal.textHex, pal.borderHex,
+               core::ThemeManager::codeFontCssStack(), pal.accentHex));
 }
 
 bool MakeAutotoolsProviderSettingsWidget::isWorkspaceTrusted() const {
@@ -279,10 +294,16 @@ void MakeAutotoolsProviderSettingsWidget::setupUi() {
   m_configStatusView = new QPlainTextEdit(autoTab);
   m_configStatusView->setObjectName(QStringLiteral("makeAutotoolsConfigStatusView"));
   m_configStatusView->setAccessibleName(tr("Recorded config.status output"));
+  m_configStatusView->setFrameShape(QFrame::StyledPanel);
   m_configStatusView->setReadOnly(true);
   m_configStatusView->setMaximumBlockCount(100);
   m_configStatusView->setMaximumHeight(80);
   m_configStatusView->setPlaceholderText(tr("config.status --config output appears here."));
+  applyThemeStyle();
+  connect(&core::ThemeManager::instance(), &core::ThemeManager::themeModeChanged,
+          this, [this](bool) { applyThemeStyle(); });
+  connect(&core::ThemeManager::instance(), &core::ThemeManager::themeChanged,
+          this, [this](const QString&) { applyThemeStyle(); });
   autoLayout->addWidget(m_configStatusView);
   m_tabs->addTab(autoTab, tr("Autotools"));
   rootLayout->addWidget(m_tabs);

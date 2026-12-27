@@ -1429,6 +1429,17 @@ test_run_config_parallel_templates = executable('test_run_config_parallel_templa
 test('test_run_config_parallel_templates', test_run_config_parallel_templates,
   env: ['QT_QPA_PLATFORM=offscreen'])
 
+test_launch_config_style_and_a11y = executable('test_launch_config_style_and_a11y',
+  ['tests/ui/test_launch_config_style_and_a11y.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_launch_config_style_and_a11y.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_launch_config_style_and_a11y', test_launch_config_style_and_a11y,
+  env: ['QT_QPA_PLATFORM=offscreen'])
+
 gridlock_file_icon_registry_tests = executable('gridlock_file_icon_registry_tests',
   ['tests/ui/test_file_icon_registry.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_file_icon_registry.cpp', dependencies : qt6_dep),

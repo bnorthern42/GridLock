@@ -7,12 +7,17 @@
 
 #include <QAbstractItemView>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QVBoxLayout>
+
+#include "ProjectDialogStyle.hpp"
 
 namespace gridlock::ui {
 
@@ -62,13 +67,13 @@ BeforeLaunchStepsWidget::BeforeLaunchStepsWidget(QWidget* parent) : QWidget(pare
   m_addBtn->setObjectName(QStringLiteral("beforeLaunchAddBtn"));
   m_addBtn->setAccessibleName(tr("Add before launch step"));
   m_addBtn->setToolTip(tr("Add selected step to the Before Launch pipeline"));
-  m_addBtn->setFixedWidth(28);
+  configureFontScaledCompactButton(m_addBtn);
 
   m_removeBtn = new QPushButton(tr("-"), this);
   m_removeBtn->setObjectName(QStringLiteral("beforeLaunchRemoveBtn"));
   m_removeBtn->setAccessibleName(tr("Remove selected before launch step"));
   m_removeBtn->setToolTip(tr("Remove selected step"));
-  m_removeBtn->setFixedWidth(28);
+  configureFontScaledCompactButton(m_removeBtn);
 
   m_editBtn = new QPushButton(tr("Edit"), this);
   m_editBtn->setObjectName(QStringLiteral("beforeLaunchEditBtn"));
@@ -207,19 +212,64 @@ void BeforeLaunchStepsWidget::onRemoveStep() {
   emit stepsChanged();
 }
 
+QDialog* BeforeLaunchStepsWidget::createEditStepDialog(const QString& stepLabel,
+                                                       const QString& currentArg,
+                                                       QLineEdit** outArgEdit) {
+  auto* dlg = new QDialog(this);
+  dlg->setObjectName(QStringLiteral("beforeLaunchEditStepDialog"));
+  dlg->setWindowTitle(tr("Edit Before Launch Step"));
+  dlg->setAccessibleName(tr("Edit Before Launch Step"));
+  dlg->setMinimumWidth(420);
+  dlg->resize(480, 140);
+
+  auto* lay = new QVBoxLayout(dlg);
+  lay->setContentsMargins(12, 10, 12, 10);
+  lay->setSpacing(8);
+
+  auto* prompt = new QLabel(tr("Target or extra arguments for '%1':").arg(stepLabel), dlg);
+  prompt->setObjectName(QStringLiteral("beforeLaunchEditStepPromptLabel"));
+  prompt->setWordWrap(true);
+  lay->addWidget(prompt);
+
+  auto* edit = new QLineEdit(dlg);
+  edit->setObjectName(QStringLiteral("beforeLaunchEditStepEdit"));
+  edit->setAccessibleName(tr("Target or extra arguments for before launch step"));
+  edit->setPlaceholderText(tr("Optional target name or CLI flags (e.g., all, --release)"));
+  edit->setText(currentArg);
+  lay->addWidget(edit);
+
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dlg);
+  buttons->setObjectName(QStringLiteral("beforeLaunchEditStepButtonBox"));
+  lay->addWidget(buttons);
+
+  auto applyTheme = [dlg]() { dlg->setStyleSheet(workstationDialogStyleSheet()); };
+  applyTheme();
+  connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
+          dlg, [applyTheme](bool) { applyTheme(); });
+  connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeChanged,
+          dlg, [applyTheme](const QString&) { applyTheme(); });
+
+  connect(buttons, &QDialogButtonBox::accepted, dlg, &QDialog::accept);
+  connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::reject);
+
+  if (outArgEdit) *outArgEdit = edit;
+  return dlg;
+}
+
 void BeforeLaunchStepsWidget::onEditStep() {
   const int row = m_table->currentRow();
   if (row < 0 || row >= m_table->rowCount()) return;
   auto* argItem = m_table->item(row, kColArg);
   auto* lblItem = m_table->item(row, kColLabel);
   if (!argItem || !lblItem) return;
-  bool ok = false;
-  const QString updated = QInputDialog::getText(
-      this, tr("Edit Before Launch Step"),
-      tr("Target or extra arguments for '%1':").arg(lblItem->text()),
-      QLineEdit::Normal, argItem->text(), &ok);
-  if (ok) {
-    argItem->setText(updated.trimmed());
+  QLineEdit* edit = nullptr;
+  QDialog* dlg = createEditStepDialog(lblItem->text(), argItem->text(), &edit);
+  if (!dlg) return;
+  const int rc = dlg->exec();
+  const QString updated = edit ? edit->text().trimmed() : QString();
+  delete dlg;
+  if (rc == QDialog::Accepted) {
+    argItem->setText(updated);
     emit stepsChanged();
   }
 }

@@ -10,6 +10,7 @@
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../../core/mpi/MpiLimits.hpp"
 #include "../../utils/FileDialogHelper.hpp"
+#include "ProjectDialogStyle.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -137,7 +138,7 @@ void RunConfigParallelSections::buildMpiSection(QWidget* parent) {
     auto* btn = new QPushButton(QString::number(preset), m_mpiBody);
     btn->setObjectName(QStringLiteral("launchConfigMpiPreset%1Btn").arg(preset));
     btn->setAccessibleName(tr("Set %1 MPI ranks").arg(preset));
-    btn->setMaximumWidth(38);
+    configureFontScaledCompactButton(btn, 14, 30);
     connect(btn, &QPushButton::clicked, this, [this, preset]() { m_mpiRanksSpin->setValue(preset); });
     rankRow->addWidget(btn);
   }
@@ -266,7 +267,11 @@ void RunConfigParallelSections::buildOpenMpSection(QWidget* parent) {
   threadRow->addWidget(m_ompThreadsSpin);
   for (int preset : {0, 2, 4, 8}) {
     auto* btn = new QPushButton(preset == 0 ? tr("Auto") : QString::number(preset), m_openMpBody);
-    btn->setMaximumWidth(preset == 0 ? 48 : 36);
+    btn->setObjectName(preset == 0 ? QStringLiteral("launchConfigOmpPresetAutoBtn")
+                                   : QStringLiteral("launchConfigOmpPreset%1Btn").arg(preset));
+    btn->setAccessibleName(preset == 0 ? tr("Use automatic OpenMP thread count")
+                                       : tr("Set %1 OpenMP threads").arg(preset));
+    configureFontScaledCompactButton(btn, 14, 30);
     connect(btn, &QPushButton::clicked, this, [this, preset]() { m_ompThreadsSpin->setValue(preset); });
     threadRow->addWidget(btn);
   }
@@ -504,8 +509,9 @@ void RunConfigParallelSections::applyThemeStyle() {
   const auto pal = core::ThemeManager::activePalette();
   const QString toggleCss = QStringLiteral(
       "QToolButton { font-weight: 600; text-align: left; padding: 5px 8px; "
-      "background-color: %1; color: %2; border: 1px solid %3; border-radius: 4px; }")
-                                .arg(pal.surfaceHex, pal.textHex, pal.borderHex);
+      "background-color: %1; color: %2; border: 1px solid %3; border-radius: 4px; } "
+      "QToolButton:focus { border: 1.5px solid %4; outline: none; }")
+                                .arg(pal.surfaceHex, pal.textHex, pal.borderHex, pal.accentHex);
   for (QToolButton* btn : {m_mpiToggle, m_openMpToggle, m_pthreadsToggle}) {
     if (btn) btn->setStyleSheet(toggleCss);
   }

@@ -6,6 +6,7 @@
 #include "ContainerTargetSettingsWidget.hpp"
 
 #include "../../../core/execution/ContainerExecutionTarget.hpp"
+#include "ProjectDialogStyle.hpp"
 
 #include <QAbstractItemView>
 #include <QCheckBox>
@@ -109,7 +110,8 @@ ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
   m_mountWsBtn->setObjectName(QStringLiteral("containerTargetMountWorkspaceBtn"));
   m_removeMountBtn = new QPushButton(tr("-"), mountBox);
   m_removeMountBtn->setObjectName(QStringLiteral("containerTargetRemoveMountBtn"));
-  m_removeMountBtn->setFixedWidth(28);
+  m_removeMountBtn->setAccessibleName(tr("Remove selected bind mount"));
+  configureFontScaledCompactButton(m_removeMountBtn);
   mountBar->addWidget(m_addMountBtn);
   mountBar->addWidget(m_mountWsBtn);
   mountBar->addWidget(m_removeMountBtn);

@@ -28,6 +28,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QToolButton>
 #include <QWidgetAction>
 
@@ -525,8 +526,18 @@ QString LaunchConfigDialog::activeConfigId() const {
 
 void LaunchConfigDialog::showStatusMessage(const QString& text, bool isError) {
   if (!m_statusLabel) return;
-  m_statusLabel->setText(text);
+  QString display = text.trimmed();
+  if (isError && !display.isEmpty() &&
+      !display.startsWith(QStringLiteral("Error:"), Qt::CaseInsensitive)) {
+    display = tr("Error: %1").arg(display);
+  }
+  m_statusLabel->setText(display);
   m_statusLabel->setProperty("isError", isError);
+  if (QStyle* st = m_statusLabel->style()) {
+    st->unpolish(m_statusLabel);
+    st->polish(m_statusLabel);
+  }
+  m_statusLabel->update();
 }
 
 void LaunchConfigDialog::persistAllChanges() {

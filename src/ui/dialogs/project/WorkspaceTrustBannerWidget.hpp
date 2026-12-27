@@ -39,8 +39,11 @@ class WorkspaceTrustBannerWidget : public QFrame {
 
  private:
   void onTrustClicked();
+  void applyThemeStyle();
 
   QString m_workspaceRoot;
+  QLabel* m_iconLabel = nullptr;
+  QLabel* m_warningPrefixLabel = nullptr;
   QLabel* m_messageLabel = nullptr;
   QPushButton* m_trustBtn = nullptr;
 };

@@ -11,6 +11,8 @@
 #include <QWidget>
 
 class QComboBox;
+class QDialog;
+class QLineEdit;
 class QPushButton;
 class QTableWidget;
 
@@ -28,6 +30,11 @@ class BeforeLaunchStepsWidget : public QWidget {
 
   /// @brief Collects the ordered list of steps currently shown in the table.
   [[nodiscard]] QVector<core::LaunchBeforeStep> steps() const;
+
+  /// @brief Creates the themed Edit Before Launch Step popup (`>= 420 px` min width).
+  [[nodiscard]] QDialog* createEditStepDialog(const QString& stepLabel,
+                                              const QString& currentArg,
+                                              QLineEdit** outArgEdit = nullptr);
 
  signals:
   /// @brief Emitted whenever the step list or enabled state changes.

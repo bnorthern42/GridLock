@@ -68,6 +68,7 @@ class MakeAutotoolsProviderSettingsWidget : public QWidget {
 
  private:
   void setupUi();
+  void applyThemeStyle();
   void applyWorkspaceSettingsToUi(const core::MakeAutotoolsWorkspaceSettings& s);
   [[nodiscard]] core::MakeAutotoolsWorkspaceSettings collectSettingsFromUi() const;
   void updateTrustUiState();

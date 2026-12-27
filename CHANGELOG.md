@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Made optional Bazel integrations (`qtermwidget6`, `capstone`, `libdw`, `treesitter`, `lua`, `hwloc`) configurable build flags, documented tested baseline Rust/Odin/Zig versions and language focus tiers (C, C++, Fortran, and Assembly primary; Rust, Odin, and Zig secondary), linked `bnorthern42/GridLock-Testbed`, and synced repository and subdirectory documentation.
 
 ### Fixed
+- Improved keyboard focus visibility, footer error indicators, untrusted-workspace warning styling, `config.status` textbox borders, font-scaled button and sidebar widths, and the **Edit Before Launch Step** popup width in **Run / Debug Configurations**.
 - Fixed the missing textbox outline, focus border, and truncated title bar in the **Paste Environment Variables** popup.
 - Fixed repeated `QProcess::readAllStandardError: Called with MergedChannels` terminal warnings during background tool probes and merged-output commands.
 - Fixed **File -> Open Source File...** (`Ctrl+O`) and recent-file opening so you can open Fortran, Assembly, Rust, Odin, Zig, GPU, build/config, plugin-added language, and arbitrary plain-text files (`All Files (*)`) instead of being restricted to C/C++ files.

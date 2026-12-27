@@ -91,6 +91,9 @@ class LaunchConfigDialog : public QDialog {
   /// @brief Selects an existing configuration matching @p providerId, or creates one from its template.
   void selectOrCreateProviderConfig(const QString& providerId);
 
+  /// @brief Displays a footer status or error message (with non-color `Error:` prefix and repolish).
+  void showStatusMessage(const QString& text, bool isError = false);
+
  signals:
   /// @brief Requests executing @p spec via Build Output (`BuildDiagnosticsDockWidget`).
   /// @param auxiliaryPath Expected output executable path (when `!isCompileDbDir`) or `compile_commands.json` dir.
@@ -122,7 +125,6 @@ class LaunchConfigDialog : public QDialog {
   void syncTargetBeforeLaunchSteps();
   void refreshParallelPreview();
   void syncTrustStateAcrossProviders();
-  void showStatusMessage(const QString& text, bool isError = false);
   void triggerFooterAction(LaunchDialogAction action);
   [[nodiscard]] QString generateUniqueId(const QString& basePrefix) const;
 
