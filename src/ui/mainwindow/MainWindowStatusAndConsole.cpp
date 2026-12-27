@@ -8,6 +8,7 @@
 
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../../core/project/ProjectBuildFileResolver.hpp"
 #include "../../core/utils/WorkspaceGitBranchProbe.hpp"
 #include "../../core/utils/WorkspaceSecurityGuard.hpp"
 #include "../EditorTabManager.hpp"
@@ -351,6 +352,11 @@ bool MainWindow::applyCliLaunchOptions(const QString& targetPath, const QStringL
   if (!rawTarget.isEmpty()) {
     const QFileInfo rawFi(rawTarget); const QFileInfo fi(rawFi.exists() ? rawFi.absoluteFilePath() : resolveWorkspacePath(rawTarget));
     if (fi.exists() && fi.isDir()) { ok = switchWorkspaceDirectory(fi.absoluteFilePath()); }
+    else if (fi.exists() && fi.isFile() && programArgs.isEmpty() &&
+             gridlock::core::ProjectBuildFileResolver::isKnownBuildFileName(fi.absoluteFilePath())) {
+      ok = openProjectFromBuildFile(fi.absoluteFilePath());
+      return ok;
+    }
     else if (fi.exists() && fi.isFile()) {
       resolvedFile = fi.absoluteFilePath(); QDir wsDir = fi.dir();
       if (wsDir.dirName().startsWith(QStringLiteral("build"), Qt::CaseInsensitive)) wsDir.cdUp();

@@ -433,6 +433,7 @@ core_src_files = [
   'src/core/project/providers/OdinBuildProvider.cpp',
   'src/core/project/providers/ZigBuildProvider.cpp',
   'src/core/project/providers/BuildSystemRegistry.cpp',
+  'src/core/project/ProjectBuildFileResolver.cpp',
   'src/core/project/MakeAutotoolsDetector.cpp',
   'src/core/project/MakeAutotoolsRunner.cpp',
   'src/core/project/ToolchainProjectDetector.cpp',
@@ -1526,6 +1527,17 @@ test_preferences_icons = executable('test_preferences_icons',
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false)
 test('test_preferences_icons', test_preferences_icons,
+  env: ['QT_QPA_PLATFORM=offscreen'])
+
+test_open_project_from_build_file = executable('test_open_project_from_build_file',
+  ['tests/ui/test_open_project_from_build_file.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_open_project_from_build_file.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_open_project_from_build_file', test_open_project_from_build_file,
   env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_file_icon_registry_tests = executable('gridlock_file_icon_registry_tests',

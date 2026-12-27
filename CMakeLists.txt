@@ -626,6 +626,7 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/project/providers/OdinBuildProvider.cpp
   src/core/project/providers/ZigBuildProvider.cpp
   src/core/project/providers/BuildSystemRegistry.cpp
+  src/core/project/ProjectBuildFileResolver.cpp
   src/core/project/MakeAutotoolsDetector.cpp
   src/core/project/MakeAutotoolsRunner.cpp
   src/core/project/ToolchainProjectDetector.cpp
@@ -1747,6 +1748,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(test_preferences_icons PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_preferences_icons test_preferences_icons)
+
+  add_executable(test_open_project_from_build_file
+    tests/ui/test_open_project_from_build_file.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_open_project_from_build_file PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_open_project_from_build_file test_open_project_from_build_file)
 
   add_executable(gridlock_file_icon_registry_tests
     tests/ui/test_file_icon_registry.cpp

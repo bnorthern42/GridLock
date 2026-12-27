@@ -525,6 +525,12 @@ public slots:
     bool applyScaffoldedProject(const gridlock::core::ProjectScaffoldResult& result, int ranks);
     /** @brief Atomically switches the workstation to an opened folder or `.toml` workspace root. */
     bool switchWorkspaceDirectory(const QString& dirPath);
+    /** @brief Resolves @p buildFilePath to its owning project root, switches workspace, and opens the file. */
+    bool openProjectFromBuildFile(const QString& buildFilePath, QString* errorOut = nullptr);
+    /** @brief Prompts for a project build file and opens its resolved project root. */
+    void openProjectFromBuildFileDialog();
+    /** @brief Handles dropped local file/directory paths without hijacking an already-open workspace. */
+    bool handleDroppedLocalFiles(const QStringList& localPaths);
     /** @brief Synchronizes `File -> Project & Config -> Trust Workspace...` label and enabled state. */
     void refreshWorkspaceTrustAction();
     /** @brief Opens the explicit workspace trust / revocation confirmation dialog for the active workspace. */
@@ -662,6 +668,8 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
     bool confirmExitApplication();
     void showEvent(QShowEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;

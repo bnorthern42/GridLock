@@ -8,6 +8,8 @@ Core non-GUI engine for detecting build systems, synthesizing trust-gated config
   - Declarative `IBuildSystemProvider` + `BuildSystemRegistry` composition root registering built-in providers (`Meson`, `Bazel`, `CMake`, `Autotools`, `Make`, `Cargo`, `Odin`, `Zig`, `Ninja`, `FPM`, `Spack`, `Xmake`, `GenericScript`, `SingleFileMPI`) plus ABI v2.2 plugin build providers.
 - `BuildProfileManager.hpp`, `BuildProfileManager.cpp`:
   - `BuildProfile` (`Debug`, `Release`, `RelWithDebInfo`, `Sanitizers`, `FpTrap`), `FortranToolchain`, `BuildToolKind`, `BuildCommandSpec`, and `BuildProfileManager` delegating detection, build directory resolution, and trust-gated command synthesis through `BuildSystemRegistry`.
+- `ProjectBuildFileResolver.hpp`, `ProjectBuildFileResolver.cpp`:
+  - Dynamic `QFileDialog` build-file filter generation (`buildProjectFileNameFilter`) from `BuildSystemRegistry` (including C99 ABI v2.2 plugin `manifest_markers[]` and `.gridlock/workspace.toml`) and safe project-root resolution (`resolveProjectFromBuildFile`).
 - `CompilerDiagnosticParser.cpp`:
   - Streaming line-by-line `CompilerDiagnosticParser` (declared in `BuildProfileManager.hpp`) parsing GCC, Clang, GNU `as`, GFortran multi-line blocks, Intel `ifx`/`ifort`, NVIDIA `nvfortran`, CMake, Rust, Odin, Zig, linker diagnostics, recursive `make[N]` directory stacks, and ABI v2.2 plugin diagnostic parsers (`PluginDiagnosticParserStore`).
 - `MakeAutotoolsTypes.hpp`, `MakeAutotoolsDetector.hpp`, `MakeAutotoolsDetector.cpp`, `MakeAutotoolsRunner.hpp`, `MakeAutotoolsRunner.cpp`:

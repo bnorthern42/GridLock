@@ -253,6 +253,7 @@ def define_core_libs():
             "src/core/project/providers/OdinBuildProvider.cpp",
             "src/core/project/providers/ZigBuildProvider.cpp",
             "src/core/project/providers/BuildSystemRegistry.cpp",
+            "src/core/project/ProjectBuildFileResolver.cpp",
             "src/core/project/MakeAutotoolsDetector.cpp",
             "src/core/project/MakeAutotoolsRunner.cpp",
             "src/core/project/ToolchainProjectDetector.cpp",

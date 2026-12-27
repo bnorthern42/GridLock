@@ -35,7 +35,16 @@
 #include "../dialogs/preferences/HpcSettingsPages.hpp"
 #include "../dialogs/project/LaunchConfigDialog.hpp"
 #include "../docks/TerminalDockWidget.hpp"
+#include "../../core/project/ProjectBuildFileResolver.hpp"
+#include "../../core/project/providers/BuildSystemRegistry.hpp"
 #include "../utils/FileDialogHelper.hpp"
+
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QGuiApplication>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QUrl>
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/memory/MemView.hpp"
 #include "../views/mpi/ServerRackView.hpp"
@@ -392,6 +401,115 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
         m_state->chrome.buildDiagnosticsDock->setWorkspaceContext(resolvedDir, loadedPs.buildDirectory);
     }
     recordRecentWorkspace(resolvedDir); syncDisassemblyDecompilerVisibility(true); m_state->debug.sessionDirty = false; return true;
+}
+
+bool MainWindow::openProjectFromBuildFile(const QString& buildFilePath, QString* errorOut) {
+    const auto res = gridlock::core::ProjectBuildFileResolver::resolveProjectFromBuildFile(buildFilePath);
+    if (!res.ok) {
+        if (errorOut) *errorOut = res.errorMessage;
+        if (statusBar()) statusBar()->showMessage(res.errorMessage, 5000);
+        return false;
+    }
+    if (!switchWorkspaceDirectory(res.projectRoot)) {
+        const QString err = tr("Unable to open workspace directory: %1").arg(res.projectRoot);
+        if (errorOut) *errorOut = err;
+        if (statusBar()) statusBar()->showMessage(err, 5000);
+        return false;
+    }
+    loadSourceFile(res.buildFilePath);
+    if (statusBar()) {
+        const QString projName = QFileInfo(res.projectRoot).fileName();
+        QString providerLabel;
+        if (!res.matchedProviderId.isEmpty()) {
+            if (auto p = gridlock::core::BuildSystemRegistry::instance().providerById(res.matchedProviderId)) {
+                providerLabel = p->displayName();
+            } else {
+                providerLabel = res.matchedProviderId;
+            }
+        }
+        statusBar()->showMessage(
+            providerLabel.isEmpty()
+                ? tr("Opened project '%1'").arg(projName.isEmpty() ? res.projectRoot : projName)
+                : tr("Opened project '%1' (%2)").arg(projName.isEmpty() ? res.projectRoot : projName, providerLabel),
+            5000);
+    }
+    return true;
+}
+
+void MainWindow::openProjectFromBuildFileDialog() {
+    QString startDir = m_state->debug.activeWorkspaceDir;
+    if (!startDir.isEmpty()) {
+        QDir parent(startDir);
+        if (parent.cdUp() && parent.exists()) startDir = parent.absolutePath();
+    }
+    if (startDir.isEmpty() || !QDir(startDir).exists()) {
+        startDir = gridlock::core::ConfigManager::instance().lastOpenDir();
+    }
+    const QString picked = FileDialogHelper::getOpenFileName(
+        this, tr("Open Project (Build File)"), startDir,
+        gridlock::core::ProjectBuildFileResolver::buildProjectFileNameFilter());
+    if (picked.isEmpty()) return;
+    QString err;
+    if (!openProjectFromBuildFile(picked, &err) &&
+        QGuiApplication::platformName() != QLatin1String("offscreen")) {
+        QMessageBox::warning(this, tr("Open Project Failed"), err);
+    }
+}
+
+bool MainWindow::handleDroppedLocalFiles(const QStringList& localPaths) {
+    bool handled = false;
+    for (const QString& rawPath : localPaths) {
+        const QString trimmed = rawPath.trimmed();
+        if (trimmed.isEmpty()) continue;
+        const QFileInfo fi(trimmed);
+        if (!fi.exists()) continue;
+        if (fi.isDir()) {
+            handled = switchWorkspaceDirectory(fi.absoluteFilePath()) || handled;
+            continue;
+        }
+        if (!fi.isFile()) continue;
+        const QString canonFile = !fi.canonicalFilePath().isEmpty()
+                                      ? QDir::cleanPath(fi.canonicalFilePath())
+                                      : QDir::cleanPath(fi.absoluteFilePath());
+        const QString activeWs = activeWorkspaceDirectory();
+        const bool inActiveWs = !activeWs.isEmpty() &&
+                                (canonFile.startsWith(activeWs + QLatin1Char('/')) ||
+                                 QDir::cleanPath(QFileInfo(canonFile).absolutePath()) == activeWs);
+        if (!inActiveWs && activeWs.isEmpty() &&
+            gridlock::core::ProjectBuildFileResolver::isKnownBuildFileName(canonFile)) {
+            handled = openProjectFromBuildFile(canonFile) || handled;
+        } else {
+            loadSourceFile(canonFile);
+            handled = true;
+        }
+    }
+    return handled;
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
+    if (event && event->mimeData() && event->mimeData()->hasUrls()) {
+        for (const QUrl& url : event->mimeData()->urls()) {
+            if (url.isLocalFile()) {
+                event->acceptProposedAction();
+                return;
+            }
+        }
+    }
+    QMainWindow::dragEnterEvent(event);
+}
+
+void MainWindow::dropEvent(QDropEvent* event) {
+    if (event && event->mimeData() && event->mimeData()->hasUrls()) {
+        QStringList localPaths;
+        for (const QUrl& url : event->mimeData()->urls()) {
+            if (url.isLocalFile()) localPaths.append(url.toLocalFile());
+        }
+        if (!localPaths.isEmpty() && handleDroppedLocalFiles(localPaths)) {
+            event->acceptProposedAction();
+            return;
+        }
+    }
+    QMainWindow::dropEvent(event);
 }
 
 QString MainWindow::detectBuildSystem(const QString& targetPath) const {

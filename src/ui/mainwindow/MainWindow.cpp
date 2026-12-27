@@ -143,6 +143,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make
     auto* slurmBackend = new gridlock::core::LocalSlurmBackend(this);
     m_state->debug.hpcBackend = slurmBackend;
     setupUi();
+    setAcceptDrops(true);
     setupMenu();
     setupDocks();
     setupCallStackDock();
@@ -564,6 +565,12 @@ void MainWindow::setupMenu() {
         if (!dir.isEmpty()) switchWorkspaceDirectory(dir);
     });
 
+    QAction* openBuildFileAction = fileMenu->addAction(tr("Open Project (&Build File)..."));
+    openBuildFileAction->setObjectName(QStringLiteral("actionOpenProjectBuildFile"));
+    openBuildFileAction->setProperty("accessibleName", tr("Open Project from Build File"));
+    openBuildFileAction->setToolTip(tr("Open a project by selecting its main build file (CMakeLists.txt, meson.build, MODULE.bazel, Cargo.toml, Makefile, etc.)"));
+    connect(openBuildFileAction, &QAction::triggered, this, &MainWindow::openProjectFromBuildFileDialog);
+
     QAction* openAction = fileMenu->addAction(tr("Open &Source File..."));
     openAction->setObjectName(QStringLiteral("actionOpenSourceFile"));
     openAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_O));
@@ -593,13 +600,6 @@ void MainWindow::setupMenu() {
     saveAllAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
     connect(saveAllAction, &QAction::triggered, this, [this]() {
         if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->saveAllModifiedTabs();
-    });
-
-    QAction* switchHdrAct = fileMenu->addAction(tr("Switch &Header / Source"));
-    switchHdrAct->setObjectName(QStringLiteral("file.switch_header_source"));
-    switchHdrAct->setShortcuts({QKeySequence(Qt::ALT | Qt::Key_O), QKeySequence(Qt::Key_F4)});
-    connect(switchHdrAct, &QAction::triggered, this, [this]() {
-        if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->switchHeaderSource();
     });
     fileMenu->addSeparator();
 
@@ -689,6 +689,12 @@ void MainWindow::setupMenu() {
     findRefsAction->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F12));
     findRefsAction->setToolTip(tr("Find all references to the symbol at cursor via LSP"));
     connect(findRefsAction, &QAction::triggered, this, &MainWindow::findReferencesAtCursor);
+    QAction* switchHdrAct = codeFmtMenu->addAction(tr("Switch &Header / Source"));
+    switchHdrAct->setObjectName(QStringLiteral("file.switch_header_source"));
+    switchHdrAct->setShortcuts({QKeySequence(Qt::ALT | Qt::Key_O), QKeySequence(Qt::Key_F4)});
+    connect(switchHdrAct, &QAction::triggered, this, [this]() {
+        if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->switchHeaderSource();
+    });
     codeFmtMenu->addSeparator();
     QAction* fmtDocAct = codeFmtMenu->addAction(tr("Format &Document"));
     fmtDocAct->setObjectName(QStringLiteral("actionFormatDocument"));
