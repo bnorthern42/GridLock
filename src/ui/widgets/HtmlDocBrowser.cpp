@@ -10,11 +10,13 @@
 #include <QColor>
 #include <QDesktopServices>
 #include <QDir>
+#include <QEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
@@ -199,24 +201,57 @@ HtmlDocBrowser::HtmlDocBrowser(QWidget* parent) : QWidget(parent) {
                 }
             });
 
-    // Widget-scoped shortcuts for Find, Zoom, and History.
+    // Widget-scoped shortcuts for Zoom. Ctrl+F, Esc, and Alt+Left/Right are handled in eventFilter
+    // via ShortcutOverride + KeyPress so they never trigger Qt ambiguous-shortcut collisions with
+    // MainWindow's window-scoped Find in View (Ctrl+F) or Navigate Back/Forward (Alt+Left/Right) actions.
     auto addShortcut = [this](const QKeySequence& seq, auto&& fn) {
         auto* sc = new QShortcut(seq, this);
         sc->setContext(Qt::WidgetWithChildrenShortcut);
         connect(sc, &QShortcut::activated, this, std::forward<decltype(fn)>(fn));
     };
-    addShortcut(QKeySequence::Find, [this]() { openFindBar(); });
-    addShortcut(QKeySequence(Qt::Key_Escape), [this]() {
-        if (m_findBar && m_findBar->isVisible()) closeFindBar();
-    });
     addShortcut(QKeySequence::ZoomIn, [this]() { zoomInView(); });
     addShortcut(QKeySequence(Qt::CTRL | Qt::Key_Equal), [this]() { zoomInView(); });
     addShortcut(QKeySequence::ZoomOut, [this]() { zoomOutView(); });
     addShortcut(QKeySequence(Qt::CTRL | Qt::Key_0), [this]() { resetZoom(); });
-    addShortcut(QKeySequence(Qt::ALT | Qt::Key_Left), [this]() { navigateBack(); });
-    addShortcut(QKeySequence(Qt::ALT | Qt::Key_Right), [this]() { navigateForward(); });
+
+    installEventFilter(this);
+    for (QWidget* child : findChildren<QWidget*>()) {
+        if (child) child->installEventFilter(this);
+    }
 
     reloadStyle();
+}
+
+bool HtmlDocBrowser::eventFilter(QObject* watched, QEvent* event) {
+    if (event && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        auto* ke = static_cast<QKeyEvent*>(event);
+        const auto mods =
+            ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
+        const bool isFind = (mods == Qt::ControlModifier && ke->key() == Qt::Key_F) || ke->matches(QKeySequence::Find);
+        const bool isBack = (mods == Qt::AltModifier && ke->key() == Qt::Key_Left);
+        const bool isForward = (mods == Qt::AltModifier && ke->key() == Qt::Key_Right);
+        const bool isCloseFind =
+            (mods == Qt::NoModifier && ke->key() == Qt::Key_Escape && m_findBar && m_findBar->isVisible());
+
+        if (isFind || isBack || isForward || isCloseFind) {
+            if (event->type() == QEvent::ShortcutOverride) {
+                ke->accept();
+                return true;
+            }
+            if (isFind) {
+                openFindBar();
+            } else if (isBack) {
+                (void)navigateBack();
+            } else if (isForward) {
+                (void)navigateForward();
+            } else if (isCloseFind) {
+                closeFindBar();
+            }
+            ke->accept();
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 QString HtmlDocBrowser::buildDefaultDocumentCss() {

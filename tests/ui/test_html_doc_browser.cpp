@@ -3,13 +3,16 @@
  * @brief Unit tests for native QTextBrowser-based HtmlDocBrowser and ReferenceManualWidget.
  */
 
+#include <QAction>
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QShortcut>
 #include <QSignalSpy>
 #ifdef GRIDLOCK_HAS_QT_SQL
 #include <QSqlDatabase>
@@ -21,7 +24,9 @@
 #include <QUrl>
 #include <QtTest/QtTest>
 
+#include "../../src/core/managers/ConfigManager.hpp"
 #include "../../src/core/managers/DocsetManager.hpp"
+#include "../../src/ui/mainwindow/MainWindow.hpp"
 #include "../../src/ui/widgets/HtmlDocBrowser.hpp"
 #include "../../src/ui/widgets/ReferenceManualWidget.hpp"
 
@@ -429,6 +434,113 @@ private slots:
         QCOMPARE(goodSearch.first().first, QStringLiteral("good_fn"));
         QVERIFY(dm.entryHtmlForPath(goodSearch.first().second).contains(QStringLiteral("Valid docset entry")));
 #endif
+    }
+
+    void testCtrlFAndAltNavInsideMainWindowNoAmbiguity() {
+        QTemporaryDir cfgDir;
+        QVERIFY(cfgDir.isValid());
+        const QByteArray prevCfgEnv = qgetenv("GRIDLOCK_TEST_CONFIG_DIR");
+        qputenv("GRIDLOCK_TEST_CONFIG_DIR", cfgDir.path().toUtf8());
+        auto restoreCfgEnv = qScopeGuard([prevCfgEnv]() {
+            if (prevCfgEnv.isEmpty()) qunsetenv("GRIDLOCK_TEST_CONFIG_DIR");
+            else qputenv("GRIDLOCK_TEST_CONFIG_DIR", prevCfgEnv);
+            gridlock::core::ConfigManager::instance().setConfigDirectoryOverride(QString());
+        });
+        gridlock::core::ConfigManager::instance().setConfigDirectoryOverride(cfgDir.path());
+
+        static QStringList capturedWarnings;
+        capturedWarnings.clear();
+        const QtMessageHandler prevHandler = qInstallMessageHandler(
+            [](QtMsgType type, const QMessageLogContext&, const QString& msg) {
+                if (type == QtWarningMsg || type == QtCriticalMsg) {
+                    capturedWarnings.append(msg);
+                }
+            });
+        auto restoreHandler = qScopeGuard([&]() { qInstallMessageHandler(prevHandler); });
+
+        // 1. Standalone HtmlDocBrowser: Ctrl+F, Esc, and Alt+Left/Alt+Right work without MainWindow.
+        {
+            HtmlDocBrowser standalone;
+            standalone.resize(640, 400);
+            standalone.show();
+            standalone.setDocumentHtml(QStringLiteral("<h1>Page 1</h1>"), QString(), QString(), QStringLiteral("P1"));
+            standalone.setDocumentHtml(QStringLiteral("<h1>Page 2</h1>"), QString(), QString(), QStringLiteral("P2"));
+            standalone.browser()->setFocus();
+            QApplication::processEvents();
+
+            auto* findBar = standalone.findChild<QWidget*>(QStringLiteral("htmlDocFindBar"));
+            QVERIFY(findBar != nullptr);
+            QVERIFY(!findBar->isVisible());
+
+            QTest::keyClick(standalone.browser(), Qt::Key_F, Qt::ControlModifier);
+            QApplication::processEvents();
+            QVERIFY2(findBar->isVisible(), "Standalone HtmlDocBrowser Ctrl+F must open inline find bar");
+
+            QTest::keyClick(standalone.findChild<QLineEdit*>(QStringLiteral("htmlDocFindEdit")), Qt::Key_Escape);
+            QApplication::processEvents();
+            QVERIFY(!findBar->isVisible());
+
+            QTest::keyClick(standalone.browser(), Qt::Key_Left, Qt::AltModifier);
+            QApplication::processEvents();
+            QCOMPARE(standalone.historyIndex(), 0);
+            QTest::keyClick(standalone.browser(), Qt::Key_Right, Qt::AltModifier);
+            QApplication::processEvents();
+            QCOMPARE(standalone.historyIndex(), 1);
+        }
+
+        // 2. Hosted inside MainWindow: zero QShortcut ambiguity with MainWindow's Ctrl+F / Alt+Left / Alt+Right,
+        //    and Ctrl+F / Edit->Find in View route to HtmlDocBrowser's find bar.
+        gridlock::ui::MainWindow mw;
+        mw.show();
+        auto* hosted = new HtmlDocBrowser(&mw);
+        hosted->resize(600, 360);
+        hosted->show();
+        hosted->setDocumentHtml(QStringLiteral("<h1>Doc 1</h1><p>needle</p>"), QString(), QString(), QStringLiteral("D1"));
+        hosted->setDocumentHtml(QStringLiteral("<h1>Doc 2</h1><p>needle</p>"), QString(), QString(), QStringLiteral("D2"));
+
+        // Ensure HtmlDocBrowser does not register a QShortcut colliding with MainWindow's Ctrl+F / Alt+Left / Alt+Right.
+        for (auto* sc : hosted->findChildren<QShortcut*>()) {
+            QVERIFY2(sc->key() != QKeySequence(Qt::CTRL | Qt::Key_F),
+                     "HtmlDocBrowser must not register a Ctrl+F QShortcut that collides with MainWindow actionFindInView");
+            QVERIFY2(sc->key() != QKeySequence(Qt::ALT | Qt::Key_Left),
+                     "HtmlDocBrowser must not register an Alt+Left QShortcut that collides with MainWindow navBackAct");
+            QVERIFY2(sc->key() != QKeySequence(Qt::ALT | Qt::Key_Right),
+                     "HtmlDocBrowser must not register an Alt+Right QShortcut that collides with MainWindow navFwdAct");
+        }
+
+        auto* hostedFindBar = hosted->findChild<QWidget*>(QStringLiteral("htmlDocFindBar"));
+        QVERIFY(hostedFindBar != nullptr);
+        QVERIFY(!hostedFindBar->isVisible());
+
+        hosted->browser()->setFocus();
+        QApplication::processEvents();
+        QTest::keyClick(hosted->browser(), Qt::Key_F, Qt::ControlModifier);
+        QApplication::processEvents();
+        QVERIFY2(hostedFindBar->isVisible(),
+                 "Ctrl+F with focus in HtmlDocBrowser inside MainWindow must open HtmlDocBrowser find bar");
+
+        hosted->closeFindBar();
+        QVERIFY(!hostedFindBar->isVisible());
+        hosted->browser()->setFocus();
+        QApplication::processEvents();
+        QVERIFY(mw.triggerEditMenuAction(QStringLiteral("Find in View")));
+        QVERIFY2(hostedFindBar->isVisible(),
+                 "Edit -> Find in View with focus in HtmlDocBrowser must open HtmlDocBrowser find bar");
+
+        hosted->closeFindBar();
+        hosted->browser()->setFocus();
+        QApplication::processEvents();
+        QTest::keyClick(hosted->browser(), Qt::Key_Left, Qt::AltModifier);
+        QApplication::processEvents();
+        QCOMPARE(hosted->historyIndex(), 0);
+        QTest::keyClick(hosted->browser(), Qt::Key_Right, Qt::AltModifier);
+        QApplication::processEvents();
+        QCOMPARE(hosted->historyIndex(), 1);
+
+        for (const QString& w : capturedWarnings) {
+            QVERIFY2(!w.contains(QStringLiteral("Ambiguous shortcut overload"), Qt::CaseInsensitive),
+                     qPrintable(QStringLiteral("Unexpected ambiguous shortcut warning: %1").arg(w)));
+        }
     }
 };
 

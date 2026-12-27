@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced placeholder function signatures and loop bounds in the disassembly decompiler with structured pseudo-C derived from the disassembly and control-flow graph.
 
 ### Fixed
+- Fixed `Ctrl+F` and `Alt+Left`/`Alt+Right` shortcut ambiguity warnings in the built-in documentation browser so pressing `Ctrl+F` (or choosing **Edit -> Find in View...**) and navigating documentation history work cleanly inside the main window.
 - Fixed **Search Everywhere** file indexing to include Lua (`.lua`), NASM and assembly (`.nasm`, `.s`, `.S`, `.asm`, `.inc`), Rust (`.rs`), Zig (`.zig`, `.zon`), Odin (`.odin`), additional C/C++/Fortran/GPU/build/script files (`.inl`, `.ipp`, `.tpp`, `.f77`, `.f03`, `.f08`, `.for`, `.hip`, `.cl`, `.bzl`, `.bazel`, `.ninja`, `.sbatch`, `.slurm`, `.org`, `.patch`, `.diff`, `Makefile`, `GNUmakefile`, `BUILD`, `WORKSPACE`), and dynamically registered plugin languages.
 - Stopped auto-launching `clangd` when opening a workspace with no C/C++ files or `compile_commands.json` (such as CSV-only data folders), while still launching `clangd` on demand when you open a C/C++ file later, and stopped sending non-C/C++ files to `clangd`.
 - Wired crash recovery on startup so unsaved editor changes saved in the recovery journal reopen automatically in modified tabs after an unexpected exit without overwriting files on disk, while clean shutdowns clear the active-session marker.

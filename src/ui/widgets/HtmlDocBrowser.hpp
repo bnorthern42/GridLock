@@ -128,6 +128,9 @@ signals:
     /** @brief Emitted when a local docset HTML link is clicked (so host can apply path checks if desired). */
     void localDocLinkActivated(const QString& filePath, const QString& fragment);
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     void applyHistoryEntry(const HistoryEntry& entry);
     void updateNavigationControls();

@@ -14,6 +14,7 @@
 #include "QtAwesome.h"
 #include "../EditorTabManager.hpp"
 #include "../views/CodeDiagnosticsPanel.hpp"
+#include "../widgets/HtmlDocBrowser.hpp"
 #include "../widgets/LazyWidgetHost.hpp"
 #include "../docks/ExecutionControlDock.hpp"
 #include "../views/memory/MemoryRankDiffCoordinator.hpp"
@@ -583,7 +584,10 @@ bool MainWindow::triggerEditMenuAction(const QString& actionName) {
     if (act.contains(QStringLiteral("Find"), Qt::CaseInsensitive)) {
         QWidget* fw = QApplication::focusWidget();
         if (m_state->chrome.gdbConsoleWidget && fw && (fw == m_state->chrome.gdbConsoleWidget || m_state->chrome.gdbConsoleWidget->isAncestorOf(fw))) { m_state->chrome.gdbConsoleWidget->openFindBar(); return true; }
-        for (QWidget* p = fw; p; p = p->parentWidget()) if (auto* fsv = qobject_cast<SourceCodeView*>(p)) { fsv->openFindBar(); return true; }
+        for (QWidget* p = fw; p; p = p->parentWidget()) {
+            if (auto* docBrowser = qobject_cast<HtmlDocBrowser*>(p)) { docBrowser->openFindBar(); return true; }
+            if (auto* fsv = qobject_cast<SourceCodeView*>(p)) { fsv->openFindBar(); return true; }
+        }
         if (srcView) { srcView->openFindBar(); return true; }
     }
     return false;

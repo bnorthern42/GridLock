@@ -29,6 +29,7 @@
 #include "../views/memory/MemView.hpp"
 #include "../views/memory/RegisterView.hpp"
 #include "../views/mpi/ServerRackView.hpp"
+#include "../widgets/HtmlDocBrowser.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/mpi/MpiNetworkLogWidget.hpp"
 #include "../../core/managers/ConfigManager.hpp"
@@ -192,6 +193,15 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         if (matchesAct(QStringLiteral("actionQuickOpen"), QKeySequence(Qt::CTRL | Qt::Key_P)) && (!m_state->dialogs.commandPaletteDialog || !m_state->dialogs.commandPaletteDialog->isVisible())) { openCommandPalette(QString()); return true; }
         if (watched && !watched->inherits("QKeySequenceEdit") && (!watched->parent() || !watched->parent()->inherits("QKeySequenceEdit")) &&
             matchesAct(QStringLiteral("actionFindInView"), QKeySequence(Qt::CTRL | Qt::Key_F)) && triggerEditMenuAction(QStringLiteral("Find in View"))) return true;
+        if (mods == Qt::AltModifier && (ke->key() == Qt::Key_Left || ke->key() == Qt::Key_Right)) {
+            for (QWidget* p = watchedWidget; p; p = p->parentWidget()) {
+                if (auto* docBrowser = qobject_cast<HtmlDocBrowser*>(p)) {
+                    if (ke->key() == Qt::Key_Left) (void)docBrowser->navigateBack();
+                    else (void)docBrowser->navigateForward();
+                    return true;
+                }
+            }
+        }
         if (gridlock::core::ShortcutManager::instance().handleKeyPress(watched, ke)) return true;
     }
     return QMainWindow::eventFilter(watched, event);
