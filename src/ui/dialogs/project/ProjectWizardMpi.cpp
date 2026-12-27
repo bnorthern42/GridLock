@@ -54,6 +54,8 @@ core::MpiLaunchOptions buildWizardLaunchOptions(
 
 QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
   auto *group = new QGroupBox(tr("MPI Execution Settings"), parent);
+  group->setObjectName(QStringLiteral("wizardExecutionGroup"));
+  m_executionGroup = group;
   auto *vbox = new QVBoxLayout(group);
   vbox->setContentsMargins(10, 10, 10, 8);
   vbox->setSpacing(6);
@@ -84,8 +86,18 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
   m_execArgsEdit->setObjectName(QStringLiteral("wizardExecArgsEdit"));
   m_execArgsEdit->setPlaceholderText(tr("-v --config=file.txt"));
   form->addRow(tr("Executable Arguments:"), m_execArgsEdit);
+  vbox->addLayout(form);
 
-  m_launcherExecCombo = new QComboBox(group);
+  m_mpiControlsContainer = new QWidget(group);
+  m_mpiControlsContainer->setObjectName(QStringLiteral("wizardMpiControlsContainer"));
+  auto *mpiVbox = new QVBoxLayout(m_mpiControlsContainer);
+  mpiVbox->setContentsMargins(0, 0, 0, 0);
+  mpiVbox->setSpacing(6);
+
+  auto *mpiForm = new QFormLayout();
+  mpiForm->setSpacing(6);
+
+  m_launcherExecCombo = new QComboBox(m_mpiControlsContainer);
   m_launcherExecCombo->setObjectName(QStringLiteral("wizardLauncherExecCombo"));
   m_launcherExecCombo->setEditable(true);
   m_launcherExecCombo->addItems(
@@ -94,9 +106,9 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
                                      ? m_hostToolchain.preferredMpiLauncher()
                                      : dbgSettings.mpiExecutable.trimmed();
   m_launcherExecCombo->setCurrentText(seededLauncher);
-  form->addRow(tr("MPI Launcher:"), m_launcherExecCombo);
+  mpiForm->addRow(tr("MPI Launcher:"), m_launcherExecCombo);
 
-  m_launcherFamilyCombo = new QComboBox(group);
+  m_launcherFamilyCombo = new QComboBox(m_mpiControlsContainer);
   m_launcherFamilyCombo->setObjectName(QStringLiteral("wizardLauncherFamilyCombo"));
   m_launcherFamilyCombo->addItem(tr("Auto-detect (mpirun --version)"), QStringLiteral("auto"));
   m_launcherFamilyCombo->addItem(tr("OpenMPI"), QStringLiteral("openmpi"));
@@ -104,9 +116,9 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
   m_launcherFamilyCombo->addItem(tr("Custom (Raw Flags Only)"), QStringLiteral("custom"));
   const int familyIdx = m_launcherFamilyCombo->findData(dbgSettings.mpiLauncherFamily);
   if (familyIdx >= 0) m_launcherFamilyCombo->setCurrentIndex(familyIdx);
-  form->addRow(tr("Launcher Family:"), m_launcherFamilyCombo);
+  mpiForm->addRow(tr("Launcher Family:"), m_launcherFamilyCombo);
 
-  m_ranksBox = new QSpinBox(group);
+  m_ranksBox = new QSpinBox(m_mpiControlsContainer);
   m_ranksBox->setObjectName(QStringLiteral("wizardRanksSpin"));
   m_ranksBox->setRange(1, gridlock::core::mpi::kMaxMpiRanks);
   m_ranksBox->setMinimumWidth(112);
@@ -118,12 +130,12 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
   ranksRow->setSpacing(6);
   ranksRow->addWidget(m_ranksBox, 0);
   ranksRow->addSpacing(4);
-  auto *presetHint = new QLabel(tr("Presets:"), group);
+  auto *presetHint = new QLabel(tr("Presets:"), m_mpiControlsContainer);
   presetHint->setObjectName(QStringLiteral("wizardRankPresetHintLabel"));
   ranksRow->addWidget(presetHint, 0);
   m_rankPresetBtns.clear();
   for (const int preset : {2, 4, 8, 16, 32}) {
-    auto *pill = new QPushButton(QString::number(preset), group);
+    auto *pill = new QPushButton(QString::number(preset), m_mpiControlsContainer);
     pill->setObjectName(QStringLiteral("wizardRankPreset_%1").arg(preset));
     pill->setProperty("role", QStringLiteral("rankPreset"));
     pill->setProperty("rankValue", preset);
@@ -139,10 +151,10 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
   }
   ranksRow->addStretch(1);
   syncRankPresetButtons();
-  form->addRow(tr("Number of Ranks:"), ranksRow);
-  vbox->addLayout(form);
+  mpiForm->addRow(tr("Number of Ranks:"), ranksRow);
+  mpiVbox->addLayout(mpiForm);
 
-  m_advancedMpiToggleBtn = new QToolButton(group);
+  m_advancedMpiToggleBtn = new QToolButton(m_mpiControlsContainer);
   m_advancedMpiToggleBtn->setObjectName(QStringLiteral("wizardAdvancedMpiToggleBtn"));
   m_advancedMpiToggleBtn->setCheckable(true);
   m_advancedMpiToggleBtn->setChecked(false);
@@ -150,9 +162,9 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
   m_advancedMpiToggleBtn->setCursor(Qt::PointingHandCursor);
   m_advancedMpiToggleBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
   m_advancedMpiToggleBtn->setText(tr("▸ Advanced MPI Topology and Binding"));
-  vbox->addWidget(m_advancedMpiToggleBtn);
+  mpiVbox->addWidget(m_advancedMpiToggleBtn);
 
-  m_advancedMpiDrawer = new QWidget(group);
+  m_advancedMpiDrawer = new QWidget(m_mpiControlsContainer);
   m_advancedMpiDrawer->setObjectName(QStringLiteral("wizardAdvancedMpiDrawer"));
   m_advancedMpiDrawer->setVisible(false);
   auto *drawerLayout = new QVBoxLayout(m_advancedMpiDrawer);
@@ -198,7 +210,8 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
   m_customMpiArgsEdit->setPlaceholderText(tr("e.g., -x LD_LIBRARY_PATH --mca btl tcp,self"));
   rawForm->addRow(tr("Raw Launcher Flags:"), m_customMpiArgsEdit);
   drawerLayout->addLayout(rawForm);
-  vbox->addWidget(m_advancedMpiDrawer);
+  mpiVbox->addWidget(m_advancedMpiDrawer);
+  vbox->addWidget(m_mpiControlsContainer);
 
   connect(m_advancedMpiToggleBtn, &QToolButton::toggled, this, [this](bool open) {
     if (m_advancedMpiDrawer) m_advancedMpiDrawer->setVisible(open);
@@ -240,14 +253,31 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
 
 void ProjectWizard::updateMpiPreviewAndLabels() {
   using namespace gridlock::core;
+  const auto tmpl = selectedTemplate();
+  const bool usesMpi = ProjectScaffolder::templateUsesMpi(tmpl);
   const QString targetId = ProjectScaffolder::sanitizeTargetIdentifier(projectName());
+
+  if (m_executionGroup) {
+    m_executionGroup->setTitle(usesMpi ? tr("MPI Execution Settings") : tr("Execution Settings"));
+  }
+  if (m_mpiControlsContainer) {
+    m_mpiControlsContainer->setVisible(usesMpi);
+    if (!usesMpi && m_advancedMpiToggleBtn && m_advancedMpiToggleBtn->isChecked()) {
+      m_advancedMpiToggleBtn->setChecked(false);
+    }
+  }
+
   if (m_targetExecEdit) {
-    if (ProjectScaffolder::isCreationTemplate(selectedTemplate())) {
-      QString relBin = QStringLiteral("build/") + targetId;
-      if (selectedBuildSystem() == BuildSystemKind::Meson) relBin = QStringLiteral("builddir/") + targetId;
-      else if (selectedBuildSystem() == BuildSystemKind::SingleFile) relBin = QStringLiteral("src/") + targetId;
+    if (ProjectScaffolder::isCreationTemplate(tmpl)) {
+      ProjectScaffoldSpec tmpSpec;
+      tmpSpec.templateId = tmpl;
+      tmpSpec.buildSystem = selectedBuildSystem();
+      tmpSpec.projectName = projectName();
+      tmpSpec.projectRootDir = projectRoot();
+      tmpSpec.customTemplateId = selectedCustomTemplateId();
+      const QString relBin = ProjectScaffolder::defaultRelativeBinaryPath(tmpSpec, targetId);
       m_targetExecEdit->setPlaceholderText(tr("Auto (%1) or optional override").arg(relBin));
-    } else if (selectedTemplate() == ProjectTemplateId::ExistingBinarySlurm) {
+    } else if (tmpl == ProjectTemplateId::ExistingBinarySlurm) {
       m_targetExecEdit->setPlaceholderText(tr("Required path to existing ELF executable"));
     } else {
       m_targetExecEdit->setPlaceholderText(tr("Optional path to compiled target binary"));
@@ -512,6 +542,26 @@ QString ProjectWizard::mpiExtraFlags() const {
 
 QString ProjectWizard::mpiLaunchCommand() const {
   using namespace gridlock::core;
+  const auto tmpl = selectedTemplate();
+  if (!ProjectScaffolder::templateUsesMpi(tmpl)) {
+    const QString targetId = ProjectScaffolder::sanitizeTargetIdentifier(projectName());
+    QString bin = targetBinary().trimmed();
+    if (bin.isEmpty()) {
+      ProjectScaffoldSpec tmpSpec;
+      tmpSpec.templateId = tmpl;
+      tmpSpec.buildSystem = selectedBuildSystem();
+      tmpSpec.projectName = projectName();
+      tmpSpec.projectRootDir = projectRoot();
+      tmpSpec.customTemplateId = selectedCustomTemplateId();
+      bin = ProjectScaffolder::defaultRelativeBinaryPath(tmpSpec, targetId);
+      if (bin.isEmpty()) bin = QStringLiteral("./") + targetId;
+      else if (!bin.startsWith(QLatin1Char('/')) && !bin.startsWith(QStringLiteral("./"))) {
+        bin.prepend(QStringLiteral("./"));
+      }
+    }
+    const QString args = executableArguments().trimmed();
+    return args.isEmpty() ? bin : (bin + QLatin1Char(' ') + args);
+  }
   const auto opts = buildWizardLaunchOptions(
       mpiExecutable(), m_launcherFamilyCombo, m_ranksBox, m_hostfileEdit,
       m_bindToCoreCheck, m_mapByNodeCheck, m_useHwThreadsCheck,

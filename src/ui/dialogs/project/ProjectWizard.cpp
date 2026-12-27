@@ -274,11 +274,7 @@ QWidget *ProjectWizard::createWorkspaceSection(QWidget *parent) {
 
   m_buildSystemCombo = new QComboBox(group);
   m_buildSystemCombo->setObjectName(QStringLiteral("wizardBuildSystemCombo"));
-  for (const auto bs : {core::BuildSystemKind::CMake, core::BuildSystemKind::Meson,
-                        core::BuildSystemKind::Make, core::BuildSystemKind::SingleFile}) {
-    m_buildSystemCombo->addItem(core::ProjectScaffolder::buildSystemDisplayName(bs),
-                                static_cast<int>(bs));
-  }
+  m_buildSystemCombo->setAccessibleName(tr("Build system selector"));
   form->addRow(tr("Build System:"), m_buildSystemCombo);
 
   auto *optsCol = new QVBoxLayout();
@@ -286,12 +282,16 @@ QWidget *ProjectWizard::createWorkspaceSection(QWidget *parent) {
   m_gitIgnoreCheck = new QCheckBox(tr("Initialize .gitignore"), group);
   m_gitIgnoreCheck->setObjectName(QStringLiteral("wizardGitIgnoreCheck"));
   m_gitIgnoreCheck->setChecked(true);
+  m_spackEnvCheck = new QCheckBox(tr("Generate starter Spack environment (spack.yaml)"), group);
+  m_spackEnvCheck->setObjectName(QStringLiteral("wizardSpackEnvCheck"));
+  m_spackEnvCheck->setAccessibleName(tr("Generate starter Spack environment spack.yaml"));
   m_slurmScriptCheck = new QCheckBox(tr("Generate starter Slurm batch script (job.sbatch)"), group);
   m_slurmScriptCheck->setObjectName(QStringLiteral("wizardSlurmScriptCheck"));
   m_allowNonEmptyCheck = new QCheckBox(tr("Allow non-empty target directory (preserve existing files)"), group);
   m_allowNonEmptyCheck->setObjectName(QStringLiteral("wizardAllowNonEmptyCheck"));
   m_allowNonEmptyCheck->setVisible(false);
   optsCol->addWidget(m_gitIgnoreCheck);
+  optsCol->addWidget(m_spackEnvCheck);
   optsCol->addWidget(m_slurmScriptCheck);
   optsCol->addWidget(m_allowNonEmptyCheck);
   form->addRow(QString(), optsCol);
@@ -318,7 +318,7 @@ QWidget *ProjectWizard::createWorkspaceSection(QWidget *parent) {
     updateGeneratedFilesPreview();
     validateCurrentPage();
   });
-  for (QCheckBox *chk : {m_gitIgnoreCheck, m_slurmScriptCheck, m_allowNonEmptyCheck}) {
+  for (QCheckBox *chk : {m_gitIgnoreCheck, m_spackEnvCheck, m_slurmScriptCheck, m_allowNonEmptyCheck}) {
     connect(chk, &QCheckBox::toggled, this, [this]() {
       updateGeneratedFilesPreview();
       validateCurrentPage();
@@ -370,6 +370,11 @@ void ProjectWizard::populateTemplateList() {
       core::ProjectTemplateId::MpiC,
       core::ProjectTemplateId::MpiOpenMpCpp,
       core::ProjectTemplateId::MpiFortran,
+      core::ProjectTemplateId::Cpp23,
+      core::ProjectTemplateId::FortranFpm,
+      core::ProjectTemplateId::RustCargo,
+      core::ProjectTemplateId::OdinApp,
+      core::ProjectTemplateId::ZigApp,
       core::ProjectTemplateId::AsmX86_64,
       core::ProjectTemplateId::AsmArm64,
       core::ProjectTemplateId::ImportExisting,
@@ -404,10 +409,42 @@ void ProjectWizard::populateTemplateList() {
   m_templateList->setCurrentRow(0);
 }
 
+void ProjectWizard::populateBuildSystemOptions(core::ProjectTemplateId tmpl) {
+  if (!m_buildSystemCombo) return;
+  const auto supported = core::ProjectScaffolder::supportedBuildSystemsForTemplate(tmpl);
+  const auto defKind = core::ProjectScaffolder::defaultBuildSystemForTemplate(tmpl);
+  const bool hadPrevious = (m_buildSystemCombo->count() > 0);
+  const auto prevKind = selectedBuildSystem();
+
+  QSignalBlocker blocker(m_buildSystemCombo);
+  m_buildSystemCombo->clear();
+  for (const auto bs : supported) {
+    m_buildSystemCombo->addItem(core::ProjectScaffolder::buildSystemDisplayName(bs),
+                                static_cast<int>(bs));
+  }
+  const int defIdx = m_buildSystemCombo->findData(static_cast<int>(defKind));
+  const int prevIdx = hadPrevious ? m_buildSystemCombo->findData(static_cast<int>(prevKind)) : -1;
+  // Prefer the template's own default when switching into specialized-default templates (FPM/Cargo/Odin/Zig/ASM).
+  const bool preferTemplateDefault =
+      (defKind == core::BuildSystemKind::Fpm || defKind == core::BuildSystemKind::Cargo ||
+       defKind == core::BuildSystemKind::Odin || defKind == core::BuildSystemKind::Zig ||
+       defKind == core::BuildSystemKind::Make);
+  if (preferTemplateDefault && defIdx >= 0) {
+    m_buildSystemCombo->setCurrentIndex(defIdx);
+  } else if (prevIdx >= 0) {
+    m_buildSystemCombo->setCurrentIndex(prevIdx);
+  } else if (defIdx >= 0) {
+    m_buildSystemCombo->setCurrentIndex(defIdx);
+  } else if (m_buildSystemCombo->count() > 0) {
+    m_buildSystemCombo->setCurrentIndex(0);
+  }
+}
+
 void ProjectWizard::onTemplateSelectionChanged() {
   const auto tmpl = selectedTemplate();
   const bool creation = core::ProjectScaffolder::isCreationTemplate(tmpl);
   const bool isCustom = (tmpl == core::ProjectTemplateId::Custom);
+  populateBuildSystemOptions(tmpl);
 
   if (isCustom) {
     const QString cid = selectedCustomTemplateId();
@@ -529,6 +566,7 @@ core::ProjectScaffoldSpec ProjectWizard::scaffoldSpec() const {
   spec.mpiExtraFlags = mpiExtraFlags();
   spec.mpiRanks = ranks();
   spec.createGitIgnore = m_gitIgnoreCheck && m_gitIgnoreCheck->isChecked();
+  spec.generateSpackEnvironment = m_spackEnvCheck && m_spackEnvCheck->isChecked();
   spec.generateSlurmBatchScript = m_slurmScriptCheck && m_slurmScriptCheck->isChecked();
   spec.allowNonEmptyDir = m_allowNonEmptyCheck && m_allowNonEmptyCheck->isChecked();
   if (spec.templateId == core::ProjectTemplateId::Custom) {
@@ -603,6 +641,7 @@ QString ProjectWizard::executableArguments() const {
 }
 
 int ProjectWizard::ranks() const {
+  if (!core::ProjectScaffolder::templateUsesMpi(selectedTemplate())) return 1;
   return m_ranksBox ? m_ranksBox->value() : 1;
 }
 

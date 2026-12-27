@@ -28,6 +28,7 @@
 #include <QString>
 #include <QToolButton>
 
+class QGroupBox;
 class QShowEvent;
 class QWidget;
 
@@ -114,6 +115,7 @@ class ProjectWizard : public QDialog {
   QWidget *createPreviewSection(QWidget *parent);
 
   void populateTemplateList();
+  void populateBuildSystemOptions(core::ProjectTemplateId tmpl);
   void onTemplateSelectionChanged();
   void syncSynthesizedWorkspacePath();
   void updateGeneratedFilesPreview();
@@ -147,6 +149,7 @@ class ProjectWizard : public QDialog {
   QPushButton *m_workspaceBrowseBtn{nullptr};
   QComboBox *m_buildSystemCombo{nullptr};
   QCheckBox *m_gitIgnoreCheck{nullptr};
+  QCheckBox *m_spackEnvCheck{nullptr};
   QCheckBox *m_slurmScriptCheck{nullptr};
   QCheckBox *m_allowNonEmptyCheck{nullptr};
   QLineEdit *m_targetExecEdit{nullptr};
@@ -155,8 +158,10 @@ class ProjectWizard : public QDialog {
   QLabel *m_workspaceValidationLabel{nullptr};
   /// @}
 
-  /// @name Right Pane: MPI & Collapsible Topology Drawer
+  /// @name Right Pane: Execution / MPI & Collapsible Topology Drawer
   /// @{
+  QGroupBox *m_executionGroup{nullptr};
+  QWidget *m_mpiControlsContainer{nullptr};
   QComboBox *m_launcherExecCombo{nullptr};
   QComboBox *m_launcherFamilyCombo{nullptr};
   QSpinBox *m_ranksBox{nullptr};
