@@ -553,6 +553,7 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/refactor/languages/CRefactorProvider.cpp
   src/core/refactor/languages/CppRefactorProvider.cpp
   src/core/refactor/languages/FortranRefactorProvider.cpp
+  src/core/refactor/languages/ShellRefactorProvider.cpp
   src/core/refactor/languages/AsmRefactorActions.cpp
   src/core/refactor/languages/AsmRefactorProvider.cpp
   src/core/refactor/languages/BuiltinRefactorProviders.cpp
@@ -888,6 +889,7 @@ add_library(gridlock_editor_services ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/services/editor/TreeSitterLexer.cpp
   src/services/editor/LexerLanguageRegistry.cpp
   src/services/editor/TreeSitterNasmLexer.cpp
+  src/services/editor/TreeSitterShellLexer.cpp
   src/services/editor/InlineRankLensService.cpp
   src/services/editor/MappedFileLoader.cpp
   src/services/editor/CodeFormatterService.cpp
@@ -2502,6 +2504,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_editor_vim_correctness_tests tests/ui/test_editor_vim_correctness.cpp)
   target_link_libraries(gridlock_editor_vim_correctness_tests PRIVATE gridlock_ui gridlock_plugins Qt6::Test)
   gridlock_register_offscreen_test(editor_vim_correctness_tests gridlock_editor_vim_correctness_tests)
+
+  add_executable(test_shell_syntax_highlighting tests/core/test_shell_syntax_highlighting.cpp)
+  target_link_libraries(test_shell_syntax_highlighting PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_shell_syntax_highlighting test_shell_syntax_highlighting)
 endif()
 
 message(STATUS "GridLock ${PROJECT_VERSION} (CMake) summary:")

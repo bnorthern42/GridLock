@@ -404,18 +404,58 @@ void normalizeWordTable(std::vector<std::string>& words, bool caseInsensitive) {
   {
     LexerLanguageSpec s;
     s.languageId = QStringLiteral("shell");
-    s.displayName = QStringLiteral("Shell");
+    s.displayName = QStringLiteral("Shell (POSIX/Bash/Zsh)");
     s.aliases = {QStringLiteral("shell"), QStringLiteral("sh"), QStringLiteral("bash"),
-                 QStringLiteral("zsh")};
-    s.extensions = {QStringLiteral(".sh"), QStringLiteral(".bash"), QStringLiteral(".zsh")};
+                 QStringLiteral("zsh"), QStringLiteral("ksh"), QStringLiteral("dash"),
+                 QStringLiteral("ash"), QStringLiteral("mksh"), QStringLiteral("posix"),
+                 QStringLiteral("shellscript")};
+    s.extensions = {QStringLiteral(".sh"), QStringLiteral(".bash"), QStringLiteral(".zsh"),
+                    QStringLiteral(".ksh"), QStringLiteral(".dash"), QStringLiteral(".ash"),
+                    QStringLiteral(".mksh"), QStringLiteral(".ebuild"), QStringLiteral(".install")};
+    s.exactFileNames = {QStringLiteral(".bashrc"),      QStringLiteral(".bash_profile"),
+                        QStringLiteral(".bash_login"),  QStringLiteral(".bash_logout"),
+                        QStringLiteral(".bash_aliases"),QStringLiteral(".profile"),
+                        QStringLiteral(".zshrc"),       QStringLiteral(".zshenv"),
+                        QStringLiteral(".zprofile"),    QStringLiteral(".zlogin"),
+                        QStringLiteral(".zlogout"),     QStringLiteral(".kshrc"),
+                        QStringLiteral("PKGBUILD")};
+    s.editorLanguage = EditorLanguage::ShellPosix;
     s.lineCommentPrefixes = {QStringLiteral("#")};
-    s.shellDollarVar = true;
-    s.highlightCallIdentifiers = false;
-    s.operatorChars.clear();
-    s.keywords = {
-        "case", "do", "done", "elif", "else", "esac", "export", "fi", "for", "function", "if",
-        "in", "local", "readonly", "return", "select", "set", "then", "until", "while", "true",
-        "false",
+    s.customLineTokenizer = [](std::string_view line, size_t lineIdx, LexerLineState& st,
+                               std::vector<HighlightSpan>& out) {
+      detail::lex_shell_posix_line(line, lineIdx, st, out);
+    };
+    specs.push_back(std::move(s));
+  }
+  {
+    LexerLanguageSpec s;
+    s.languageId = QStringLiteral("fish");
+    s.displayName = QStringLiteral("Fish");
+    s.aliases = {QStringLiteral("fish"), QStringLiteral("fishshell")};
+    s.extensions = {QStringLiteral(".fish")};
+    s.exactFileNames = {QStringLiteral("config.fish"), QStringLiteral("fish_variables")};
+    s.editorLanguage = EditorLanguage::Fish;
+    s.lineCommentPrefixes = {QStringLiteral("#")};
+    s.customLineTokenizer = [](std::string_view line, size_t lineIdx, LexerLineState& st,
+                               std::vector<HighlightSpan>& out) {
+      detail::lex_shell_fish_line(line, lineIdx, st, out);
+    };
+    specs.push_back(std::move(s));
+  }
+  {
+    LexerLanguageSpec s;
+    s.languageId = QStringLiteral("csh");
+    s.displayName = QStringLiteral("C Shell (csh/tcsh)");
+    s.aliases = {QStringLiteral("csh"), QStringLiteral("tcsh"), QStringLiteral("cshell")};
+    s.extensions = {QStringLiteral(".csh"), QStringLiteral(".tcsh")};
+    s.exactFileNames = {QStringLiteral(".cshrc"), QStringLiteral(".tcshrc"),
+                        QStringLiteral(".login"), QStringLiteral(".logout"),
+                        QStringLiteral("csh.cshrc"), QStringLiteral("csh.login")};
+    s.editorLanguage = EditorLanguage::Csh;
+    s.lineCommentPrefixes = {QStringLiteral("#")};
+    s.customLineTokenizer = [](std::string_view line, size_t lineIdx, LexerLineState& st,
+                               std::vector<HighlightSpan>& out) {
+      detail::lex_shell_csh_line(line, lineIdx, st, out);
     };
     specs.push_back(std::move(s));
   }
@@ -656,6 +696,81 @@ std::shared_ptr<const LexerLanguageSpec> LexerLanguageRegistry::detectLanguage(
     }
   }
   return bestExt ? bestExt->spec : nullptr;
+}
+
+std::shared_ptr<const LexerLanguageSpec> LexerLanguageRegistry::detectLanguageFromShebang(
+    std::string_view firstLine) const {
+  if (firstLine.size() < 2 || firstLine[0] != '#' || firstLine[1] != '!') return nullptr;
+  std::string_view rest = firstLine.substr(2);
+  while (!rest.empty() && (rest.back() == '\r' || rest.back() == '\n')) rest.remove_suffix(1);
+
+  auto nextToken = [](std::string_view& sv) -> std::string_view {
+    while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t')) sv.remove_prefix(1);
+    if (sv.empty()) return {};
+    size_t i = 0;
+    while (i < sv.size() && sv[i] != ' ' && sv[i] != '\t') ++i;
+    const std::string_view tok = sv.substr(0, i);
+    sv.remove_prefix(i);
+    return tok;
+  };
+  auto baseName = [](std::string_view tok) -> std::string_view {
+    const size_t slash = tok.find_last_of('/');
+    return (slash == std::string_view::npos) ? tok : tok.substr(slash + 1);
+  };
+
+  std::string_view interp = baseName(nextToken(rest));
+  if (interp.empty()) return nullptr;
+
+  if (interp == "env") {
+    while (true) {
+      const std::string_view tok = nextToken(rest);
+      if (tok.empty()) return nullptr;
+      if (tok == "--") {
+        interp = baseName(nextToken(rest));
+        break;
+      }
+      if (tok == "-u" || tok == "-C" || tok == "-P") {
+        (void)nextToken(rest);
+        continue;
+      }
+      if (tok.front() == '-') {
+        // Skip env flags like `-S`, `-i`, `-0`, `-v`, `--ignore-environment`, `--chdir=...`.
+        continue;
+      }
+      if (tok.find('=') != std::string_view::npos) {
+        // Skip `VAR=VALUE` environment assignments passed to `env`.
+        continue;
+      }
+      interp = baseName(tok);
+      break;
+    }
+  }
+  if (interp.empty()) return nullptr;
+
+  std::string lower(interp);
+  std::transform(lower.begin(), lower.end(), lower.begin(),
+                 [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+
+  QString langId;
+  if (lower == "sh" || lower == "bash" || lower == "rbash" || lower == "zsh" || lower == "rzsh" ||
+      lower == "ksh" || lower == "ksh93" || lower == "mksh" || lower == "pdksh" ||
+      lower == "dash" || lower == "ash") {
+    langId = QStringLiteral("shell");
+  } else if (lower == "fish") {
+    langId = QStringLiteral("fish");
+  } else if (lower == "csh" || lower == "tcsh") {
+    langId = QStringLiteral("csh");
+  } else {
+    return nullptr;
+  }
+  return findById(langId);
+}
+
+std::shared_ptr<const LexerLanguageSpec> LexerLanguageRegistry::detectLanguage(
+    QStringView pathOrFileName,
+    std::string_view firstLine) const {
+  if (auto spec = detectLanguage(pathOrFileName)) return spec;
+  return detectLanguageFromShebang(firstLine);
 }
 
 QStringList LexerLanguageRegistry::registeredLanguages() const {

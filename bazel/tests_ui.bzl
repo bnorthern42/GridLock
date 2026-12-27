@@ -1711,3 +1711,17 @@ def define_ui_tests():
         deps = [":gridlock_ui", ":rust_odin_zig_dialog_security_tests_moc"],
     )
 
+    qt_moc_cpp(
+        name = "test_shell_syntax_highlighting_moc",
+        src = "tests/core/test_shell_syntax_highlighting.cpp",
+    )
+
+    cc_test(
+        name = "test_shell_syntax_highlighting",
+        srcs = ["tests/core/test_shell_syntax_highlighting.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_shell_syntax_highlighting_moc"],
+    )
+

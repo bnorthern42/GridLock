@@ -6,8 +6,8 @@ Background and registry-driven services supporting asynchronous syntax highlight
 
 - `TreeSitterService.hpp`, `TreeSitterService.cpp`:
   - Asynchronous background syntax highlighting worker (`EditorLanguage`, `TreeSitterService`) consuming immutable `PieceTable::Snapshot` views, supporting optional `GRIDLOCK_HAS_TREESITTER=1` runtime grammars with automatic cluster-safe lexical fallback and per-language `[treesitter]` config toggles.
-- `TreeSitterLexer.hpp`, `TreeSitterLexer.cpp`, `LexerLanguageRegistry.cpp`, `TreeSitterNasmLexer.cpp`:
-  - Thread-safe declarative lexer-language registry (`LexerLanguageSpec`, `LexerLanguageRegistry`, `LexerLineState`) and built-in lexical highlighters for C/C++, Fortran, Rust, Zig, Odin, Assembly, NASM (`.nasm` in `TreeSitterNasmLexer.cpp`), Org-mode, Lua, Python, Markdown, JSON, TOML, YAML, and shell/build files.
+- `TreeSitterLexer.hpp`, `TreeSitterLexer.cpp`, `LexerLanguageRegistry.cpp`, `TreeSitterNasmLexer.cpp`, `TreeSitterShellLexer.cpp`:
+  - Thread-safe declarative lexer-language registry (`LexerLanguageSpec`, `LexerLanguageRegistry`, `LexerLineState`) with shebang detection and built-in lexical highlighters for C/C++, Fortran, Rust, Zig, Odin, Assembly, NASM (`.nasm` in `TreeSitterNasmLexer.cpp`), 3-dialect Unix shell scripts (`sh`/`bash`/`zsh`/`ksh`/`dash`, `fish`, `csh`/`tcsh` in `TreeSitterShellLexer.cpp`), Org-mode, Lua, Python, Markdown, JSON, TOML, YAML, and build files.
 - `LanguageAstOutlineProvider.hpp`, `LanguageAstOutlineProviders.cpp`:
   - Polymorphic `ILanguageAstOutlineProvider` interface and built-in adapters bridging C/C++/Fortran, Rust, Zig, Odin, Assembly, and ABI v2.2 plugin outline/fold providers into `TreeSitterService` (`extractSymbols`, `ancestorsAtByteOffset`, `extractScopes`, `extractFoldSpans`).
 - `CodeFormatterService.hpp`, `CodeFormatterService.cpp`:

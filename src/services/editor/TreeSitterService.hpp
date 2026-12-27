@@ -57,6 +57,9 @@ enum class EditorLanguage : uint8_t {
   Yaml = 11,
   Csv = 12,
   Nasm = 13,
+  ShellPosix = 14,
+  Fish = 15,
+  Csh = 16,
 };
 
 /** @brief Semantic/lexical highlight token categories. */
@@ -242,6 +245,15 @@ class TreeSitterService : public QObject {
   /** @brief Infers `EditorLanguage` from file path extension (using optional user `[treesitter.languages]` overrides first). */
   [[nodiscard]] static EditorLanguage detect_from_filename(std::string_view path,
                                                            const core::TreeSitterConfig* cfg = nullptr) noexcept;
+
+  /** @brief Infers `EditorLanguage` from a script's first-line shebang (e.g., `#!/usr/bin/env bash`). */
+  [[nodiscard]] static EditorLanguage detect_from_shebang(std::string_view firstLine) noexcept;
+
+  /** @brief Infers `EditorLanguage` from filename/overrides first, falling back to first-line shebang. */
+  [[nodiscard]] static EditorLanguage detect_from_filename_and_shebang(
+      std::string_view path,
+      std::string_view firstLine,
+      const core::TreeSitterConfig* cfg = nullptr) noexcept;
 
   /** @brief Returns the canonical lowercase config language ID for `lang` (e.g., `"cpp"`, `"odin"`, `"zig"`, `"rust"`). */
   [[nodiscard]] static std::string_view language_id(EditorLanguage lang) noexcept;

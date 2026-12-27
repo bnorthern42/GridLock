@@ -42,6 +42,7 @@ Standalone unit and integration tests for GridLock's core libraries (`src/core/`
 - `test_code_folding.cpp` (`code_folding_tests`): Behavioral tests for AST and preprocessor code folding and hierarchical `FoldTree` invariants.
 - `test_code_formatter.cpp` (`test_code_formatter`): Behavioral tests for `CodeFormatterService` registry dispatch, trust gating, and minimal line-diff application.
 - `test_file_color_highlight.cpp` (`test_file_color_highlight`): Unit and offscreen UI tests for `FileColorHighlightService` color token detection and highlights.
+- `test_shell_syntax_highlighting.cpp` (`test_shell_syntax_highlighting`): Headless Red-Green TDD tests for 3-dialect Unix shell syntax highlighting (POSIX/Bash/Zsh/Ksh/Dash, Fish, Csh/Tcsh), shebang/dotfile detection, heredoc and quote state machines, `#` line-comment toggling, open-file filters, and Search Everywhere indexing.
 - `test_header_source_switcher.cpp` (`test_header_source_switcher`): Behavioral tests for `HeaderSourceSwitcher`, already-open tab focus, and Vim `:A`/`:AV`/`:AS` switching.
 - `test_snippets.cpp` (`test_snippets`): Behavioral tests for `SnippetEngine`, `SnippetSession`, and TOML `SnippetRegistry` placeholder expansion.
 - `test_split_and_jump_history.cpp` (`test_split_and_jump_history`): Behavioral tests for `CursorJumpHistory` (`Ctrl+O` / `Ctrl+I`) and shared-buffer split synchronization.

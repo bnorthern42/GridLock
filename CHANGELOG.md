@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Global plugins are now verified against their recorded SHA-256 checksums in `plugins-lock.toml` before loading, and freshly compiled plugins are no longer auto-trusted without confirmation.
 
 ### Added
+- Added syntax highlighting (including shebang and dotfile detection) for sh, bash, zsh, ksh, dash, fish, csh, and tcsh shell scripts.
 - Added opening a project directly by selecting its main build file (such as `CMakeLists.txt`, `meson.build`, `MODULE.bazel`, `Makefile`, `build.ninja`, `fpm.toml`, `xmake.lua`, `Cargo.toml`, `ols.json`, `build.zig`, `spack.yaml`, or plugin-registered build files).
 - Added built-in project detection, build, and test support for **Bazel**, **Ninja**, **GNU Make**, **GNU Autotools** (including out-of-tree VPATH builds and `compile_commands.json` generation via `bear` or `compiledb`), **Fortran Package Manager (FPM)**, **Spack**, **Xmake**, **Cargo (Rust)**, **Odin**, and **Zig**, plus an opt-in custom script runner under `[build.generic]` in `.gridlock/workspace.toml` for trusted workspaces.
 - Added native **Docker / Podman**, **LXD / LXC**, and **Remote SSH / `gdbserver`** execution targets to **Run / Debug Configurations**, complete with non-blocking availability probes and deployment options.

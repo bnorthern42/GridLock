@@ -5,7 +5,7 @@ Composition-based `ILanguageRefactorProvider` implementations for C, C++, Fortra
 ## Contents
 
 - `BuiltinRefactorProviders.hpp`, `BuiltinRefactorProviders.cpp`:
-  - `registerBuiltinRefactorProviders()` registering all built-in providers (`c`, `cpp`, `fortran`, `asm`, `odin`, `rust`, `zig`) into a `RefactorRegistry`.
+  - `registerBuiltinRefactorProviders()` registering all built-in providers (`c`, `cpp`, `fortran`, `asm`, `odin`, `rust`, `zig`, `shell`) into a `RefactorRegistry`.
 - `LineCommentAction.hpp`, `LineCommentAction.cpp`:
   - Reusable pure UTF-8 byte-offset line-comment toggling action (`LineCommentAction`) parameterized by explicit comment prefix.
 - `BlockCommentAction.hpp`, `BlockCommentAction.cpp`:
@@ -20,6 +20,8 @@ Composition-based `ILanguageRefactorProvider` implementations for C, C++, Fortra
   - Fortran provider (`fortran`, `.f90`/`.f95`/`.f03`/`.f08`/`.F90`/`.f`/`.for`) composing `LineCommentAction("!")` for free-form source and preserving column-1 comment rules without shifting columns 2-72 for fixed-form source.
 - `AsmRefactorProvider.hpp`, `AsmRefactorProvider.cpp`, `AsmRefactorActions.hpp`, `AsmRefactorActions.cpp`:
   - Dialect-aware Assembly provider (`asm`, `.s`/`.S`/`.asm`/`.nasm`, `AsmDialect`) delegating to `IAsmDialectProfile` and `src/core/refactor/asm/` CFG/liveness actions plus Rename Label, Extract Equate, and GAS Block Comment actions (`AsmRefactorActions`).
+- `ShellRefactorProvider.hpp`, `ShellRefactorProvider.cpp`:
+  - Unix shell provider (`shell`, `.sh`/`.bash`/`.zsh`/`.ksh`/`.dash`/`.ash`/`.mksh`/`.ebuild`/`.install`/`.fish`/`.csh`/`.tcsh`) composing `LineCommentAction("#")` for `#` line-comment toggling.
 
 ## Verification
 

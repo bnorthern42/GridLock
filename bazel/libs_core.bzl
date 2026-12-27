@@ -180,6 +180,7 @@ def define_core_libs():
             "src/core/refactor/languages/CRefactorProvider.cpp",
             "src/core/refactor/languages/CppRefactorProvider.cpp",
             "src/core/refactor/languages/FortranRefactorProvider.cpp",
+            "src/core/refactor/languages/ShellRefactorProvider.cpp",
             "src/core/refactor/languages/AsmRefactorActions.cpp",
             "src/core/refactor/languages/AsmRefactorProvider.cpp",
             "src/core/refactor/languages/BuiltinRefactorProviders.cpp",

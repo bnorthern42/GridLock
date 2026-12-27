@@ -679,6 +679,17 @@ void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
     m_updatingFromLoad = true;
     m_hasServerInactiveRegions = false;
     m_engine.load_text(text.toStdString());
+    if (m_languageMode == services::editor::EditorLanguage::PlainText &&
+        m_engine.line_count() > 0) {
+        const auto tsCfg = core::ConfigManager::instance().treeSitterConfig();
+        const auto detected =
+            services::editor::TreeSitterService::detect_from_filename_and_shebang(
+                m_currentFilePath.toStdString(), m_engine.line_text(0), &tsCfg);
+        if (detected != services::editor::EditorLanguage::PlainText) {
+            m_languageMode = detected;
+            updateSyntaxServiceLanguage();
+        }
+    }
     refreshLocalIfZeroDimmingFallback();
     rebindBreakpointsAfterLoad();
     if (m_lineNumberArea && !m_cachedRankLocations.empty()) m_lineNumberArea->set_rank_locations(m_cachedRankLocations);

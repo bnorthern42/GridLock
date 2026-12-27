@@ -265,6 +265,9 @@ std::string_view TreeSitterService::language_id(EditorLanguage lang) noexcept {
     case EditorLanguage::Lua: return "lua";
     case EditorLanguage::Assembly: return "assembly";
     case EditorLanguage::Nasm: return "nasm";
+    case EditorLanguage::ShellPosix: return "shell";
+    case EditorLanguage::Fish: return "fish";
+    case EditorLanguage::Csh: return "csh";
     case EditorLanguage::Markdown: return "markdown";
     case EditorLanguage::Odin: return "odin";
     case EditorLanguage::Zig: return "zig";
@@ -307,6 +310,25 @@ EditorLanguage TreeSitterService::detect_from_filename(std::string_view path,
   }
 }
 
+EditorLanguage TreeSitterService::detect_from_shebang(std::string_view firstLine) noexcept {
+  if (firstLine.empty()) return EditorLanguage::PlainText;
+  try {
+    const auto spec = LexerLanguageRegistry::instance().detectLanguageFromShebang(firstLine);
+    return spec ? spec->editorLanguage : EditorLanguage::PlainText;
+  } catch (...) {
+    return EditorLanguage::PlainText;
+  }
+}
+
+EditorLanguage TreeSitterService::detect_from_filename_and_shebang(
+    std::string_view path,
+    std::string_view firstLine,
+    const core::TreeSitterConfig* cfg) noexcept {
+  const EditorLanguage byName = detect_from_filename(path, cfg);
+  if (byName != EditorLanguage::PlainText) return byName;
+  return detect_from_shebang(firstLine);
+}
+
 std::string_view TreeSitterService::language_display_name(EditorLanguage lang) noexcept {
   switch (lang) {
     case EditorLanguage::C: return "C";
@@ -315,6 +337,9 @@ std::string_view TreeSitterService::language_display_name(EditorLanguage lang) n
     case EditorLanguage::Lua: return "Lua";
     case EditorLanguage::Assembly: return "Assembly";
     case EditorLanguage::Nasm: return "NASM";
+    case EditorLanguage::ShellPosix: return "Shell (POSIX/Bash/Zsh)";
+    case EditorLanguage::Fish: return "Fish";
+    case EditorLanguage::Csh: return "C Shell (csh/tcsh)";
     case EditorLanguage::Markdown: return "Markdown";
     case EditorLanguage::Odin: return "Odin";
     case EditorLanguage::Zig: return "Zig";

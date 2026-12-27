@@ -159,6 +159,7 @@ def define_ui_libs():
             "src/services/editor/TreeSitterLexer.cpp",
             "src/services/editor/LexerLanguageRegistry.cpp",
             "src/services/editor/TreeSitterNasmLexer.cpp",
+            "src/services/editor/TreeSitterShellLexer.cpp",
             "src/services/editor/InlineRankLensService.cpp",
             "src/services/editor/MappedFileLoader.cpp",
             "src/services/editor/CodeFormatterService.cpp",

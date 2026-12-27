@@ -377,8 +377,10 @@ void SourceCodeView::updateSyntaxServiceLanguage() {
         return;
     }
     const auto tsCfg = core::ConfigManager::instance().treeSitterConfig();
-    const auto detected = services::editor::TreeSitterService::detect_from_filename(
-        m_currentFilePath.toStdString(), &tsCfg);
+    const std::string firstLine =
+        (m_engine.line_count() > 0) ? m_engine.line_text(0) : std::string();
+    const auto detected = services::editor::TreeSitterService::detect_from_filename_and_shebang(
+        m_currentFilePath.toStdString(), firstLine, &tsCfg);
     const auto resolved = (detected != services::editor::EditorLanguage::PlainText) ? detected : m_languageMode;
     if (!m_dataDocHighlightingEnabled &&
         services::editor::TreeSitterService::is_data_doc_language(resolved)) {
@@ -406,8 +408,10 @@ void SourceCodeView::setCurrentFile(const QString& filePath) {
     if (fi.exists() && fi.size() >= limit) setLargeFileMode(true);
     if (!m_currentFilePath.isEmpty()) {
         const auto tsCfg = core::ConfigManager::instance().treeSitterConfig();
-        m_languageMode = services::editor::TreeSitterService::detect_from_filename(
-            m_currentFilePath.toStdString(), &tsCfg);
+        const std::string firstLine =
+            (m_engine.line_count() > 0) ? m_engine.line_text(0) : std::string();
+        m_languageMode = services::editor::TreeSitterService::detect_from_filename_and_shebang(
+            m_currentFilePath.toStdString(), firstLine, &tsCfg);
     }
     updateSyntaxServiceLanguage();
     if (m_largeFileMode) return;

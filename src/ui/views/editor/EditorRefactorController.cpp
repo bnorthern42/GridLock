@@ -102,6 +102,10 @@ LanguageContext resolveLanguageContext(const SourceCodeView* view,
                      core::plugins::PluginLanguageMetadataStore::instance().findForFile(path);
                  meta.has_value()) {
         lang.languageId = meta->languageId;
+      } else if (view->languageMode() == SourceCodeView::LanguageMode::ShellPosix ||
+                 view->languageMode() == SourceCodeView::LanguageMode::Fish ||
+                 view->languageMode() == SourceCodeView::LanguageMode::Csh) {
+        lang.languageId = QStringLiteral("shell");
       } else {
         lang.languageId = ext;
       }
@@ -147,6 +151,11 @@ LanguageContext resolveLanguageContext(const SourceCodeView* view,
       break;
     case SourceCodeView::LanguageMode::Zig:
       lang.languageId = QStringLiteral("zig");
+      break;
+    case SourceCodeView::LanguageMode::ShellPosix:
+    case SourceCodeView::LanguageMode::Fish:
+    case SourceCodeView::LanguageMode::Csh:
+      lang.languageId = QStringLiteral("shell");
       break;
     default:
       break;

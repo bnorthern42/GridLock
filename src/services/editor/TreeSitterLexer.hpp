@@ -23,6 +23,15 @@
 
 namespace gridlock::services::editor {
 
+/** @brief Active multi-line quote state for shell lexers. */
+enum class ShellQuoteMode : uint8_t {
+  None = 0,
+  Single = 1,
+  Double = 2,
+  AnsiC = 3,
+  LocaleDouble = 4,
+};
+
 /** @brief Per-pass mutable multi-line lexer state carried across consecutive lines. */
 struct LexerLineState {
   bool inBlockComment = false;
@@ -30,6 +39,11 @@ struct LexerLineState {
   char fenceChar = '`';
   size_t fenceLen = 0;
   bool inHtmlComment = false;
+  ShellQuoteMode shellQuote = ShellQuoteMode::None;
+  bool shellInHeredoc = false;
+  bool shellHeredocStripTabs = false;
+  bool shellHeredocExpand = false;
+  std::string shellHeredocDelim;
 };
 
 /** @brief Optional custom line-tokenizer hook for bespoke dialects (NASM, Markdown, TOML, YAML, CSV). */
@@ -129,6 +143,15 @@ class LexerLanguageRegistry final {
   [[nodiscard]] std::shared_ptr<const LexerLanguageSpec> detectLanguage(
       QStringView pathOrFileName) const;
 
+  /** @brief Detects a spec from a first-line `#!` shebang (e.g., `#!/usr/bin/env bash`), or `nullptr`. */
+  [[nodiscard]] std::shared_ptr<const LexerLanguageSpec> detectLanguageFromShebang(
+      std::string_view firstLine) const;
+
+  /** @brief Detects a spec from filename first, falling back to first-line shebang if unresolved. */
+  [[nodiscard]] std::shared_ptr<const LexerLanguageSpec> detectLanguage(
+      QStringView pathOrFileName,
+      std::string_view firstLine) const;
+
   /** @brief Returns all registered canonical language IDs in registration order. */
   [[nodiscard]] QStringList registeredLanguages() const;
 
@@ -152,6 +175,18 @@ class LexerLanguageRegistry final {
 namespace detail {
 
 void lex_nasm_line(std::string_view line, std::vector<HighlightSpan>& out);
+void lex_shell_posix_line(std::string_view line,
+                          size_t line_idx,
+                          LexerLineState& state,
+                          std::vector<HighlightSpan>& out);
+void lex_shell_fish_line(std::string_view line,
+                         size_t line_idx,
+                         LexerLineState& state,
+                         std::vector<HighlightSpan>& out);
+void lex_shell_csh_line(std::string_view line,
+                        size_t line_idx,
+                        LexerLineState& state,
+                        std::vector<HighlightSpan>& out);
 void lex_markdown_line(std::string_view line, LexerLineState& state, std::vector<HighlightSpan>& out);
 void lex_toml_line(std::string_view line, std::vector<HighlightSpan>& out);
 void lex_yaml_line(std::string_view line, std::vector<HighlightSpan>& out);
