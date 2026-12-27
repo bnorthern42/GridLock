@@ -64,11 +64,31 @@ bool MainWindow::populatePluginCommandSubmenus(QMenu* rootMenu) {
     return nullptr;
   };
 
+  struct ResolvedTarget {
+    QMenu* menu = nullptr;
+    QString labelPrefix;
+  };
+  struct PendingCommand {
+    gridlock::core::plugins::RegisteredPluginCommand cmd;
+    QString labelPrefix;
+  };
+
   QHash<QString, QMenu*> defaultSubByPlugin;
   QHash<QString, QMenu*> customSubByPath;
   QVector<QMenu*> targetOrder;
-  QHash<QMenu*, QVector<gridlock::core::plugins::RegisteredPluginCommand>> entriesByMenu;
-  auto resolveTargetMenu = [&](const gridlock::core::plugins::RegisteredPluginCommand& v2c) -> QMenu* {
+  QHash<QMenu*, QVector<PendingCommand>> entriesByMenu;
+  auto ensureDepth1Submenu = [&](QMenu* parentMenu, const QString& segLabel) -> QMenu* {
+    const QString key = parentMenu->objectName() + QLatin1Char('/') + segLabel.toLower();
+    QMenu* sub = customSubByPath.value(key, nullptr);
+    if (!sub) {
+      sub = parentMenu->addMenu(segLabel);
+      sub->setProperty("gl_plugin_injected_submenu", true);
+      customSubByPath.insert(key, sub);
+    }
+    return sub;
+  };
+
+  auto resolveTargetMenu = [&](const gridlock::core::plugins::RegisteredPluginCommand& v2c) -> ResolvedTarget {
     const QString path = v2c.menuPath.trimmed();
     if (path.isEmpty()) {
       const QString groupKey = !v2c.pluginIdStr.trimmed().isEmpty()
@@ -85,39 +105,46 @@ bool MainWindow::populatePluginCommandSubmenus(QMenu* rootMenu) {
         sub->setObjectName(QStringLiteral("pluginCmdGroup_") + groupKey);
         defaultSubByPlugin.insert(groupKey, sub);
       }
-      return sub;
+      return {sub, QString()};
     }
-    const QStringList segs = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
-    if (segs.isEmpty()) return rootMenu;
-    if (segs.size() == 2 && segs[0].compare(QStringLiteral("Tools"), Qt::CaseInsensitive) == 0 &&
+    QStringList segs;
+    for (const QString& rawSeg : path.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+      const QString trimmed = rawSeg.trimmed();
+      if (!trimmed.isEmpty()) segs.append(trimmed);
+    }
+    if (segs.isEmpty()) return {rootMenu, QString()};
+
+    // Special-case "Tools/Plugins[/...]" so entries stay inside Tools -> Plugins.
+    if (segs.size() >= 2 &&
+        segs[0].compare(QStringLiteral("Tools"), Qt::CaseInsensitive) == 0 &&
         segs[1].compare(QStringLiteral("Plugins"), Qt::CaseInsensitive) == 0) {
-      return rootMenu;
+      if (segs.size() == 2) return {rootMenu, QString()};
+      QMenu* sub = ensureDepth1Submenu(rootMenu, segs[2]);
+      const QString prefix = segs.size() > 3 ? segs.mid(3).join(QStringLiteral(": ")) : QString();
+      return {sub, prefix};
     }
-    QMenu* cur = findTopLevelMenu(segs[0].trimmed());
-    int startIdx = cur ? 1 : 0;
-    if (!cur) cur = rootMenu;
-    QString key = cur->objectName();
-    for (int i = startIdx; i < segs.size(); ++i) {
-      const QString seg = segs[i].trimmed();
-      if (seg.isEmpty()) continue;
-      key += QLatin1Char('/') + seg.toLower();
-      QMenu* sub = customSubByPath.value(key, nullptr);
-      if (!sub) {
-        sub = cur->addMenu(seg);
-        sub->setProperty("gl_plugin_injected_submenu", true);
-        customSubByPath.insert(key, sub);
-      }
-      cur = sub;
+
+    // Clamp nesting to depth 1 relative to the target top-level menu; flatten deeper
+    // path segments (e.g. "Tools/MyPlugin/Sub/Deep") into "Sub: Deep" label prefixes.
+    QMenu* top = findTopLevelMenu(segs[0]);
+    if (top) {
+      if (segs.size() == 1) return {top, QString()};
+      QMenu* sub = ensureDepth1Submenu(top, segs[1]);
+      const QString prefix = segs.size() > 2 ? segs.mid(2).join(QStringLiteral(": ")) : QString();
+      return {sub, prefix};
     }
-    return cur;
+
+    QMenu* sub = ensureDepth1Submenu(rootMenu, segs[0]);
+    const QString prefix = segs.size() > 1 ? segs.mid(1).join(QStringLiteral(": ")) : QString();
+    return {sub, prefix};
   };
 
   for (const auto& v2c : v2Commands) {
     if (v2c.hiddenFromMenu) continue;
-    QMenu* target = resolveTargetMenu(v2c);
-    if (!target) continue;
-    if (!entriesByMenu.contains(target)) targetOrder.append(target);
-    entriesByMenu[target].append(v2c);
+    const ResolvedTarget resolved = resolveTargetMenu(v2c);
+    if (!resolved.menu) continue;
+    if (!entriesByMenu.contains(resolved.menu)) targetOrder.append(resolved.menu);
+    entriesByMenu[resolved.menu].append(PendingCommand{v2c, resolved.labelPrefix});
   }
   if (targetOrder.isEmpty()) return false;
 
@@ -129,7 +156,8 @@ bool MainWindow::populatePluginCommandSubmenus(QMenu* rootMenu) {
     bool pendingSep = false;
     const bool existingHostMenu = (target != rootMenu && !defaultSubByPlugin.values().contains(target) &&
                                    !target->property("gl_plugin_injected_submenu").toBool());
-    for (const auto& v2c : list) {
+    for (const auto& pending : list) {
+      const auto& v2c = pending.cmd;
       if (v2c.isSeparator) {
         if (hasAddedItem) pendingSep = true;
         continue;
@@ -144,7 +172,12 @@ bool MainWindow::populatePluginCommandSubmenus(QMenu* rootMenu) {
         }
         pendingSep = false;
       }
-      QAction* act = target->addAction(v2c.title);
+      const QString actionLabel =
+          pending.labelPrefix.isEmpty()
+              ? v2c.title
+              : (v2c.title.isEmpty() ? pending.labelPrefix
+                                     : QStringLiteral("%1: %2").arg(pending.labelPrefix, v2c.title));
+      QAction* act = target->addAction(actionLabel);
       act->setObjectName(QStringLiteral("pluginCmd_") + v2c.commandId);
       act->setProperty("gl_plugin_injected_menu_item", true);
       if (!v2c.description.isEmpty()) act->setToolTip(v2c.description);

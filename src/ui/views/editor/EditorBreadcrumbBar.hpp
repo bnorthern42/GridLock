@@ -58,11 +58,16 @@ class EditorBreadcrumbBar : public QWidget {
   /** @brief Returns the currently rendered breadcrumb segment labels (excluding separators). */
   QStringList segmentTexts() const;
 
+  static constexpr int kDefaultMaxPopupItems = 20;
+
   /** @brief Builds a sibling-files popup menu for @p dirPath (exposed for UI testing). */
-  QMenu* createSiblingFilesMenuForTesting(const QString& dirPath, QWidget* parent = nullptr);
+  QMenu* createSiblingFilesMenuForTesting(const QString& dirPath,
+                                          QWidget* parent = nullptr,
+                                          int maxItems = kDefaultMaxPopupItems);
 
   /** @brief Builds a symbol-jump popup menu for the active file buffer (exposed for UI testing). */
-  QMenu* createSymbolMenuForTesting(QWidget* parent = nullptr);
+  QMenu* createSymbolMenuForTesting(QWidget* parent = nullptr,
+                                    int maxItems = kDefaultMaxPopupItems);
 
   QSize sizeHint() const override;
   QSize minimumSizeHint() const override;
@@ -73,6 +78,12 @@ class EditorBreadcrumbBar : public QWidget {
 
   /** @brief Emitted when the user picks a symbol from a symbol-segment menu. */
   void jumpToLineRequested(int oneBasedLine);
+
+  /** @brief Emitted when the user selects the Quick Open overflow action from a truncated sibling-files menu. */
+  void quickOpenRequested();
+
+  /** @brief Emitted when the user selects the Go to Symbol overflow action from a truncated symbol menu. */
+  void goToSymbolRequested();
 
  protected:
   void changeEvent(QEvent* event) override;

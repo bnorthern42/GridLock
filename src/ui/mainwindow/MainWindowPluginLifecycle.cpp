@@ -176,17 +176,15 @@ void MainWindow::notifySessionEnd() {
 
 void MainWindow::rebuildToolsPluginsMenu() {
   if (m_state->debug.isShuttingDown || m_state->debug.isClosing || m_state->chrome.toolsPluginsMenu == nullptr || m_state->debug.pluginManager == nullptr) return;
-  m_state->chrome.toolsPluginsMenu->clear();
+  QMenu* pluginsMenu = m_state->chrome.toolsPluginsMenu;
+  pluginsMenu->clear();
 
   auto* bridge = m_state->debug.pluginManager->hostBridge();
   const auto commands = bridge->commandActions();
   const auto nestedMenus = bridge->menuActions();
-  const bool addedV2Submenus = populatePluginCommandSubmenus(m_state->chrome.toolsPluginsMenu);
+  const bool addedV2Submenus = populatePluginCommandSubmenus(pluginsMenu);
 
-  if (commands.isEmpty() && !addedV2Submenus && nestedMenus.isEmpty()) {
-    QAction* emptyAct = m_state->chrome.toolsPluginsMenu->addAction(tr("(No plugin commands registered)"));
-    emptyAct->setEnabled(false);
-  } else {
+  if (!commands.isEmpty() || !nestedMenus.isEmpty()) {
     auto bindCommandTrigger = [this](QAction* act, const QString& id, const QString& label,
                                      const QString& hint, bool isMenuPath) {
       applyPluginShortcutChecked(act, hint);
@@ -204,40 +202,106 @@ void MainWindow::rebuildToolsPluginsMenu() {
     };
 
     for (const auto& cmd : commands) {
-      QAction* act = m_state->chrome.toolsPluginsMenu->addAction(cmd.menuLabel);
+      QAction* act = pluginsMenu->addAction(cmd.menuLabel);
       act->setObjectName(QStringLiteral("pluginCmd_") + cmd.commandId);
       bindCommandTrigger(act, cmd.commandId, cmd.menuLabel, cmd.shortcutHint, false);
     }
 
-    QHash<QString, QMenu*> submenuByPrefix;
+    // Clamp nested plugin menu actions to max 1 submenu level under Tools -> Plugins,
+    // flattening deeper segments into "Sub: Leaf" labels.
+    QHash<QString, QMenu*> submenuByGroup;
     for (const auto& item : nestedMenus) {
       if (item.pathSegments.isEmpty()) continue;
-      QMenu* parentMenu = m_state->chrome.toolsPluginsMenu;
-      QString prefix;
-      for (int i = 0; i + 1 < item.pathSegments.size(); ++i) {
-        const QString& seg = item.pathSegments.at(i);
-        prefix = prefix.isEmpty() ? seg : (prefix + QLatin1Char('/') + seg);
-        QMenu* sub = submenuByPrefix.value(prefix, nullptr);
+      QMenu* parentMenu = pluginsMenu;
+      QString label = item.pathSegments.last();
+      if (item.pathSegments.size() >= 2) {
+        const QString& group = item.pathSegments.first();
+        QMenu* sub = submenuByGroup.value(group, nullptr);
         if (!sub) {
-          sub = parentMenu->addMenu(seg);
-          sub->setObjectName(QStringLiteral("pluginSubMenu_") + prefix);
-          submenuByPrefix.insert(prefix, sub);
+          sub = pluginsMenu->addMenu(group);
+          sub->setObjectName(QStringLiteral("pluginSubMenu_") + group);
+          submenuByGroup.insert(group, sub);
         }
         parentMenu = sub;
+        if (item.pathSegments.size() > 2) {
+          label = item.pathSegments.mid(1).join(QStringLiteral(": "));
+        }
       }
-      QAction* act = parentMenu->addAction(item.pathSegments.last());
+      QAction* act = parentMenu->addAction(label);
       act->setObjectName(QStringLiteral("pluginMenuAct_") + item.actionId);
       bindCommandTrigger(act, item.actionId, item.menuPath, item.shortcutHint, true);
     }
   }
 
-  m_state->chrome.toolsPluginsMenu->addSeparator();
-  QAction* manageAct = m_state->chrome.toolsPluginsMenu->addAction(tr("Manage Plugins..."));
+  // Cap direct active plugin entries inside Tools -> Plugins to 8, routing overflow
+  // cleanly to the Command Palette while keeping total menu items <= 12 (8 + 1 + 3).
+  constexpr int kMaxDirectPluginEntries = 8;
+  QList<QAction*> directPluginEntries;
+  for (QAction* act : pluginsMenu->actions()) {
+    if (!act || act->isSeparator()) continue;
+    directPluginEntries.append(act);
+  }
+  if (directPluginEntries.size() > kMaxDirectPluginEntries) {
+    const int overflowCount = static_cast<int>(directPluginEntries.size()) - kMaxDirectPluginEntries;
+    for (int i = kMaxDirectPluginEntries; i < directPluginEntries.size(); ++i) {
+      QAction* extra = directPluginEntries[i];
+      QMenu* extraSub = extra->menu();
+      pluginsMenu->removeAction(extra);
+      if (extraSub) {
+        extraSub->deleteLater();
+      } else {
+        extra->deleteLater();
+      }
+    }
+    // Remove any trailing separator left behind by pruned entries.
+    while (!pluginsMenu->actions().isEmpty() && pluginsMenu->actions().last()->isSeparator()) {
+      QAction* trailingSep = pluginsMenu->actions().last();
+      pluginsMenu->removeAction(trailingSep);
+      trailingSep->deleteLater();
+    }
+    QAction* overflowAct = pluginsMenu->addAction(
+        tr("More Plugin Commands (%1 more in Command Palette)...").arg(overflowCount));
+    overflowAct->setObjectName(QStringLiteral("actionPluginsOverflowCommandPalette"));
+    connect(overflowAct, &QAction::triggered, this,
+            [this]() { openCommandPalette(QStringLiteral("> ")); });
+  }
+
+  if (!pluginsMenu->actions().isEmpty()) {
+    pluginsMenu->addSeparator();
+  }
+  QAction* manageAct = pluginsMenu->addAction(tr("Manage / Install &Plugins..."));
   manageAct->setObjectName(QStringLiteral("actionManagePlugins"));
   connect(manageAct, &QAction::triggered, this, [this]() {
     PreferencesDialog dlg(this, true, 10);
     dlg.exec();
   });
+
+  QAction* reloadAct = pluginsMenu->addAction(tr("&Reload Plugins"));
+  reloadAct->setObjectName(QStringLiteral("actionReloadPlugins"));
+  connect(reloadAct, &QAction::triggered, this, [this]() {
+    if (m_state->debug.pluginManager != nullptr) {
+      (void)m_state->debug.pluginManager->discoverAndLoad();
+      rebuildToolsPluginsMenu();
+    }
+  });
+
+  QAction* playgroundAct = pluginsMenu->addAction(tr("Plugin &Sandbox / Playground..."));
+  playgroundAct->setObjectName(QStringLiteral("actionOpenPluginPlayground"));
+  connect(playgroundAct, &QAction::triggered, this, [this]() {
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+    if (auto* explorerDock = findChild<QDockWidget*>(QStringLiteral("ProjectExplorerDock"))) {
+      explorerDock->show();
+      explorerDock->raise();
+      if (auto* pgBtn = explorerDock->findChild<QPushButton*>(QStringLiteral("explorerPlaygroundModeBtn"))) {
+        pgBtn->click();
+        return;
+      }
+    }
+#endif
+    PreferencesDialog dlg(this, true, 10);
+    dlg.exec();
+  });
+
   const bool hasPluginToolbarActions = !commands.isEmpty() || !nestedMenus.isEmpty() || addedV2Submenus;
   if (hasPluginToolbarActions || property("gl_had_plugin_toolbar_actions").toBool()) {
     setProperty("gl_had_plugin_toolbar_actions", hasPluginToolbarActions);

@@ -387,13 +387,48 @@ void MainWindow::rebuildSessionSnapshotsMenu() {
     const QString wsRoot = !m_state->debug.activeWorkspaceDir.isEmpty()
                                ? m_state->debug.activeWorkspaceDir
                                : (m_state->chrome.projectExplorerWidget ? m_state->chrome.projectExplorerWidget->rootPath() : QDir::currentPath());
-    const QStringList names = gridlock::core::managers::SessionManager::instance().listNamedSnapshots(wsRoot);
+    auto& sm = gridlock::core::managers::SessionManager::instance();
+    QStringList names = sm.listNamedSnapshots(wsRoot);
     if (names.isEmpty()) {
         m_state->chrome.sessionSnapshotsMenu->addAction(tr("(No Named Snapshots)"))->setEnabled(false);
     } else {
+        // Order most recent first by snapshot file modification time.
+        QVector<std::pair<qint64, QString>> dated;
+        dated.reserve(names.size());
         for (const QString& n : names) {
+            const QFileInfo fi(sm.namedSnapshotPath(wsRoot, n));
+            dated.push_back({fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : 0, n});
+        }
+        std::sort(dated.begin(), dated.end(), [](const auto& a, const auto& b) {
+            if (a.first != b.first) return a.first > b.first;
+            return a.second.compare(b.second, Qt::CaseInsensitive) > 0;
+        });
+        QStringList orderedNames;
+        orderedNames.reserve(dated.size());
+        for (const auto& [ts, n] : dated) {
+            Q_UNUSED(ts);
+            orderedNames.append(n);
+        }
+
+        constexpr int kMaxVisibleSnapshots = 10;
+        const int shown = (std::min)(static_cast<int>(orderedNames.size()), kMaxVisibleSnapshots);
+        for (int i = 0; i < shown; ++i) {
+            const QString n = orderedNames[i];
             connect(m_state->chrome.sessionSnapshotsMenu->addAction(n), &QAction::triggered, this,
                     [this, n]() { loadNamedSessionSnapshot(n, true); });
+        }
+        if (orderedNames.size() > kMaxVisibleSnapshots) {
+            m_state->chrome.sessionSnapshotsMenu->addSeparator();
+            QAction* manageAct =
+                m_state->chrome.sessionSnapshotsMenu->addAction(tr("Manage / Load Snapshot..."));
+            manageAct->setObjectName(QStringLiteral("actionManageLoadSessionSnapshot"));
+            connect(manageAct, &QAction::triggered, this, [this, orderedNames]() {
+                bool ok = false;
+                const QString chosen = QInputDialog::getItem(
+                    this, tr("Manage / Load Session Snapshot"),
+                    tr("Select a named session snapshot to load:"), orderedNames, 0, false, &ok);
+                if (ok && !chosen.isEmpty()) loadNamedSessionSnapshot(chosen, true);
+            });
         }
     }
 }

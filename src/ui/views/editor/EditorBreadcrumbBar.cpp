@@ -133,33 +133,66 @@ void EditorBreadcrumbBar::setCustomOutlineSymbols(QVector<CustomOutlineSymbol> s
   m_customOutlineSymbols = std::move(symbols);
 }
 
-QMenu* EditorBreadcrumbBar::createSiblingFilesMenuForTesting(const QString& dirPath, QWidget* parent) {
+QMenu* EditorBreadcrumbBar::createSiblingFilesMenuForTesting(const QString& dirPath,
+                                                             QWidget* parent,
+                                                             int maxItems) {
   auto* menu = new QMenu(parent ? parent : this);
   menu->setFont(ThemeManager::uiFont());
   const QDir dir(dirPath);
   if (!dir.exists()) return menu;
 
+  const int cap = maxItems > 0 ? maxItems : kDefaultMaxPopupItems;
   const QFileInfoList entries = dir.entryInfoList(
       QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot, QDir::DirsFirst | QDir::Name | QDir::IgnoreCase);
+  int added = 0;
+  bool truncated = false;
   for (const QFileInfo& fi : entries) {
     if (fi.isDir()) continue;
+    if (added >= cap) {
+      truncated = true;
+      break;
+    }
     const QString label = fi.fileName();
     const QString abs = fi.absoluteFilePath();
     menu->addAction(label, this, [this, abs]() { emit openFileRequested(abs); });
+    ++added;
+  }
+  if (truncated) {
+    menu->addSeparator();
+    QAction* overflowAct = menu->addAction(tr("Open in Quick Open (Ctrl+P)..."), this,
+                                           [this]() { emit quickOpenRequested(); });
+    overflowAct->setObjectName(QStringLiteral("actionBreadcrumbQuickOpenOverflow"));
   }
   return menu;
 }
 
-QMenu* EditorBreadcrumbBar::createSymbolMenuForTesting(QWidget* parent) {
+QMenu* EditorBreadcrumbBar::createSymbolMenuForTesting(QWidget* parent, int maxItems) {
   auto* menu = new QMenu(parent ? parent : this);
   menu->setFont(ThemeManager::uiFont());
   if (m_largeFileMode) return menu;
+  const int cap = maxItems > 0 ? maxItems : kDefaultMaxPopupItems;
+
+  auto appendSymbolOverflow = [this, menu]() {
+    menu->addSeparator();
+    QAction* overflowAct = menu->addAction(tr("Go to Symbol (Ctrl+Shift+O)..."), this,
+                                           [this]() { emit goToSymbolRequested(); });
+    overflowAct->setObjectName(QStringLiteral("actionBreadcrumbGoToSymbolOverflow"));
+  };
+
   if (!m_customOutlineSymbols.isEmpty()) {
+    int added = 0;
+    bool truncated = false;
     for (const auto& s : m_customOutlineSymbols) {
+      if (added >= cap) {
+        truncated = true;
+        break;
+      }
       const int line = (std::max)(1, s.lineOneBased);
       const QString label = QStringLiteral("%1 (%2)  :L%3").arg(s.label, s.kind, QString::number(line));
       menu->addAction(label, this, [this, line]() { emit jumpToLineRequested(line); });
+      ++added;
     }
+    if (truncated) appendSymbolOverflow();
     return menu;
   }
   const QString effectiveText =
@@ -169,11 +202,19 @@ QMenu* EditorBreadcrumbBar::createSymbolMenuForTesting(QWidget* parent) {
   QVector<gridlock::core::utils::IndexedSymbol> syms;
   SearchEverywhereEngine::extractSymbolsFromText(
       effectiveText, QFileInfo(m_filePath).fileName(), m_filePath, syms);
+  int added = 0;
+  bool truncated = false;
   for (const auto& s : syms) {
+    if (added >= cap) {
+      truncated = true;
+      break;
+    }
     const int line = s.lineNumber;
     const QString label = QStringLiteral("%1 (%2)  :L%3").arg(s.name, s.kind, QString::number(line));
     menu->addAction(label, this, [this, line]() { emit jumpToLineRequested(line); });
+    ++added;
   }
+  if (truncated) appendSymbolOverflow();
   return menu;
 }
 

@@ -41,6 +41,7 @@
 #include "../views/memory/MemoryRankDiffCoordinator.hpp"
 #include "../views/memory/RegisterView.hpp"
 #include "../views/mpi/ServerRackView.hpp"
+#include "../views/editor/EditorBreadcrumbBar.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
 #include "../widgets/ExpressionEvaluatorWidget.hpp"
@@ -189,6 +190,12 @@ void MainWindow::setupDocks() {
   if (m_state->chrome.editorTabManager->tabBar()) {
     m_state->chrome.editorTabManager->tabBar()->setUsesScrollButtons(true);
     m_state->chrome.editorTabManager->tabBar()->setElideMode(Qt::ElideNone);
+  }
+  if (auto* crumb = m_state->chrome.editorTabManager->breadcrumbBar()) {
+    connect(crumb, &EditorBreadcrumbBar::quickOpenRequested, this,
+            [this]() { openCommandPalette(QString()); });
+    connect(crumb, &EditorBreadcrumbBar::goToSymbolRequested, this,
+            [this]() { openCommandPalette(QStringLiteral("@")); });
   }
   connect(m_state->chrome.editorTabManager, &EditorTabManager::toggleBreakpointRequested, this, [this](const QString& loc) {
     if (m_state->debug.coordinator) m_state->debug.coordinator->insertBreakpoint(loc);
