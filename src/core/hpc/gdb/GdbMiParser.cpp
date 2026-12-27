@@ -167,7 +167,12 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
     rp->buffer.remove(0, newlineIdx + 1);
     if (line.isEmpty()) continue;
     m_miTranscript.record(rankId, false, line);
-    emit gdbOutputReceived(rankId, line);
+    const bool capturedByPendingConsoleCmd =
+        m_pendingConsoleCmdCount.value(rankId, 0) > 0 &&
+        (line.startsWith(QLatin1Char('~')) || line.startsWith(QLatin1Char('&')));
+    if (!capturedByPendingConsoleCmd) {
+      emit gdbOutputReceived(rankId, line);
+    }
     rp = currentRp();
     if (!rp) return;
 

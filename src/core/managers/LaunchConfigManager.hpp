@@ -10,8 +10,9 @@
 
 #pragma once
 
-#include <QList>
 #include <QHash>
+#include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 
 namespace gridlock::core {
@@ -64,6 +65,13 @@ class LaunchConfigManager {
 
   /// @brief Serializes @p envMap into deterministically sorted `KEY=VALUE` lines.
   static QString serializeEnvironmentMap(const QHash<QString, QString>& envMap);
+
+  /// @brief Applies workspace `environmentVariables` onto @p baseEnv only when @p workspaceTrusted is true.
+  static QProcessEnvironment buildEffectiveProcessEnvironment(
+      const QProcessEnvironment& baseEnv,
+      const QString& rawWorkspaceEnv,
+      bool workspaceTrusted,
+      bool* outBlockedUntrustedEnv = nullptr);
 
   /// @brief Loads all launch profiles for @p workspacePath, migrating legacy settings if absent.
   QList<LaunchConfiguration> loadForWorkspace(const QString& workspacePath) const;

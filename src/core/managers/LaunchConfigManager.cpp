@@ -108,6 +108,25 @@ QString LaunchConfigManager::serializeEnvironmentMap(const QHash<QString, QStrin
   return lines.join(QLatin1Char('\n'));
 }
 
+QProcessEnvironment LaunchConfigManager::buildEffectiveProcessEnvironment(
+    const QProcessEnvironment& baseEnv,
+    const QString& rawWorkspaceEnv,
+    bool workspaceTrusted,
+    bool* outBlockedUntrustedEnv) {
+  if (outBlockedUntrustedEnv) *outBlockedUntrustedEnv = false;
+  QProcessEnvironment effective = baseEnv;
+  const QHash<QString, QString> wsEnv = parseEnvironmentLines(rawWorkspaceEnv);
+  if (wsEnv.isEmpty()) return effective;
+  if (!workspaceTrusted) {
+    if (outBlockedUntrustedEnv) *outBlockedUntrustedEnv = true;
+    return effective;
+  }
+  for (auto it = wsEnv.constBegin(); it != wsEnv.constEnd(); ++it) {
+    effective.insert(it.key(), it.value());
+  }
+  return effective;
+}
+
 QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& workspacePath) const {
   QList<LaunchConfiguration> out;
   const QString wsClean = workspacePath.trimmed();

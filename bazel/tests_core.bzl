@@ -964,6 +964,20 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "test_debugger_autoload_console_and_stop_moc",
+        src = "tests/core/test_debugger_autoload_console_and_stop.cpp",
+    )
+
+    cc_test(
+        name = "test_debugger_autoload_console_and_stop",
+        srcs = ["tests/core/test_debugger_autoload_console_and_stop.cpp"],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_debugger_autoload_console_and_stop_moc"],
+    )
+
+    qt_moc_cpp(
         name = "mi_parser_tests_moc",
         src = "tests/hpc/test_mi_parser.cpp",
     )

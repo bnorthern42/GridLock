@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Made optional Bazel integrations (`qtermwidget6`, `capstone`, `libdw`, `treesitter`, `lua`, `hwloc`) configurable build flags, documented tested baseline Rust/Odin/Zig versions and language focus tiers (C, C++, Fortran, and Assembly primary; Rust, Odin, and Zig secondary), linked `bnorthern42/GridLock-Testbed`, and synced repository and subdirectory documentation.
 
 ### Fixed
+- Fixed C++ container expressions like `.size()` showing `<Out of Scope>` in the Watch view when debugging with GDB, while still blocking project-local `.gdbinit` files and untrusted workspace scripts.
+- Fixed duplicate output appearing in the GDB Console for internal debugger commands.
+- Stopped Run without Debugger (`Ctrl+F5`) from applying workspace environment variables or MPI flags in untrusted workspaces, matching GDB and LLDB-DAP behavior.
+- Fixed stopped target processes occasionally staying alive in the background after stopping an LLDB-DAP debug session.
 - Reduced startup terminal noise by logging skipped `clangd` and `fortls` launches in untrusted folders only once per folder, and registered GridLock's Wayland/XDG desktop application ID before initializing the Qt platform integration.
 - Fixed Pure C **Extract Function** dropping `for`-loop bound variables from extracted parameters, inserting extracted functions above `#include` directives, and stripping `const` qualifiers from pointer parameters.
 - Fixed **Edit -> Toggle Comment** doing nothing on `.rs`, `.zig`, `.odin`, and GNU Assembler `.s`/`.S` files.

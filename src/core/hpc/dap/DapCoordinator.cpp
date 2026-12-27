@@ -9,10 +9,14 @@
 
 #include "DapCoordinator.hpp"
 
+#include <cerrno>
 #include <csignal>
+#include <sys/wait.h>
 
 #include <QCoreApplication>
 #include <QDebug>
+#include <QElapsedTimer>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QLoggingCategory>
@@ -20,6 +24,7 @@
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QStringList>
+#include <QThread>
 
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/LaunchConfigManager.hpp"
@@ -471,6 +476,7 @@ void DapCoordinator::resetSessionState() {
   m_pendingStoppedEvents.clear();
   m_pendingDataWatchpoints.clear();
   m_rankToPid.clear();
+  m_launchedPidStartTicks.clear();
   invalidateActiveFrames(-1);
   m_activeThreadIds.clear();
   m_pendingFrameSelect.clear();
@@ -481,26 +487,128 @@ void DapCoordinator::resetSessionState() {
   m_dataBpIdToExpr.clear();
 }
 
+QJsonObject DapCoordinator::buildDisconnectArguments(bool wasAttached) {
+  return QJsonObject{
+      {QStringLiteral("restart"), false},
+      {QStringLiteral("terminateDebuggee"), !wasAttached},
+  };
+}
+
+quint64 DapCoordinator::readProcessStartTicks(pid_t pid) {
+  if (pid <= 0) return 0;
+  QFile statFile(QStringLiteral("/proc/%1/stat").arg(static_cast<qint64>(pid)));
+  if (!statFile.open(QIODevice::ReadOnly)) return 0;
+  const QByteArray raw = statFile.readAll();
+  const qsizetype rparen = raw.lastIndexOf(')');
+  if (rparen < 0 || rparen + 2 >= raw.size()) return 0;
+  const QList<QByteArray> fields = raw.mid(rparen + 2).split(' ');
+  // Field 3 is fields[0] (state); field 22 (starttime) is fields[19].
+  if (fields.size() <= 19) return 0;
+  bool ok = false;
+  const quint64 ticks = fields.at(19).toULongLong(&ok);
+  return ok ? ticks : 0;
+}
+
+namespace {
+
+char readProcStateChar(pid_t pid) {
+  if (pid <= 0) return '\0';
+  QFile statFile(QStringLiteral("/proc/%1/stat").arg(static_cast<qint64>(pid)));
+  if (!statFile.open(QIODevice::ReadOnly)) return '\0';
+  const QByteArray raw = statFile.readAll();
+  const qsizetype rparen = raw.lastIndexOf(')');
+  if (rparen < 0 || rparen + 2 >= raw.size()) return '\0';
+  return raw.at(rparen + 2);
+}
+
+bool reapOrCheckGone(pid_t pid) {
+  int status = 0;
+  const pid_t w = ::waitpid(pid, &status, WNOHANG);
+  if (w == pid) return true;
+  if (::kill(pid, 0) != 0 && errno == ESRCH) return true;
+  return readProcStateChar(pid) == 'Z';
+}
+
+}  // namespace
+
+void DapCoordinator::terminateAndReapLaunchedPid(pid_t pid, quint64 expectedStartTicks) {
+  if (pid <= 0) return;
+  const pid_t selfPid = static_cast<pid_t>(QCoreApplication::applicationPid());
+  if (pid == selfPid) return;
+  if (expectedStartTicks != 0) {
+    const quint64 curTicks = readProcessStartTicks(pid);
+    if (curTicks == 0 || curTicks != expectedStartTicks) return;
+  }
+  if (reapOrCheckGone(pid)) return;
+
+  const char state = readProcStateChar(pid);
+  if (state == 'T' || state == 't') {
+    // Stopped/ptrace-stopped inferiors (STAT=T/Tl) cannot handle SIGTERM; kill directly.
+    (void)::kill(pid, SIGKILL);
+  } else {
+    (void)::kill(pid, SIGTERM);
+    QElapsedTimer grace;
+    grace.start();
+    while (grace.elapsed() < 150) {
+      if (reapOrCheckGone(pid)) return;
+      const char st = readProcStateChar(pid);
+      if (st == 'T' || st == 't') break;
+      QThread::msleep(10);
+    }
+    if (reapOrCheckGone(pid)) return;
+    if (expectedStartTicks != 0) {
+      const quint64 curTicks = readProcessStartTicks(pid);
+      if (curTicks == 0 || curTicks != expectedStartTicks) return;
+    }
+    (void)::kill(pid, SIGKILL);
+  }
+
+  QElapsedTimer reapWait;
+  reapWait.start();
+  while (reapWait.elapsed() < 150) {
+    if (reapOrCheckGone(pid)) return;
+    QThread::msleep(10);
+  }
+}
+
 void DapCoordinator::stopSession(bool silentShutdown) {
   m_shuttingDown = true;
   const bool wasAttached = m_isAttachedSession;
   m_state = SessionState::Terminating;
   if (!silentShutdown) emit stateChanged(m_state);
   if (m_slurmJobId > 0) (void)cancelSlurmJobDetached(m_slurmJobId);
-  const bool hadRunningAdapter = m_process && m_process->state() != QProcess::NotRunning;
-  if (m_process) m_process->disconnect();
-  if (isAdapterRunning()) sendRequest("disconnect", QJsonObject{{"terminateDebuggee", !wasAttached}});
-  if (m_process) {
-    if (m_process->state() == QProcess::Starting) m_process->waitForStarted(250);
-    if (m_process->state() != QProcess::NotRunning && !m_process->waitForFinished(250)) {
-      m_process->terminate();
-      if (!m_process->waitForFinished(250)) { m_process->kill(); m_process->waitForFinished(250); }
+
+  QHash<pid_t, quint64> trackedLaunchedPids;
+  if (!wasAttached) {
+    trackedLaunchedPids = m_launchedPidStartTicks;
+    for (auto it = m_rankToPid.constBegin(); it != m_rankToPid.constEnd(); ++it) {
+      if (it.value() > 0 && !trackedLaunchedPids.contains(it.value())) {
+        trackedLaunchedPids.insert(it.value(), 0);
+      }
     }
   }
-  if (hadRunningAdapter && !wasAttached) {
-    const pid_t selfPid = static_cast<pid_t>(QCoreApplication::applicationPid());
-    for (auto it = m_rankToPid.constBegin(); it != m_rankToPid.constEnd(); ++it)
-      if (it.value() > 0 && it.value() != selfPid && ::kill(it.value(), 0) == 0) ::kill(it.value(), SIGTERM);
+
+  if (m_process) m_process->disconnect();
+  if (isAdapterRunning()) {
+    sendRequest(QStringLiteral("disconnect"), buildDisconnectArguments(wasAttached));
+    if (m_process && m_process->state() == QProcess::Running) {
+      m_process->waitForBytesWritten(150);
+    }
+  }
+  if (m_process) {
+    if (m_process->state() == QProcess::Starting) m_process->waitForStarted(250);
+    if (m_process->state() != QProcess::NotRunning && !m_process->waitForFinished(500)) {
+      m_process->terminate();
+      if (!m_process->waitForFinished(250)) {
+        m_process->kill();
+        m_process->waitForFinished(250);
+      }
+    }
+  }
+  if (!wasAttached) {
+    for (auto it = trackedLaunchedPids.constBegin(); it != trackedLaunchedPids.constEnd(); ++it) {
+      terminateAndReapLaunchedPid(it.key(), it.value());
+    }
   }
   resetSessionState();
   m_state = SessionState::Disconnected;

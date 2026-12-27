@@ -116,6 +116,9 @@ class DapCoordinator : public IBackendCoordinator {
   /// @brief Stops the adapter session, suppressing UI reset emissions when `silentShutdown` is true.
   void stopSession(bool silentShutdown = false);
 
+  /// @brief Builds the DAP `disconnect` arguments object (`restart: false`, `terminateDebuggee: !wasAttached`).
+  static QJsonObject buildDisconnectArguments(bool wasAttached);
+
   /// @brief Dispatches a detached non-blocking `scancel <jobId>` subprocess without stalling the GUI thread.
   static bool cancelSlurmJobDetached(int jobId, const QString& scancelExecutable = QStringLiteral("scancel"));
 
@@ -478,6 +481,8 @@ class DapCoordinator : public IBackendCoordinator {
   int m_processCount = 0;
   /// @brief Maps zero-based rank ID to OS `pid_t`.
   QHash<int, pid_t> m_rankToPid;
+  /// @brief Records `/proc/<pid>/stat` start ticks for launched (non-attach) debuggee PIDs.
+  QHash<pid_t, quint64> m_launchedPidStartTicks;
 
  private:
   /** @brief Connects `m_process` stdout, error, finished, and started signals to this coordinator. */
@@ -512,6 +517,11 @@ class DapCoordinator : public IBackendCoordinator {
   void invalidateActiveFrames(int rankId = -1);
   /** @brief Invalidates cached frame handles and transitions `Paused` sessions back to `Running`. */
   void transitionToRunningState(int rankId = -1);
+
+  /** @brief Reads `/proc/<pid>/stat` field 22 (`starttime`) for PID-reuse verification (0 if unavailable). */
+  static quint64 readProcessStartTicks(pid_t pid);
+  /** @brief Terminates and reaps a tracked launched debuggee PID safely (handling stopped `STAT=T`/`Tl` inferiors). */
+  static void terminateAndReapLaunchedPid(pid_t pid, quint64 expectedStartTicks);
 
   struct PendingDapRequest {
     QString command;

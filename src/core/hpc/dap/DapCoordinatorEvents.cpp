@@ -451,6 +451,9 @@ void DapCoordinator::handleMessage(const QJsonObject& message) {
       const qint64 pid = message["body"].toObject()["systemProcessId"].toVariant().toLongLong();
       if (pid > 0) {
         const pid_t targetPid = static_cast<pid_t>(pid);
+        if (!m_isAttachedSession) {
+          m_launchedPidStartTicks.insert(targetPid, readProcessStartTicks(targetPid));
+        }
         bool alreadyMapped = false;
         for (auto it = m_rankToPid.constBegin(); it != m_rankToPid.constEnd(); ++it) {
           if (it.value() == targetPid) {

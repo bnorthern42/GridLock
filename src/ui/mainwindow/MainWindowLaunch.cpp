@@ -38,6 +38,7 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/LaunchConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
+#include "../../core/utils/ErrorLog.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
 #include "../../core/plugins/loader/PluginManager.hpp"
 #include "../EditorTabManager.hpp"
@@ -246,9 +247,17 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
                                 : (!ps.targetArguments.isEmpty()
                                        ? ps.targetArguments
                                        : QString::fromStdString(ps.programArguments));
+    const QString wd = QString::fromStdString(ps.workingDirectory).trimmed();
+    const QString activeWsRoot = cfg.workspacePath().trimmed();
+    const QString trustRoot = !activeWsRoot.isEmpty()
+                                  ? activeWsRoot
+                                  : (!wd.isEmpty() ? wd : QFileInfo(binPath).absolutePath());
+    const bool workspaceTrusted = !trustRoot.isEmpty() && cfg.isWorkspaceTrusted(trustRoot);
+
     const QStringList progArgs = QProcess::splitCommand(rawArgs);
     QString program = binPath;
     QStringList execArgs = progArgs;
+    bool blockedMpiArgs = false;
     if (ranks > 1) {
         QString mpirun = QStandardPaths::findExecutable(QStringLiteral("mpirun"));
         if (mpirun.isEmpty()) mpirun = QStandardPaths::findExecutable(QStringLiteral("mpiexec"));
@@ -256,7 +265,12 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
             gridlock::core::MpiLaunchOptions opts;
             opts.launcherExecutable = mpirun;
             opts.ranks = ranks;
-            opts.rawExtraFlags = ps.mpiArgs;
+            opts.rawExtraFlags = gridlock::GdbRankCoordinator::resolveEffectiveMpiArgs(
+                ps.mpiArgs, workspaceTrusted, &blockedMpiArgs);
+            if (blockedMpiArgs) {
+                glLogWarn("launch", QStringLiteral("Blocked workspace mpiArgs in untrusted workspace"),
+                          QStringLiteral("root=%1").arg(trustRoot));
+            }
             opts.targetBinary = binPath;
             const auto fam = gridlock::core::MpiLauncherCommandBuilder::resolveEffectiveFamily(
                 gridlock::core::MpiLauncherFamily::Auto, mpirun);
@@ -272,12 +286,20 @@ bool MainWindow::runTargetWithoutDebuggerWorkflow() {
 
     auto* proc = new QProcess(this);
     m_state->debug.nonDebugRunProcess = proc;
-    const QString wd = QString::fromStdString(ps.workingDirectory).trimmed();
     if (!wd.isEmpty() && QDir(wd).exists()) proc->setWorkingDirectory(wd);
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    const auto envMap = gridlock::core::LaunchConfigManager::parseEnvironmentLines(
-        QString::fromStdString(ps.environmentVariables));
-    for (auto it = envMap.constBegin(); it != envMap.constEnd(); ++it) env.insert(it.key(), it.value());
+    bool blockedEnv = false;
+    QProcessEnvironment env = gridlock::core::LaunchConfigManager::buildEffectiveProcessEnvironment(
+        QProcessEnvironment::systemEnvironment(),
+        QString::fromStdString(ps.environmentVariables),
+        workspaceTrusted, &blockedEnv);
+    if (blockedEnv) {
+        glLogWarn("launch", QStringLiteral("Blocked workspace environmentVariables in untrusted workspace"),
+                  QStringLiteral("root=%1").arg(trustRoot));
+        if (statusBar()) {
+            statusBar()->showMessage(
+                tr("Untrusted workspace: skipped workspace environment variables on Run (Ctrl+F5)."), 5000);
+        }
+    }
     const auto replayMode = gridlock::core::mpi::MpiDeterministicReplay::modeFromString(ps.mpiReplayMode);
     const bool needPmpi = ps.enablePmpiQueueSidecar || replayMode != gridlock::core::mpi::MpiReplayMode::Off;
     if (needPmpi) {

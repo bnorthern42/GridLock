@@ -113,6 +113,7 @@ Standalone unit and integration tests for GridLock's core libraries (`src/core/`
 - `test_dap_eventpoints_and_checkpoints.cpp`: Regression tests for DAP `rankStopped`, `osTid` contract, watchpoint deferral, `stopSession`, and EventPoint/checkpoint sync.
 - `test_debugger_lifetimes.cpp`: Regression tests for debugger, coordinator, analyzer, and plugin breakpoint teardown lifetimes.
 - `test_debugger_safe_init_and_fifo.cpp`: Regression tests for GDB/LLDB-DAP safe-init flags, untrusted workspace guards, and `0700` FIFO permissions.
+- `test_debugger_autoload_console_and_stop.cpp`: Regression tests for GDB auto-load safe-path xmethods, GDB console `204` dual-echo suppression, untrusted `Ctrl+F5` launch env gating, and LLDB-DAP `stopAll()` reaping of stopped inferiors.
 - `test_debug_step_mode_controller.cpp`: Unit tests for Auto-Assembly Step Mode transitions on sourceless frames.
 - `test_batch_mode.cpp` (`batch_mode_tests`): Unit and headless CLI integration tests for `gridlock --batch` and `BatchRunner`.
 - `test_slurm_and_remote_target.cpp` (`slurm_and_remote_target_tests`): Hardening tests for `LocalSlurmBackend`, `SlurmScriptBuilder`, and `RemoteTargetConfig`.

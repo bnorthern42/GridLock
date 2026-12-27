@@ -1584,6 +1584,12 @@ gridlock_debugger_safe_init_and_fifo_tests = executable('gridlock_debugger_safe_
   dependencies : [gridlock_hpc_dep, qt6_test_dep], build_by_default : false)
 test('debugger_safe_init_and_fifo_tests', gridlock_debugger_safe_init_and_fifo_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
+test_debugger_autoload_console_and_stop = executable('test_debugger_autoload_console_and_stop',
+  ['tests/core/test_debugger_autoload_console_and_stop.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_debugger_autoload_console_and_stop.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
+test('test_debugger_autoload_console_and_stop', test_debugger_autoload_console_and_stop, env: ['QT_QPA_PLATFORM=offscreen'])
+
 gridlock_rust_odin_zig_dialog_security_tests = executable('gridlock_rust_odin_zig_dialog_security_tests',
   ['tests/ui/test_rust_odin_zig_dialog_security.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_rust_odin_zig_dialog_security.cpp', dependencies : qt6_dep),

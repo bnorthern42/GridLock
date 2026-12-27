@@ -1776,6 +1776,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(gridlock_debugger_safe_init_and_fifo_tests PRIVATE gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(debugger_safe_init_and_fifo_tests gridlock_debugger_safe_init_and_fifo_tests)
 
+  add_executable(test_debugger_autoload_console_and_stop tests/core/test_debugger_autoload_console_and_stop.cpp)
+  target_link_libraries(test_debugger_autoload_console_and_stop PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_debugger_autoload_console_and_stop test_debugger_autoload_console_and_stop)
+
   add_executable(gridlock_rust_odin_zig_dialog_security_tests tests/ui/test_rust_odin_zig_dialog_security.cpp)
   target_link_libraries(gridlock_rust_odin_zig_dialog_security_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(rust_odin_zig_dialog_security_tests gridlock_rust_odin_zig_dialog_security_tests)
