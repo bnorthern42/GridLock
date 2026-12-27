@@ -1674,6 +1674,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_open_source_file_filters PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_open_source_file_filters test_open_source_file_filters)
 
+  add_executable(test_run_config_parallel_templates
+    tests/ui/test_run_config_parallel_templates.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_run_config_parallel_templates PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_run_config_parallel_templates test_run_config_parallel_templates)
+
   add_executable(gridlock_file_icon_registry_tests
     tests/ui/test_file_icon_registry.cpp
     ${GRIDLOCK_QRC_FILES}

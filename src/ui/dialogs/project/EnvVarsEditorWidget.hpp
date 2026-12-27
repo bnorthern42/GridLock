@@ -11,6 +11,9 @@
 #include <QTableWidget>
 #include <QWidget>
 
+class QDialog;
+class QPlainTextEdit;
+
 namespace gridlock::ui {
 
 /**
@@ -33,6 +36,15 @@ class EnvVarsEditorWidget : public QWidget {
   void setSerializedEnvironment(const QString& raw);
   /// @brief Serializes table rows into a semicolon-delimited `KEY=VALUE` string.
   QString serializedEnvironment() const;
+
+  /// @brief Creates the themed multi-line Paste Environment Variables popup dialog.
+  /// @param seedText Initial text pre-populated in the editor (for example from clipboard).
+  /// @param outTextEdit Optional output pointer receiving the dialog's multi-line `QPlainTextEdit`.
+  [[nodiscard]] QDialog* createPasteEnvDialog(const QString& seedText = QString(),
+                                              QPlainTextEdit** outTextEdit = nullptr);
+
+  /// @brief Parses and merges multi-line `KEY=VALUE` pairs into the table and emits `environmentChanged`.
+  void applyPastedEnvironmentText(const QString& raw);
 
  signals:
   /// @brief Emitted whenever rows are added, removed, or edited.

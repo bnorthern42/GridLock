@@ -7,12 +7,16 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QInputDialog>
+#include <QPlainTextEdit>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
+#include "ProjectDialogStyle.hpp"
 #include "../../../core/managers/LaunchConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 
@@ -167,15 +171,65 @@ void EnvVarsEditorWidget::removeSelectedRows() {
   emit environmentChanged();
 }
 
-void EnvVarsEditorWidget::pasteKeyValueLines() {
-  const QClipboard* cb = QApplication::clipboard();
-  const QString seed = cb ? cb->text().trimmed() : QString();
-  bool ok = false;
-  const QString raw = QInputDialog::getMultiLineText(
-      this, tr("Paste Environment Variables"),
-      tr("Enter one KEY=VALUE pair per line:"), seed, &ok);
-  if (!ok || raw.trimmed().isEmpty()) return;
+QDialog* EnvVarsEditorWidget::createPasteEnvDialog(const QString& seedText,
+                                                   QPlainTextEdit** outTextEdit) {
+  auto* dlg = new QDialog(this);
+  dlg->setObjectName(QStringLiteral("pasteEnvVarsDialog"));
+  dlg->setWindowTitle(tr("Paste Environment Variables"));
+  dlg->setAccessibleName(tr("Paste Environment Variables"));
+  dlg->setMinimumSize(440, 260);
+  dlg->resize(480, 320);
 
+  auto* layout = new QVBoxLayout(dlg);
+  layout->setContentsMargins(12, 10, 12, 10);
+  layout->setSpacing(8);
+
+  auto* prompt = new QLabel(tr("Enter one KEY=VALUE pair per line:"), dlg);
+  prompt->setObjectName(QStringLiteral("pasteEnvVarsPromptLabel"));
+  layout->addWidget(prompt);
+
+  auto* edit = new QPlainTextEdit(dlg);
+  edit->setObjectName(QStringLiteral("pasteEnvVarsTextEdit"));
+  edit->setAccessibleName(tr("Environment variables text input"));
+  edit->setFrameShape(QFrame::StyledPanel);
+  edit->setLineWrapMode(QPlainTextEdit::NoWrap);
+  edit->setPlaceholderText(tr("OMP_NUM_THREADS=4\nMY_VAR=value"));
+  edit->setPlainText(seedText);
+  layout->addWidget(edit, 1);
+
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dlg);
+  buttons->setObjectName(QStringLiteral("pasteEnvVarsButtonBox"));
+  layout->addWidget(buttons);
+
+  auto applyTheme = [dlg, edit]() {
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    dlg->setStyleSheet(workstationDialogStyleSheet());
+    edit->setStyleSheet(
+        QStringLiteral(
+            "QPlainTextEdit#pasteEnvVarsTextEdit { "
+            "background-color: %1; color: %2; border: 1px solid %3; "
+            "border-radius: 3px; padding: 6px 8px; "
+            "selection-background-color: %4; selection-color: %5; } "
+            "QPlainTextEdit#pasteEnvVarsTextEdit:focus { "
+            "border: 1.5px solid %6; }")
+            .arg(pal.inputHex, pal.textHex, pal.borderHex,
+                 pal.selectionBgHex, pal.selectionTextHex, pal.accentHex));
+  };
+  applyTheme();
+  connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
+          dlg, [applyTheme](bool) { applyTheme(); });
+  connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeChanged,
+          dlg, [applyTheme](const QString&) { applyTheme(); });
+
+  connect(buttons, &QDialogButtonBox::accepted, dlg, &QDialog::accept);
+  connect(buttons, &QDialogButtonBox::rejected, dlg, &QDialog::reject);
+
+  if (outTextEdit) *outTextEdit = edit;
+  return dlg;
+}
+
+void EnvVarsEditorWidget::applyPastedEnvironmentText(const QString& raw) {
+  if (raw.trimmed().isEmpty()) return;
   const auto parsed = gridlock::core::LaunchConfigManager::parseEnvironmentLines(raw);
   if (parsed.isEmpty()) return;
 
@@ -185,6 +239,19 @@ void EnvVarsEditorWidget::pasteKeyValueLines() {
   }
   setEnvironmentMap(merged);
   emit environmentChanged();
+}
+
+void EnvVarsEditorWidget::pasteKeyValueLines() {
+  const QClipboard* cb = QApplication::clipboard();
+  const QString seed = cb ? cb->text().trimmed() : QString();
+  QPlainTextEdit* edit = nullptr;
+  QDialog* dlg = createPasteEnvDialog(seed, &edit);
+  if (!dlg) return;
+  const int rc = dlg->exec();
+  const QString raw = edit ? edit->toPlainText() : QString();
+  delete dlg;
+  if (rc != QDialog::Accepted) return;
+  applyPastedEnvironmentText(raw);
 }
 
 void EnvVarsEditorWidget::setEnvironmentMap(const QHash<QString, QString>& envMap) {
