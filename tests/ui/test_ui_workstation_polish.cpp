@@ -191,16 +191,11 @@ void TestMainWindowUI::testSimultaneousSourceAndDisassemblySplitSync() {
   QVERIFY(tabMgr->width() > 0 && disasm->width() > 0 &&
           tabMgr->width() >= masterSplit->width() / 5 && disasm->width() >= masterSplit->width() / 5);
 
-  // Tab context menu exposes Open Disassembly Split Right / Down with explicit orientation overrides.
+  // Tab context menu exposes Open Disassembly Split Right / Down inside Split Editor submenu.
   QMenu tabCtx;
   tabMgr->populateTabBarContextMenu(&tabCtx, tabMgr->primaryTabWidget(), 0);
-  QAction* openRightAct = nullptr;
-  QAction* openDownAct = nullptr;
-  for (QAction* act : tabCtx.actions()) {
-    if (!act) continue;
-    if (act->text().contains(QStringLiteral("Open Disassembly Split Right"))) openRightAct = act;
-    if (act->text().contains(QStringLiteral("Open Disassembly Split Down"))) openDownAct = act;
-  }
+  QAction* openRightAct = tabCtx.findChild<QAction*>(QStringLiteral("tabActionOpenDisassemblySplitRight"));
+  QAction* openDownAct = tabCtx.findChild<QAction*>(QStringLiteral("tabActionOpenDisassemblySplitDown"));
   QVERIFY2(openRightAct && openDownAct, "Tab context menu must offer Open Disassembly Split Right and Down");
   openDownAct->trigger();
   QApplication::processEvents();

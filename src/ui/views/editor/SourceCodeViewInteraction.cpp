@@ -192,7 +192,33 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
     QString calcTok = selected.isEmpty() ? wordAtPos.trimmed() : selected;
     if (!calcTok.isEmpty() && m_inlineVarValues.contains(calcTok)) calcTok = m_inlineVarValues.value(calcTok);
 
-    QMenu* menu = createStandardContextMenu();
+    auto* menu = new QMenu(this);
+    const auto& sels = m_editorViewport ? m_editorViewport->active_selections() : m_engine.selections();
+    const bool hasSel = !sels.primary().is_caret();
+
+    // Top-level clipboard + Edit submenu (4 items total).
+    QAction* cutAct = menu->addAction(tr("Cu&t"), this, &SourceCodeView::cut);
+    cutAct->setEnabled(!m_readOnly && hasSel);
+    QAction* copyAct = menu->addAction(tr("&Copy"), this, &SourceCodeView::copy);
+    copyAct->setEnabled(hasSel);
+    QAction* pasteAct = menu->addAction(tr("&Paste"), this, &SourceCodeView::paste);
+    pasteAct->setEnabled(!m_readOnly);
+    QMenu* editSub = menu->addMenu(tr("Edit"));
+    editSub->setObjectName(QStringLiteral("editorContextEditMenu"));
+    QAction* undoAct = editSub->addAction(tr("&Undo"), this, &SourceCodeView::undo);
+    undoAct->setEnabled(!m_readOnly && m_engine.can_undo());
+    QAction* redoAct = editSub->addAction(tr("&Redo"), this, &SourceCodeView::redo);
+    redoAct->setEnabled(!m_readOnly && m_engine.can_redo());
+    editSub->addSeparator();
+    QAction* delAct = editSub->addAction(tr("&Delete"), this, [this]() {
+        if (m_readOnly || !m_editorController) return;
+        QKeyEvent delEv(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier);
+        (void)m_editorController->dispatch_key_press(&delEv);
+        checkCursorAndSelectionSignals();
+    });
+    delAct->setEnabled(!m_readOnly && hasSel);
+    editSub->addAction(tr("Select &All"), this, &SourceCodeView::selectAll);
+
     QVector<core::utils::LspDiagnostic> spanDiags;
     int spanMinCol = -1;
     int spanMaxCol = 0;
@@ -228,10 +254,7 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
         menu->addAction(tr("Refactor..."), this, &SourceCodeView::triggerRefactorAtCursor)
             ->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R));
     }
-    QMenu* refactorSub = menu->addMenu(tr("Refactor / Generate"));
-    refactorSub->setObjectName(QStringLiteral("editorContextRefactorMenu"));
-    EditorRefactorController::populateRefactorMenu(refactorSub, this, window() ? window() : this);
-    (void)populateGitContextSubmenu(menu, clickedLine, clickGlobalPos);
+
     menu->addSeparator();
     menu->addAction(tr("Go to Definition"), this, &SourceCodeView::triggerGoToDefinition)->setShortcut(QKeySequence(Qt::Key_F12));
     QAction* findRefsAct = menu->addAction(
@@ -246,33 +269,65 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
     findRefsAct->setProperty("accessibleName", tr("Find References"));
     findRefsAct->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F12));
     findRefsAct->setShortcutContext(Qt::WidgetShortcut);
-    menu->addAction(tr("Show Call Hierarchy"), this, &SourceCodeView::triggerCallHierarchyAtCursor)
+
+    QMenu* navSub = menu->addMenu(tr("Navigate"));
+    navSub->setObjectName(QStringLiteral("editorContextNavigateMenu"));
+    navSub->addAction(tr("Show Call Hierarchy"), this, &SourceCodeView::triggerCallHierarchyAtCursor)
         ->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_H));
-    menu->addAction(tr("Show Type Hierarchy"), this, &SourceCodeView::triggerTypeHierarchyAtCursor)
+    navSub->addAction(tr("Show Type Hierarchy"), this, &SourceCodeView::triggerTypeHierarchyAtCursor)
         ->setShortcut(QKeySequence(Qt::SHIFT | Qt::ALT | Qt::Key_H));
-    if (!exprTok.isEmpty() && exprTok != structType) menu->addAction(tr("Graph '%1' in Pointer Graph").arg(exprTok), this, [this, exprTok]() { emit graphExpressionRequested(exprTok); });
-    if (!structType.isEmpty()) menu->addAction(tr("Graph '%1' Struct Instances").arg(structType), this, [this, structType]() { emit graphStructTypeRequested(structType); });
-    if (!calcTok.isEmpty()) menu->addAction(tr("Open Selection in Programmer's Calculator"), this, [this, calcTok]() { emit sendToCalculatorRequested(calcTok); });
+
     menu->addSeparator();
-    QAction* rtcAct = menu->addAction(tr("Run to Cursor"), this, [this, clickedLine]() { emit runToCursorRequested(m_currentFilePath, clickedLine); });
+    QMenu* debugSub = menu->addMenu(tr("Debug && Breakpoints"));
+    debugSub->setObjectName(QStringLiteral("editorContextDebugMenu"));
+    QAction* rtcAct = debugSub->addAction(tr("Run to Cursor"), this, [this, clickedLine]() { emit runToCursorRequested(m_currentFilePath, clickedLine); });
     const QAction* winRtc = window() ? window()->findChild<QAction*>(QStringLiteral("actionRunToCursor")) : nullptr;
     rtcAct->setShortcut(winRtc ? winRtc->shortcut() : core::ConfigManager::instance().customShortcuts().value(QStringLiteral("actionRunToCursor"), QKeySequence(Qt::CTRL | Qt::Key_F10)));
-    menu->addAction(tr("Set Next Statement / Jump Here"), this, [this, clickedLine]() { emit jumpToLineRequested(m_currentFilePath, clickedLine); });
-    menu->addSeparator();
+    debugSub->addAction(tr("Set Next Statement / Jump Here"), this, [this, clickedLine]() { emit jumpToLineRequested(m_currentFilePath, clickedLine); });
+    debugSub->addSeparator();
     if (hasBreakpoint(clickedLine)) {
         const bool en = isBreakpointEnabledForLine(clickedLine);
-        menu->addAction(en ? QStringLiteral("Disable Breakpoint") : QStringLiteral("Enable Breakpoint"), this, [this, clickedLine, en]() { setBreakpointEnabled(clickedLine, !en); });
+        debugSub->addAction(en ? QStringLiteral("Disable Breakpoint") : QStringLiteral("Enable Breakpoint"), this, [this, clickedLine, en]() { setBreakpointEnabled(clickedLine, !en); });
     }
-    menu->addAction(tr("Insert Temporary Breakpoint (tbreak)"), this, [this, clickedLine]() { setTemporaryBreakpoint(clickedLine, -1); });
-    menu->addAction(tr("Set Breakpoint (All Ranks)"), this, [this, clickedLine]() { setRankBreakpoint(clickedLine, -1); });
-    menu->addAction(tr("Set Breakpoint for Active Rank (Rank %1)").arg(m_activeFocusRank), this, [this, clickedLine]() { setRankBreakpoint(clickedLine, m_activeFocusRank); });
-    menu->addAction(tr("Set Breakpoint for Rank..."), this, [this, clickedLine]() {
+    debugSub->addAction(tr("Insert Temporary Breakpoint (tbreak)"), this, [this, clickedLine]() { setTemporaryBreakpoint(clickedLine, -1); });
+    debugSub->addAction(tr("Set Breakpoint (All Ranks)"), this, [this, clickedLine]() { setRankBreakpoint(clickedLine, -1); });
+    debugSub->addAction(tr("Set Breakpoint for Active Rank (Rank %1)").arg(m_activeFocusRank), this, [this, clickedLine]() { setRankBreakpoint(clickedLine, m_activeFocusRank); });
+    debugSub->addAction(tr("Set Breakpoint for Rank..."), this, [this, clickedLine]() {
         bool ok = false;
         const int r = QInputDialog::getInt(this, QStringLiteral("Breakpoint Rank Filter"), QStringLiteral("Target MPI Rank (0+):"), m_activeFocusRank, 0, 4095, 1, &ok);
         if (ok) setRankBreakpoint(clickedLine, r);
     });
+    const bool hasInspectExpr = (!exprTok.isEmpty() && exprTok != structType);
+    if (hasInspectExpr || !structType.isEmpty() || !calcTok.isEmpty()) {
+        debugSub->addSeparator();
+        if (hasInspectExpr) debugSub->addAction(tr("Graph '%1' in Pointer Graph").arg(exprTok), this, [this, exprTok]() { emit graphExpressionRequested(exprTok); });
+        if (!structType.isEmpty()) debugSub->addAction(tr("Graph '%1' Struct Instances").arg(structType), this, [this, structType]() { emit graphStructTypeRequested(structType); });
+        if (!calcTok.isEmpty()) debugSub->addAction(tr("Open Selection in Programmer's Calculator"), this, [this, calcTok]() { emit sendToCalculatorRequested(calcTok); });
+    }
+
+    (void)populateGitContextSubmenu(menu, clickedLine, clickGlobalPos);
+
     if (m_editorPluginMenuHook) {
-        m_editorPluginMenuHook(menu, m_currentFilePath, clickedLine, (std::max)(1, clickedCol + 1), exprTok, selected);
+        auto* pluginSub = new QMenu(tr("Plugin Actions"), menu);
+        pluginSub->setObjectName(QStringLiteral("editorContextPluginActionsMenu"));
+        m_editorPluginMenuHook(pluginSub, m_currentFilePath, clickedLine, (std::max)(1, clickedCol + 1), exprTok, selected);
+        QList<QAction*> added;
+        for (QAction* act : pluginSub->actions()) {
+            if (act && !act->isSeparator()) added.append(act);
+        }
+        if (added.size() >= 2) {
+            menu->addSeparator();
+            menu->addMenu(pluginSub);
+        } else if (added.size() == 1) {
+            QAction* single = added.first();
+            pluginSub->removeAction(single);
+            single->setParent(menu);
+            menu->addSeparator();
+            menu->addAction(single);
+            pluginSub->deleteLater();
+        } else {
+            pluginSub->deleteLater();
+        }
     }
     return menu;
 }
@@ -286,13 +341,22 @@ bool SourceCodeView::triggerContextActionAtLine(int lineOneBased, const QString&
     pos.setY((std::max)(4, pos.y()));
     std::unique_ptr<QMenu> menu(createEditorContextMenuAt(pos));
     if (!menu) return false;
-    for (QAction* act : menu->actions()) {
-        if (act && !act->isSeparator() && act->text().contains(actionSubstring, Qt::CaseInsensitive)) {
-            act->trigger();
-            return true;
+    auto findAndTrigger = [&](auto& self, QMenu* m) -> bool {
+        if (!m) return false;
+        for (QAction* act : m->actions()) {
+            if (!act || act->isSeparator()) continue;
+            if (QMenu* sub = act->menu()) {
+                if (self(self, sub)) return true;
+                continue;
+            }
+            if (act->text().contains(actionSubstring, Qt::CaseInsensitive)) {
+                act->trigger();
+                return true;
+            }
         }
-    }
-    return false;
+        return false;
+    };
+    return findAndTrigger(findAndTrigger, menu.get());
 }
 
 void SourceCodeView::contextMenuEvent(QContextMenuEvent* event) {

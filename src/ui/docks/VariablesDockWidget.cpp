@@ -532,42 +532,7 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
 
     auto* menu = new QMenu(menuParent ? menuParent : this);
     const QPersistentModelIndex persistentProxy(proxyIdx);
-    if (!isContainerOrStatus && resolvedMemAddr != 0ULL) {
-        QAction* jumpMemAct = menu->addAction(tr("Jump in MemView"));
-        jumpMemAct->setObjectName(QStringLiteral("varJumpMemViewAction"));
-        connect(jumpMemAct, &QAction::triggered, this, [this, resolvedMemAddr]() {
-            emit openMemoryAtAddressRequested(resolvedMemAddr);
-        });
-    }
-    if (!isContainerOrStatus && !exprPath.isEmpty()) {
-        QAction* trackOmpAct = menu->addAction(tr("Track Across OpenMP Team Threads"));
-        trackOmpAct->setObjectName(QStringLiteral("varTrackOmpTeamThreadsAction"));
-        connect(trackOmpAct, &QAction::triggered, this, [this, exprPath]() {
-            emit trackAcrossOmpTeamThreadsRequested(exprPath);
-        });
-    }
-    if (isSynth && !isContainerOrStatus) {
-        QAction* trackDiffAct = menu->addAction(tr("Track Across Ranks in Differential Grid"));
-        trackDiffAct->setObjectName(QStringLiteral("varTrackDifferentialGridAction"));
-        connect(trackDiffAct, &QAction::triggered, this, [this, exprPath]() {
-            (void)promoteVariableToWatch(exprPath);
-        });
-        QAction* typedWatchAct = menu->addAction(tr("Add Typed Watch..."));
-        typedWatchAct->setObjectName(QStringLiteral("varAddTypedWatchAction"));
-        connect(typedWatchAct, &QAction::triggered, this, [this, exprPath, varName]() {
-            bool ok = false;
-            const QString chosen = QInputDialog::getText(
-                this, tr("Add Typed Watch"),
-                tr("Watch expression for '%1':").arg(varName),
-                QLineEdit::Normal, exprPath, &ok).trimmed();
-            if (ok && !chosen.isEmpty()) {
-                (void)promoteVariableToWatch(chosen);
-            }
-        });
-        menu->addSeparator();
-    } else if (!isContainerOrStatus && resolvedMemAddr != 0ULL) {
-        menu->addSeparator();
-    }
+
     QAction* setValAct = menu->addAction(tr("Set Value..."));
     setValAct->setEnabled(isLeafEditable);
     connect(setValAct, &QAction::triggered, this, [this, persistentProxy, isLeafEditable]() {
@@ -590,32 +555,85 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
     menu->addSeparator();
     QAction* watchAct = menu->addAction(tr("Add to Watch Expressions"));
     connect(watchAct, &QAction::triggered, this, [this, exprPath]() { promoteVariableToWatch(exprPath); });
-    QAction* plotAct = menu->addAction(tr("Plot 1D/2D Array..."));
+    if (!isContainerOrStatus && resolvedMemAddr != 0ULL) {
+        QAction* jumpMemAct = menu->addAction(tr("Jump in MemView"));
+        jumpMemAct->setObjectName(QStringLiteral("varJumpMemViewAction"));
+        connect(jumpMemAct, &QAction::triggered, this, [this, resolvedMemAddr]() {
+            emit openMemoryAtAddressRequested(resolvedMemAddr);
+        });
+    }
+    menu->addSeparator();
+
+    // Depth-1 Visualize & Inspect submenu (3-4 items).
+    QMenu* vizSub = menu->addMenu(tr("Visualize && Inspect"));
+    vizSub->setObjectName(QStringLiteral("variableVisualizeInspectMenu"));
+    QAction* plotAct = vizSub->addAction(tr("Plot 1D/2D Array..."));
     connect(plotAct, &QAction::triggered, this, [this, exprPath, varTyp]() { emit plotArrayRequested(exprPath, varTyp); });
-    QAction* graphAct = menu->addAction(tr("Graph Pointer / Struct..."));
+    QAction* graphAct = vizSub->addAction(tr("Graph Pointer / Struct..."));
     connect(graphAct, &QAction::triggered, this, [this, exprPath, varName, varVal, varTyp]() {
         emit visualizeInPointerGraphRequested(exprPath, varName, varVal, varTyp);
     });
     if (!structTypeName.isEmpty()) {
-        QAction* layoutAct = menu->addAction(tr("Inspect Struct Layout..."));
+        QAction* layoutAct = vizSub->addAction(tr("Inspect Struct Layout..."));
         layoutAct->setObjectName(QStringLiteral("varInspectStructLayoutAction"));
         connect(layoutAct, &QAction::triggered, this, [this, structTypeName]() {
             emit inspectStructLayoutRequested(structTypeName);
         });
     }
-    QAction* calcAct = menu->addAction(tr("Open Value in Programmer's Calculator"));
+    QAction* calcAct = vizSub->addAction(tr("Open Value in Programmer's Calculator"));
     connect(calcAct, &QAction::triggered, this, [this, varVal, exprPath]() {
         emit sendToCalculatorRequested(varVal.isEmpty() ? exprPath : varVal);
     });
-    menu->addSeparator();
+
+    // Depth-1 Hardware Watchpoint submenu (3 items).
+    QMenu* wpSub = menu->addMenu(tr("Hardware Watchpoint"));
+    wpSub->setObjectName(QStringLiteral("variableHardwareWatchpointMenu"));
     for (const auto& [label, mode] : {std::pair{QStringLiteral("Watch Memory Write (Hardware Watchpoint)"), ::WatchpointAccessMode::Write},
                                       std::pair{QStringLiteral("Watch Memory Read (Hardware Watchpoint)"), ::WatchpointAccessMode::Read},
                                       std::pair{QStringLiteral("Watch Memory Read/Write (Hardware Watchpoint)"), ::WatchpointAccessMode::ReadWrite}}) {
-        QAction* wpAct = menu->addAction(label);
+        QAction* wpAct = wpSub->addAction(label);
         connect(wpAct, &QAction::triggered, this, [this, exprPath, mode]() {
             if (m_coordinator) m_coordinator->setDataWatchpoint(exprPath, mode, -1);
             emit dataWatchpointRequested(exprPath, static_cast<int>(mode));
         });
+    }
+
+    // Conditional Track Across Ranks / Threads submenu (promoted to top level if only 1 applies).
+    const bool hasTrackOmp = (!isContainerOrStatus && !exprPath.isEmpty());
+    const bool hasTrackSynth = (isSynth && !isContainerOrStatus);
+    const int trackCount = (hasTrackOmp ? 1 : 0) + (hasTrackSynth ? 2 : 0);
+    if (trackCount >= 1) {
+        QMenu* trackHost = menu;
+        if (trackCount >= 2) {
+            trackHost = menu->addMenu(tr("Track Across Ranks / Threads"));
+            trackHost->setObjectName(QStringLiteral("variableTrackMenu"));
+        }
+        if (hasTrackOmp) {
+            QAction* trackOmpAct = trackHost->addAction(tr("Track Across OpenMP Team Threads"));
+            trackOmpAct->setObjectName(QStringLiteral("varTrackOmpTeamThreadsAction"));
+            connect(trackOmpAct, &QAction::triggered, this, [this, exprPath]() {
+                emit trackAcrossOmpTeamThreadsRequested(exprPath);
+            });
+        }
+        if (hasTrackSynth) {
+            QAction* trackDiffAct = trackHost->addAction(tr("Track Across Ranks in Differential Grid"));
+            trackDiffAct->setObjectName(QStringLiteral("varTrackDifferentialGridAction"));
+            connect(trackDiffAct, &QAction::triggered, this, [this, exprPath]() {
+                (void)promoteVariableToWatch(exprPath);
+            });
+            QAction* typedWatchAct = trackHost->addAction(tr("Add Typed Watch..."));
+            typedWatchAct->setObjectName(QStringLiteral("varAddTypedWatchAction"));
+            connect(typedWatchAct, &QAction::triggered, this, [this, exprPath, varName]() {
+                bool ok = false;
+                const QString chosen = QInputDialog::getText(
+                    this, tr("Add Typed Watch"),
+                    tr("Watch expression for '%1':").arg(varName),
+                    QLineEdit::Normal, exprPath, &ok).trimmed();
+                if (ok && !chosen.isEmpty()) {
+                    (void)promoteVariableToWatch(chosen);
+                }
+            });
+        }
     }
 
     if (m_pluginBridge != nullptr) {
@@ -623,17 +641,21 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
                                                  : m_pluginBridge->matchingVariableActions(varTyp.left(2048));
         const QString ctxTarget = (varTyp.isEmpty() ? varName : varTyp).left(2048);
         const auto ctxMatches = m_pluginBridge->matchingContextActions(GRIDLOCK_SURFACE_VARIABLES, ctxTarget);
-        if (!varMatches.isEmpty() || !ctxMatches.isEmpty()) {
+        const int totalPluginActions = static_cast<int>(varMatches.size() + ctxMatches.size());
+        if (totalPluginActions > 0) {
             menu->addSeparator();
-            QMenu* pluginSub = menu->addMenu(tr("Plugin Actions"));
-            pluginSub->setObjectName(QStringLiteral("variablePluginActionsMenu"));
+            QMenu* pluginHost = menu;
+            if (totalPluginActions >= 2) {
+                pluginHost = menu->addMenu(tr("Plugin Actions"));
+                pluginHost->setObjectName(QStringLiteral("variablePluginActionsMenu"));
+            }
             const QString hexTok = varVal.section(QLatin1Char(' '), 0, 0);
             bool addrOk = false;
             const uint64_t parsedAddr = hexTok.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)
                                             ? hexTok.mid(2).toULongLong(&addrOk, 16) : 0u;
             for (const auto& m : varMatches) {
                 const QString actId = m.actionId;
-                QAction* pAct = pluginSub->addAction(m.menuLabel);
+                QAction* pAct = pluginHost->addAction(m.menuLabel);
                 pAct->setObjectName(QStringLiteral("pluginVarAct_") + actId);
                 connect(pAct, &QAction::triggered, this,
                         [this, actId, varName, exprPath, varTyp, varVal, parsedAddr]() {
@@ -663,7 +685,7 @@ QMenu* VariablesDockWidget::createContextMenuForIndex(const QModelIndex& proxyId
             }
             for (const auto& cAct : ctxMatches) {
                 const QString actId = cAct.actionId;
-                QAction* pAct = pluginSub->addAction(cAct.menuLabel);
+                QAction* pAct = pluginHost->addAction(cAct.menuLabel);
                 pAct->setObjectName(QStringLiteral("pluginCtxAct_") + actId);
                 connect(pAct, &QAction::triggered, this,
                         [this, actId, exprPath, varTyp, varVal, parsedAddr]() {

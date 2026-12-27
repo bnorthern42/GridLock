@@ -193,29 +193,20 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
     const int effectiveIdx = (tabIndex >= 0 && tabIndex < tabWidget->count()) ? tabIndex : tabWidget->currentIndex();
     const bool hasValidTab = (effectiveIdx >= 0 && effectiveIdx < tabWidget->count());
 
-#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
-    if (hasValidTab) {
-        if (auto* pgView = qobject_cast<SourceCodeView*>(tabWidget->widget(effectiveIdx));
-            pgView && pgView->property("isPlaygroundTab").toBool()) {
-            QAction* reloadPgAct = menu->addAction(
-                tr("Reload Playground Plugin (Ctrl+Alt+Shift+R)"), this, [this, pgView]() {
-                    emit playgroundReloadRequested(pgView);
-                });
-            reloadPgAct->setObjectName(QStringLiteral("tabActionReloadPlaygroundPlugin"));
-            QAction* unloadPgAct = menu->addAction(
-                tr("Unload Playground Plugin"), this, [this, pgView]() {
-                    emit playgroundUnloadRequested(pgView);
-                });
-            unloadPgAct->setObjectName(QStringLiteral("tabActionUnloadPlaygroundPlugin"));
-            QAction* savePgAct = menu->addAction(
-                tr("Save Playground As..."), this, [this, pgView]() {
-                    emit playgroundSaveAsRequested(pgView);
-                });
-            savePgAct->setObjectName(QStringLiteral("tabActionSavePlaygroundAs"));
-            menu->addSeparator();
-        }
-    }
-#endif
+    QAction* closeTabAct = menu->addAction(tr("Close Tab"), this, [this, tabWidget, effectiveIdx]() {
+        closeTabInPane(tabWidget, effectiveIdx);
+    });
+    closeTabAct->setObjectName(QStringLiteral("tabActionCloseTab"));
+    closeTabAct->setEnabled(hasValidTab);
+
+    QAction* closeOthersAct = menu->addAction(
+        tr("Close Other Tabs"), this, [this, tabWidget, effectiveIdx]() {
+            closeOtherTabsInPane(tabWidget, effectiveIdx);
+        });
+    closeOthersAct->setObjectName(QStringLiteral("tabActionCloseOtherTabs"));
+    closeOthersAct->setEnabled(hasValidTab && tabWidget->count() > 1);
+
+    menu->addSeparator();
 
     QAction* moveAct = menu->addAction(tr("Move to Other Split"), this, [this, tabWidget, effectiveIdx]() {
         moveTabToOtherSplit(tabWidget, effectiveIdx);
@@ -232,37 +223,24 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
     openSplitRightAct->setObjectName(QStringLiteral("tabActionOpenInSplitRight"));
     openSplitRightAct->setEnabled(hasValidTab);
 
-    menu->addSeparator();
-
-    QAction* closeTabAct = menu->addAction(tr("Close Tab"), this, [this, tabWidget, effectiveIdx]() {
-        closeTabInPane(tabWidget, effectiveIdx);
-    });
-    closeTabAct->setObjectName(QStringLiteral("tabActionCloseTab"));
-    closeTabAct->setEnabled(hasValidTab);
-
-    QAction* closeOthersAct = menu->addAction(
-        tr("Close Other Tabs"), this, [this, tabWidget, effectiveIdx]() {
-            closeOtherTabsInPane(tabWidget, effectiveIdx);
-        });
-    closeOthersAct->setObjectName(QStringLiteral("tabActionCloseOtherTabs"));
-    closeOthersAct->setEnabled(hasValidTab && tabWidget->count() > 1);
-
-    menu->addSeparator();
-    QAction* splitRightAct = menu->addAction(tr("Split Editor Right (Ctrl+\\)"), this, [this]() { splitEditor(Qt::Horizontal); });
+    QMenu* splitSub = menu->addMenu(tr("Split Editor"));
+    splitSub->setObjectName(QStringLiteral("tabMenuSplitEditor"));
+    QAction* splitRightAct = splitSub->addAction(tr("Split Editor Right (Ctrl+\\)"), this, [this]() { splitEditor(Qt::Horizontal); });
     splitRightAct->setObjectName(QStringLiteral("tabActionSplitEditorRight"));
-    QAction* splitDownAct = menu->addAction(tr("Split Editor Down"), this, [this]() { splitEditor(Qt::Vertical); });
+    QAction* splitDownAct = splitSub->addAction(tr("Split Editor Down"), this, [this]() { splitEditor(Qt::Vertical); });
     splitDownAct->setObjectName(QStringLiteral("tabActionSplitEditorDown"));
-    QAction* closeSplitAct = menu->addAction(tr("Close Split"), this, &EditorTabManager::closeSplit);
+    QAction* closeSplitAct = splitSub->addAction(tr("Close Split"), this, &EditorTabManager::closeSplit);
     closeSplitAct->setEnabled(m_splitActive);
-    menu->addSeparator();
-    QAction* openDisasmRightAct = menu->addAction(tr("Open Disassembly Split Right"), this, [this]() {
+    splitSub->addSeparator();
+    QAction* openDisasmRightAct = splitSub->addAction(tr("Open Disassembly Split Right"), this, [this]() {
         emit disassemblySplitRequested(Qt::Horizontal);
     });
     openDisasmRightAct->setObjectName(QStringLiteral("tabActionOpenDisassemblySplitRight"));
-    QAction* openDisasmDownAct = menu->addAction(tr("Open Disassembly Split Down"), this, [this]() {
+    QAction* openDisasmDownAct = splitSub->addAction(tr("Open Disassembly Split Down"), this, [this]() {
         emit disassemblySplitRequested(Qt::Vertical);
     });
     openDisasmDownAct->setObjectName(QStringLiteral("tabActionOpenDisassemblySplitDown"));
+
     menu->addSeparator();
     menu->addAction(tr("Switch to Header/Source (Alt+O)"), this, [this]() { (void)switchHeaderSource(); });
     if (hasValidTab) {
@@ -272,6 +250,32 @@ void EditorTabManager::populateTabBarContextMenu(QMenu* menu, QTabWidget* tabWid
                                              [this](const QString& cfgPath) { (void)openFile(cfgPath); });
         }
     }
+
+#ifdef GRIDLOCK_ENABLE_PLUGIN_PLAYGROUND
+    if (hasValidTab) {
+        if (auto* pgView = qobject_cast<SourceCodeView*>(tabWidget->widget(effectiveIdx));
+            pgView && pgView->property("isPlaygroundTab").toBool()) {
+            menu->addSeparator();
+            QMenu* pgSub = menu->addMenu(tr("Plugin Playground"));
+            pgSub->setObjectName(QStringLiteral("tabMenuPluginPlayground"));
+            QAction* reloadPgAct = pgSub->addAction(
+                tr("Reload Playground Plugin (Ctrl+Alt+Shift+R)"), this, [this, pgView]() {
+                    emit playgroundReloadRequested(pgView);
+                });
+            reloadPgAct->setObjectName(QStringLiteral("tabActionReloadPlaygroundPlugin"));
+            QAction* unloadPgAct = pgSub->addAction(
+                tr("Unload Playground Plugin"), this, [this, pgView]() {
+                    emit playgroundUnloadRequested(pgView);
+                });
+            unloadPgAct->setObjectName(QStringLiteral("tabActionUnloadPlaygroundPlugin"));
+            QAction* savePgAct = pgSub->addAction(
+                tr("Save Playground As..."), this, [this, pgView]() {
+                    emit playgroundSaveAsRequested(pgView);
+                });
+            savePgAct->setObjectName(QStringLiteral("tabActionSavePlaygroundAs"));
+        }
+    }
+#endif
 }
 
 void EditorTabManager::showTabBarContextMenu(QTabWidget* tabWidget, const QPoint& pos) {
