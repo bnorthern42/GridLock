@@ -12,8 +12,8 @@ Core non-GUI engine for detecting build systems, synthesizing trust-gated config
   - Streaming line-by-line `CompilerDiagnosticParser` (declared in `BuildProfileManager.hpp`) parsing GCC, Clang, GNU `as`, GFortran multi-line blocks, Intel `ifx`/`ifort`, NVIDIA `nvfortran`, CMake, Rust, Odin, Zig, linker diagnostics, recursive `make[N]` directory stacks, and ABI v2.2 plugin diagnostic parsers (`PluginDiagnosticParserStore`).
 - `MakeAutotoolsTypes.hpp`, `MakeAutotoolsDetector.hpp`, `MakeAutotoolsDetector.cpp`, `MakeAutotoolsRunner.hpp`, `MakeAutotoolsRunner.cpp`:
   - Inert static Makefile / GNU Autotools (`configure.ac`, `Makefile.am`, VPATH) target/option discovery and trust-gated `make -rRp -n` / `autoreconf` / `./configure` / `config.status` + `bear`/`compiledb` command synthesis.
-- `PolyglotBuildTypes.hpp`, `PolyglotBuildDetector.hpp`, `PolyglotBuildDetector.cpp`, `PolyglotBuildParsers.cpp`, `PolyglotBuildSettings.cpp`, `PolyglotBuildRunner.hpp`, `PolyglotBuildRunner.cpp`:
-  - Cargo/Rust, Odin (`ols.json`, package, single-file), and Zig (`build.zig`, `build.zig.zon`) detection, output/JSON parsers (`rustup`, `cargo metadata`, Odin JSON), atomic `.gridlock/settings.toml` `[polyglot_build]` persistence, and trust-gated build/test/debugger resolution.
+- `ExternalToolchainTypes.hpp`, `ToolchainProjectDetector.hpp`, `ToolchainProjectDetector.cpp`, `ToolchainOutputParsers.cpp`, `ToolchainWorkspaceSettings.cpp`, `ToolchainBuildRunner.hpp`, `ToolchainRunnerCommon.hpp`, `ToolchainRunnerCommon.cpp`, `CargoBuildRunner.cpp`, `OdinBuildRunner.cpp`, `ZigBuildRunner.cpp`:
+  - Cargo/Rust, Odin (`ols.json`, package, single-file), and Zig (`build.zig`, `build.zig.zon`) detection, output/JSON parsers (`rustup`, `cargo metadata`, Odin JSON), atomic `.gridlock/settings.toml` `[toolchain_build]` persistence, and per-language trust-gated build/test/debugger command runners.
 - `ZigZonParser.hpp`, `ZigZonParser.cpp`:
   - Inert Zig Object Notation (`build.zig.zon`) tokenizer and parser requiring zero external subprocesses.
 - `ProjectScaffolder.hpp`, `ProjectScaffolder.cpp`, `ProjectScaffolderTemplates.hpp`, `ProjectScaffolderTemplates.cpp`:
@@ -29,7 +29,7 @@ Arrows below show build detection, command synthesis, and streaming diagnostic p
 flowchart LR
   BPM["BuildProfileManager"] --> BSR["BuildSystemRegistry (providers/)"]
   BSR --> Make["MakeAutotoolsDetector & Runner"]
-  BSR --> Poly["PolyglotBuildDetector & Runner + ZigZonParser"]
+  BSR --> Toolchain["ToolchainProjectDetector & Cargo/Odin/Zig Runners + ZigZonParser"]
   BSR --> Runner["IProcessRunner (src/core/process)"]
   BuildOut["Build Subprocess Output"] --> CDP["CompilerDiagnosticParser"]
   PlugDiag["PluginDiagnosticParserStore"] --> CDP
@@ -46,6 +46,6 @@ flowchart LR
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_build_system_registry //:project_scaffolder_tests //:slurm_and_remote_target_tests //:launch_config_tests //:build_profiles_tests //:polyglot_builds_tests //:make_autotools_tests --test_output=errors`
-- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_build_system_registry|project_scaffolder_tests|slurm_and_remote_target_tests|build_profiles_tests|launch_config_tests|polyglot_builds_tests|make_autotools_tests)$'`
-- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_build_system_registry project_scaffolder_tests slurm_and_remote_target_tests build_profiles_tests launch_config_tests polyglot_builds_tests make_autotools_tests --print-errorlogs`
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_build_system_registry //:project_scaffolder_tests //:slurm_and_remote_target_tests //:launch_config_tests //:build_profiles_tests //:toolchain_builds_tests //:make_autotools_tests --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_build_system_registry|project_scaffolder_tests|slurm_and_remote_target_tests|build_profiles_tests|launch_config_tests|toolchain_builds_tests|make_autotools_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_build_system_registry project_scaffolder_tests slurm_and_remote_target_tests build_profiles_tests launch_config_tests toolchain_builds_tests make_autotools_tests --print-errorlogs`

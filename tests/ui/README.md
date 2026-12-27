@@ -86,7 +86,7 @@ Headless Qt Widgets integration and UX regression suites covering `MainWindow` l
 
 - `test_ui_helpers_and_dialogs.cpp` (`ui_helpers_and_dialogs_tests`): Offscreen UI tests for `FileDialogHelper`, `FileIconProvider`, and shared dialog utilities.
 - `test_ui_docks_and_terminal.cpp` (`ui_docks_and_terminal_tests`): Offscreen UI tests for `SpackManager` and `TerminalDockWidget`.
-- `test_polyglot_build_dialog_security.cpp`: Headless UI security tests for `PolyglotBuildDialog` zero-click ACE prevention and workspace trust enforcement.
+- `test_rust_odin_zig_dialog_security.cpp`: Headless UI security tests for `RustOdinZigDialog` zero-click ACE prevention and workspace trust enforcement.
 - `test_html_doc_browser.cpp` (`html_doc_browser_tests`): Unit tests for native `QTextBrowser`-based `HtmlDocBrowser` and `ReferenceManualWidget`.
 - `test_appearance_and_terminal_theme.cpp` (`test_appearance_and_terminal_theme`): Tests for deferred Apply/OK theme application, interactive palette swatch overrides, `WorkstationProxyStyle` arrows, and live `TerminalDockWidget` theme sync.
 - `test_light_themes_and_importer.cpp` (`test_light_themes_and_importer`): WCAG contrast checks across built-in themes (including `QComboBox::item:selected`), light-mode retheming, and Base16/Vim/Emacs `ThemeImporter` persistence.

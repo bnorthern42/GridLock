@@ -972,8 +972,8 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/debugger/XrefInspectorDialog.cpp
   src/ui/dialogs/project/ProjectSettingsDialog.cpp
   src/ui/dialogs/project/MakeAutotoolsDialog.cpp
-  src/ui/dialogs/project/PolyglotBuildDialog.cpp
-  src/ui/dialogs/project/PolyglotBuildDialogActions.cpp
+  src/ui/dialogs/project/RustOdinZigDialog.cpp
+  src/ui/dialogs/project/RustOdinZigDialogActions.cpp
   src/ui/dialogs/project/LaunchConfigDialog.cpp
   src/ui/dialogs/project/EnvVarsEditorWidget.cpp
   src/ui/dialogs/project/AboutDialog.cpp
@@ -1144,7 +1144,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/project/UiShowcaseDialog.hpp
   src/ui/dialogs/project/ProjectSettingsDialog.hpp
   src/ui/dialogs/project/MakeAutotoolsDialog.hpp
-  src/ui/dialogs/project/PolyglotBuildDialog.hpp
+  src/ui/dialogs/project/RustOdinZigDialog.hpp
   src/ui/dialogs/project/LaunchConfigDialog.hpp
   src/ui/dialogs/project/EnvVarsEditorWidget.hpp
   src/ui/dialogs/project/ProjectWizard.hpp
@@ -1707,9 +1707,9 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(gridlock_make_autotools_tests PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(make_autotools_tests gridlock_make_autotools_tests)
 
-  add_executable(gridlock_polyglot_builds_tests tests/core/test_polyglot_builds.cpp)
-  target_link_libraries(gridlock_polyglot_builds_tests PRIVATE gridlock_core Qt6::Test)
-  gridlock_register_offscreen_test(polyglot_builds_tests gridlock_polyglot_builds_tests)
+  add_executable(gridlock_toolchain_builds_tests tests/core/test_toolchain_builds.cpp)
+  target_link_libraries(gridlock_toolchain_builds_tests PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(toolchain_builds_tests gridlock_toolchain_builds_tests)
 
   add_executable(gridlock_build_trust_and_shell_safety_tests tests/core/test_build_trust_and_shell_safety.cpp)
   target_link_libraries(gridlock_build_trust_and_shell_safety_tests PRIVATE gridlock_core Qt6::Test)
@@ -1723,9 +1723,9 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(gridlock_debugger_safe_init_and_fifo_tests PRIVATE gridlock_hpc Qt6::Test)
   gridlock_register_offscreen_test(debugger_safe_init_and_fifo_tests gridlock_debugger_safe_init_and_fifo_tests)
 
-  add_executable(gridlock_polyglot_build_dialog_security_tests tests/ui/test_polyglot_build_dialog_security.cpp)
-  target_link_libraries(gridlock_polyglot_build_dialog_security_tests PRIVATE gridlock_ui Qt6::Test)
-  gridlock_register_offscreen_test(polyglot_build_dialog_security_tests gridlock_polyglot_build_dialog_security_tests)
+  add_executable(gridlock_rust_odin_zig_dialog_security_tests tests/ui/test_rust_odin_zig_dialog_security.cpp)
+  target_link_libraries(gridlock_rust_odin_zig_dialog_security_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(rust_odin_zig_dialog_security_tests gridlock_rust_odin_zig_dialog_security_tests)
 
   add_executable(gridlock_plugin_abi_tests tests/core/test_plugin_abi.cpp)
   target_compile_definitions(gridlock_plugin_abi_tests PRIVATE GRIDLOCK_PLUGIN_ABI_STANDALONE_MAIN)

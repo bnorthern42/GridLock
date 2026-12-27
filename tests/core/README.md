@@ -28,7 +28,7 @@ Standalone unit and integration tests for GridLock's core libraries (`src/core/`
 - `test_build_system_registry.cpp`: Tests `IBuildSystemProvider`, `BuildSystemRegistry` priority ordering, and the native Bazel provider.
 - `test_extra_core_build_providers.cpp`: Unit tests for the Ninja, FPM, Spack, Xmake, and opt-in `generic_script` build providers.
 - `test_make_autotools.cpp`: Unit and conditional smoke tests for GNU Make and GNU Autotools detection, static target parsing, and `./configure` option discovery.
-- `test_polyglot_builds.cpp`: Unit and conditional smoke tests for Cargo/Rust, Odin, and Zig build system detection, target discovery, and diagnostics.
+- `test_toolchain_builds.cpp`: Unit and conditional smoke tests for Cargo/Rust, Odin, and Zig build system detection, target discovery, and diagnostics.
 - `test_build_trust_and_shell_safety.cpp`: Security tests for build-layer workspace trust gates, structured argv execution, POSIX shell quoting, and `PATH` safety.
 - `test_process_runner.cpp`: Unit tests for `IProcessRunner` and `TrustedProcessRunner` (trust gates, Git hardening, process-group isolation, timeout handling, and bounded output caps).
 - `test_cleanup_wiring.cpp`: Focused unit tests for `LaunchConfiguration::buildProfile` propagation and post-refactor cleanup wiring invariants.

@@ -1,7 +1,7 @@
 #pragma once
 
 /**
- * @file PolyglotBuildDialog.hpp
+ * @file RustOdinZigDialog.hpp
  * @brief Interactive Rust/Cargo, Odin, and Zig project build dialog: mode badge, trust banner,
  *        static manifest inspection (`Cargo.toml`, `ols.json`, `build.zig.zon`), trust-gated
  *        `rustup`/metadata/`zig build --list-steps` discovery, and `.gridlock/settings.toml`
@@ -24,11 +24,11 @@ class QTableWidget;
 
 namespace gridlock::ui {
 
-class PolyglotBuildDialog : public QDialog {
+class RustOdinZigDialog : public QDialog {
   Q_OBJECT
 
  public:
-  explicit PolyglotBuildDialog(const QString& workspaceRoot,
+  explicit RustOdinZigDialog(const QString& workspaceRoot,
                                const QString& targetPath = QString(),
                                QWidget* parent = nullptr);
 

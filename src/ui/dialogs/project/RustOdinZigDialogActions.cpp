@@ -1,10 +1,10 @@
 /**
- * @file PolyglotBuildDialogActions.cpp
+ * @file RustOdinZigDialogActions.cpp
  * @brief Settings load/save, trust-gated tool probing, manifest views, and action dispatch
- *        for PolyglotBuildDialog.
+ *        for RustOdinZigDialog.
  */
 
-#include "PolyglotBuildDialog.hpp"
+#include "RustOdinZigDialog.hpp"
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/project/ToolchainProjectDetector.hpp"
@@ -65,7 +65,7 @@ QString statusLabelForAction(core::ToolchainBuildAction action, const QString& s
 
 }  // namespace
 
-void PolyglotBuildDialog::loadWorkspaceSettingsToUi() {
+void RustOdinZigDialog::loadWorkspaceSettingsToUi() {
   const auto s = core::ToolchainProjectDetector::loadWorkspaceSettings(m_workspaceRoot);
   m_loadedSettings = s;
   {
@@ -104,7 +104,7 @@ void PolyglotBuildDialog::loadWorkspaceSettingsToUi() {
   m_zigExtraArgsEdit->setText(s.zigExtraArgs);
 }
 
-core::ToolchainWorkspaceSettings PolyglotBuildDialog::collectSettingsFromUi() const {
+core::ToolchainWorkspaceSettings RustOdinZigDialog::collectSettingsFromUi() const {
   core::ToolchainWorkspaceSettings s = m_loadedSettings;
   s.buildSystemOverride = m_overrideCombo->currentData().toString();
   const QString tcText = m_rustToolchainCombo->currentText().trimmed();
@@ -144,12 +144,12 @@ core::ToolchainWorkspaceSettings PolyglotBuildDialog::collectSettingsFromUi() co
   return s;
 }
 
-void PolyglotBuildDialog::saveSettingsFromUi() {
+void RustOdinZigDialog::saveSettingsFromUi() {
   m_loadedSettings = collectSettingsFromUi();
   (void)core::ToolchainProjectDetector::saveWorkspaceSettings(m_workspaceRoot, m_loadedSettings);
 }
 
-void PolyglotBuildDialog::refreshProjectState() {
+void RustOdinZigDialog::refreshProjectState() {
   const QString ov = m_overrideCombo->currentData().toString();
   m_detection = core::ToolchainProjectDetector::detectProject(m_targetPath, m_workspaceRoot, ov);
   // Never execute custom workspace-configured odin_path / zig_path until workspace is trusted.
@@ -182,7 +182,7 @@ void PolyglotBuildDialog::refreshProjectState() {
   updateTrustUiState();
 }
 
-void PolyglotBuildDialog::populateStaticManifestViews() {
+void RustOdinZigDialog::populateStaticManifestViews() {
   if (m_detection.cargo.parseOk) {
     if (!m_detection.cargo.rustToolchainChannel.isEmpty() &&
         m_rustToolchainCombo->findText(m_detection.cargo.rustToolchainChannel) < 0) {
@@ -258,7 +258,7 @@ void PolyglotBuildDialog::populateStaticManifestViews() {
   updateZigVersionBanner();
 }
 
-void PolyglotBuildDialog::updateOdinVersionBanner() {
+void RustOdinZigDialog::updateOdinVersionBanner() {
   if (m_tools.customOdinPathDeferred) {
     m_odinVersionBadge->setText(tr("Workspace untrusted: custom tool path not probed."));
     return;
@@ -274,7 +274,7 @@ void PolyglotBuildDialog::updateOdinVersionBanner() {
   m_odinVersionBadge->setText(tr("OK: %1 (%2)").arg(m_tools.odinVersion, m_tools.odinPath));
 }
 
-void PolyglotBuildDialog::updateZigVersionBanner() {
+void RustOdinZigDialog::updateZigVersionBanner() {
   if (m_tools.customZigPathDeferred) {
     m_zigVersionBadge->setText(tr("Workspace untrusted: custom tool path not probed."));
     return;
@@ -298,7 +298,7 @@ void PolyglotBuildDialog::updateZigVersionBanner() {
   }
 }
 
-void PolyglotBuildDialog::updatePageFromDetection() {
+void RustOdinZigDialog::updatePageFromDetection() {
   switch (m_detection.kind) {
     case core::ToolchainBuildKind::Odin:
       m_pages->setCurrentIndex(kPageOdin);
@@ -315,7 +315,7 @@ void PolyglotBuildDialog::updatePageFromDetection() {
   }
 }
 
-void PolyglotBuildDialog::updateTrustUiState() {
+void RustOdinZigDialog::updateTrustUiState() {
   const bool trusted = isWorkspaceTrusted();
   m_trustBanner->setVisible(!trusted);
 
@@ -336,12 +336,12 @@ void PolyglotBuildDialog::updateTrustUiState() {
   m_zigCleanBtn->setEnabled(trusted);
 }
 
-void PolyglotBuildDialog::showStatusMessage(const QString& text, bool isError) {
+void RustOdinZigDialog::showStatusMessage(const QString& text, bool isError) {
   m_statusLabel->setText(text);
   m_statusLabel->setProperty("isError", isError);
 }
 
-void PolyglotBuildDialog::onTrustWorkspaceClicked() {
+void RustOdinZigDialog::onTrustWorkspaceClicked() {
   const QString root = !m_workspaceRoot.isEmpty() ? m_workspaceRoot : m_detection.projectRoot;
   if (root.isEmpty()) return;
   core::ConfigManager::instance().trustWorkspace(root);
@@ -349,7 +349,7 @@ void PolyglotBuildDialog::onTrustWorkspaceClicked() {
   showStatusMessage(tr("Trusted workspace %1 in global config.toml.").arg(root));
 }
 
-void PolyglotBuildDialog::onSubprojectChanged(int idx) {
+void RustOdinZigDialog::onSubprojectChanged(int idx) {
   if (idx < 0) return;
   const QString dir = m_subprojectCombo->itemData(idx).toString();
   if (!dir.isEmpty()) {
@@ -358,11 +358,11 @@ void PolyglotBuildDialog::onSubprojectChanged(int idx) {
   }
 }
 
-void PolyglotBuildDialog::onOverrideChanged(int) {
+void RustOdinZigDialog::onOverrideChanged(int) {
   refreshProjectState();
 }
 
-void PolyglotBuildDialog::onRefreshRustMetadata() {
+void RustOdinZigDialog::onRefreshRustMetadata() {
   const auto s = collectSettingsFromUi();
   const auto rp = core::ToolchainBuildRunner::queryRustupToolchains(m_workspaceRoot);
   if (rp.ok) {
@@ -398,7 +398,7 @@ void PolyglotBuildDialog::onRefreshRustMetadata() {
                         .arg(md.targets.size()));
 }
 
-void PolyglotBuildDialog::onRunCargoAction(core::ToolchainBuildAction action) {
+void RustOdinZigDialog::onRunCargoAction(core::ToolchainBuildAction action) {
   saveSettingsFromUi();
   const auto s = collectSettingsFromUi();
   QString err;
@@ -422,7 +422,7 @@ void PolyglotBuildDialog::onRunCargoAction(core::ToolchainBuildAction action) {
   emit runBuildCommandRequested(spec, statusLabelForAction(action, QStringLiteral("Cargo")), expectedBin);
 }
 
-void PolyglotBuildDialog::onBrowseOdinExecutable() {
+void RustOdinZigDialog::onBrowseOdinExecutable() {
   const QString picked = FileDialogHelper::getOpenFileName(this, tr("Select Odin Executable"), QString(), QString());
   if (!picked.trimmed().isEmpty()) {
     m_odinExeEdit->setText(picked.trimmed());
@@ -432,7 +432,7 @@ void PolyglotBuildDialog::onBrowseOdinExecutable() {
   }
 }
 
-void PolyglotBuildDialog::onRunOdinAction(core::ToolchainBuildAction action) {
+void RustOdinZigDialog::onRunOdinAction(core::ToolchainBuildAction action) {
   saveSettingsFromUi();
   const auto s = collectSettingsFromUi();
   QString err;
@@ -446,7 +446,7 @@ void PolyglotBuildDialog::onRunOdinAction(core::ToolchainBuildAction action) {
   emit runBuildCommandRequested(spec, statusLabelForAction(action, QStringLiteral("Odin")), expectedBin);
 }
 
-void PolyglotBuildDialog::onBrowseZigExecutable() {
+void RustOdinZigDialog::onBrowseZigExecutable() {
   const QString picked = FileDialogHelper::getOpenFileName(this, tr("Select Zig Executable"), QString(), QString());
   if (!picked.trimmed().isEmpty()) {
     m_zigExeEdit->setText(picked.trimmed());
@@ -456,7 +456,7 @@ void PolyglotBuildDialog::onBrowseZigExecutable() {
   }
 }
 
-void PolyglotBuildDialog::onRefreshZigSteps() {
+void RustOdinZigDialog::onRefreshZigSteps() {
   const auto res = core::ToolchainBuildRunner::queryZigBuildSteps(m_workspaceRoot, m_detection.projectRoot,
                                                                  m_zigExeEdit->text().trimmed());
   if (!res.ok) {
@@ -474,7 +474,7 @@ void PolyglotBuildDialog::onRefreshZigSteps() {
   showStatusMessage(tr("Discovered %1 Zig build step(s).").arg(res.steps.size()));
 }
 
-void PolyglotBuildDialog::onRunZigAction(core::ToolchainBuildAction action) {
+void RustOdinZigDialog::onRunZigAction(core::ToolchainBuildAction action) {
   saveSettingsFromUi();
   const auto s = collectSettingsFromUi();
   QString err;

@@ -1,6 +1,6 @@
 /**
- * @file test_polyglot_build_dialog_security.cpp
- * @brief Red-Green TDD headless UI tests for PolyglotBuildDialog zero-click ACE prevention,
+ * @file test_rust_odin_zig_dialog_security.cpp
+ * @brief Red-Green TDD headless UI tests for RustOdinZigDialog zero-click ACE prevention,
  *        Odin settings preservation, and BuildDiagnosticsDockWidget PATH ordering & step queues.
  */
 
@@ -21,7 +21,7 @@
 #include "core/project/BuildProfileManager.hpp"
 #include "core/project/ToolchainProjectDetector.hpp"
 #include "core/project/ExternalToolchainTypes.hpp"
-#include "ui/dialogs/project/PolyglotBuildDialog.hpp"
+#include "ui/dialogs/project/RustOdinZigDialog.hpp"
 #include "ui/docks/BuildDiagnosticsDockWidget.hpp"
 
 using gridlock::core::BuildCommandSpec;
@@ -29,7 +29,7 @@ using gridlock::core::ConfigManager;
 using gridlock::core::ToolchainProjectDetector;
 using gridlock::core::ToolchainWorkspaceSettings;
 using gridlock::ui::BuildDiagnosticsDockWidget;
-using gridlock::ui::PolyglotBuildDialog;
+using gridlock::ui::RustOdinZigDialog;
 
 namespace {
 
@@ -73,7 +73,7 @@ struct IsolatedConfigGuard {
 
 }  // namespace
 
-class TestPolyglotBuildDialogSecurity : public QObject {
+class TestRustOdinZigDialogSecurity : public QObject {
   Q_OBJECT
 
  private slots:
@@ -84,7 +84,7 @@ class TestPolyglotBuildDialogSecurity : public QObject {
   void testRustStandaloneCleanDoesNotCompileAndStatusLabelsMatch();
 };
 
-void TestPolyglotBuildDialogSecurity::testDialogOpenUntrustedDoesNotExecuteZigOrOdinSentinel() {
+void TestRustOdinZigDialogSecurity::testDialogOpenUntrustedDoesNotExecuteZigOrOdinSentinel() {
   IsolatedConfigGuard cfg;
   QVERIFY(cfg.cfgTmp.isValid());
   QTemporaryDir wsTmp;
@@ -106,15 +106,15 @@ void TestPolyglotBuildDialogSecurity::testDialogOpenUntrustedDoesNotExecuteZigOr
   QVERIFY(ToolchainProjectDetector::saveWorkspaceSettings(ws, s));
   QVERIFY(!ConfigManager::instance().isWorkspaceTrusted(ws));
 
-  PolyglotBuildDialog dlg(ws, ws);
+  RustOdinZigDialog dlg(ws, ws);
   QApplication::processEvents();
   QVERIFY2(!QFileInfo::exists(zigMarker),
-           "Opening PolyglotBuildDialog on untrusted workspace executed workspace zig_path!");
+           "Opening RustOdinZigDialog on untrusted workspace executed workspace zig_path!");
   QVERIFY2(!QFileInfo::exists(odinMarker),
-           "Opening PolyglotBuildDialog on untrusted workspace executed workspace odin_path!");
+           "Opening RustOdinZigDialog on untrusted workspace executed workspace odin_path!");
 }
 
-void TestPolyglotBuildDialogSecurity::testDialogSavePreservesOdinPathAndExtraArgs() {
+void TestRustOdinZigDialogSecurity::testDialogSavePreservesOdinPathAndExtraArgs() {
   IsolatedConfigGuard cfg;
   QVERIFY(cfg.cfgTmp.isValid());
   QTemporaryDir wsTmp;
@@ -127,7 +127,7 @@ void TestPolyglotBuildDialogSecurity::testDialogSavePreservesOdinPathAndExtraArg
   initial.odinExtraArgs = QStringLiteral("-microarch:native -define:FOO=1");
   QVERIFY(ToolchainProjectDetector::saveWorkspaceSettings(ws, initial));
 
-  PolyglotBuildDialog dlg(ws, ws);
+  RustOdinZigDialog dlg(ws, ws);
   auto* saveBtn = dlg.findChild<QPushButton*>(QStringLiteral("polyglotSaveBtn"));
   QVERIFY(saveBtn != nullptr);
   saveBtn->click();
@@ -138,7 +138,7 @@ void TestPolyglotBuildDialogSecurity::testDialogSavePreservesOdinPathAndExtraArg
   QCOMPARE(reloaded.odinExtraArgs, QStringLiteral("-microarch:native -define:FOO=1"));
 }
 
-void TestPolyglotBuildDialogSecurity::testBuildDockAppendsFallbackPathAfterUserPath() {
+void TestRustOdinZigDialogSecurity::testBuildDockAppendsFallbackPathAfterUserPath() {
   QTemporaryDir binTmp;
   QVERIFY(binTmp.isValid());
   const QString customDir = binTmp.filePath(QStringLiteral("custom_cargo_bin"));
@@ -169,7 +169,7 @@ void TestPolyglotBuildDialogSecurity::testBuildDockAppendsFallbackPathAfterUserP
   QVERIFY(pathOut.indexOf(QStringLiteral("/home/user/.zvm/bin")) < pathOut.indexOf(QStringLiteral("/usr/local/bin")));
 }
 
-void TestPolyglotBuildDialogSecurity::testBuildDockSequentialQueueAbortsOnFailureAndNamesMissingExe() {
+void TestRustOdinZigDialogSecurity::testBuildDockSequentialQueueAbortsOnFailureAndNamesMissingExe() {
   QTemporaryDir wsTmp;
   QVERIFY(wsTmp.isValid());
   const QString step2Marker = wsTmp.filePath(QStringLiteral("step2_ran"));
@@ -223,7 +223,7 @@ void TestPolyglotBuildDialogSecurity::testBuildDockSequentialQueueAbortsOnFailur
   }
 }
 
-void TestPolyglotBuildDialogSecurity::testRustStandaloneCleanDoesNotCompileAndStatusLabelsMatch() {
+void TestRustOdinZigDialogSecurity::testRustStandaloneCleanDoesNotCompileAndStatusLabelsMatch() {
   IsolatedConfigGuard cfg;
   QVERIFY(cfg.cfgTmp.isValid());
   QTemporaryDir wsTmp;
@@ -234,8 +234,8 @@ void TestPolyglotBuildDialogSecurity::testRustStandaloneCleanDoesNotCompileAndSt
   writeFile(src, "fn main() {}\n");
   ConfigManager::instance().trustWorkspace(ws);
 
-  PolyglotBuildDialog dlg(ws, src);
-  QSignalSpy runSpy(&dlg, &PolyglotBuildDialog::runBuildCommandRequested);
+  RustOdinZigDialog dlg(ws, src);
+  QSignalSpy runSpy(&dlg, &RustOdinZigDialog::runBuildCommandRequested);
   auto* cleanBtn = dlg.findChild<QPushButton*>(QStringLiteral("rustCleanBtn"));
   QVERIFY(cleanBtn != nullptr);
   cleanBtn->click();
@@ -249,5 +249,5 @@ void TestPolyglotBuildDialogSecurity::testRustStandaloneCleanDoesNotCompileAndSt
            qPrintable(QStringLiteral("Expected CLEANING status label, got: %1").arg(statusLabel)));
 }
 
-QTEST_MAIN(TestPolyglotBuildDialogSecurity)
-#include "test_polyglot_build_dialog_security.moc"
+QTEST_MAIN(TestRustOdinZigDialogSecurity)
+#include "test_rust_odin_zig_dialog_security.moc"

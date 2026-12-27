@@ -1377,16 +1377,16 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
-        name = "polyglot_build_dialog_security_tests_moc",
-        src = "tests/ui/test_polyglot_build_dialog_security.cpp",
+        name = "rust_odin_zig_dialog_security_tests_moc",
+        src = "tests/ui/test_rust_odin_zig_dialog_security.cpp",
     )
 
     cc_test(
-        name = "polyglot_build_dialog_security_tests",
-        srcs = ["tests/ui/test_polyglot_build_dialog_security.cpp"],
+        name = "rust_odin_zig_dialog_security_tests",
+        srcs = ["tests/ui/test_rust_odin_zig_dialog_security.cpp"],
         copts = QT_WIDGET_TEST_COPTS,
         env = {"QT_QPA_PLATFORM": "offscreen"},
         linkopts = QT6_TEST_LINKOPTS,
-        deps = [":gridlock_ui", ":polyglot_build_dialog_security_tests_moc"],
+        deps = [":gridlock_ui", ":rust_odin_zig_dialog_security_tests_moc"],
     )
 

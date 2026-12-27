@@ -721,9 +721,9 @@ void MainWindow::setupMenu() {
     makeAutoAction->setObjectName(QStringLiteral("actionMakeAutotoolsManager"));
     connect(makeAutoAction, &QAction::triggered, this, [this]() { openMakeAutotoolsDialog(); });
 
-    QAction* polyglotBuildAction = toolsMenu->addAction(tr("Rust, Odin && &Zig Project..."));
-    polyglotBuildAction->setObjectName(QStringLiteral("actionPolyglotBuildManager"));
-    connect(polyglotBuildAction, &QAction::triggered, this, [this]() { openPolyglotBuildDialog(); });
+    QAction* rustOdinZigAction = toolsMenu->addAction(tr("Rust, Odin && &Zig Project..."));
+    rustOdinZigAction->setObjectName(QStringLiteral("actionRustOdinZigProject"));
+    connect(rustOdinZigAction, &QAction::triggered, this, [this]() { openRustOdinZigDialog(); });
 
     QAction* runTestsAction = toolsMenu->addAction(tr("Run &Tests"));
     connect(runTestsAction, &QAction::triggered, this, &MainWindow::runTargetRequested);

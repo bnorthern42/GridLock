@@ -19,7 +19,7 @@ Domain-organized modal, modeless, and anchored popover dialogs serving debugging
 - [memory/](memory/README.md): `StructLayoutDialog` (pahole-style DWARF struct padding and 64-byte cache-line inspector).
 - [plotter/](plotter/README.md): `ArrayPlotDialog`, `ArrayPlotCanvas`, `ArrayPlotExport`, `TensorSliceTableModel`, `TimingPlotterDialog`, `TimingPlotCanvasWidget`, and `TimingPlotDataset`.
 - [preferences/](preferences/README.md): `PreferencesDialog` shell and modular per-category settings pages.
-- [project/](project/README.md): `ProjectWizard`, `ProjectSettingsDialog`, `LaunchConfigDialog`, `MakeAutotoolsDialog`, `PolyglotBuildDialog`, `EnvVarsEditorWidget`, `AboutDialog`, and `UiShowcaseDialog`.
+- [project/](project/README.md): `ProjectWizard`, `ProjectSettingsDialog`, `LaunchConfigDialog`, `MakeAutotoolsDialog`, `RustOdinZigDialog`, `EnvVarsEditorWidget`, `AboutDialog`, and `UiShowcaseDialog`.
 - [search/](search/README.md): `CommandPaletteDialog` and `CommandPaletteMatcher` for Double-Shift / `Ctrl+P` / `Ctrl+Shift+P` Search Everywhere.
 - [tutorial/](tutorial/README.md): `TutorialDialog` onboarding launcher for bundled `tutorial/` MPI showcase programs.
 

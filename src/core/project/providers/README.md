@@ -18,8 +18,8 @@ Polymorphic `IBuildSystemProvider` implementations and `BuildSystemRegistry` com
   - `AutotoolsBuildProvider` (`configure.ac`, `configure.in`, `config.status`) and `MakeBuildProvider` (`Makefile`, `GNUmakefile`).
 - `SingleFileMpiBuildProvider.cpp`:
   - Fallback `SingleFileMpiBuildProvider` for standalone C, C++, Fortran, and Assembly compilation (`mpicxx`/`mpicc`/`mpifort`/`g++`/`gcc`/`gfortran`).
-- `PolyglotBuildProviders.hpp`, `PolyglotBuildProviders.cpp`:
-  - `CargoBuildProvider` (Rust), `OdinBuildProvider`, and `ZigBuildProvider` delegating manifest parsing and command synthesis to `PolyglotBuildDetector` and `PolyglotBuildRunner`.
+- `ToolchainProviderHelpers.hpp`, `CargoBuildProvider.hpp`, `CargoBuildProvider.cpp`, `OdinBuildProvider.hpp`, `OdinBuildProvider.cpp`, `ZigBuildProvider.hpp`, `ZigBuildProvider.cpp`:
+  - Per-language `CargoBuildProvider` (Rust), `OdinBuildProvider`, and `ZigBuildProvider` delegating manifest parsing and command synthesis to `ToolchainProjectDetector` and `ToolchainBuildRunner`.
 - `EcosystemBuildProviders.hpp`, `EcosystemBuildProviders.cpp`:
   - Built-in providers for `XmakeBuildProvider`, `FpmBuildProvider` (Fortran Package Manager), `NinjaBuildProvider`, and `SpackBuildProvider`.
 - `GenericScriptBuildProvider.hpp`, `GenericScriptBuildProvider.cpp`:

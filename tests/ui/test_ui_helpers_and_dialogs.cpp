@@ -46,7 +46,7 @@
 #include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "ui/dialogs/project/AboutDialog.hpp"
 #include "ui/dialogs/project/MakeAutotoolsDialog.hpp"
-#include "ui/dialogs/project/PolyglotBuildDialog.hpp"
+#include "ui/dialogs/project/RustOdinZigDialog.hpp"
 #include "ui/dialogs/project/ProjectWizard.hpp"
 #include "ui/dialogs/tutorial/TutorialDialog.hpp"
 #include "ui/utils/FileDialogHelper.hpp"
@@ -622,7 +622,7 @@ class TestUiHelpersAndDialogs : public QObject {
     QVERIFY(dbBtn->isEnabled());
   }
 
-  void testPolyglotBuildDialogTrustGateAndStaticManifests() {
+  void testRustOdinZigDialogTrustGateAndStaticManifests() {
     QTemporaryDir cfgDir;
     QTemporaryDir wsDir;
     QVERIFY(cfgDir.isValid() && wsDir.isValid());
@@ -650,7 +650,7 @@ class TestUiHelpersAndDialogs : public QObject {
               ".{ .name = .zig_demo, .minimum_zig_version = \"0.14.0\" }\n");
 
     // 1. Untrusted Rust subproject: static manifest readable, subprocess buttons disabled, trust banner visible.
-    gridlock::ui::PolyglotBuildDialog dlg(wsDir.path(), QDir(wsDir.path()).filePath(QStringLiteral("rust")));
+    gridlock::ui::RustOdinZigDialog dlg(wsDir.path(), QDir(wsDir.path()).filePath(QStringLiteral("rust")));
     auto* modeBadge = dlg.findChild<QLabel*>(QStringLiteral("polyglotModeBadge"));
     auto* trustBanner = dlg.findChild<QFrame*>(QStringLiteral("polyglotTrustBanner"));
     auto* trustBtn = dlg.findChild<QPushButton*>(QStringLiteral("polyglotTrustBtn"));

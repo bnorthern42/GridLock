@@ -907,17 +907,17 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
-        name = "polyglot_builds_tests_moc",
-        src = "tests/core/test_polyglot_builds.cpp",
+        name = "toolchain_builds_tests_moc",
+        src = "tests/core/test_toolchain_builds.cpp",
     )
 
     cc_test(
-        name = "polyglot_builds_tests",
-        srcs = ["tests/core/test_polyglot_builds.cpp"],
+        name = "toolchain_builds_tests",
+        srcs = ["tests/core/test_toolchain_builds.cpp"],
         copts = HOST_COPTS,
         env = {"QT_QPA_PLATFORM": "offscreen"},
         linkopts = QT6_TEST_LINKOPTS,
-        deps = [":gridlock_core", ":polyglot_builds_tests_moc"],
+        deps = [":gridlock_core", ":toolchain_builds_tests_moc"],
     )
 
     qt_moc_cpp(

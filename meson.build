@@ -793,7 +793,7 @@ ui_src_files = [
   'src/ui/dialogs/debugger/EventPointEditorDialog.cpp', 'src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp',
   'src/ui/widgets/debugger/ActionPipelineEditorWidget.cpp',
   'src/ui/dialogs/debugger/XrefInspectorDialog.cpp',
-  'src/ui/dialogs/project/ProjectSettingsDialog.cpp', 'src/ui/dialogs/project/MakeAutotoolsDialog.cpp', 'src/ui/dialogs/project/PolyglotBuildDialog.cpp', 'src/ui/dialogs/project/PolyglotBuildDialogActions.cpp', 'src/ui/dialogs/project/LaunchConfigDialog.cpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.cpp', 'src/ui/dialogs/project/AboutDialog.cpp', 'src/ui/dialogs/project/ProjectWizard.cpp', 'src/ui/dialogs/project/ProjectWizardMpi.cpp', 'src/ui/dialogs/project/UiShowcaseDialog.cpp',
+  'src/ui/dialogs/project/ProjectSettingsDialog.cpp', 'src/ui/dialogs/project/MakeAutotoolsDialog.cpp', 'src/ui/dialogs/project/RustOdinZigDialog.cpp', 'src/ui/dialogs/project/RustOdinZigDialogActions.cpp', 'src/ui/dialogs/project/LaunchConfigDialog.cpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.cpp', 'src/ui/dialogs/project/AboutDialog.cpp', 'src/ui/dialogs/project/ProjectWizard.cpp', 'src/ui/dialogs/project/ProjectWizardMpi.cpp', 'src/ui/dialogs/project/UiShowcaseDialog.cpp',
   'src/ui/style/WorkstationProxyStyle.cpp',
   'src/ui/dialogs/search/CommandPaletteDialog.cpp', 'src/ui/dialogs/search/CommandPaletteCatalog.cpp', 'src/ui/dialogs/search/CommandPaletteMatcher.cpp', 'src/ui/dialogs/search/CommandPaletteRender.cpp',
   'src/ui/EditorTabManager.cpp', 'src/ui/EditorTabManagerTabs.cpp', 'src/ui/EditorTabManagerSplits.cpp', 'src/ui/EditorTabManagerActions.cpp', 'src/ui/EditorTabManagerPlugins.cpp',
@@ -880,7 +880,7 @@ ui_moc_headers = [
   'src/ui/widgets/debugger/ActionPipelineEditorWidget.hpp',
   'src/ui/dialogs/debugger/SignalCatchpointDialog.hpp', 'src/ui/dialogs/debugger/XrefInspectorDialog.hpp',
   'src/ui/dialogs/project/AboutDialog.hpp', 'src/ui/dialogs/project/UiShowcaseDialog.hpp',
-  'src/ui/dialogs/project/ProjectSettingsDialog.hpp', 'src/ui/dialogs/project/MakeAutotoolsDialog.hpp', 'src/ui/dialogs/project/PolyglotBuildDialog.hpp', 'src/ui/dialogs/project/LaunchConfigDialog.hpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.hpp', 'src/ui/dialogs/project/ProjectWizard.hpp',
+  'src/ui/dialogs/project/ProjectSettingsDialog.hpp', 'src/ui/dialogs/project/MakeAutotoolsDialog.hpp', 'src/ui/dialogs/project/RustOdinZigDialog.hpp', 'src/ui/dialogs/project/LaunchConfigDialog.hpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.hpp', 'src/ui/dialogs/project/ProjectWizard.hpp',
   'src/ui/style/WorkstationProxyStyle.hpp',
   'src/ui/dialogs/search/CommandPaletteDialog.hpp',
   'src/ui/EditorTabManager.hpp', 'src/ui/utils/FileColorHighlightUi.hpp', 'src/ui/utils/FileDialogHelper.hpp', 'src/ui/views/editor/SourceCodeTypes.hpp',
@@ -1548,10 +1548,10 @@ gridlock_make_autotools_tests = executable('gridlock_make_autotools_tests', ['te
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('make_autotools_tests', gridlock_make_autotools_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
-gridlock_polyglot_builds_tests = executable('gridlock_polyglot_builds_tests', ['tests/core/test_polyglot_builds.cpp'],
-  qt6.compile_moc(sources : 'tests/core/test_polyglot_builds.cpp', dependencies : qt6_dep),
+gridlock_toolchain_builds_tests = executable('gridlock_toolchain_builds_tests', ['tests/core/test_toolchain_builds.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_toolchain_builds.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
-test('polyglot_builds_tests', gridlock_polyglot_builds_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+test('toolchain_builds_tests', gridlock_toolchain_builds_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_build_trust_and_shell_safety_tests = executable('gridlock_build_trust_and_shell_safety_tests',
   ['tests/core/test_build_trust_and_shell_safety.cpp'],
@@ -1571,11 +1571,11 @@ gridlock_debugger_safe_init_and_fifo_tests = executable('gridlock_debugger_safe_
   dependencies : [gridlock_hpc_dep, qt6_test_dep], build_by_default : false)
 test('debugger_safe_init_and_fifo_tests', gridlock_debugger_safe_init_and_fifo_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
-gridlock_polyglot_build_dialog_security_tests = executable('gridlock_polyglot_build_dialog_security_tests',
-  ['tests/ui/test_polyglot_build_dialog_security.cpp'],
-  qt6.compile_moc(sources : 'tests/ui/test_polyglot_build_dialog_security.cpp', dependencies : qt6_dep),
+gridlock_rust_odin_zig_dialog_security_tests = executable('gridlock_rust_odin_zig_dialog_security_tests',
+  ['tests/ui/test_rust_odin_zig_dialog_security.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_rust_odin_zig_dialog_security.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_ui_dep, qt6_test_dep], build_by_default : false)
-test('polyglot_build_dialog_security_tests', gridlock_polyglot_build_dialog_security_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+test('rust_odin_zig_dialog_security_tests', gridlock_rust_odin_zig_dialog_security_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_plugin_abi_tests = executable('gridlock_plugin_abi_tests',
   ['tests/core/test_plugin_abi.cpp'],

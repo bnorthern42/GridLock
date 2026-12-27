@@ -317,7 +317,7 @@ signals:
     void makeAutotoolsProjectRequested(const QString& filePath);
 
     /** @brief Emitted when "Rust, Odin & Zig Project..." is chosen on a Cargo/Odin/Zig manifest or source. */
-    void polyglotBuildProjectRequested(const QString& filePath);
+    void rustOdinZigProjectRequested(const QString& filePath);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

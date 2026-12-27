@@ -1,5 +1,5 @@
 /**
- * @file test_polyglot_builds.cpp
+ * @file test_toolchain_builds.cpp
  * @brief Unit and conditional live smoke tests for Cargo/Rust, Odin, and Zig build system
  *        detection, static manifest parsing, JSON/output parsing, CompilerDiagnosticParser
  *        streaming, workspace trust gating, `.gridlock/settings.toml` persistence, and
@@ -33,7 +33,7 @@ void writeTextFile(const QString& path, const QByteArray& content) {
   QCOMPARE(f.write(content), content.size());
 }
 
-class TestPolyglotBuilds : public QObject {
+class TestToolchainBuilds : public QObject {
   Q_OBJECT
 
  private slots:
@@ -46,7 +46,7 @@ class TestPolyglotBuilds : public QObject {
   void testLiveZigSmoke();
 };
 
-void TestPolyglotBuilds::testDetectionPrecedenceAndPolyglotSubdirs() {
+void TestToolchainBuilds::testDetectionPrecedenceAndPolyglotSubdirs() {
   QTemporaryDir tmp;
   QVERIFY(tmp.isValid());
   const QString root = tmp.path();
@@ -114,7 +114,7 @@ void TestPolyglotBuilds::testDetectionPrecedenceAndPolyglotSubdirs() {
            ToolchainBuildKind::ZigStandalone);
 }
 
-void TestPolyglotBuilds::testStaticManifestParsersZeroSubprocess() {
+void TestToolchainBuilds::testStaticManifestParsersZeroSubprocess() {
   QTemporaryDir tmp;
   QVERIFY(tmp.isValid());
   const QString root = tmp.path();
@@ -206,7 +206,7 @@ void TestPolyglotBuilds::testStaticManifestParsersZeroSubprocess() {
   QCOMPARE(ToolchainProjectDetector::compareSemver(QStringLiteral("0.14.0"), QStringLiteral("0.14.0")), 0);
 }
 
-void TestPolyglotBuilds::testOutputJsonAndStreamingDiagnosticParsers() {
+void TestToolchainBuilds::testOutputJsonAndStreamingDiagnosticParsers() {
   // 1. rustup toolchain list parser (default, active/override, nightly, custom linked).
   const QString rustupOut = QStringLiteral(
       "stable-x86_64-unknown-linux-gnu (default)\n"
@@ -300,7 +300,7 @@ void TestPolyglotBuilds::testOutputJsonAndStreamingDiagnosticParsers() {
   QVERIFY(zigSteps[2].description.contains(QStringLiteral("unit tests")));
 }
 
-void TestPolyglotBuilds::testTrustGateSettingsPersistenceAndShadowDetection() {
+void TestToolchainBuilds::testTrustGateSettingsPersistenceAndShadowDetection() {
   QStandardPaths::setTestModeEnabled(true);
   QTemporaryDir cfgTmp;
   QTemporaryDir wsTmp;
@@ -405,7 +405,7 @@ bool externalToolchainTestsEnabled() {
   return qEnvironmentVariable("GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS") == QLatin1String("1");
 }
 
-void TestPolyglotBuilds::testLiveCargoAndRustcSmoke() {
+void TestToolchainBuilds::testLiveCargoAndRustcSmoke() {
   if (!externalToolchainTestsEnabled()) {
     QSKIP("Live external toolchain checks disabled by default (set GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 to enable).");
   }
@@ -457,7 +457,7 @@ void TestPolyglotBuilds::testLiveCargoAndRustcSmoke() {
            qPrintable(QStringLiteral("Expected executable from Cargo JSON, got: ") + parsed.lastExecutablePath));
 }
 
-void TestPolyglotBuilds::testLiveOdinSmoke() {
+void TestToolchainBuilds::testLiveOdinSmoke() {
   if (!externalToolchainTestsEnabled()) {
     QSKIP("Live external toolchain checks disabled by default (set GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 to enable).");
   }
@@ -504,7 +504,7 @@ void TestPolyglotBuilds::testLiveOdinSmoke() {
   QVERIFY2(QFileInfo::exists(outBin) && QFileInfo(outBin).isExecutable(), qPrintable(outBin));
 }
 
-void TestPolyglotBuilds::testLiveZigSmoke() {
+void TestToolchainBuilds::testLiveZigSmoke() {
   if (!externalToolchainTestsEnabled()) {
     QSKIP("Live external toolchain checks disabled by default (set GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1 to enable).");
   }
@@ -552,5 +552,5 @@ void TestPolyglotBuilds::testLiveZigSmoke() {
 
 }  // namespace
 
-QTEST_MAIN(TestPolyglotBuilds)
-#include "test_polyglot_builds.moc"
+QTEST_MAIN(TestToolchainBuilds)
+#include "test_toolchain_builds.moc"

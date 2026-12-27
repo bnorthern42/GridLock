@@ -32,7 +32,7 @@
 #include "../dialogs/debugger/AttachProcessDialog.hpp"
 #include "../dialogs/preferences/HpcSettingsPages.hpp"
 #include "../dialogs/project/MakeAutotoolsDialog.hpp"
-#include "../dialogs/project/PolyglotBuildDialog.hpp"
+#include "../dialogs/project/RustOdinZigDialog.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../utils/FileDialogHelper.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
@@ -516,17 +516,17 @@ void MainWindow::openMakeAutotoolsDialog(const QString& targetPath) {
     dlg->activateWindow();
 }
 
-void MainWindow::openPolyglotBuildDialog(const QString& targetPath) {
+void MainWindow::openRustOdinZigDialog(const QString& targetPath) {
     const QString wsRoot = !m_state->debug.activeWorkspaceDir.trimmed().isEmpty()
                                ? m_state->debug.activeWorkspaceDir
                                : (!gridlock::core::ConfigManager::instance().workspacePath().trimmed().isEmpty()
                                       ? gridlock::core::ConfigManager::instance().workspacePath()
                                       : QDir::currentPath());
     const QString effTarget = !targetPath.trimmed().isEmpty() ? targetPath.trimmed() : activeTargetSourcePath();
-    auto* dlg = new PolyglotBuildDialog(wsRoot, effTarget, this);
+    auto* dlg = new RustOdinZigDialog(wsRoot, effTarget, this);
     dlg->setAttribute(Qt::WA_DeleteOnClose, true);
-    connect(dlg, &PolyglotBuildDialog::runBuildCommandRequested, this,
-            [this, wsRoot, dlgGuard = QPointer<PolyglotBuildDialog>(dlg)](
+    connect(dlg, &RustOdinZigDialog::runBuildCommandRequested, this,
+            [this, wsRoot, dlgGuard = QPointer<RustOdinZigDialog>(dlg)](
                 const gridlock::core::BuildCommandSpec& spec, const QString& statusLabel,
                 const QString& expectedBinaryPath) {
                 if (!m_state->chrome.buildDiagnosticsDock) return;

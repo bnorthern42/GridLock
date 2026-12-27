@@ -12,8 +12,8 @@ Modal dialogs managing HPC/MPI project creation, workspace imports, Make/Autotoo
   - Split-pane Run/Debug configuration editor (`LaunchConfigManager`) supporting multiple named profiles, Add/Duplicate/Remove, build profile selection, and environment variable editing.
 - `MakeAutotoolsDialog.hpp`, `MakeAutotoolsDialog.cpp`:
   - Interactive GNU Make and GNU Autotools project manager dialog: project classification, target/variable discovery, `./configure` option runner, `config.status --config` viewer, and `bear`/`compiledb` compile-commands generation.
-- `PolyglotBuildDialog.hpp`, `PolyglotBuildDialog.cpp`, `PolyglotBuildDialogActions.cpp`:
-  - Interactive Rust/Cargo, Odin, and Zig project build dialog: mode badge, workspace trust banner (zero tool probing before trust verification), manifest views, settings persistence, and trust-gated action dispatch (`PolyglotBuildDialogActions.cpp`).
+- `RustOdinZigDialog.hpp`, `RustOdinZigDialog.cpp`, `RustOdinZigDialogActions.cpp`:
+  - Interactive Rust/Cargo, Odin, and Zig project build dialog: mode badge, workspace trust banner (zero tool probing before trust verification), manifest views, settings persistence, and trust-gated action dispatch (`RustOdinZigDialogActions.cpp`).
 - `EnvVarsEditorWidget.hpp`, `EnvVarsEditorWidget.cpp`:
   - Reusable `KEY=VALUE` environment variable table supporting Add, Remove, and multi-line paste validation.
 - `AboutDialog.hpp`, `AboutDialog.cpp`:
@@ -27,12 +27,12 @@ Modal dialogs managing HPC/MPI project creation, workspace imports, Make/Autotoo
 
 - All styling routes through `ThemeManager::activePalette()` using `pt` typography units with zero hardcoded `#hex` or `px` font rules.
 - `ProjectWizard` performs zero side-effect writes until accepted, delegating disk and `.gridlock/` TOML creation once to `ProjectScaffolder::scaffoldProject()`.
-- `PolyglotBuildDialog` and `MakeAutotoolsDialog` never execute workspace-configured binaries or build tools before workspace trust is verified.
+- `RustOdinZigDialog` and `MakeAutotoolsDialog` never execute workspace-configured binaries or build tools before workspace trust is verified.
 
 ## Verification
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:project_scaffolder_tests //:polyglot_build_dialog_security_tests //:ui_helpers_and_dialogs_tests //:launch_config_tests //:build_profiles_tests --test_output=errors`
-- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(project_scaffolder_tests|polyglot_build_dialog_security_tests|ui_helpers_and_dialogs_tests|launch_config_tests|build_profiles_tests)$'`
-- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir project_scaffolder_tests polyglot_build_dialog_security_tests ui_helpers_and_dialogs_tests launch_config_tests build_profiles_tests --print-errorlogs`
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:project_scaffolder_tests //:rust_odin_zig_dialog_security_tests //:ui_helpers_and_dialogs_tests //:launch_config_tests //:build_profiles_tests --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(project_scaffolder_tests|rust_odin_zig_dialog_security_tests|ui_helpers_and_dialogs_tests|launch_config_tests|build_profiles_tests)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir project_scaffolder_tests rust_odin_zig_dialog_security_tests ui_helpers_and_dialogs_tests launch_config_tests build_profiles_tests --print-errorlogs`
