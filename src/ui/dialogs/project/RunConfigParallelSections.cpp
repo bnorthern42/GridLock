@@ -151,6 +151,7 @@ void RunConfigParallelSections::buildMpiSection(QWidget* parent) {
   m_mpiHostfileEdit->setPlaceholderText(tr("Optional hostfile / machinefile path"));
   auto* hfBrowse = new QPushButton(tr("Browse..."), m_mpiBody);
   hfBrowse->setObjectName(QStringLiteral("launchConfigMpiHostfileBrowseBtn"));
+  hfBrowse->setAccessibleName(tr("Browse MPI Hostfile"));
   auto* hfRow = new QHBoxLayout();
   hfRow->setSpacing(6);
   hfRow->addWidget(m_mpiHostfileEdit, 1);
@@ -163,6 +164,7 @@ void RunConfigParallelSections::buildMpiSection(QWidget* parent) {
   m_mpiRankfileEdit->setPlaceholderText(tr("Optional Open MPI --rankfile path"));
   auto* rfBrowse = new QPushButton(tr("Browse..."), m_mpiBody);
   rfBrowse->setObjectName(QStringLiteral("launchConfigMpiRankfileBrowseBtn"));
+  rfBrowse->setAccessibleName(tr("Browse MPI Rankfile"));
   auto* rfRow = new QHBoxLayout();
   rfRow->setSpacing(6);
   rfRow->addWidget(m_mpiRankfileEdit, 1);
@@ -171,14 +173,19 @@ void RunConfigParallelSections::buildMpiSection(QWidget* parent) {
 
   m_mpiBindCoreCheck = new QCheckBox(tr("Bind to core"), m_mpiBody);
   m_mpiBindCoreCheck->setObjectName(QStringLiteral("launchConfigMpiBindCoreCheck"));
+  m_mpiBindCoreCheck->setAccessibleName(tr("Bind MPI Ranks to Core"));
   m_mpiMapNodeCheck = new QCheckBox(tr("Map by node"), m_mpiBody);
   m_mpiMapNodeCheck->setObjectName(QStringLiteral("launchConfigMpiMapNodeCheck"));
+  m_mpiMapNodeCheck->setAccessibleName(tr("Map MPI Ranks by Node"));
   m_mpiOversubscribeCheck = new QCheckBox(tr("Oversubscribe"), m_mpiBody);
   m_mpiOversubscribeCheck->setObjectName(QStringLiteral("launchConfigMpiOversubscribeCheck"));
+  m_mpiOversubscribeCheck->setAccessibleName(tr("Allow MPI Oversubscription"));
   m_mpiReportBindingsCheck = new QCheckBox(tr("Report bindings"), m_mpiBody);
   m_mpiReportBindingsCheck->setObjectName(QStringLiteral("launchConfigMpiReportBindingsCheck"));
+  m_mpiReportBindingsCheck->setAccessibleName(tr("Report MPI Core Bindings"));
   m_mpiTagOutputCheck = new QCheckBox(tr("Tag output"), m_mpiBody);
   m_mpiTagOutputCheck->setObjectName(QStringLiteral("launchConfigMpiTagOutputCheck"));
+  m_mpiTagOutputCheck->setAccessibleName(tr("Tag MPI Output With Rank"));
 
   auto* flagsRow1 = new QHBoxLayout();
   flagsRow1->setSpacing(10);
@@ -350,6 +357,7 @@ void RunConfigParallelSections::buildOpenMpSection(QWidget* parent) {
 
   m_ompDisplayAffinityCheck = new QCheckBox(tr("OMP_DISPLAY_AFFINITY=TRUE"), m_openMpBody);
   m_ompDisplayAffinityCheck->setObjectName(QStringLiteral("launchConfigOmpDisplayAffinityCheck"));
+  m_ompDisplayAffinityCheck->setAccessibleName(tr("Display OpenMP Thread Affinity"));
 
   auto* dispRow = new QHBoxLayout();
   dispRow->setSpacing(8);

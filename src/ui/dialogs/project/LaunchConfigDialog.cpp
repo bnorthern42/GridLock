@@ -56,6 +56,7 @@ namespace {
 QToolButton* makeSectionToggle(const QString& title, const QString& objName, bool expanded, QWidget* parent) {
   auto* btn = new QToolButton(parent);
   btn->setObjectName(objName);
+  btn->setAccessibleName(title);
   btn->setText(title);
   btn->setCheckable(true);
   btn->setChecked(expanded);
@@ -286,6 +287,7 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   }
   m_targetBrowseBtn = new QPushButton(tr("Browse..."), commonGroup);
   m_targetBrowseBtn->setObjectName(QStringLiteral("launchConfigTargetBrowseBtn"));
+  m_targetBrowseBtn->setAccessibleName(tr("Browse Target Executable"));
   auto* targetRow = new QHBoxLayout();
   targetRow->setSpacing(6);
   targetRow->addWidget(m_targetCombo, 1);
@@ -294,13 +296,16 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
 
   m_argsEdit = new QLineEdit(commonGroup);
   m_argsEdit->setObjectName(QStringLiteral("launchConfigArgsEdit"));
+  m_argsEdit->setAccessibleName(tr("Program Arguments"));
   m_argsEdit->setPlaceholderText(tr("e.g., --mesh fine.msh --tol 1e-6"));
   commonForm->addRow(tr("Program Arguments:"), m_argsEdit);
 
   m_workDirEdit = new QLineEdit(commonGroup);
   m_workDirEdit->setObjectName(QStringLiteral("launchConfigWorkDirEdit"));
+  m_workDirEdit->setAccessibleName(tr("Working Directory"));
   m_workDirBrowseBtn = new QPushButton(tr("Browse..."), commonGroup);
   m_workDirBrowseBtn->setObjectName(QStringLiteral("launchConfigWorkDirBrowseBtn"));
+  m_workDirBrowseBtn->setAccessibleName(tr("Browse Working Directory"));
   auto* wdRow = new QHBoxLayout();
   wdRow->setSpacing(6);
   wdRow->addWidget(m_workDirEdit, 1);
@@ -413,9 +418,11 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
 
   m_ranksSpin = new QSpinBox(m_hpcSection);
   m_ranksSpin->setObjectName(QStringLiteral("launchConfigRanksSpin"));
+  m_ranksSpin->setAccessibleName(tr("MPI Rank Count"));
   m_ranksSpin->setRange(1, gridlock::core::mpi::kMaxMpiRanks);
   m_mpiArgsEdit = new QLineEdit(m_hpcSection);
   m_mpiArgsEdit->setObjectName(QStringLiteral("launchConfigMpiArgsEdit"));
+  m_mpiArgsEdit->setAccessibleName(tr("MPI Launcher Arguments"));
   m_mpiArgsEdit->setPlaceholderText(tr("e.g., --oversubscribe --bind-to core"));
   auto* mpiRow = new QHBoxLayout();
   mpiRow->setSpacing(6);
@@ -427,15 +434,18 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   m_pmpiSidecarCheck = new QCheckBox(
       tr("Preload MPI Message Queue & Request Inspector (libgridlock_pmpi.so)"), m_hpcSection);
   m_pmpiSidecarCheck->setObjectName(QStringLiteral("launchConfigPmpiSidecarCheck"));
+  m_pmpiSidecarCheck->setAccessibleName(tr("Preload MPI Message Queue Sidecar"));
   hpcForm->addRow(tr("MPI Queue Sidecar:"), m_pmpiSidecarCheck);
 
   m_pthreadTraceCheck = new QCheckBox(
       tr("Enable pthread contention tracing (libgridlock_pthread.so)"), m_hpcSection);
   m_pthreadTraceCheck->setObjectName(QStringLiteral("launchConfigPthreadTraceCheck"));
+  m_pthreadTraceCheck->setAccessibleName(tr("Enable Pthread Contention Tracing"));
   hpcForm->addRow(tr("OS Thread Tracing:"), m_pthreadTraceCheck);
 
   m_replayModeCombo = new QComboBox(m_hpcSection);
   m_replayModeCombo->setObjectName(QStringLiteral("launchConfigReplayModeCombo"));
+  m_replayModeCombo->setAccessibleName(tr("MPI Wildcard Replay Mode"));
   m_replayModeCombo->addItem(tr("Off"), QStringLiteral("off"));
   m_replayModeCombo->addItem(tr("Record Wildcards (.gridlock/mpi_replay_rank_*.bin)"), QStringLiteral("record"));
   m_replayModeCombo->addItem(tr("Deterministic Replay"), QStringLiteral("replay"));

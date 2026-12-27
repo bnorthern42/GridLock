@@ -68,9 +68,11 @@ LxdLxcTargetSettingsWidget::LxdLxcTargetSettingsWidget(QWidget* parent)
   scopeLay->setSpacing(6);
   m_remoteEdit = new QLineEdit(m_lxdScopeRowWidget);
   m_remoteEdit->setObjectName(QStringLiteral("lxdTargetRemoteEdit"));
+  m_remoteEdit->setAccessibleName(tr("LXD Remote Name"));
   m_remoteEdit->setPlaceholderText(tr("local"));
   m_projectEdit = new QLineEdit(m_lxdScopeRowWidget);
   m_projectEdit->setObjectName(QStringLiteral("lxdTargetProjectEdit"));
+  m_projectEdit->setAccessibleName(tr("LXD Project Name"));
   m_projectEdit->setPlaceholderText(tr("default"));
   scopeLay->addWidget(new QLabel(tr("Remote:"), m_lxdScopeRowWidget));
   scopeLay->addWidget(m_remoteEdit, 1);
@@ -82,9 +84,11 @@ LxdLxcTargetSettingsWidget::LxdLxcTargetSettingsWidget(QWidget* parent)
   pathRow->setSpacing(6);
   m_workDirEdit = new QLineEdit(this);
   m_workDirEdit->setObjectName(QStringLiteral("lxdTargetWorkDirEdit"));
+  m_workDirEdit->setAccessibleName(tr("LXD Container Working Directory"));
   m_workDirEdit->setPlaceholderText(tr("/root"));
   m_remoteBinaryEdit = new QLineEdit(this);
   m_remoteBinaryEdit->setObjectName(QStringLiteral("lxdTargetRemoteBinaryEdit"));
+  m_remoteBinaryEdit->setAccessibleName(tr("LXD Container Binary Path"));
   m_remoteBinaryEdit->setPlaceholderText(tr("/root/app"));
   pathRow->addWidget(m_workDirEdit, 1);
   pathRow->addWidget(new QLabel(tr("Binary:"), this));
@@ -93,15 +97,18 @@ LxdLxcTargetSettingsWidget::LxdLxcTargetSettingsWidget(QWidget* parent)
 
   m_pushBinaryCheck = new QCheckBox(tr("Push binary before launch (lxc file push)"), this);
   m_pushBinaryCheck->setObjectName(QStringLiteral("lxdTargetPushBinaryCheck"));
+  m_pushBinaryCheck->setAccessibleName(tr("Push Binary Before Launch"));
   form->addRow(QString(), m_pushBinaryCheck);
 
   auto* ufRow = new QHBoxLayout();
   ufRow->setSpacing(6);
   m_userEdit = new QLineEdit(this);
   m_userEdit->setObjectName(QStringLiteral("lxdTargetUserEdit"));
+  m_userEdit->setAccessibleName(tr("LXD User or UID"));
   m_userEdit->setPlaceholderText(tr("UID/GID or user (optional)"));
   m_extraFlagsEdit = new QLineEdit(this);
   m_extraFlagsEdit->setObjectName(QStringLiteral("lxdTargetExtraFlagsEdit"));
+  m_extraFlagsEdit->setAccessibleName(tr("LXD Extra Flags"));
   m_extraFlagsEdit->setPlaceholderText(tr("Extra argv flags"));
   ufRow->addWidget(m_userEdit, 1);
   ufRow->addWidget(m_extraFlagsEdit, 2);
@@ -111,11 +118,13 @@ LxdLxcTargetSettingsWidget::LxdLxcTargetSettingsWidget(QWidget* parent)
   dbgRow->setSpacing(6);
   m_debugModeCombo = new QComboBox(this);
   m_debugModeCombo->setObjectName(QStringLiteral("lxdTargetDebugModeCombo"));
+  m_debugModeCombo->setAccessibleName(tr("LXD Debug Server Mode"));
   m_debugModeCombo->addItem(tr("Launch gdbserver"), QStringLiteral("gdbserver"));
   m_debugModeCombo->addItem(tr("Launch lldb-server"), QStringLiteral("lldb-server"));
   m_debugModeCombo->addItem(tr("Run directly"), QStringLiteral("direct"));
   m_debugPortSpin = new QSpinBox(this);
   m_debugPortSpin->setObjectName(QStringLiteral("lxdTargetDebugPortSpin"));
+  m_debugPortSpin->setAccessibleName(tr("LXD Debug Server Port"));
   m_debugPortSpin->setRange(1, 65535);
   m_debugPortSpin->setValue(2345);
   dbgRow->addWidget(m_debugModeCombo, 1);

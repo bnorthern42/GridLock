@@ -29,6 +29,7 @@ EnvVarsEditorWidget::EnvVarsEditorWidget(QWidget* parent) : QWidget(parent) {
 
   m_table = new QTableWidget(0, 2, this);
   m_table->setObjectName(QStringLiteral("envVarsTable"));
+  m_table->setAccessibleName(tr("Environment Variables Table"));
   m_table->setHorizontalHeaderLabels({tr("Variable"), tr("Value")});
   m_table->horizontalHeader()->setStretchLastSection(true);
   m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
@@ -46,11 +47,14 @@ EnvVarsEditorWidget::EnvVarsEditorWidget(QWidget* parent) : QWidget(parent) {
 
   m_addBtn = new QPushButton(tr("Add"), this);
   m_addBtn->setObjectName(QStringLiteral("envVarsAddBtn"));
+  m_addBtn->setAccessibleName(tr("Add Environment Variable"));
   m_addBtn->setToolTip(tr("Add a new environment variable row and begin editing immediately"));
   m_removeBtn = new QPushButton(tr("Remove"), this);
   m_removeBtn->setObjectName(QStringLiteral("envVarsRemoveBtn"));
+  m_removeBtn->setAccessibleName(tr("Remove Selected Environment Variables"));
   m_pasteBtn = new QPushButton(tr("Paste KEY=VALUE..."), this);
   m_pasteBtn->setObjectName(QStringLiteral("envVarsPasteBtn"));
+  m_pasteBtn->setAccessibleName(tr("Paste Environment Variables"));
   m_pasteBtn->setToolTip(tr("Paste one or more KEY=VALUE lines into the table"));
 
   btnRow->addWidget(m_addBtn);

@@ -92,12 +92,15 @@ ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
   dfLay->setSpacing(6);
   m_dockerfileEdit = new QLineEdit(m_dockerfileRowWidget);
   m_dockerfileEdit->setObjectName(QStringLiteral("containerTargetDockerfileEdit"));
+  m_dockerfileEdit->setAccessibleName(tr("Dockerfile Path"));
   m_dockerfileEdit->setPlaceholderText(tr("Dockerfile"));
   m_buildContextEdit = new QLineEdit(m_dockerfileRowWidget);
   m_buildContextEdit->setObjectName(QStringLiteral("containerTargetBuildContextEdit"));
+  m_buildContextEdit->setAccessibleName(tr("Container Build Context"));
   m_buildContextEdit->setPlaceholderText(tr("Context (.)"));
   m_buildTargetEdit = new QLineEdit(m_dockerfileRowWidget);
   m_buildTargetEdit->setObjectName(QStringLiteral("containerTargetBuildTargetEdit"));
+  m_buildTargetEdit->setAccessibleName(tr("Container Build Target Stage"));
   m_buildTargetEdit->setPlaceholderText(tr("Target stage (optional)"));
   dfLay->addWidget(m_dockerfileEdit, 2);
   dfLay->addWidget(m_buildContextEdit, 1);
@@ -114,8 +117,10 @@ ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
   mountBar->setSpacing(4);
   m_addMountBtn = new QPushButton(tr("+ Mount"), mountBox);
   m_addMountBtn->setObjectName(QStringLiteral("containerTargetAddMountBtn"));
+  m_addMountBtn->setAccessibleName(tr("Add Bind Mount"));
   m_mountWsBtn = new QPushButton(tr("Mount Workspace"), mountBox);
   m_mountWsBtn->setObjectName(QStringLiteral("containerTargetMountWorkspaceBtn"));
+  m_mountWsBtn->setAccessibleName(tr("Add Workspace Bind Mount"));
   m_removeMountBtn = new QPushButton(tr("-"), mountBox);
   m_removeMountBtn->setObjectName(QStringLiteral("containerTargetRemoveMountBtn"));
   m_removeMountBtn->setAccessibleName(tr("Remove selected bind mount"));
@@ -128,6 +133,7 @@ ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
 
   m_mountsTable = new QTableWidget(0, 3, mountBox);
   m_mountsTable->setObjectName(QStringLiteral("containerTargetMountsTable"));
+  m_mountsTable->setAccessibleName(tr("Bind Mounts Table"));
   m_mountsTable->setHorizontalHeaderLabels({tr("Host Path"), tr("Container Path"), tr("RO")});
   m_mountsTable->verticalHeader()->setVisible(false);
   m_mountsTable->horizontalHeader()->setSectionResizeMode(kColHost, QHeaderView::Stretch);
@@ -143,9 +149,11 @@ ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
   pwRow->setSpacing(6);
   m_portsEdit = new QLineEdit(this);
   m_portsEdit->setObjectName(QStringLiteral("containerTargetPortsEdit"));
+  m_portsEdit->setAccessibleName(tr("Container Port Mappings"));
   m_portsEdit->setPlaceholderText(tr("2345:2345, 8080:8080"));
   m_workDirEdit = new QLineEdit(this);
   m_workDirEdit->setObjectName(QStringLiteral("containerTargetWorkDirEdit"));
+  m_workDirEdit->setAccessibleName(tr("Container Working Directory"));
   m_workDirEdit->setPlaceholderText(tr("/workspace"));
   pwRow->addWidget(m_portsEdit, 1);
   pwRow->addWidget(new QLabel(tr("WorkDir:"), this));
@@ -157,9 +165,11 @@ ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
   ufRow->setSpacing(6);
   m_userEdit = new QLineEdit(this);
   m_userEdit->setObjectName(QStringLiteral("containerTargetUserEdit"));
+  m_userEdit->setAccessibleName(tr("Container User or UID:GID"));
   m_userEdit->setPlaceholderText(tr("uid:gid (optional)"));
   m_extraFlagsEdit = new QLineEdit(this);
   m_extraFlagsEdit->setObjectName(QStringLiteral("containerTargetExtraFlagsEdit"));
+  m_extraFlagsEdit->setAccessibleName(tr("Container Extra Flags"));
   m_extraFlagsEdit->setPlaceholderText(tr("Extra argv flags (e.g., --shm-size=2g)"));
   ufRow->addWidget(m_userEdit, 1);
   ufRow->addWidget(m_extraFlagsEdit, 2);
@@ -170,13 +180,16 @@ ContainerTargetSettingsWidget::ContainerTargetSettingsWidget(QWidget* parent)
   dbgRow->setSpacing(6);
   m_runBuildInsideCheck = new QCheckBox(tr("Run build inside container"), this);
   m_runBuildInsideCheck->setObjectName(QStringLiteral("containerTargetRunBuildInsideCheck"));
+  m_runBuildInsideCheck->setAccessibleName(tr("Run Build Inside Container"));
   m_debugServerCombo = new QComboBox(this);
   m_debugServerCombo->setObjectName(QStringLiteral("containerTargetDebugServerCombo"));
+  m_debugServerCombo->setAccessibleName(tr("Container Debug Server"));
   m_debugServerCombo->addItem(tr("gdbserver"), QStringLiteral("gdbserver"));
   m_debugServerCombo->addItem(tr("lldb-server"), QStringLiteral("lldb-server"));
   m_debugServerCombo->addItem(tr("None (Run Direct)"), QStringLiteral("none"));
   m_debugPortSpin = new QSpinBox(this);
   m_debugPortSpin->setObjectName(QStringLiteral("containerTargetDebugPortSpin"));
+  m_debugPortSpin->setAccessibleName(tr("Container Debug Server Port"));
   m_debugPortSpin->setRange(1, 65535);
   m_debugPortSpin->setValue(2345);
   dbgRow->addWidget(m_runBuildInsideCheck);

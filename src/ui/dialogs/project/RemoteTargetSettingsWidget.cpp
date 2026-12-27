@@ -39,10 +39,12 @@ RemoteTargetSettingsWidget::RemoteTargetSettingsWidget(QWidget* parent)
   m_hostEdit->setPlaceholderText(tr("host.example.org"));
   m_sshPortSpin = new QSpinBox(this);
   m_sshPortSpin->setObjectName(QStringLiteral("remoteTargetSshPortSpin"));
+  m_sshPortSpin->setAccessibleName(tr("SSH Port"));
   m_sshPortSpin->setRange(1, 65535);
   m_sshPortSpin->setValue(22);
   m_userEdit = new QLineEdit(this);
   m_userEdit->setObjectName(QStringLiteral("remoteTargetUserEdit"));
+  m_userEdit->setAccessibleName(tr("Remote SSH User"));
   m_userEdit->setPlaceholderText(tr("user (optional)"));
   hostRow->addWidget(m_hostEdit, 2);
   hostRow->addWidget(new QLabel(tr("Port:"), this));
@@ -54,6 +56,7 @@ RemoteTargetSettingsWidget::RemoteTargetSettingsWidget(QWidget* parent)
   // Auth method + identity file (never plaintext passwords)
   m_authCombo = new QComboBox(this);
   m_authCombo->setObjectName(QStringLiteral("remoteTargetAuthCombo"));
+  m_authCombo->setAccessibleName(tr("SSH Authentication Method"));
   m_authCombo->addItem(tr("System SSH Agent / Default Keys"), QStringLiteral("ssh_agent"));
   m_authCombo->addItem(tr("SSH Identity File (Path)"), QStringLiteral("identity_file"));
   form->addRow(tr("Authentication:"), m_authCombo);
@@ -64,9 +67,11 @@ RemoteTargetSettingsWidget::RemoteTargetSettingsWidget(QWidget* parent)
   idLay->setSpacing(6);
   m_identityFileEdit = new QLineEdit(m_identityRowWidget);
   m_identityFileEdit->setObjectName(QStringLiteral("remoteTargetIdentityFileEdit"));
+  m_identityFileEdit->setAccessibleName(tr("SSH Identity File Path"));
   m_identityFileEdit->setPlaceholderText(tr("~/.ssh/id_ed25519"));
   m_identityBrowseBtn = new QPushButton(tr("Browse..."), m_identityRowWidget);
   m_identityBrowseBtn->setObjectName(QStringLiteral("remoteTargetIdentityBrowseBtn"));
+  m_identityBrowseBtn->setAccessibleName(tr("Browse SSH Identity File"));
   idLay->addWidget(m_identityFileEdit, 1);
   idLay->addWidget(m_identityBrowseBtn);
   form->addRow(tr("Identity File:"), m_identityRowWidget);
@@ -76,9 +81,11 @@ RemoteTargetSettingsWidget::RemoteTargetSettingsWidget(QWidget* parent)
   pathRow->setSpacing(6);
   m_remoteWorkDirEdit = new QLineEdit(this);
   m_remoteWorkDirEdit->setObjectName(QStringLiteral("remoteTargetWorkDirEdit"));
+  m_remoteWorkDirEdit->setAccessibleName(tr("Remote Working Directory"));
   m_remoteWorkDirEdit->setPlaceholderText(tr("/scratch/user/run"));
   m_remoteBinaryEdit = new QLineEdit(this);
   m_remoteBinaryEdit->setObjectName(QStringLiteral("remoteTargetRemoteBinaryEdit"));
+  m_remoteBinaryEdit->setAccessibleName(tr("Remote Binary Path"));
   m_remoteBinaryEdit->setPlaceholderText(tr("/scratch/user/run/app"));
   pathRow->addWidget(m_remoteWorkDirEdit, 1);
   pathRow->addWidget(new QLabel(tr("Binary:"), this));
@@ -90,18 +97,21 @@ RemoteTargetSettingsWidget::RemoteTargetSettingsWidget(QWidget* parent)
   depDbgRow->setSpacing(6);
   m_deployCombo = new QComboBox(this);
   m_deployCombo->setObjectName(QStringLiteral("remoteTargetDeployCombo"));
+  m_deployCombo->setAccessibleName(tr("Remote Deploy Method"));
   m_deployCombo->addItem(tr("No Deploy"), QStringLiteral("none"));
   m_deployCombo->addItem(tr("Copy via SCP"), QStringLiteral("scp"));
   m_deployCombo->addItem(tr("Sync via rsync"), QStringLiteral("rsync"));
 
   m_debugModeCombo = new QComboBox(this);
   m_debugModeCombo->setObjectName(QStringLiteral("remoteTargetDebugModeCombo"));
+  m_debugModeCombo->setAccessibleName(tr("Remote Debug Server Mode"));
   m_debugModeCombo->addItem(tr("Launch gdbserver"), QStringLiteral("gdbserver"));
   m_debugModeCombo->addItem(tr("Connect to running gdbserver"), QStringLiteral("connect_gdbserver"));
   m_debugModeCombo->addItem(tr("Launch lldb-server"), QStringLiteral("lldb-server"));
 
   m_debugPortSpin = new QSpinBox(this);
   m_debugPortSpin->setObjectName(QStringLiteral("remoteTargetDebugPortSpin"));
+  m_debugPortSpin->setAccessibleName(tr("Remote Debug Server Port"));
   m_debugPortSpin->setRange(1, 65535);
   m_debugPortSpin->setValue(2345);
   depDbgRow->addWidget(m_deployCombo);
@@ -118,6 +128,7 @@ RemoteTargetSettingsWidget::RemoteTargetSettingsWidget(QWidget* parent)
   m_testConnBtn->setEnabled(false);
   m_cancelTestBtn = new QPushButton(tr("Cancel"), this);
   m_cancelTestBtn->setObjectName(QStringLiteral("remoteTargetCancelTestBtn"));
+  m_cancelTestBtn->setAccessibleName(tr("Cancel SSH Connection Test"));
   m_cancelTestBtn->setVisible(false);
   m_connStatusLabel = new QLabel(tr("Key/agent auth only (no passwords stored)"), this);
   m_connStatusLabel->setObjectName(QStringLiteral("remoteTargetConnStatusLabel"));
