@@ -20,7 +20,7 @@ Full workstation source code editor (`SourceCodeView`) integrating `BufferEngine
 
 ### Editing Helpers, Refactoring, Outlines & Popups
 - `SourceCodeEditingHelpers.hpp`, `SourceCodeEditingHelpers.cpp`: Smart `Enter` auto-indentation, delimiter auto-closing/skip-over, paired `Backspace`, and `BracketMatchResult` matching.
-- `EditorRefactorController.hpp`, `EditorRefactorController.cpp`, `EditorRefactorActions.cpp`: Dynamic Refactor/Generate menu wiring, `ActionInputSpec` prompting, Command Palette registration, LSP rename, language-metadata comment-toggle fallback, atomic `WorkspaceEditTransaction` apply, and interactive C/C++ workflows.
+- `EditorRefactorController.hpp`, `EditorRefactorController.cpp`, `EditorRefactorActions.cpp`, `RefactorMenuBuilder.hpp`, `RefactorMenuBuilder.cpp`: Dynamic Refactor/Generate menu wiring with metadata-driven 1-level category submenus (`RefactorMenuBuilder`), `ActionInputSpec` prompting, Command Palette registration, LSP rename, language-metadata comment-toggle fallback, atomic `WorkspaceEditTransaction` apply, and interactive C/C++ workflows.
 - `EditorBreadcrumbBar.hpp`, `EditorBreadcrumbBar.cpp`: Interactive clickable workspace-path and symbol-scope breadcrumb bar (`CustomOutlineSymbol`) above `EditorTabManager`.
 - `AstOutlineWidget.hpp`, `AstOutlineWidget.cpp`: Hierarchical AST and ABI v2.2 plugin outline tree model (`AstOutlineTreeModel`) and clickable navigation panel (`AstOutlinePanel`).
 - `PluginLanguageHighlighter.hpp`, `PluginLanguageHighlighter.cpp`: Theme-derived ABI v2.2 semantic token mapping and nested language-injection composition (`PluginLanguageHighlighter`).

@@ -399,6 +399,7 @@ def define_ui_libs():
             "src/ui/views/editor/SourceCodeViewBufferSync.cpp",
             "src/ui/views/editor/EditorRefactorController.cpp",
             "src/ui/views/editor/EditorRefactorActions.cpp",
+            "src/ui/views/editor/RefactorMenuBuilder.cpp",
             "src/ui/dialogs/RefactorPreviewDialog.cpp",
             "src/ui/dialogs/FieldMethodPickerDialog.cpp",
             "src/ui/dialogs/ExtractDialog.cpp",
