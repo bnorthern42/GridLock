@@ -604,7 +604,9 @@ add_library(gridlock_core STATIC
   src/core/project/CompilerDiagnosticParser.cpp
   src/core/project/CustomProjectTemplateLoader.cpp
   src/core/project/ProjectScaffolder.cpp
+  src/core/project/ProjectScaffolderCatalog.cpp
   src/core/project/ProjectScaffolderTemplates.cpp
+  src/core/project/ProjectScaffolderToolchainTemplates.cpp
   src/core/hpc/system/CaliperEnv.cpp
   src/core/hpc/analysis/CaliperQueryParser.cpp
   src/core/hpc/analysis/CaliperQueryRunner.cpp

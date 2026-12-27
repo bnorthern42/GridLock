@@ -16,8 +16,8 @@ Core non-GUI engine for detecting build systems, synthesizing trust-gated config
   - Cargo/Rust, Odin (`ols.json`, package, single-file), and Zig (`build.zig`, `build.zig.zon`) detection, output/JSON parsers (`rustup`, `cargo metadata`, Odin JSON), atomic `.gridlock/settings.toml` `[toolchain_build]` persistence, and per-language trust-gated build/test/debugger command runners.
 - `ZigZonParser.hpp`, `ZigZonParser.cpp`:
   - Inert Zig Object Notation (`build.zig.zon`) tokenizer and parser requiring zero external subprocesses.
-- `ProjectScaffolder.hpp`, `ProjectScaffolder.cpp`, `ProjectScaffolderTemplates.hpp`, `ProjectScaffolderTemplates.cpp`:
-  - `ProjectTemplateId` (`MpiCpp`, `MpiC`, `MpiOpenMpCpp`, `MpiFortran`, `ImportExisting`, `ExistingBinarySlurm`), host toolchain discovery, debug-ready starter source/manifest/Slurm script builders, and atomic `.gridlock/` initialization.
+- `ProjectScaffolder.hpp`, `ProjectScaffolder.cpp`, `ProjectScaffolderCatalog.cpp`, `ProjectScaffolderTemplates.hpp`, `ProjectScaffolderTemplates.cpp`, `ProjectScaffolderToolchainTemplates.cpp`:
+  - `ProjectTemplateId` (`MpiCpp`, `MpiC`, `MpiOpenMpCpp`, `MpiFortran`, `Cpp23`, `FortranFpm`, `RustCargo`, `OdinApp`, `ZigApp`, `AsmX86_64`, `AsmArm64`, `Custom`, `ImportExisting`, `ExistingBinarySlurm`), declarative template-to-build-system compatibility matrix (`CMake`, `Meson`, `Bazel`, `Ninja`, `Xmake`, `Fpm`, `Autotools`, `Make`, `SingleFile`, `Cargo`, `Odin`, `Zig`, `GenericScript`), optional `spack.yaml` environment overlay, host toolchain discovery, and atomic `.gridlock/` initialization.
 - `CustomProjectTemplateLoader.hpp`, `CustomProjectTemplateLoader.cpp`:
   - Global TOML and optional sandboxed Lua custom project template loader and renderer (`CustomTemplateFormat`, `CustomProjectTemplate`).
 

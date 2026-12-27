@@ -1,11 +1,12 @@
 /**
  * @file ProjectScaffolder.cpp
- * @brief Implementation of HPC project template scaffolding and host toolchain probing.
+ * @brief Validation, file-preview synthesis, and atomic disk scaffolding for `ProjectScaffolder`.
  */
 
 #include "ProjectScaffolder.hpp"
 #include "CustomProjectTemplateLoader.hpp"
 #include "ProjectScaffolderTemplates.hpp"
+#include "providers/GenericScriptBuildProvider.hpp"
 
 #include "../managers/ConfigManager.hpp"
 
@@ -16,59 +17,10 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSaveFile>
-#include <QStandardPaths>
 
 namespace gridlock::core {
 
 namespace {
-
-QStringList defaultHpcSearchPaths() {
-  QStringList dirs = {
-      QStringLiteral("/usr/lib64/openmpi/bin"),
-      QStringLiteral("/usr/lib/openmpi/bin"),
-      QStringLiteral("/usr/lib64/mpich/bin"),
-      QStringLiteral("/usr/lib/mpich/bin"),
-      QStringLiteral("/usr/local/bin"),
-      QStringLiteral("/usr/bin"),
-  };
-  const QString envPath = qEnvironmentVariable("PATH");
-  for (const QString& entry : envPath.split(QDir::listSeparator(), Qt::SkipEmptyParts)) {
-    if (!dirs.contains(entry)) dirs.prepend(entry);
-  }
-  return dirs;
-}
-
-QString probeTool(const QString& configuredOverride,
-                  const QStringList& candidates,
-                  const QStringList& searchPathsOverride,
-                  bool useOverrideList) {
-  if (!useOverrideList && !configuredOverride.trimmed().isEmpty()) {
-    const QString trimmed = configuredOverride.trimmed();
-    if (trimmed.contains(QLatin1Char('/'))) {
-      const QFileInfo fi(trimmed);
-      if (fi.exists() && fi.isFile() && fi.isExecutable()) return fi.absoluteFilePath();
-    } else {
-      if (const QString found = QStandardPaths::findExecutable(trimmed); !found.isEmpty()) return found;
-      if (const QString found = QStandardPaths::findExecutable(trimmed, defaultHpcSearchPaths()); !found.isEmpty()) {
-        return found;
-      }
-    }
-  }
-  for (const QString& name : candidates) {
-    if (useOverrideList) {
-      if (searchPathsOverride.isEmpty()) continue;
-      if (const QString found = QStandardPaths::findExecutable(name, searchPathsOverride); !found.isEmpty()) {
-        return found;
-      }
-    } else {
-      if (const QString found = QStandardPaths::findExecutable(name); !found.isEmpty()) return found;
-      if (const QString found = QStandardPaths::findExecutable(name, defaultHpcSearchPaths()); !found.isEmpty()) {
-        return found;
-      }
-    }
-  }
-  return QString();
-}
 
 bool hasPathTraversalSegment(const QString& rawPath) {
   const QString normalized = QString(rawPath).replace(QLatin1Char('\\'), QLatin1Char('/'));
@@ -88,35 +40,6 @@ QString findNearestExistingAncestor(const QString& targetPath) {
     cur = parent;
   }
   return QString();
-}
-
-QString computeDefaultRelativeBinary(const ProjectScaffoldSpec& spec, const QString& targetId) {
-  if (!spec.targetBinaryPath.trimmed().isEmpty()) return spec.targetBinaryPath.trimmed();
-  if (!ProjectScaffolder::isCreationTemplate(spec.templateId)) return QString();
-  if (spec.templateId == ProjectTemplateId::Custom) {
-    CustomProjectTemplate tmpl;
-    if (CustomProjectTemplateLoader::findTemplateById(
-            spec.customTemplateId, &tmpl, spec.customTemplatesDirOverride) &&
-        !tmpl.defaultBinary.trimmed().isEmpty()) {
-      CustomTemplateRenderContext ctx;
-      ctx.projectName = spec.projectName.trimmed();
-      ctx.targetId = targetId;
-      ctx.projectDir = QDir::cleanPath(QFileInfo(spec.projectRootDir.trimmed()).absoluteFilePath());
-      ctx.entryFile = tmpl.entryFile;
-      return CustomProjectTemplateLoader::substitutePlaceholders(tmpl.defaultBinary.trimmed(), ctx);
-    }
-    return QStringLiteral("build/") + targetId;
-  }
-  switch (spec.buildSystem) {
-    case BuildSystemKind::CMake:
-    case BuildSystemKind::Make:
-      return QStringLiteral("build/") + targetId;
-    case BuildSystemKind::Meson:
-      return QStringLiteral("builddir/") + targetId;
-    case BuildSystemKind::SingleFile:
-      return QStringLiteral("src/") + targetId;
-  }
-  return QStringLiteral("build/") + targetId;
 }
 
 QString discoverImportedPrimarySource(const QString& rootDir) {
@@ -147,243 +70,6 @@ QString discoverImportedPrimarySource(const QString& rootDir) {
 }
 
 }  // namespace
-
-QString HostToolchainInfo::preferredMpiLauncher() const {
-  if (!mpirunPath.isEmpty()) return mpirunPath;
-  if (!mpiexecPath.isEmpty()) return mpiexecPath;
-  if (!srunPath.isEmpty()) return srunPath;
-  return QStringLiteral("mpirun");
-}
-
-bool HostToolchainInfo::hasCompilerForTemplate(ProjectTemplateId id) const {
-  switch (id) {
-    case ProjectTemplateId::MpiCpp:
-    case ProjectTemplateId::MpiOpenMpCpp:
-      return !mpicxxPath.isEmpty();
-    case ProjectTemplateId::MpiC:
-      return !mpiccPath.isEmpty();
-    case ProjectTemplateId::MpiFortran:
-      return !mpifortPath.isEmpty();
-    case ProjectTemplateId::AsmX86_64:
-      return !ccPath.isEmpty();
-    case ProjectTemplateId::AsmArm64:
-      return !aarch64CcPath.isEmpty() || !ccPath.isEmpty();
-    case ProjectTemplateId::Custom:
-    case ProjectTemplateId::ImportExisting:
-    case ProjectTemplateId::ExistingBinarySlurm:
-      return true;
-  }
-  return true;
-}
-
-bool HostToolchainInfo::hasBuildTool(BuildSystemKind kind) const {
-  switch (kind) {
-    case BuildSystemKind::CMake:
-      return !cmakePath.isEmpty() && (!ninjaPath.isEmpty() || !makePath.isEmpty());
-    case BuildSystemKind::Meson:
-      return !mesonPath.isEmpty() && !ninjaPath.isEmpty();
-    case BuildSystemKind::Make:
-      return !makePath.isEmpty();
-    case BuildSystemKind::SingleFile:
-      return true;
-  }
-  return true;
-}
-
-QStringList HostToolchainInfo::missingToolsFor(ProjectTemplateId id, BuildSystemKind buildSystem) const {
-  QStringList missing;
-  if (id == ProjectTemplateId::MpiCpp || id == ProjectTemplateId::MpiOpenMpCpp) {
-    if (mpicxxPath.isEmpty()) missing << QStringLiteral("mpicxx");
-  } else if (id == ProjectTemplateId::MpiC) {
-    if (mpiccPath.isEmpty()) missing << QStringLiteral("mpicc");
-  } else if (id == ProjectTemplateId::MpiFortran) {
-    if (mpifortPath.isEmpty()) missing << QStringLiteral("mpifort");
-  } else if (id == ProjectTemplateId::AsmX86_64) {
-    if (ccPath.isEmpty()) missing << QStringLiteral("gcc/cc");
-  } else if (id == ProjectTemplateId::AsmArm64) {
-    if (aarch64CcPath.isEmpty() && ccPath.isEmpty()) missing << QStringLiteral("aarch64-linux-gnu-gcc/gcc");
-  }
-  const bool needsBuildTool = ProjectScaffolder::isCreationTemplate(id) && id != ProjectTemplateId::Custom;
-  if (needsBuildTool) {
-    if (buildSystem == BuildSystemKind::CMake) {
-      if (cmakePath.isEmpty()) missing << QStringLiteral("cmake");
-      if (ninjaPath.isEmpty() && makePath.isEmpty()) missing << QStringLiteral("ninja/make");
-    } else if (buildSystem == BuildSystemKind::Meson) {
-      if (mesonPath.isEmpty()) missing << QStringLiteral("meson");
-      if (ninjaPath.isEmpty()) missing << QStringLiteral("ninja");
-    } else if (buildSystem == BuildSystemKind::Make) {
-      if (makePath.isEmpty()) missing << QStringLiteral("make");
-    }
-  }
-  const bool usesMpi = (id == ProjectTemplateId::MpiCpp || id == ProjectTemplateId::MpiC ||
-                        id == ProjectTemplateId::MpiOpenMpCpp || id == ProjectTemplateId::MpiFortran ||
-                        id == ProjectTemplateId::ImportExisting || id == ProjectTemplateId::ExistingBinarySlurm);
-  if (usesMpi && mpirunPath.isEmpty() && mpiexecPath.isEmpty() && srunPath.isEmpty()) {
-    missing << QStringLiteral("mpirun/mpiexec");
-  }
-  if (id != ProjectTemplateId::Custom && gdbPath.isEmpty() && lldbDapPath.isEmpty()) {
-    missing << QStringLiteral("gdb");
-  }
-  return missing;
-}
-
-QString ProjectScaffolder::templateKey(ProjectTemplateId id) {
-  switch (id) {
-    case ProjectTemplateId::MpiCpp: return QStringLiteral("mpi_cpp");
-    case ProjectTemplateId::MpiC: return QStringLiteral("mpi_c");
-    case ProjectTemplateId::MpiOpenMpCpp: return QStringLiteral("mpi_openmp_cpp");
-    case ProjectTemplateId::MpiFortran: return QStringLiteral("mpi_fortran");
-    case ProjectTemplateId::AsmX86_64: return QStringLiteral("asm_x86_64");
-    case ProjectTemplateId::AsmArm64: return QStringLiteral("asm_arm64");
-    case ProjectTemplateId::Custom: return QStringLiteral("custom");
-    case ProjectTemplateId::ImportExisting: return QStringLiteral("import_existing");
-    case ProjectTemplateId::ExistingBinarySlurm: return QStringLiteral("existing_binary_slurm");
-  }
-  return QStringLiteral("mpi_cpp");
-}
-
-ProjectTemplateId ProjectScaffolder::templateFromKey(const QString& key) {
-  const QString k = key.trimmed().toLower();
-  if (k == QStringLiteral("mpi_c")) return ProjectTemplateId::MpiC;
-  if (k == QStringLiteral("mpi_openmp_cpp")) return ProjectTemplateId::MpiOpenMpCpp;
-  if (k == QStringLiteral("mpi_fortran")) return ProjectTemplateId::MpiFortran;
-  if (k == QStringLiteral("asm_x86_64") || k == QStringLiteral("x86_64_asm")) return ProjectTemplateId::AsmX86_64;
-  if (k == QStringLiteral("asm_arm64") || k == QStringLiteral("arm64_asm") || k == QStringLiteral("aarch64_asm")) {
-    return ProjectTemplateId::AsmArm64;
-  }
-  if (k == QStringLiteral("custom")) return ProjectTemplateId::Custom;
-  if (k == QStringLiteral("import_existing")) return ProjectTemplateId::ImportExisting;
-  if (k == QStringLiteral("existing_binary_slurm")) return ProjectTemplateId::ExistingBinarySlurm;
-  return ProjectTemplateId::MpiCpp;
-}
-
-QString ProjectScaffolder::templateDisplayName(ProjectTemplateId id) {
-  switch (id) {
-    case ProjectTemplateId::MpiCpp: return QStringLiteral("MPI C++23 Application");
-    case ProjectTemplateId::MpiC: return QStringLiteral("MPI C17 Application");
-    case ProjectTemplateId::MpiOpenMpCpp: return QStringLiteral("MPI + OpenMP Hybrid (C++23)");
-    case ProjectTemplateId::MpiFortran: return QStringLiteral("Fortran MPI Application");
-    case ProjectTemplateId::AsmX86_64: return QStringLiteral("x86-64 Assembly (GAS)");
-    case ProjectTemplateId::AsmArm64: return QStringLiteral("ARM64 / AArch64 Assembly (GAS)");
-    case ProjectTemplateId::Custom: return QStringLiteral("Custom Global Template");
-    case ProjectTemplateId::ImportExisting: return QStringLiteral("Import Existing Source Tree");
-    case ProjectTemplateId::ExistingBinarySlurm: return QStringLiteral("Existing Binary / Slurm Target");
-  }
-  return QStringLiteral("MPI C++23 Application");
-}
-
-QString ProjectScaffolder::templateDescription(ProjectTemplateId id) {
-  switch (id) {
-    case ProjectTemplateId::MpiCpp:
-      return QStringLiteral("Scaffolds a C++23 MPI collective starter with debug symbols (-g -O0).");
-    case ProjectTemplateId::MpiC:
-      return QStringLiteral("Scaffolds a C17 MPI starter program ready for multi-rank inspection.");
-    case ProjectTemplateId::MpiOpenMpCpp:
-      return QStringLiteral("Scaffolds an MPI_THREAD_FUNNELED + OpenMP parallel reduction starter.");
-    case ProjectTemplateId::MpiFortran:
-      return QStringLiteral("Scaffolds a Fortran 2008 MPI starter program (.f90) with debug flags.");
-    case ProjectTemplateId::AsmX86_64:
-      return QStringLiteral("Scaffolds a debuggable x86-64 GNU Assembly starter (src/main.s) exercising general-purpose registers with -g -no-pie.");
-    case ProjectTemplateId::AsmArm64:
-      return QStringLiteral("Scaffolds a debuggable ARM64 (AArch64) GNU Assembly starter (src/main.s) supporting native builds and CROSS_COMPILE.");
-    case ProjectTemplateId::Custom:
-      return QStringLiteral("Scaffolds a project from a user-defined TOML or Lua template in the global GridLock config directory.");
-    case ProjectTemplateId::ImportExisting:
-      return QStringLiteral("Initializes .gridlock/ workspace config inside an existing repository without touching sources.");
-    case ProjectTemplateId::ExistingBinarySlurm:
-      return QStringLiteral("Wraps a pre-compiled ELF executable with optional Slurm sbatch submission script.");
-  }
-  return QString();
-}
-
-bool ProjectScaffolder::isCreationTemplate(ProjectTemplateId id) {
-  return id != ProjectTemplateId::ImportExisting && id != ProjectTemplateId::ExistingBinarySlurm;
-}
-
-QString ProjectScaffolder::buildSystemKey(BuildSystemKind kind) {
-  switch (kind) {
-    case BuildSystemKind::CMake: return QStringLiteral("cmake");
-    case BuildSystemKind::Meson: return QStringLiteral("meson");
-    case BuildSystemKind::Make: return QStringLiteral("make");
-    case BuildSystemKind::SingleFile: return QStringLiteral("single_file");
-  }
-  return QStringLiteral("cmake");
-}
-
-BuildSystemKind ProjectScaffolder::buildSystemFromKey(const QString& key) {
-  const QString k = key.trimmed().toLower();
-  if (k == QStringLiteral("meson")) return BuildSystemKind::Meson;
-  if (k == QStringLiteral("make") || k == QStringLiteral("makefile")) return BuildSystemKind::Make;
-  if (k == QStringLiteral("single_file") || k == QStringLiteral("singlefile")) return BuildSystemKind::SingleFile;
-  return BuildSystemKind::CMake;
-}
-
-QString ProjectScaffolder::buildSystemDisplayName(BuildSystemKind kind) {
-  switch (kind) {
-    case BuildSystemKind::CMake: return QStringLiteral("CMake");
-    case BuildSystemKind::Meson: return QStringLiteral("Meson");
-    case BuildSystemKind::Make: return QStringLiteral("Makefile");
-    case BuildSystemKind::SingleFile: return QStringLiteral("Single-File Compiler");
-  }
-  return QStringLiteral("CMake");
-}
-
-QString ProjectScaffolder::sanitizeTargetIdentifier(const QString& rawName) {
-  QString out;
-  out.reserve(rawName.size() + 4);
-  bool lastUnderscore = false;
-  const QString trimmedName = rawName.trimmed();
-  for (qsizetype i = 0; i < trimmedName.size(); ++i) {
-    const char16_t ch = trimmedName.at(i).unicode();
-    if (QChar::isLetterOrNumber(ch)) {
-      out.append(QChar(static_cast<char16_t>(QChar::toLower(ch))));
-      lastUnderscore = false;
-    } else if (!out.isEmpty() && !lastUnderscore) {
-      out.append(QLatin1Char('_'));
-      lastUnderscore = true;
-    }
-  }
-  while (out.endsWith(QLatin1Char('_'))) out.chop(1);
-  if (out.isEmpty()) return QStringLiteral("mpi_app");
-  if (out.front().isDigit()) out.prepend(QStringLiteral("app_"));
-  if (out.size() > 60) out.truncate(60);
-  return out;
-}
-
-HostToolchainInfo ProjectScaffolder::detectHostToolchain(const QStringList& searchPathsOverride) {
-  const bool useOverride = !searchPathsOverride.isEmpty();
-  const auto ds = ConfigManager::instance().debuggerSettings();
-  const auto sl = ConfigManager::instance().slurmSettings();
-
-  HostToolchainInfo info;
-  info.mpicxxPath = probeTool(QString(), {QStringLiteral("mpicxx"), QStringLiteral("mpic++")}, searchPathsOverride, useOverride);
-  info.mpiccPath = probeTool(QString(), {QStringLiteral("mpicc")}, searchPathsOverride, useOverride);
-  info.mpifortPath = probeTool(QString(), {QStringLiteral("mpifort"), QStringLiteral("mpif90")}, searchPathsOverride, useOverride);
-  info.ccPath = probeTool(QString(), {QStringLiteral("gcc"), QStringLiteral("cc"), QStringLiteral("clang")}, searchPathsOverride, useOverride);
-  info.aarch64CcPath = probeTool(
-      QString(), {QStringLiteral("aarch64-linux-gnu-gcc"), QStringLiteral("aarch64-unknown-linux-gnu-gcc")},
-      searchPathsOverride, useOverride);
-#if defined(__aarch64__) || defined(_M_ARM64)
-  if (info.aarch64CcPath.isEmpty()) info.aarch64CcPath = info.ccPath;
-#endif
-
-  const QString cfgMpi = ds.mpiExecutable.trimmed();
-  const QString mpirunOverride = (cfgMpi.endsWith(QStringLiteral("mpirun"))) ? cfgMpi : QString();
-  const QString mpiexecOverride = (cfgMpi.endsWith(QStringLiteral("mpiexec"))) ? cfgMpi : QString();
-  const QString srunOverride = (cfgMpi.endsWith(QStringLiteral("srun"))) ? cfgMpi : QString();
-
-  info.mpirunPath = probeTool(mpirunOverride, {QStringLiteral("mpirun")}, searchPathsOverride, useOverride);
-  info.mpiexecPath = probeTool(mpiexecOverride, {QStringLiteral("mpiexec")}, searchPathsOverride, useOverride);
-  info.srunPath = probeTool(srunOverride, {QStringLiteral("srun")}, searchPathsOverride, useOverride);
-  info.cmakePath = probeTool(QString(), {QStringLiteral("cmake")}, searchPathsOverride, useOverride);
-  info.mesonPath = probeTool(QString(), {QStringLiteral("meson")}, searchPathsOverride, useOverride);
-  info.ninjaPath = probeTool(QString(), {QStringLiteral("ninja"), QStringLiteral("ninja-build")}, searchPathsOverride, useOverride);
-  info.makePath = probeTool(QString(), {QStringLiteral("make"), QStringLiteral("gmake")}, searchPathsOverride, useOverride);
-  info.gdbPath = probeTool(ds.gdbPath, {QStringLiteral("gdb")}, searchPathsOverride, useOverride);
-  info.lldbDapPath = probeTool(QString(), {QStringLiteral("lldb-dap"), QStringLiteral("lldb-vscode")}, searchPathsOverride, useOverride);
-  info.sbatchPath = probeTool(sl.sbatchPath, {QStringLiteral("sbatch")}, searchPathsOverride, useOverride);
-  return info;
-}
 
 bool ProjectScaffolder::validateSpec(const ProjectScaffoldSpec& spec,
                                      QString* errorOut,
@@ -502,7 +188,7 @@ bool ProjectScaffolder::validateSpec(const ProjectScaffoldSpec& spec,
     }
   }
 
-  if (spec.mpiRanks < 1 || spec.mpiRanks > 4096) {
+  if (templateUsesMpi(spec.templateId) && (spec.mpiRanks < 1 || spec.mpiRanks > 4096)) {
     if (errorOut) *errorOut = QStringLiteral("MPI rank count must be between 1 and 4096.");
     return false;
   }
@@ -512,7 +198,7 @@ bool ProjectScaffolder::validateSpec(const ProjectScaffoldSpec& spec,
 QList<ScaffoldedFilePreview> ProjectScaffolder::generatedFilePreview(const ProjectScaffoldSpec& spec) {
   QList<ScaffoldedFilePreview> files;
   const QString targetId = sanitizeTargetIdentifier(spec.projectName);
-  const QString relBin = computeDefaultRelativeBinary(spec, targetId);
+  const QString relBin = defaultRelativeBinaryPath(spec, targetId);
 
   if (spec.templateId == ProjectTemplateId::Custom) {
     CustomProjectTemplate tmpl;
@@ -531,13 +217,15 @@ QList<ScaffoldedFilePreview> ProjectScaffolder::generatedFilePreview(const Proje
           files.append(f);
         }
         if (spec.createGitIgnore && !hasGitIgnore) {
-          files.append({QStringLiteral(".gitignore"), detail::buildGitIgnore(), false});
+          files.append({QStringLiteral(".gitignore"), detail::buildGitIgnore(spec.templateId), false});
         }
       }
     }
   } else if (isCreationTemplate(spec.templateId)) {
     const QString srcRel = detail::primarySourceRelativePath(spec.templateId);
-    files.append({srcRel, detail::buildStarterSource(spec.templateId, targetId), false});
+    for (const auto& srcFile : detail::buildTemplateSourceFiles(spec.templateId, spec.buildSystem, targetId)) {
+      files.append(srcFile);
+    }
 
     if (spec.buildSystem == BuildSystemKind::CMake) {
       files.append({QStringLiteral("CMakeLists.txt"), detail::buildCMakeLists(spec.templateId, targetId, srcRel), false});
@@ -545,11 +233,20 @@ QList<ScaffoldedFilePreview> ProjectScaffolder::generatedFilePreview(const Proje
       files.append({QStringLiteral("meson.build"), detail::buildMesonFile(spec.templateId, targetId, srcRel), false});
     } else if (spec.buildSystem == BuildSystemKind::Make) {
       files.append({QStringLiteral("Makefile"), detail::buildMakefile(spec.templateId, targetId, srcRel), false});
+    } else {
+      for (const auto& buildFile :
+           detail::buildExtendedBuildSystemFiles(spec.templateId, spec.buildSystem, targetId, srcRel)) {
+        files.append(buildFile);
+      }
     }
 
     if (spec.createGitIgnore) {
-      files.append({QStringLiteral(".gitignore"), detail::buildGitIgnore(), false});
+      files.append({QStringLiteral(".gitignore"), detail::buildGitIgnore(spec.templateId), false});
     }
+  }
+
+  if (spec.generateSpackEnvironment) {
+    files.append({QStringLiteral("spack.yaml"), detail::buildSpackEnvironment(spec.templateId, targetId), false});
   }
 
   if (spec.generateSlurmBatchScript) {
@@ -557,6 +254,8 @@ QList<ScaffoldedFilePreview> ProjectScaffolder::generatedFilePreview(const Proje
     files.append({QStringLiteral("job.sbatch"), detail::buildSlurmBatchScript(spec, batchBin), true});
   }
 
+  const int effectiveRanks = templateUsesMpi(spec.templateId) ? std::clamp(spec.mpiRanks, 1, 4096) : 1;
+  const QString effectiveMpiArgs = templateUsesMpi(spec.templateId) ? spec.mpiExtraFlags.trimmed() : QString();
   const QString settingsPreview = QStringLiteral(
       "[project]\n"
       "projectName = \"%1\"\n"
@@ -564,8 +263,8 @@ QList<ScaffoldedFilePreview> ProjectScaffolder::generatedFilePreview(const Proje
       "mpiRanks = %3\n"
       "mpiArgs = \"%4\"\n")
                                       .arg(spec.projectName.trimmed(), relBin)
-                                      .arg(std::clamp(spec.mpiRanks, 1, 4096))
-                                      .arg(spec.mpiExtraFlags.trimmed());
+                                      .arg(effectiveRanks)
+                                      .arg(effectiveMpiArgs);
   files.append({QStringLiteral(".gridlock/settings.toml"), settingsPreview, false});
   return files;
 }
@@ -614,7 +313,7 @@ ProjectScaffoldResult ProjectScaffolder::scaffoldProject(const ProjectScaffoldSp
   }
 
   const QString targetId = sanitizeTargetIdentifier(spec.projectName);
-  const QString relOrRawBin = computeDefaultRelativeBinary(spec, targetId);
+  const QString relOrRawBin = defaultRelativeBinaryPath(spec, targetId);
   QString resolvedTargetBin;
   if (!relOrRawBin.isEmpty()) {
     resolvedTargetBin = QFileInfo(relOrRawBin).isRelative()
@@ -622,6 +321,7 @@ ProjectScaffoldResult ProjectScaffolder::scaffoldProject(const ProjectScaffoldSp
                             : QDir::cleanPath(relOrRawBin);
   }
 
+  const bool usesMpi = templateUsesMpi(spec.templateId);
   auto& cfg = ConfigManager::instance();
   cfg.setWorkspace(res.resolvedProjectRoot);
   cfg.setLastOpenDir(QFileInfo(res.resolvedProjectRoot).dir().absolutePath());
@@ -633,22 +333,39 @@ ProjectScaffoldResult ProjectScaffolder::scaffoldProject(const ProjectScaffoldSp
   ps.workingDirectory = res.resolvedProjectRoot.toStdString();
   ps.targetArguments = spec.targetArguments.trimmed();
   ps.programArguments = ps.targetArguments.toStdString();
-  ps.mpiRanks = std::clamp(spec.mpiRanks, 1, 4096);
-  ps.mpiArgs = spec.mpiExtraFlags.trimmed();
+  ps.mpiRanks = usesMpi ? std::clamp(spec.mpiRanks, 1, 4096) : 1;
+  ps.mpiArgs = usesMpi ? spec.mpiExtraFlags.trimmed() : QString();
   cfg.saveProjectSettings(ps);
 
-  DebuggerSettings ds = cfg.debuggerSettings();
-  if (!spec.mpiLauncher.trimmed().isEmpty()) {
-    ds.mpiExecutable = spec.mpiLauncher.trimmed();
-  } else if (ds.mpiExecutable.trimmed().isEmpty()) {
-    ds.mpiExecutable = QStringLiteral("mpirun");
+  if (isCreationTemplate(spec.templateId) && spec.buildSystem == BuildSystemKind::GenericScript) {
+    GenericBuildConfig gcfg;
+    gcfg.present = true;
+    gcfg.program = QStringLiteral("scripts/build.sh");
+    gcfg.buildArgs = {QStringLiteral("build")};
+    gcfg.cleanArgs = {QStringLiteral("clean")};
+    gcfg.testArgs = {QStringLiteral("test")};
+    gcfg.outputDirs = {QStringLiteral("build")};
+    QString genericErr;
+    if (!GenericScriptBuildProvider::saveConfig(res.resolvedProjectRoot, gcfg, &genericErr)) {
+      res.errorMessage = genericErr;
+      return res;
+    }
   }
-  ds.defaultRanks = ps.mpiRanks;
-  ds.mpiArgs = ps.mpiArgs;
-  if (!spec.mpiLauncherFamily.trimmed().isEmpty()) {
-    ds.mpiLauncherFamily = spec.mpiLauncherFamily.trimmed();
+
+  if (usesMpi) {
+    DebuggerSettings ds = cfg.debuggerSettings();
+    if (!spec.mpiLauncher.trimmed().isEmpty()) {
+      ds.mpiExecutable = spec.mpiLauncher.trimmed();
+    } else if (ds.mpiExecutable.trimmed().isEmpty()) {
+      ds.mpiExecutable = QStringLiteral("mpirun");
+    }
+    ds.defaultRanks = ps.mpiRanks;
+    ds.mpiArgs = ps.mpiArgs;
+    if (!spec.mpiLauncherFamily.trimmed().isEmpty()) {
+      ds.mpiLauncherFamily = spec.mpiLauncherFamily.trimmed();
+    }
+    cfg.saveDebuggerSettings(ds);
   }
-  cfg.saveDebuggerSettings(ds);
 
   res.configuredTargetBinaryPath = QString::fromStdString(ps.targetBinary);
   const QString settingsPath = QDir(res.resolvedProjectRoot).filePath(QStringLiteral(".gridlock/settings.toml"));
@@ -676,6 +393,7 @@ ProjectScaffoldResult ProjectScaffolder::scaffoldProject(const ProjectScaffoldSp
       for (const ScaffoldedFilePreview& item : previews) {
         if (!item.relativePath.startsWith(QStringLiteral(".gridlock/")) &&
             item.relativePath != QStringLiteral(".gitignore") &&
+            item.relativePath != QStringLiteral("spack.yaml") &&
             item.relativePath != QStringLiteral("job.sbatch")) {
           res.primarySourcePath = QDir(res.resolvedProjectRoot).filePath(item.relativePath);
           break;

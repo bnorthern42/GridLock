@@ -226,6 +226,14 @@ QString buildStarterSource(ProjectTemplateId tmpl, const QString& targetId) {
     case ProjectTemplateId::MpiFortran: return buildMpiFortranSource(targetId);
     case ProjectTemplateId::AsmX86_64: return buildAsmX86_64Source(targetId);
     case ProjectTemplateId::AsmArm64: return buildAsmArm64Source(targetId);
+    case ProjectTemplateId::Cpp23:
+    case ProjectTemplateId::FortranFpm:
+    case ProjectTemplateId::RustCargo:
+    case ProjectTemplateId::OdinApp:
+    case ProjectTemplateId::ZigApp: {
+      const auto files = buildTemplateSourceFiles(tmpl, BuildSystemKind::CMake, targetId);
+      return files.isEmpty() ? QString() : files.first().content;
+    }
     case ProjectTemplateId::Custom:
     case ProjectTemplateId::ImportExisting:
     case ProjectTemplateId::ExistingBinarySlurm:
@@ -263,6 +271,26 @@ QString buildCMakeLists(ProjectTemplateId tmpl, const QString& targetId, const Q
                "add_executable(%1 %2)\n"
                "target_compile_options(%1 PRIVATE -g -O0 -Wall -Wextra)\n"
                "target_link_libraries(%1 PRIVATE MPI::MPI_C)\n")
+        .arg(targetId, srcRelPath);
+  }
+  if (tmpl == ProjectTemplateId::Cpp23) {
+    return QStringLiteral(
+               "cmake_minimum_required(VERSION 3.20)\n"
+               "project(%1 LANGUAGES CXX)\n\n"
+               "set(CMAKE_CXX_STANDARD 23)\n"
+               "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n"
+               "set(CMAKE_EXPORT_COMPILE_COMMANDS ON)\n\n"
+               "add_executable(%1 %2)\n"
+               "target_compile_options(%1 PRIVATE -g -O0 -Wall -Wextra)\n")
+        .arg(targetId, srcRelPath);
+  }
+  if (tmpl == ProjectTemplateId::FortranFpm) {
+    return QStringLiteral(
+               "cmake_minimum_required(VERSION 3.20)\n"
+               "project(%1 LANGUAGES Fortran)\n\n"
+               "set(CMAKE_EXPORT_COMPILE_COMMANDS ON)\n\n"
+               "add_executable(%1 src/%1.f90 %2)\n"
+               "target_compile_options(%1 PRIVATE -g -O0 -Wall -Wextra)\n")
         .arg(targetId, srcRelPath);
   }
   if (tmpl == ProjectTemplateId::MpiFortran) {
@@ -309,6 +337,20 @@ QString buildMesonFile(ProjectTemplateId tmpl, const QString& targetId, const QS
                "  default_options : ['c_std=c17', 'optimization=0', 'debug=true', 'warning_level=2'])\n\n"
                "mpi_dep = dependency('mpi', language : 'c')\n"
                "executable('%1', '%2', dependencies : [mpi_dep])\n")
+        .arg(targetId, srcRelPath);
+  }
+  if (tmpl == ProjectTemplateId::Cpp23) {
+    return QStringLiteral(
+               "project('%1', 'cpp',\n"
+               "  default_options : ['cpp_std=c++23', 'optimization=0', 'debug=true', 'warning_level=2'])\n\n"
+               "executable('%1', '%2')\n")
+        .arg(targetId, srcRelPath);
+  }
+  if (tmpl == ProjectTemplateId::FortranFpm) {
+    return QStringLiteral(
+               "project('%1', 'fortran',\n"
+               "  default_options : ['optimization=0', 'debug=true', 'warning_level=2'])\n\n"
+               "executable('%1', ['src/%1.f90', '%2'])\n")
         .arg(targetId, srcRelPath);
   }
   if (tmpl == ProjectTemplateId::MpiFortran) {
@@ -376,6 +418,34 @@ QString buildMakefile(ProjectTemplateId tmpl, const QString& targetId, const QSt
                ".PHONY: all clean\n")
         .arg(targetId, srcRelPath);
   }
+  if (tmpl == ProjectTemplateId::Cpp23) {
+    return QStringLiteral(
+               "CXX ?= g++\n"
+               "CXXFLAGS ?= -std=c++23 -g -O0 -Wall -Wextra\n"
+               "TARGET := build/%1\n\n"
+               "all: $(TARGET)\n\n"
+               "$(TARGET): %2\n"
+               "\t@mkdir -p build\n"
+               "\t$(CXX) $(CXXFLAGS) $< -o $@\n\n"
+               "clean:\n"
+               "\trm -rf build\n\n"
+               ".PHONY: all clean\n")
+        .arg(targetId, srcRelPath);
+  }
+  if (tmpl == ProjectTemplateId::FortranFpm) {
+    return QStringLiteral(
+               "FC ?= gfortran\n"
+               "FFLAGS ?= -g -O0 -Wall -Wextra\n"
+               "TARGET := build/%1\n\n"
+               "all: $(TARGET)\n\n"
+               "$(TARGET): src/%1.f90 %2\n"
+               "\t@mkdir -p build\n"
+               "\t$(FC) $(FFLAGS) -Jbuild $^ -o $@\n\n"
+               "clean:\n"
+               "\trm -rf build *.mod\n\n"
+               ".PHONY: all clean\n")
+        .arg(targetId, srcRelPath);
+  }
   if (tmpl == ProjectTemplateId::MpiFortran) {
     return QStringLiteral(
                "FC ?= mpifort\n"
@@ -405,27 +475,36 @@ QString buildMakefile(ProjectTemplateId tmpl, const QString& targetId, const QSt
       .arg(targetId, srcRelPath, withOmp ? QStringLiteral(" -fopenmp") : QString());
 }
 
-QString buildGitIgnore() {
-  return QStringLiteral(
+QString buildGitIgnore(ProjectTemplateId tmpl) {
+  QString out = QStringLiteral(
       "build/\n"
       "builddir/\n"
       "build_*/\n"
+      "bazel-*\n"
+      ".xmake/\n"
       "compile_commands.json\n"
       "*.o\n"
       "*.mod\n"
       "gridlock_*.log\n"
       ".gridlock/sessions/\n");
+  if (tmpl == ProjectTemplateId::RustCargo) out += QStringLiteral("target/\n");
+  if (tmpl == ProjectTemplateId::ZigApp) out += QStringLiteral("zig-out/\n.zig-cache/\nzig-cache/\n");
+  return out;
 }
 
 QString buildSlurmBatchScript(const ProjectScaffoldSpec& spec, const QString& relOrAbsTarget) {
   const SlurmSettings sl = ConfigManager::instance().slurmSettings();
   const QString jobName = ProjectScaffolder::sanitizeTargetIdentifier(spec.projectName);
-  const int ranks = (std::max)(1, spec.mpiRanks);
+  const bool usesMpi = ProjectScaffolder::templateUsesMpi(spec.templateId);
+  const int ranks = usesMpi ? (std::max)(1, spec.mpiRanks) : 1;
   const QString partition = sl.partition.trimmed().isEmpty() ? QStringLiteral("batch") : sl.partition.trimmed();
   const QString wallTime = sl.wallTime.trimmed().isEmpty() ? QStringLiteral("00:30:00") : sl.wallTime.trimmed();
   const QString argsSuffix = spec.targetArguments.trimmed().isEmpty()
                                  ? QString()
                                  : (QLatin1Char(' ') + spec.targetArguments.trimmed());
+  const QString runLine = usesMpi
+                              ? QStringLiteral("srun -n %1 %2%3\n").arg(QString::number(ranks), relOrAbsTarget, argsSuffix)
+                              : QStringLiteral("%1%2\n").arg(relOrAbsTarget, argsSuffix);
   return QStringLiteral(
              "#!/bin/bash\n"
              "#SBATCH --job-name=%1\n"
@@ -433,19 +512,28 @@ QString buildSlurmBatchScript(const ProjectScaffoldSpec& spec, const QString& re
              "#SBATCH --ntasks=%3\n"
              "#SBATCH --time=%4\n"
              "#SBATCH --output=gridlock_%j.log\n\n"
-             "srun -n %3 %5%6\n")
-      .arg(jobName, partition, QString::number(ranks), wallTime, relOrAbsTarget, argsSuffix);
+             "%5")
+      .arg(jobName, partition, QString::number(ranks), wallTime, runLine);
 }
 
 QString primarySourceRelativePath(ProjectTemplateId tmpl) {
   switch (tmpl) {
     case ProjectTemplateId::MpiCpp:
     case ProjectTemplateId::MpiOpenMpCpp:
+    case ProjectTemplateId::Cpp23:
       return QStringLiteral("src/main.cpp");
     case ProjectTemplateId::MpiC:
       return QStringLiteral("src/main.c");
     case ProjectTemplateId::MpiFortran:
       return QStringLiteral("src/main.f90");
+    case ProjectTemplateId::FortranFpm:
+      return QStringLiteral("app/main.f90");
+    case ProjectTemplateId::RustCargo:
+      return QStringLiteral("src/main.rs");
+    case ProjectTemplateId::OdinApp:
+      return QStringLiteral("src/main.odin");
+    case ProjectTemplateId::ZigApp:
+      return QStringLiteral("src/main.zig");
     case ProjectTemplateId::AsmX86_64:
     case ProjectTemplateId::AsmArm64:
       return QStringLiteral("src/main.s");
@@ -463,6 +551,11 @@ int starterBreakpointLine(ProjectTemplateId tmpl) {
     case ProjectTemplateId::MpiC: return 13;
     case ProjectTemplateId::MpiOpenMpCpp: return 24;
     case ProjectTemplateId::MpiFortran: return 15;
+    case ProjectTemplateId::Cpp23: return 7;
+    case ProjectTemplateId::FortranFpm: return 8;
+    case ProjectTemplateId::RustCargo: return 7;
+    case ProjectTemplateId::OdinApp: return 15;
+    case ProjectTemplateId::ZigApp: return 13;
     case ProjectTemplateId::AsmX86_64: return 16;
     case ProjectTemplateId::AsmArm64: return 15;
     case ProjectTemplateId::Custom:
