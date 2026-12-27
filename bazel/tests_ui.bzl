@@ -510,6 +510,23 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_alt_b_shortcut_collision_moc",
+        src = "tests/ui/test_alt_b_shortcut_collision.cpp",
+    )
+
+    cc_test(
+        name = "test_alt_b_shortcut_collision",
+        srcs = [
+            "tests/ui/test_alt_b_shortcut_collision.cpp",
+            "tests/ui/ScopedEnvGuard.hpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_alt_b_shortcut_collision_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_file_icon_registry_moc",
         src = "tests/ui/test_file_icon_registry.cpp",
     )

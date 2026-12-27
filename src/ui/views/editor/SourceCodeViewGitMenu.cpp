@@ -10,6 +10,7 @@
 #include <cmath>
 
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ShortcutManager.hpp"
 
 #include "GitGutterPopovers.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
@@ -216,13 +217,18 @@ QMenu* SourceCodeView::populateGitContextSubmenu(QMenu* parentMenu,
   QAction* blameAct = gitMenu->addAction(QString(), this, &SourceCodeView::toggleGitBlameGutter);
   blameAct->setObjectName(QStringLiteral("actionGitShowBlame"));
   blameAct->setCheckable(false);
-  blameAct->setShortcut(QKeySequence(Qt::ALT | Qt::Key_B));
+  blameAct->setShortcutContext(Qt::WidgetShortcut);
   blameAct->setEnabled(inRepo);
   auto syncBlameAction = [this, blameAct, iconColor]() {
     const bool visible = isGitBlameGutterVisible();
     blameAct->setText(visible ? tr("Hide Git Blame") : tr("Show Git Blame"));
     blameAct->setIcon(core::managers::ThemeManager::faIcon(
         visible ? fa::fa_eye_slash : fa::fa_eye, iconColor));
+    const auto& sm = core::ShortcutManager::instance();
+    const QKeySequence blameSeq = sm.hasAction(QStringLiteral("git.toggle_blame"))
+                                      ? sm.shortcutForAction(QStringLiteral("git.toggle_blame"))
+                                      : QKeySequence(Qt::ALT | Qt::Key_B);
+    blameAct->setShortcut(blameSeq);
   };
   syncBlameAction();
   connect(gitMenu, &QMenu::aboutToShow, this, syncBlameAction);

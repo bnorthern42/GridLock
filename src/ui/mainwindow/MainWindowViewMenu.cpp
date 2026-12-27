@@ -165,6 +165,7 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
     });
     QAction* gitBlameAct = overlaysMenu->addAction(tr("Show Git Blame"));
     gitBlameAct->setObjectName(QStringLiteral("actionToggleGitBlameGutter"));
+    gitBlameAct->setShortcutContext(Qt::WidgetShortcut);
     const QPointer<QAction> gitBlameGuard(gitBlameAct);
     auto syncViewGitBlameLabel = [this, gitBlameGuard]() {
       if (!gitBlameGuard) return;

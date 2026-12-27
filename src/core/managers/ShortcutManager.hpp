@@ -3,8 +3,9 @@
  * @brief Multi-key chord and function-key shortcut dispatcher for the GridLock workstation.
  *
  * Intercepts application-wide key press events via MainWindow::eventFilter() to
- * support single-key debugger controls (F5, F10, F11, Alt+R, Alt+B) as well as
- * multi-stroke pane navigation chords (e.g., Ctrl+W, H and Ctrl+W, L).
+ * support single-key debugger controls (F5, F9, F10, F11, Alt+R) and editor
+ * shortcuts (Alt+B Toggle Git Blame) as well as multi-stroke pane navigation
+ * chords (e.g., Ctrl+W, H and Ctrl+W, L).
  */
 
 #pragma once
@@ -77,6 +78,8 @@ class ShortcutManager : public QObject {
     std::function<void()> callHierarchy;
     std::function<void()> typeHierarchy;
     std::function<void()> runWithoutDebugger;
+    std::function<void()> toggleGitBlame;
+    std::function<bool(QObject*, const QKeySequence&)> shouldYieldToEditorMode;
   };
 
   /** @brief Metadata and live binding descriptor for a customizable workstation action. */
@@ -89,6 +92,8 @@ class ShortcutManager : public QObject {
     QPointer<QAction> boundAction;      ///< Optional live QAction updated via QAction::setShortcut().
     std::function<void()> callback;     ///< Optional chord/key handler for non-menu actions.
     bool isMenuAction = false;          ///< True when synchronized from MainWindow::menuBar().
+    bool requireEditorFocus = false;    ///< True when shortcut only fires on a focused code editor surface.
+    bool ignoreAutoRepeat = false;      ///< True for toggle actions that ignore held-key auto-repeat.
   };
 
   /** @brief Returns the process-wide ShortcutManager singleton instance. */
@@ -108,6 +113,9 @@ class ShortcutManager : public QObject {
 
   /** @brief Returns all registered customizable action bindings in display order. */
   const QList<ActionBinding>& registeredBindings() const { return m_bindings; }
+
+  /** @brief Returns true when @p actionId is registered in ShortcutManager. */
+  [[nodiscard]] bool hasAction(const QString& actionId) const;
 
   /** @brief Returns the active shortcut for @p actionId, or an empty sequence if unbound. */
   QKeySequence shortcutForAction(const QString& actionId) const;
@@ -130,7 +138,8 @@ class ShortcutManager : public QObject {
   ~ShortcutManager() override = default;
 
   void registerChordBinding(const QString& id, const QString& category, const QString& label,
-                            const QKeySequence& defaultSeq, std::function<void()> cb);
+                            const QKeySequence& defaultSeq, std::function<void()> cb,
+                            bool requireEditorFocus = false, bool ignoreAutoRepeat = false);
   void rebuildChordTable();
 
   std::vector<int> m_currentChord;
@@ -138,7 +147,7 @@ class ShortcutManager : public QObject {
   QList<ActionBinding> m_bindings;
   QHash<QString, int> m_indexById;
   QHash<QString, QKeySequence> m_customOverrides;
-  QHash<QKeySequence, std::function<void()>> m_actions;
+  QHash<QKeySequence, int> m_actionIndexBySeq;
 };
 
 }  // namespace gridlock::core

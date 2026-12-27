@@ -826,10 +826,6 @@ bool SourceCodeView::interceptKeyBeforeController(QKeyEvent* event) {
         }
     }
     if ((event->modifiers() & Qt::AltModifier) && !(event->modifiers() & Qt::ControlModifier)) {
-        if (!emacsMode && event->key() == Qt::Key_B) {
-            toggleGitBlameGutter();
-            event->accept(); return true;
-        }
         if (event->key() == Qt::Key_G) {
             showGitHunkPopoverAtLine(currentLineNumber());
             event->accept(); return true;

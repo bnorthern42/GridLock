@@ -159,6 +159,21 @@ void MainWindow::bindShortcutManagerHooks() {
         }
     };
     hooks.editorToggleBreakpoint = hooks.toggleBreakpoint;
+    hooks.toggleGitBlame = [self]() {
+        if (!self) return;
+        if (auto* sv = self->getSourceCodeView()) {
+            sv->toggleGitBlameGutter();
+        }
+    };
+    hooks.shouldYieldToEditorMode = [](QObject* watched, const QKeySequence& seq) {
+        if (seq != QKeySequence(Qt::ALT | Qt::Key_B)) return false;
+        for (QObject* cur = watched; cur != nullptr; cur = cur->parent()) {
+            if (auto* sv = qobject_cast<SourceCodeView*>(cur)) {
+                return sv->isEmacsModeEnabled();
+            }
+        }
+        return false;
+    };
     hooks.focusEditor = [self]() {
         if (!self || !self->editorTabManager()) return;
         if (auto* sv = self->editorTabManager()->currentSourceCodeView()) sv->setFocus();

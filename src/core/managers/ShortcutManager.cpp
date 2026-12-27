@@ -2,10 +2,10 @@
  * @file ShortcutManager.cpp
  * @brief Implementation of the multi-stroke keyboard chord state machine and debugger shortcuts.
  *
- * Registers standard execution control bindings (F5 Continue, F10 Step Over,
- * F11 Step Into, Alt+R Launch, Alt+B Toggle Breakpoint) and split-pane focus
- * chords (Ctrl+W, H and Ctrl+W, L), while ensuring unmodified printable keys
- * inside text inputs are never swallowed.
+ * Registers standard execution control bindings (F5 Continue, F9 Toggle Breakpoint,
+ * F10 Step Over, F11 Step Into, Alt+R Launch), editor shortcuts (Alt+B Toggle Git Blame),
+ * and split-pane focus chords (Ctrl+W, H and Ctrl+W, L), while ensuring unmodified
+ * printable keys inside text inputs are never swallowed.
  */
 
 #include "ShortcutManager.hpp"
@@ -42,7 +42,8 @@ QString ShortcutManager::sanitizeActionLabel(const QString& rawText) {
 }
 
 void ShortcutManager::registerChordBinding(const QString& id, const QString& category, const QString& label,
-                                           const QKeySequence& defaultSeq, std::function<void()> cb) {
+                                           const QKeySequence& defaultSeq, std::function<void()> cb,
+                                           bool requireEditorFocus, bool ignoreAutoRepeat) {
   ActionBinding b;
   b.id = id;
   b.category = category;
@@ -51,15 +52,18 @@ void ShortcutManager::registerChordBinding(const QString& id, const QString& cat
   b.currentShortcut = m_customOverrides.contains(id) ? m_customOverrides.value(id) : defaultSeq;
   b.callback = std::move(cb);
   b.isMenuAction = false;
+  b.requireEditorFocus = requireEditorFocus;
+  b.ignoreAutoRepeat = ignoreAutoRepeat;
   m_indexById.insert(id, m_bindings.size());
   m_bindings.append(std::move(b));
 }
 
 void ShortcutManager::rebuildChordTable() {
-  m_actions.clear();
-  for (const ActionBinding& b : m_bindings) {
+  m_actionIndexBySeq.clear();
+  for (int i = 0; i < m_bindings.size(); ++i) {
+    const ActionBinding& b = m_bindings.at(i);
     if (b.callback && !b.currentShortcut.isEmpty()) {
-      m_actions.insert(b.currentShortcut, b.callback);
+      m_actionIndexBySeq.insert(b.currentShortcut, i);
     }
   }
 }
@@ -112,11 +116,17 @@ void ShortcutManager::initialize(HostHooks hostHooks) {
                        [this, invokeHook]() { invokeHook(m_hostHooks.launchSession); });
 
   registerChordBinding(QStringLiteral("debug.toggle_breakpoint"), QStringLiteral("Debug"),
-                       QStringLiteral("Toggle Line Breakpoint"), QKeySequence(QStringLiteral("Alt+B")),
+                       QStringLiteral("Toggle Line Breakpoint"), QKeySequence(Qt::Key_F9),
                        [this, invokeHook]() {
                          invokeHook(m_hostHooks.editorToggleBreakpoint ? m_hostHooks.editorToggleBreakpoint
                                                                        : m_hostHooks.toggleBreakpoint);
-                       });
+                       },
+                       /*requireEditorFocus=*/false, /*ignoreAutoRepeat=*/true);
+
+  registerChordBinding(QStringLiteral("git.toggle_blame"), QStringLiteral("View"),
+                       QStringLiteral("Toggle Git Blame"), QKeySequence(Qt::ALT | Qt::Key_B),
+                       [this, invokeHook]() { invokeHook(m_hostHooks.toggleGitBlame); },
+                       /*requireEditorFocus=*/true, /*ignoreAutoRepeat=*/true);
 
   registerChordBinding(QStringLiteral("nav.focus_editor"), QStringLiteral("Navigation"),
                        QStringLiteral("Focus Source Editor"), QKeySequence(QStringLiteral("Ctrl+W, H")),
@@ -276,6 +286,9 @@ void ShortcutManager::syncMenuActionsFromMainWindow() {
       QString id = act->objectName().trimmed();
       if (id == QLatin1String("actionRunTarget") && m_indexById.contains(QStringLiteral("debug.launch_session"))) {
         id = QStringLiteral("debug.launch_session");
+      } else if (id == QLatin1String("actionToggleGitBlameGutter") &&
+                 m_indexById.contains(QStringLiteral("git.toggle_blame"))) {
+        id = QStringLiteral("git.toggle_blame");
       }
       if (id.isEmpty()) {
         QString catSlug = category.toLower();
@@ -316,6 +329,10 @@ void ShortcutManager::syncMenuActionsFromMainWindow() {
     walkMenu(walkMenu, topAct->menu(), sanitizeActionLabel(topAct->text()));
   }
   rebuildChordTable();
+}
+
+bool ShortcutManager::hasAction(const QString& actionId) const {
+  return m_indexById.contains(actionId);
 }
 
 QKeySequence ShortcutManager::shortcutForAction(const QString& actionId) const {
@@ -386,18 +403,41 @@ bool ShortcutManager::handleKeyPress(QObject* watched, QKeyEvent* event) {
   const int k4 = m_currentChord.size() > 3 ? m_currentChord[3] : 0;
   const QKeySequence seq(k1, k2, k3, k4);
 
-  if (m_actions.contains(seq)) {
+  const auto matchIt = m_actionIndexBySeq.constFind(seq);
+  if (matchIt != m_actionIndexBySeq.constEnd()) {
+    const ActionBinding& binding = m_bindings.at(matchIt.value());
     if (isInputWidget && m_currentChord.size() == 1 && mods == Qt::NoModifier && keyInt < Qt::Key_Escape) {
       m_currentChord.clear();
       return false;
     }
-    const auto actionCb = m_actions.value(seq);
+    if (binding.requireEditorFocus) {
+      auto isCodeEditorSurface = [](const QObject* obj) {
+        if (!obj || obj->inherits("QLineEdit")) return false;
+        for (const QObject* cur = obj; cur != nullptr; cur = cur->parent()) {
+          if (cur->inherits("gridlock::ui::SourceCodeView")) return true;
+        }
+        return false;
+      };
+      if (!isCodeEditorSurface(watched)) {
+        m_currentChord.clear();
+        return false;
+      }
+      if (m_hostHooks.shouldYieldToEditorMode && m_hostHooks.shouldYieldToEditorMode(watched, seq)) {
+        m_currentChord.clear();
+        return false;
+      }
+    }
+    if (binding.ignoreAutoRepeat && event->isAutoRepeat()) {
+      m_currentChord.clear();
+      return true;
+    }
+    const auto actionCb = binding.callback;
     m_currentChord.clear();
     if (actionCb) actionCb();
     return true;
   }
 
-  for (auto it = m_actions.constBegin(); it != m_actions.constEnd(); ++it) {
+  for (auto it = m_actionIndexBySeq.constBegin(); it != m_actionIndexBySeq.constEnd(); ++it) {
     if (it.key().matches(seq) == QKeySequence::PartialMatch) return true;
   }
   m_currentChord.clear();
