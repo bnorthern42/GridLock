@@ -23,6 +23,7 @@ def define_core_libs():
             "include/gridlock/plugin_dbg_api.h",
             "include/gridlock/plugin_editor_extras_api.h",
             "include/gridlock/plugin_keymap_api.h",
+            "include/gridlock/plugin_ide_api.h",
             "include/gridlock/plugin_lang_api.h",
             "include/gridlock/plugin_mcp_api.h",
             "include/gridlock/plugin_ui_api.h",

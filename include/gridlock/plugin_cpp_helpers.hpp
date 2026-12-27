@@ -557,6 +557,130 @@ inline GridLockStatus notifyLanguageDocumentChanged(const gridlock_host_api_t* h
   return host->lang->notify_document_changed(host->host_ctx, owned.c_str());
 }
 
+/// @brief Returns true when `host` advertises ABI v2.2+ and provides a valid `ide` sub-table.
+[[nodiscard]] inline bool hasIdeApi(const gridlock_host_api_t* host) noexcept {
+  if (host == nullptr) return false;
+  if (GRIDLOCK_API_VERSION_MAJOR(host->api_version) != kAbiMajor ||
+      GRIDLOCK_API_VERSION_MINOR(host->api_version) < 2u) {
+    return false;
+  }
+  if (host->struct_size < static_cast<uint32_t>(offsetof(gridlock_host_api_t, ide) + sizeof(host->ide))) {
+    return false;
+  }
+  return host->ide != nullptr &&
+         host->ide->struct_size >= static_cast<uint32_t>(sizeof(gridlock_ide_api_t));
+}
+
+/// @brief Registers a v2.2 build-system provider (`ide->register_build_provider`).
+[[nodiscard]] inline std::expected<uint64_t, GridLockStatus> registerBuildProvider(
+    const gridlock_host_api_t* host,
+    const gridlock_build_provider_desc_t& desc) noexcept {
+  if (!hasIdeApi(host) || host->ide->register_build_provider == nullptr) {
+    return std::unexpected(GRIDLOCK_ERR_UNSUPPORTED);
+  }
+  uint64_t handle = GRIDLOCK_IDE_INVALID_HANDLE;
+  const GridLockStatus st = host->ide->register_build_provider(host->host_ctx, &desc, &handle);
+  if (st != GRIDLOCK_OK) return std::unexpected(st);
+  return handle;
+}
+
+/// @brief Unregisters a build-system provider (`ide->unregister_build_provider`).
+inline GridLockStatus unregisterBuildProvider(const gridlock_host_api_t* host,
+                                              uint64_t handle) noexcept {
+  if (!hasIdeApi(host) || host->ide->unregister_build_provider == nullptr) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+  return host->ide->unregister_build_provider(host->host_ctx, handle);
+}
+
+/// @brief Registers a v2.2 refactor provider (`ide->register_refactor_provider`).
+[[nodiscard]] inline std::expected<uint64_t, GridLockStatus> registerRefactorProvider(
+    const gridlock_host_api_t* host,
+    const gridlock_refactor_provider_desc_t& desc) noexcept {
+  if (!hasIdeApi(host) || host->ide->register_refactor_provider == nullptr) {
+    return std::unexpected(GRIDLOCK_ERR_UNSUPPORTED);
+  }
+  uint64_t handle = GRIDLOCK_IDE_INVALID_HANDLE;
+  const GridLockStatus st = host->ide->register_refactor_provider(host->host_ctx, &desc, &handle);
+  if (st != GRIDLOCK_OK) return std::unexpected(st);
+  return handle;
+}
+
+/// @brief Unregisters a refactor provider (`ide->unregister_refactor_provider`).
+inline GridLockStatus unregisterRefactorProvider(const gridlock_host_api_t* host,
+                                                 uint64_t handle) noexcept {
+  if (!hasIdeApi(host) || host->ide->unregister_refactor_provider == nullptr) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+  return host->ide->unregister_refactor_provider(host->host_ctx, handle);
+}
+
+/// @brief Registers a v2.2 declarative LSP server profile (`ide->register_lsp_server_profile`).
+[[nodiscard]] inline std::expected<uint64_t, GridLockStatus> registerLspServerProfile(
+    const gridlock_host_api_t* host,
+    const gridlock_lsp_server_profile_desc_t& desc) noexcept {
+  if (!hasIdeApi(host) || host->ide->register_lsp_server_profile == nullptr) {
+    return std::unexpected(GRIDLOCK_ERR_UNSUPPORTED);
+  }
+  uint64_t handle = GRIDLOCK_IDE_INVALID_HANDLE;
+  const GridLockStatus st = host->ide->register_lsp_server_profile(host->host_ctx, &desc, &handle);
+  if (st != GRIDLOCK_OK) return std::unexpected(st);
+  return handle;
+}
+
+/// @brief Unregisters a declarative LSP server profile (`ide->unregister_lsp_server_profile`).
+inline GridLockStatus unregisterLspServerProfile(const gridlock_host_api_t* host,
+                                                 uint64_t handle) noexcept {
+  if (!hasIdeApi(host) || host->ide->unregister_lsp_server_profile == nullptr) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+  return host->ide->unregister_lsp_server_profile(host->host_ctx, handle);
+}
+
+/// @brief Registers a v2.2 code formatter (`ide->register_formatter`).
+[[nodiscard]] inline std::expected<uint64_t, GridLockStatus> registerFormatter(
+    const gridlock_host_api_t* host,
+    const gridlock_formatter_desc_t& desc) noexcept {
+  if (!hasIdeApi(host) || host->ide->register_formatter == nullptr) {
+    return std::unexpected(GRIDLOCK_ERR_UNSUPPORTED);
+  }
+  uint64_t handle = GRIDLOCK_IDE_INVALID_HANDLE;
+  const GridLockStatus st = host->ide->register_formatter(host->host_ctx, &desc, &handle);
+  if (st != GRIDLOCK_OK) return std::unexpected(st);
+  return handle;
+}
+
+/// @brief Unregisters a code formatter (`ide->unregister_formatter`).
+inline GridLockStatus unregisterFormatter(const gridlock_host_api_t* host,
+                                          uint64_t handle) noexcept {
+  if (!hasIdeApi(host) || host->ide->unregister_formatter == nullptr) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+  return host->ide->unregister_formatter(host->host_ctx, handle);
+}
+
+/// @brief Registers a v2.2 file-tree icon (`ide->register_file_icon`).
+[[nodiscard]] inline std::expected<uint64_t, GridLockStatus> registerFileIcon(
+    const gridlock_host_api_t* host,
+    const gridlock_file_icon_desc_t& desc) noexcept {
+  if (!hasIdeApi(host) || host->ide->register_file_icon == nullptr) {
+    return std::unexpected(GRIDLOCK_ERR_UNSUPPORTED);
+  }
+  uint64_t handle = GRIDLOCK_IDE_INVALID_HANDLE;
+  const GridLockStatus st = host->ide->register_file_icon(host->host_ctx, &desc, &handle);
+  if (st != GRIDLOCK_OK) return std::unexpected(st);
+  return handle;
+}
+
+/// @brief Unregisters a file-tree icon (`ide->unregister_file_icon`).
+inline GridLockStatus unregisterFileIcon(const gridlock_host_api_t* host,
+                                         uint64_t handle) noexcept {
+  if (!hasIdeApi(host) || host->ide->unregister_file_icon == nullptr) {
+    return GRIDLOCK_ERR_UNSUPPORTED;
+  }
+  return host->ide->unregister_file_icon(host->host_ctx, handle);
+}
+
 /// @brief Non-owning C++23 facade over `const gridlock_host_api_t*`.
 class HostView {
  public:
@@ -641,6 +765,42 @@ class HostView {
   }
   GridLockStatus notifyDocumentChanged(std::string_view filePath = {}) const {
     return notifyLanguageDocumentChanged(m_host, filePath);
+  }
+  [[nodiscard]] bool supportsIdeProviders() const noexcept { return hasIdeApi(m_host); }
+  [[nodiscard]] std::expected<uint64_t, GridLockStatus> registerBuildProvider(
+      const gridlock_build_provider_desc_t& desc) const noexcept {
+    return gridlock::plugin::registerBuildProvider(m_host, desc);
+  }
+  GridLockStatus unregisterBuildProvider(uint64_t handle) const noexcept {
+    return gridlock::plugin::unregisterBuildProvider(m_host, handle);
+  }
+  [[nodiscard]] std::expected<uint64_t, GridLockStatus> registerRefactorProvider(
+      const gridlock_refactor_provider_desc_t& desc) const noexcept {
+    return gridlock::plugin::registerRefactorProvider(m_host, desc);
+  }
+  GridLockStatus unregisterRefactorProvider(uint64_t handle) const noexcept {
+    return gridlock::plugin::unregisterRefactorProvider(m_host, handle);
+  }
+  [[nodiscard]] std::expected<uint64_t, GridLockStatus> registerLspServerProfile(
+      const gridlock_lsp_server_profile_desc_t& desc) const noexcept {
+    return gridlock::plugin::registerLspServerProfile(m_host, desc);
+  }
+  GridLockStatus unregisterLspServerProfile(uint64_t handle) const noexcept {
+    return gridlock::plugin::unregisterLspServerProfile(m_host, handle);
+  }
+  [[nodiscard]] std::expected<uint64_t, GridLockStatus> registerFormatter(
+      const gridlock_formatter_desc_t& desc) const noexcept {
+    return gridlock::plugin::registerFormatter(m_host, desc);
+  }
+  GridLockStatus unregisterFormatter(uint64_t handle) const noexcept {
+    return gridlock::plugin::unregisterFormatter(m_host, handle);
+  }
+  [[nodiscard]] std::expected<uint64_t, GridLockStatus> registerFileIcon(
+      const gridlock_file_icon_desc_t& desc) const noexcept {
+    return gridlock::plugin::registerFileIcon(m_host, desc);
+  }
+  GridLockStatus unregisterFileIcon(uint64_t handle) const noexcept {
+    return gridlock::plugin::unregisterFileIcon(m_host, handle);
   }
 
  private:

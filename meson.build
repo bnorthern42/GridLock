@@ -941,6 +941,7 @@ install_headers(
   'include/gridlock/plugin_cpp_helpers.hpp',
   'include/gridlock/plugin_buf_api.h',
   'include/gridlock/plugin_keymap_api.h',
+  'include/gridlock/plugin_ide_api.h',
   'include/gridlock/plugin_lang_api.h',
   'include/gridlock/plugin_autocmd_api.h',
   'include/gridlock/plugin_dbg_api.h',

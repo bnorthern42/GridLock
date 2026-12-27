@@ -16,6 +16,7 @@
 #include "plugin_core_api.h"
 #include "plugin_dbg_api.h"
 #include "plugin_editor_extras_api.h"
+#include "plugin_ide_api.h"
 #include "plugin_keymap_api.h"
 #include "plugin_lang_api.h"
 #include "plugin_mcp_api.h"
@@ -82,8 +83,10 @@ struct gridlock_host_api_s {
   const gridlock_mcp_api_t* mcp;
   /// @brief Language highlight, injection, fold, and outline provider vtable (ABI v2.2).
   const gridlock_lang_api_t* lang;
+  /// @brief IDE build-system, refactor, LSP profile, formatter, and file-icon provider vtable (ABI v2.2).
+  const gridlock_ide_api_t* ide;
   /// @brief Zero-initialized padding reserved for future ABI v2.x sub-tables.
-  void* _reserved[11];
+  void* _reserved[10];
 };
 
 /// @brief Lifecycle hook invoked on the GUI thread when a debug session starts.

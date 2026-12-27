@@ -225,7 +225,7 @@ class TestPluginAbiV2 : public QObject {
 
     static_assert(GRIDLOCK_PLUGIN_API_VERSION == 0x00020002u,
                   "C99 Plugin ABI version must be v2.2 (0x00020002u)");
-    static_assert(sizeof(gridlock_host_api_t::_reserved) / sizeof(void*) == 11u);
+    static_assert(sizeof(gridlock_host_api_t::_reserved) / sizeof(void*) == 10u);
     static_assert(sizeof(gridlock_plugin_descriptor_t::_reserved) / sizeof(void*) == 12u);
     static_assert(sizeof(gridlock_core_api_t::_reserved) / sizeof(void*) == 12u);
     static_assert(sizeof(gridlock_buf_api_t::_reserved) / sizeof(void*) == 12u);
