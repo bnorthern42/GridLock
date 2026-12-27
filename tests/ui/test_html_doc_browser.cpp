@@ -7,6 +7,7 @@
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -20,7 +21,10 @@
 #endif
 #include <QStackedWidget>
 #include <QTemporaryDir>
+#include <QTextBlock>
 #include <QTextBrowser>
+#include <QTextCursor>
+#include <QTextDocument>
 #include <QUrl>
 #include <QtTest/QtTest>
 
@@ -540,6 +544,90 @@ private slots:
         for (const QString& w : capturedWarnings) {
             QVERIFY2(!w.contains(QStringLiteral("Ambiguous shortcut overload"), Qt::CaseInsensitive),
                      qPrintable(QStringLiteral("Unexpected ambiguous shortcut warning: %1").arg(w)));
+        }
+    }
+
+    void testZoomVisuallyScalesRenderedFontsAndPixels() {
+        auto measureLineHeight = [](HtmlDocBrowser& view) -> int {
+            QApplication::processEvents();
+            QTextBrowser* tb = view.browser();
+            if (!tb || !tb->document()) return 0;
+            tb->document()->setTextWidth(tb->viewport()->width());
+            QTextCursor cur(tb->document());
+            cur.movePosition(QTextCursor::Start);
+            // Advance to first non-empty block so we measure actual rendered text height.
+            while (!cur.atEnd() && cur.block().text().trimmed().isEmpty()) {
+                if (!cur.movePosition(QTextCursor::NextBlock)) break;
+            }
+            return tb->cursorRect(cur).height();
+        };
+
+        // Case 1: Markdown via QTextDocument::toHtml() (ref:slurm path with inline font-size).
+        QTextDocument mdDoc;
+        mdDoc.setMarkdown(QStringLiteral("# SLURM Guide\n\nRun `sbatch job.sbatch` on the cluster.\n"));
+        const QString mdHtml = mdDoc.toHtml();
+
+        // Case 2: Built-in / Docset HTML with explicit <style> font-size: 12px (MPI_Init path).
+        const QString docsetHtml = QStringLiteral(
+            "<html><head><style>"
+            "body, p { font-size: 12px; line-height: 1.45; }"
+            "pre { font-size: 11px; }"
+            "</style></head><body>"
+            "<h1>MPI_Init</h1><p>Initialize the MPI execution environment.</p>"
+            "<pre>/* literal prose: font-size: 12px must remain intact */</pre>"
+            "</body></html>");
+
+        // Case 3: Plain man page HTML via formatPlainManToHtml (printf manpage path).
+        const QString manHtml = HtmlDocBrowser::formatPlainManToHtml(
+            QStringLiteral("PRINTF(3)\n\nNAME\n  printf - formatted output conversion\n"),
+            QStringLiteral("printf(3)"));
+
+        const QList<std::pair<QString, QString>> cases = {
+            {QStringLiteral("markdown_ref"), mdHtml},
+            {QStringLiteral("docset_12px"), docsetHtml},
+            {QStringLiteral("plain_man"), manHtml},
+        };
+
+        for (const auto& [label, html] : cases) {
+            HtmlDocBrowser view;
+            view.resize(640, 400);
+            view.show();
+            view.setDocumentHtml(html, QString(), QString(), label);
+            QApplication::processEvents();
+
+            const int baseH = measureLineHeight(view);
+            const QImage baseImg = view.browser()->viewport()->grab().toImage();
+            QVERIFY2(baseH > 0, qPrintable(label));
+
+            // Zoom in 4 steps (140%) and confirm rendered text height AND viewport pixels change.
+            for (int i = 0; i < 4; ++i) view.zoomInView();
+            QCOMPARE(view.zoomLevel(), 4);
+            const int zoomedH = measureLineHeight(view);
+            const QImage zoomedImg = view.browser()->viewport()->grab().toImage();
+            QVERIFY2(zoomedH > baseH,
+                     qPrintable(QStringLiteral("%1: expected zoomed height > base (base=%2, zoomed=%3)")
+                                    .arg(label).arg(baseH).arg(zoomedH)));
+            QVERIFY2(zoomedImg != baseImg,
+                     qPrintable(QStringLiteral("%1: expected viewport pixels to change on zoomIn").arg(label)));
+
+            // Literal prose text inside <pre> must never be rewritten by zoom scaling.
+            if (label == QLatin1String("docset_12px")) {
+                QVERIFY(view.browser()->toPlainText().contains(QStringLiteral("font-size: 12px")));
+            }
+
+            // Reset back to 100% restores base line height.
+            view.resetZoom();
+            QCOMPARE(view.zoomLevel(), 0);
+            const int resetH = measureLineHeight(view);
+            QCOMPARE(resetH, baseH);
+
+            // Zoom out 3 steps (70%) shrinks rendered text height below base.
+            for (int i = 0; i < 3; ++i) view.zoomOutView();
+            QCOMPARE(view.zoomLevel(), -3);
+            const int smallH = measureLineHeight(view);
+            QVERIFY2(smallH < baseH,
+                     qPrintable(QStringLiteral("%1: expected zoomed-out height < base (base=%2, small=%3)")
+                                    .arg(label).arg(baseH).arg(smallH)));
         }
     }
 };

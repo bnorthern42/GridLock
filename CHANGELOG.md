@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced placeholder function signatures and loop bounds in the disassembly decompiler with structured pseudo-C derived from the disassembly and control-flow graph.
 
 ### Fixed
+- Fixed documentation zoom (`A+`, `A-`, `100%`, `Ctrl++`, `Ctrl+-`, `Ctrl+0`) visually scaling rendered headings, prose, code blocks, docsets, reference guides, and man pages instead of leaving rendered text size unchanged, while preserving scroll position.
 - Fixed `Ctrl+F` and `Alt+Left`/`Alt+Right` shortcut ambiguity warnings in the built-in documentation browser so pressing `Ctrl+F` (or choosing **Edit -> Find in View...**) and navigating documentation history work cleanly inside the main window.
 - Fixed **Search Everywhere** file indexing to include Lua (`.lua`), NASM and assembly (`.nasm`, `.s`, `.S`, `.asm`, `.inc`), Rust (`.rs`), Zig (`.zig`, `.zon`), Odin (`.odin`), additional C/C++/Fortran/GPU/build/script files (`.inl`, `.ipp`, `.tpp`, `.f77`, `.f03`, `.f08`, `.for`, `.hip`, `.cl`, `.bzl`, `.bazel`, `.ninja`, `.sbatch`, `.slurm`, `.org`, `.patch`, `.diff`, `Makefile`, `GNUmakefile`, `BUILD`, `WORKSPACE`), and dynamically registered plugin languages.
 - Stopped auto-launching `clangd` when opening a workspace with no C/C++ files or `compile_commands.json` (such as CSV-only data folders), while still launching `clangd` on demand when you open a C/C++ file later, and stopped sending non-C/C++ files to `clangd`.

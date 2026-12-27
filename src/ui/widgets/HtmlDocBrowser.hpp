@@ -90,8 +90,16 @@ public:
     /** @brief Re-applies active ThemeManager chrome and QTextDocument default stylesheet. */
     Q_INVOKABLE void reloadStyle();
 
-    /** @brief Builds the ThemeManager-aware Qt RichText default stylesheet string. */
-    [[nodiscard]] static QString buildDefaultDocumentCss();
+    /** @brief Builds the ThemeManager-aware Qt RichText default stylesheet string scaled by @p zoomScale. */
+    [[nodiscard]] static QString buildDefaultDocumentCss(double zoomScale = 1.0);
+
+    /**
+     * @brief Scales explicit CSS `font-size` rules (`px`, `pt`, and absolute keywords) inside `<style>`
+     *        blocks and tag `style="..."` attributes by @p zoomScale without modifying document prose.
+     */
+    [[nodiscard]] static QString scaleHtmlFontSizes(const QString& html,
+                                                    double zoomScale,
+                                                    double basePointSize = 10.0);
 
     /**
      * @brief Resolves a clicked docset link against @p currentFilePath.
@@ -132,7 +140,9 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    void applyHistoryEntry(const HistoryEntry& entry);
+    [[nodiscard]] double currentZoomScale() const noexcept;
+    void applyHistoryEntry(const HistoryEntry& entry, bool preserveScroll = false);
+    void reRenderCurrentEntryForZoom();
     void updateNavigationControls();
     void handleAnchorClicked(const QUrl& url);
 
@@ -154,6 +164,8 @@ private:
 
     QTextBrowser* m_browser = nullptr;
     QVector<HistoryEntry> m_history;
+    HistoryEntry m_currentEntry;
+    bool m_hasCurrentEntry = false;
     int m_historyIndex = -1;
     int m_zoomLevel = 0;
     QString m_currentFilePath;

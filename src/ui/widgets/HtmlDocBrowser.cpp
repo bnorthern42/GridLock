@@ -23,12 +23,14 @@
 #include <QPalette>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScrollBar>
 #include <QShortcut>
 #include <QTextBrowser>
 #include <QTextDocument>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 
 namespace gridlock::ui {
 
@@ -254,24 +256,160 @@ bool HtmlDocBrowser::eventFilter(QObject* watched, QEvent* event) {
     return QWidget::eventFilter(watched, event);
 }
 
-QString HtmlDocBrowser::buildDefaultDocumentCss() {
+QString HtmlDocBrowser::buildDefaultDocumentCss(double zoomScale) {
+    const double scale = std::clamp(zoomScale, 0.5, 2.5);
     const auto pal = gridlock::core::ThemeManager::activePalette();
     const QString uiFont = gridlock::core::ThemeManager::uiFontCssStack();
     const QString codeFont = gridlock::core::ThemeManager::codeFontCssStack();
+    const double baseUiPt = (std::max)(8.0, gridlock::core::ThemeManager::uiFont().pointSizeF());
+    const double baseCodePt = (std::max)(8.0, gridlock::core::ThemeManager::codeFont().pointSizeF());
+    const auto fmtPt = [](double pt) { return QString::number((std::max)(6.0, pt), 'f', 2); };
+
+    const QString bodyPt = fmtPt(baseUiPt * scale);
+    const QString codePt = fmtPt(baseCodePt * scale);
+    const QString h1Pt = fmtPt(baseUiPt * 1.65 * scale);
+    const QString h2Pt = fmtPt(baseUiPt * 1.35 * scale);
+    const QString h3Pt = fmtPt(baseUiPt * 1.15 * scale);
+    const QString h4Pt = fmtPt(baseUiPt * 1.05 * scale);
+
     return QStringLiteral(
-               "body { background-color: %1; color: %2; font-family: %7; margin: 12px 16px; }"
+               "body { background-color: %1; color: %2; font-family: %7; font-size: %10pt; margin: 12px 16px; }"
                "h1, h2, h3, h4 { color: %3; font-weight: 600; margin-top: 12px; margin-bottom: 6px; }"
-               "p, li, dd { color: %2; }"
+               "h1 { font-size: %12pt; } h2 { font-size: %13pt; } h3 { font-size: %14pt; } h4 { font-size: %15pt; }"
+               "p, li, dd { color: %2; font-size: %10pt; }"
                "dt, b, strong { color: %6; }"
                "a { color: %4; text-decoration: none; }"
-               "code, tt { background-color: %5; color: %2; font-family: %8; }"
-               "pre { background-color: %5; color: %2; font-family: %8; padding: 8px; "
+               "code, tt { background-color: %5; color: %2; font-family: %8; font-size: %11pt; }"
+               "pre { background-color: %5; color: %2; font-family: %8; font-size: %11pt; padding: 8px; "
                "border: 1px solid %9; white-space: pre-wrap; }"
                "table { border-collapse: collapse; margin: 8px 0; }"
-               "th, td { border: 1px solid %9; padding: 4px 8px; }"
+               "th, td { border: 1px solid %9; padding: 4px 8px; font-size: %10pt; }"
                "th { background-color: %5; color: %3; }")
         .arg(pal.canvasHex, pal.textHex, pal.infoHex, pal.accentHex, pal.surfaceHex, pal.warningHex,
-             uiFont, codeFont, pal.borderHex);
+             uiFont, codeFont, pal.borderHex)
+        .arg(bodyPt, codePt, h1Pt, h2Pt, h3Pt, h4Pt);
+}
+
+QString HtmlDocBrowser::scaleHtmlFontSizes(const QString& html,
+                                           double zoomScale,
+                                           double basePointSize) {
+    if (html.isEmpty() || std::abs(zoomScale - 1.0) < 1e-6) return html;
+    const double scale = std::clamp(zoomScale, 0.5, 2.5);
+    const double basePt = (std::max)(8.0, basePointSize);
+
+    static const QRegularExpression kFontSizeDeclRx(
+        QStringLiteral(
+            "(font-size\\s*:\\s*)(?:([0-9]+(?:\\.[0-9]+)?)\\s*(px|pt)\\b|"
+            "(xx-small|x-small|small|medium|large|x-large|xx-large)\\b)"),
+        QRegularExpression::CaseInsensitiveOption);
+
+    auto scaleCssChunk = [&](const QString& css) -> QString {
+        QString out;
+        out.reserve(css.size() + 32);
+        qsizetype last = 0;
+        auto it = kFontSizeDeclRx.globalMatch(css);
+        while (it.hasNext()) {
+            const QRegularExpressionMatch m = it.next();
+            out.append(css.mid(last, m.capturedStart() - last));
+            const QString prefix = m.captured(1);
+            if (!m.captured(2).isEmpty()) {
+                bool ok = false;
+                const double val = m.captured(2).toDouble(&ok);
+                const QString unit = m.captured(3).toLower();
+                if (ok && val > 0.0) {
+                    const double scaled = (std::max)(6.0, val * scale);
+                    out.append(prefix + QString::number(scaled, 'f', 2) + unit);
+                } else {
+                    out.append(m.captured(0));
+                }
+            } else {
+                const QString kw = m.captured(4).toLower();
+                double ratio = 1.0;
+                if (kw == QLatin1String("xx-small")) ratio = 0.6;
+                else if (kw == QLatin1String("x-small")) ratio = 0.75;
+                else if (kw == QLatin1String("small")) ratio = 0.89;
+                else if (kw == QLatin1String("medium")) ratio = 1.0;
+                else if (kw == QLatin1String("large")) ratio = 1.2;
+                else if (kw == QLatin1String("x-large")) ratio = 1.5;
+                else if (kw == QLatin1String("xx-large")) ratio = 2.0;
+                const double scaledPt = (std::max)(6.0, basePt * ratio * scale);
+                out.append(prefix + QString::number(scaledPt, 'f', 2) + QStringLiteral("pt"));
+            }
+            last = m.capturedEnd();
+        }
+        out.append(css.mid(last));
+        return out;
+    };
+
+    static const QRegularExpression kStyleBlockRx(
+        QStringLiteral("(<style\\b[^>]*>)(.*?)(</style>)"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression kStyleAttrRx(
+        QStringLiteral("(\\bstyle\\s*=\\s*)(\"([^\"]*)\"|'([^']*)')"),
+        QRegularExpression::CaseInsensitiveOption);
+
+    // First rewrite <style>...</style> blocks, then inline style="..." attributes inside HTML tags only.
+    QString pass1;
+    pass1.reserve(html.size() + 64);
+    {
+        qsizetype last = 0;
+        auto it = kStyleBlockRx.globalMatch(html);
+        while (it.hasNext()) {
+            const QRegularExpressionMatch m = it.next();
+            pass1.append(html.mid(last, m.capturedStart() - last));
+            pass1.append(m.captured(1));
+            pass1.append(scaleCssChunk(m.captured(2)));
+            pass1.append(m.captured(3));
+            last = m.capturedEnd();
+        }
+        pass1.append(html.mid(last));
+    }
+
+    QString out;
+    out.reserve(pass1.size() + 64);
+    qsizetype i = 0;
+    while (i < pass1.size()) {
+        const qsizetype tagStart = pass1.indexOf(QLatin1Char('<'), i);
+        if (tagStart < 0) {
+            out.append(pass1.mid(i));
+            break;
+        }
+        out.append(pass1.mid(i, tagStart - i));
+        const qsizetype tagEnd = pass1.indexOf(QLatin1Char('>'), tagStart + 1);
+        if (tagEnd < 0) {
+            out.append(pass1.mid(tagStart));
+            break;
+        }
+        const QString tag = pass1.mid(tagStart, tagEnd - tagStart + 1);
+        if (tag.contains(QStringLiteral("style"), Qt::CaseInsensitive)) {
+            QString rewrittenTag;
+            rewrittenTag.reserve(tag.size() + 16);
+            qsizetype last = 0;
+            auto it = kStyleAttrRx.globalMatch(tag);
+            while (it.hasNext()) {
+                const QRegularExpressionMatch m = it.next();
+                rewrittenTag.append(tag.mid(last, m.capturedStart() - last));
+                rewrittenTag.append(m.captured(1));
+                const bool dq = m.captured(2).startsWith(QLatin1Char('"'));
+                const QChar q = dq ? QLatin1Char('"') : QLatin1Char('\'');
+                const QString body = dq ? m.captured(3) : m.captured(4);
+                rewrittenTag.append(q);
+                rewrittenTag.append(scaleCssChunk(body));
+                rewrittenTag.append(q);
+                last = m.capturedEnd();
+            }
+            rewrittenTag.append(tag.mid(last));
+            out.append(rewrittenTag);
+        } else {
+            out.append(tag);
+        }
+        i = tagEnd + 1;
+    }
+    return out;
+}
+
+double HtmlDocBrowser::currentZoomScale() const noexcept {
+    return (100.0 + static_cast<double>(m_zoomLevel) * 10.0) / 100.0;
 }
 
 void HtmlDocBrowser::reloadStyle() {
@@ -308,7 +446,14 @@ void HtmlDocBrowser::reloadStyle() {
         qpal.setColor(QPalette::Link, QColor(pal.accentHex));
         m_browser->setPalette(qpal);
         if (m_browser->document()) {
-            m_browser->document()->setDefaultStyleSheet(buildDefaultDocumentCss());
+            const double scale = currentZoomScale();
+            QFont docFont = uiF;
+            docFont.setPointSizeF((std::max)(6.0, (std::max)(8.0, uiF.pointSizeF()) * scale));
+            m_browser->document()->setDefaultFont(docFont);
+            m_browser->document()->setDefaultStyleSheet(buildDefaultDocumentCss(scale));
+        }
+        if (m_hasCurrentEntry) {
+            applyHistoryEntry(m_currentEntry, /*preserveScroll=*/true);
         }
     }
 }
@@ -371,12 +516,31 @@ void HtmlDocBrowser::setErrorState(const QString& heading, const QString& detail
     setDocumentHtml(html, QString(), QString(), heading, {}, false);
 }
 
-void HtmlDocBrowser::applyHistoryEntry(const HistoryEntry& entry) {
+void HtmlDocBrowser::applyHistoryEntry(const HistoryEntry& entry, bool preserveScroll) {
     if (!m_browser) return;
+    m_currentEntry = entry;
+    m_hasCurrentEntry = true;
+
+    double scrollRatio = 0.0;
+    bool restoreScroll = false;
+    if (preserveScroll) {
+        if (QScrollBar* vbar = m_browser->verticalScrollBar(); vbar && vbar->maximum() > 0) {
+            scrollRatio = static_cast<double>(vbar->value()) / static_cast<double>(vbar->maximum());
+            restoreScroll = true;
+        }
+    }
+
+    const double scale = currentZoomScale();
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    const double baseUiPt = (std::max)(8.0, uiF.pointSizeF());
+
     m_currentFilePath = entry.filePath;
     m_browser->setSearchPaths(entry.searchPaths);
     if (m_browser->document()) {
-        m_browser->document()->setDefaultStyleSheet(buildDefaultDocumentCss());
+        QFont docFont = uiF;
+        docFont.setPointSizeF((std::max)(6.0, baseUiPt * scale));
+        m_browser->document()->setDefaultFont(docFont);
+        m_browser->document()->setDefaultStyleSheet(buildDefaultDocumentCss(scale));
         if (!entry.filePath.isEmpty()) {
             const QFileInfo fi(entry.filePath);
             m_browser->document()->setBaseUrl(
@@ -385,12 +549,29 @@ void HtmlDocBrowser::applyHistoryEntry(const HistoryEntry& entry) {
             m_browser->document()->setBaseUrl(QUrl());
         }
     }
-    m_browser->setHtml(entry.html);
-    if (!entry.fragment.isEmpty()) {
+    m_browser->setHtml(scaleHtmlFontSizes(entry.html, scale, baseUiPt));
+    if (restoreScroll) {
+        if (QScrollBar* vbar = m_browser->verticalScrollBar(); vbar && vbar->maximum() > 0) {
+            vbar->setValue(static_cast<int>(std::lround(scrollRatio * static_cast<double>(vbar->maximum()))));
+        }
+    } else if (!entry.fragment.isEmpty()) {
         m_browser->scrollToAnchor(entry.fragment);
     }
     if (m_statusLabel) {
         m_statusLabel->setText(entry.title);
+    }
+}
+
+void HtmlDocBrowser::reRenderCurrentEntryForZoom() {
+    if (!m_browser) return;
+    if (m_hasCurrentEntry) {
+        applyHistoryEntry(m_currentEntry, /*preserveScroll=*/true);
+    } else if (m_browser->document()) {
+        const double scale = currentZoomScale();
+        QFont docFont = gridlock::core::ThemeManager::uiFont();
+        docFont.setPointSizeF((std::max)(6.0, (std::max)(8.0, docFont.pointSizeF()) * scale));
+        m_browser->document()->setDefaultFont(docFont);
+        m_browser->document()->setDefaultStyleSheet(buildDefaultDocumentCss(scale));
     }
 }
 
@@ -451,26 +632,22 @@ bool HtmlDocBrowser::findInPage(const QString& needle, bool backward) {
 
 void HtmlDocBrowser::zoomInView() {
     if (!m_browser || m_zoomLevel >= kMaxZoomLevel) return;
-    m_browser->zoomIn(1);
     ++m_zoomLevel;
+    reRenderCurrentEntryForZoom();
     updateNavigationControls();
 }
 
 void HtmlDocBrowser::zoomOutView() {
     if (!m_browser || m_zoomLevel <= kMinZoomLevel) return;
-    m_browser->zoomOut(1);
     --m_zoomLevel;
+    reRenderCurrentEntryForZoom();
     updateNavigationControls();
 }
 
 void HtmlDocBrowser::resetZoom() {
     if (!m_browser || m_zoomLevel == 0) return;
-    if (m_zoomLevel > 0) {
-        m_browser->zoomOut(m_zoomLevel);
-    } else {
-        m_browser->zoomIn(-m_zoomLevel);
-    }
     m_zoomLevel = 0;
+    reRenderCurrentEntryForZoom();
     updateNavigationControls();
 }
 
