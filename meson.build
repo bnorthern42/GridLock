@@ -1871,6 +1871,11 @@ gridlock_state_recovery_tests = executable('gridlock_state_recovery_tests', ['te
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('state_recovery_tests', gridlock_state_recovery_tests, env: ['QT_QPA_PLATFORM=offscreen'])
 
+test_search_everywhere_extensions = executable('test_search_everywhere_extensions', ['tests/core/test_search_everywhere_extensions.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_search_everywhere_extensions.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
+test('test_search_everywhere_extensions', test_search_everywhere_extensions, env: ['QT_QPA_PLATFORM=offscreen'])
+
 gridlock_ws_security_tests = executable('gridlock_ws_security_tests', ['tests/core/test_workspace_security.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_workspace_security.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)

@@ -52,7 +52,7 @@ QVector<SourceFilterGroup> SourceFileDialogFilters::buildFilterGroups() {
        {QStringLiteral("*.c"), QStringLiteral("*.cc"), QStringLiteral("*.cpp"),
         QStringLiteral("*.cxx"), QStringLiteral("*.h"), QStringLiteral("*.hh"),
         QStringLiteral("*.hpp"), QStringLiteral("*.hxx"), QStringLiteral("*.ipp"),
-        QStringLiteral("*.tpp")}},
+        QStringLiteral("*.tpp"), QStringLiteral("*.inl")}},
       {QStringLiteral("Fortran"),
        {QStringLiteral("*.f"), QStringLiteral("*.f77"), QStringLiteral("*.f90"),
         QStringLiteral("*.f95"), QStringLiteral("*.f03"), QStringLiteral("*.f08"),
@@ -72,15 +72,16 @@ QVector<SourceFilterGroup> SourceFileDialogFilters::buildFilterGroups() {
        {QStringLiteral("CMakeLists.txt"), QStringLiteral("*.cmake"),
         QStringLiteral("meson.build"), QStringLiteral("MODULE.bazel"),
         QStringLiteral("BUILD.bazel"), QStringLiteral("BUILD"),
-        QStringLiteral("WORKSPACE"), QStringLiteral("Makefile"),
+        QStringLiteral("WORKSPACE"), QStringLiteral("*.bzl"),
+        QStringLiteral("*.bazel"), QStringLiteral("Makefile"),
         QStringLiteral("GNUmakefile"), QStringLiteral("build.ninja"),
-        QStringLiteral("fpm.toml"), QStringLiteral("xmake.lua"),
-        QStringLiteral("Cargo.toml"), QStringLiteral("ols.json"),
-        QStringLiteral("build.zig"), QStringLiteral("build.zig.zon"),
-        QStringLiteral("spack.yaml"), QStringLiteral("*.toml"),
-        QStringLiteral("*.json"), QStringLiteral("*.yaml"),
-        QStringLiteral("*.yml"), QStringLiteral("*.sbatch"),
-        QStringLiteral("*.slurm")}},
+        QStringLiteral("*.ninja"), QStringLiteral("fpm.toml"),
+        QStringLiteral("xmake.lua"), QStringLiteral("Cargo.toml"),
+        QStringLiteral("ols.json"), QStringLiteral("build.zig"),
+        QStringLiteral("build.zig.zon"), QStringLiteral("spack.yaml"),
+        QStringLiteral("*.toml"), QStringLiteral("*.json"),
+        QStringLiteral("*.yaml"), QStringLiteral("*.yml"),
+        QStringLiteral("*.sbatch"), QStringLiteral("*.slurm")}},
       {QStringLiteral("Scripts & Documentation"),
        {QStringLiteral("*.py"), QStringLiteral("*.lua"), QStringLiteral("*.sh"),
         QStringLiteral("*.bash"), QStringLiteral("*.zsh"), QStringLiteral("*.md"),
@@ -147,6 +148,35 @@ QString SourceFileDialogFilters::buildOpenSourceFileFilter() {
   result.append(entries);
   result.append(QStringLiteral("All Files (*)"));
   return result.join(QStringLiteral(";;"));
+}
+
+QSet<QString> SourceFileDialogFilters::supportedExtensions() {
+  QSet<QString> exts;
+  const QVector<SourceFilterGroup> groups = buildFilterGroups();
+  for (const auto& g : groups) {
+    for (const QString& pat : g.patterns) {
+      if (pat.startsWith(QStringLiteral("*."))) {
+        const QString ext = pat.mid(2).trimmed().toLower();
+        if (!ext.isEmpty() && !ext.contains(QLatin1Char('*'))) {
+          exts.insert(ext);
+        }
+      }
+    }
+  }
+  return exts;
+}
+
+QSet<QString> SourceFileDialogFilters::supportedExactFileNames() {
+  QSet<QString> names;
+  const QVector<SourceFilterGroup> groups = buildFilterGroups();
+  for (const auto& g : groups) {
+    for (const QString& pat : g.patterns) {
+      if (!pat.contains(QLatin1Char('*')) && !pat.trimmed().isEmpty()) {
+        names.insert(pat.trimmed());
+      }
+    }
+  }
+  return names;
 }
 
 }  // namespace gridlock::core::utils

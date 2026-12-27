@@ -15,6 +15,7 @@ Standalone unit and integration tests for GridLock's core libraries (`src/core/`
 - `test_docset.hpp`, `test_docset.cpp` (`docset_tests`): Exercises `DocsetManager` SQLite `docSet.dsidx` indexing, symbol search ranking, and HTML doc entry path resolution.
 - `test_filesystem_resilience.cpp` (`filesystem_resilience_tests`): Verifies `SafeFileLoader` guardrails against special files (FIFOs, devices), oversized reads, and broken symlinks.
 - `test_state_recovery.cpp` (`state_recovery_tests`): Verifies `BufferRecoveryJournal` crash recovery and handling of corrupted or truncated journal frames.
+- `test_search_everywhere_extensions.cpp` (`test_search_everywhere_extensions`): Verifies `SearchEverywhereEngine::scanWorkspaceFiles()` built-in language, assembly, HPC, build/config, exact-filename, binary-exclusion, and dynamic ABI v2.2 plugin extension coverage.
 - `test_workspace_replace.cpp` (`workspace_replace_tests`): Tests `WorkspaceReplaceEngine` glob filtering, regex capture substitution, and atomic `QSaveFile` writes.
 - `test_workspace_security.cpp` (`workspace_security_tests`): Verifies `WorkspaceSecurityGuard` command/argument isolation, POSIX shell quoting, and workspace trust enforcement.
 - `test_stride_security.hpp`, `test_stride_security.cpp` (`stride_security_tests`): Tests `MemoryBoundsValidator` `size_t`/`uintptr_t` overflow guards, oversized stride rejection, out-of-bounds read checks, and null node guards.

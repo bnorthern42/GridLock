@@ -5,6 +5,7 @@
  * @brief Shared QFileDialog filter builder for opening source, build, config, plugin, and text files.
  */
 
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -26,6 +27,12 @@ class SourceFileDialogFilters {
   /// @brief Returns a Qt `;;`-delimited filter string starting with `All Supported Source Files (...)`
   ///        and ending with `All Files (*)`.
   [[nodiscard]] static QString buildOpenSourceFileFilter();
+
+  /// @brief Returns the normalized lowercase set of all built-in and plugin-registered file extensions (without `.`).
+  [[nodiscard]] static QSet<QString> supportedExtensions();
+
+  /// @brief Returns the set of built-in and plugin-registered exact filenames (e.g., `Makefile`, `BUILD`, `WORKSPACE`).
+  [[nodiscard]] static QSet<QString> supportedExactFileNames();
 };
 
 }  // namespace gridlock::core::utils

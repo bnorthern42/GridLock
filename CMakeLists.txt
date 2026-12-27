@@ -1987,6 +1987,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(gridlock_state_recovery_tests PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(state_recovery_tests gridlock_state_recovery_tests)
 
+  add_executable(test_search_everywhere_extensions tests/core/test_search_everywhere_extensions.cpp)
+  target_link_libraries(test_search_everywhere_extensions PRIVATE gridlock_core Qt6::Test)
+  gridlock_register_offscreen_test(test_search_everywhere_extensions test_search_everywhere_extensions)
+
   add_executable(gridlock_ws_security_tests tests/core/test_workspace_security.cpp)
   target_link_libraries(gridlock_ws_security_tests PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(workspace_security_tests gridlock_ws_security_tests)

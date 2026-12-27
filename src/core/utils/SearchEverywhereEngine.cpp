@@ -4,6 +4,7 @@
  */
 
 #include "SearchEverywhereEngine.hpp"
+#include "SourceFileDialogFilters.hpp"
 #include "../plugins/PluginLanguagePackStores.hpp"
 #include "../project/providers/BuildSystemRegistry.hpp"
 
@@ -199,23 +200,12 @@ QStringList SearchEverywhereEngine::scanWorkspaceFiles(const QString& workspaceR
                               : QFileInfo(workspaceRoot).canonicalFilePath();
     if (canon.isEmpty() || !QFileInfo::exists(canon)) return files;
 
-    QSet<QString> allowedExts = {
-        QStringLiteral("cpp"),  QStringLiteral("c"),    QStringLiteral("cc"),
-        QStringLiteral("cxx"),  QStringLiteral("hpp"),  QStringLiteral("h"),
-        QStringLiteral("hh"),   QStringLiteral("hxx"),  QStringLiteral("cu"),
-        QStringLiteral("cuh"),  QStringLiteral("f90"),  QStringLiteral("f95"),
-        QStringLiteral("f"),    QStringLiteral("py"),   QStringLiteral("toml"),
-        QStringLiteral("yaml"), QStringLiteral("yml"),  QStringLiteral("json"),
-        QStringLiteral("cmake"), QStringLiteral("md"),  QStringLiteral("sh")};
+    const QSet<QString> allowedExts = SourceFileDialogFilters::supportedExtensions();
     const auto& langStore = plugins::PluginLanguageMetadataStore::instance();
-    for (const QString& pluginExt : langStore.allExtensions()) {
-        allowedExts.insert(pluginExt);
-    }
     const auto& reg = BuildSystemRegistry::instance();
-    const QStringList markers = reg.allManifestMarkers();
-    QSet<QString> allowedNames(markers.cbegin(), markers.cend());
-    for (const QString& pluginName : langStore.allExactFileNames()) {
-        allowedNames.insert(pluginName);
+    QSet<QString> allowedNames = SourceFileDialogFilters::supportedExactFileNames();
+    for (const QString& marker : reg.allManifestMarkers()) {
+        allowedNames.insert(marker);
     }
 
     QDir rootDir(canon);
@@ -287,10 +277,22 @@ QVector<IndexedFile> SearchEverywhereEngine::discoverPrioritizedFilesFromList(co
         const QFileInfo fi(abs);
         const QString ext = fi.suffix().toLower();
         QString badge = QStringLiteral("File");
-        if (ext == QStringLiteral("cpp") || ext == QStringLiteral("cc") || ext == QStringLiteral("c") || ext == QStringLiteral("cu")) badge = QStringLiteral("C/C++");
-        else if (ext == QStringLiteral("f90") || ext == QStringLiteral("f95") || ext == QStringLiteral("f03") || ext == QStringLiteral("f08") || ext == QStringLiteral("f") || ext == QStringLiteral("for")) badge = QStringLiteral("Fortran");
-        else if (ext == QStringLiteral("s") || ext == QStringLiteral("asm")) badge = QStringLiteral("Assembly");
-        else if (ext == QStringLiteral("hpp") || ext == QStringLiteral("h")) badge = QStringLiteral("Header");
+        if (ext == QStringLiteral("cpp") || ext == QStringLiteral("cc") || ext == QStringLiteral("cxx") ||
+            ext == QStringLiteral("c") || ext == QStringLiteral("cu") || ext == QStringLiteral("hip") ||
+            ext == QStringLiteral("cl")) badge = QStringLiteral("C/C++");
+        else if (ext == QStringLiteral("f90") || ext == QStringLiteral("f95") || ext == QStringLiteral("f03") ||
+                 ext == QStringLiteral("f08") || ext == QStringLiteral("f") || ext == QStringLiteral("f77") ||
+                 ext == QStringLiteral("for")) badge = QStringLiteral("Fortran");
+        else if (ext == QStringLiteral("s") || ext == QStringLiteral("asm") ||
+                 ext == QStringLiteral("nasm") || ext == QStringLiteral("inc")) badge = QStringLiteral("Assembly");
+        else if (ext == QStringLiteral("rs")) badge = QStringLiteral("Rust");
+        else if (ext == QStringLiteral("zig") || ext == QStringLiteral("zon")) badge = QStringLiteral("Zig");
+        else if (ext == QStringLiteral("odin")) badge = QStringLiteral("Odin");
+        else if (ext == QStringLiteral("lua")) badge = QStringLiteral("Lua");
+        else if (ext == QStringLiteral("py")) badge = QStringLiteral("Python");
+        else if (ext == QStringLiteral("hpp") || ext == QStringLiteral("h") || ext == QStringLiteral("hh") ||
+                 ext == QStringLiteral("hxx") || ext == QStringLiteral("ipp") || ext == QStringLiteral("tpp") ||
+                 ext == QStringLiteral("inl") || ext == QStringLiteral("cuh")) badge = QStringLiteral("Header");
         else if (BuildSystemRegistry::instance().allManifestMarkers().contains(fi.fileName())) badge = QStringLiteral("Build");
         else if (const auto meta = plugins::PluginLanguageMetadataStore::instance().findForFile(fi.fileName());
                  meta.has_value()) {

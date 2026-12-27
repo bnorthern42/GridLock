@@ -546,6 +546,19 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "test_search_everywhere_extensions_moc",
+        src = "tests/core/test_search_everywhere_extensions.cpp",
+    )
+
+    cc_test(
+        name = "test_search_everywhere_extensions",
+        srcs = ["tests/core/test_search_everywhere_extensions.cpp"],
+        copts = HOST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":test_search_everywhere_extensions_moc"],
+    )
+
+    qt_moc_cpp(
         name = "workspace_replace_tests_moc",
         src = "tests/core/test_workspace_replace.cpp",
     )
