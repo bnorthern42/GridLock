@@ -413,8 +413,10 @@ std::shared_ptr<ProcessHandle> TrustedProcessRunner::runAsync(
     if (QProcess* p = job->proc.data()) {
       appendBounded(job->result.stdoutBytes, p->readAllStandardOutput(),
                     job->maxStdoutBytes, job->result.truncated);
-      appendBounded(job->result.stderrBytes, p->readAllStandardError(),
-                    job->maxStderrBytes, job->result.truncated);
+      if (p->processChannelMode() != QProcess::MergedChannels) {
+        appendBounded(job->result.stderrBytes, p->readAllStandardError(),
+                      job->maxStderrBytes, job->result.truncated);
+      }
       const qint64 pid = (job->pgid > 0) ? job->pgid : p->processId();
       job->proc.clear();
       if (timedOut || canceled) {
@@ -461,12 +463,14 @@ std::shared_ptr<ProcessHandle> TrustedProcessRunner::runAsync(
     }
   });
 
-  QObject::connect(proc, &QProcess::readyReadStandardError, proc, [job]() {
-    if (QProcess* p = job->proc.data()) {
-      appendBounded(job->result.stderrBytes, p->readAllStandardError(),
-                    job->maxStderrBytes, job->result.truncated);
-    }
-  });
+  if (!request.mergeStderrIntoStdout) {
+    QObject::connect(proc, &QProcess::readyReadStandardError, proc, [job]() {
+      if (QProcess* p = job->proc.data()) {
+        appendBounded(job->result.stderrBytes, p->readAllStandardError(),
+                      job->maxStderrBytes, job->result.truncated);
+      }
+    });
+  }
 
   QObject::connect(proc, &QProcess::errorOccurred, proc,
                    [job, settleJob](QProcess::ProcessError err) {
@@ -561,8 +565,10 @@ ProcessResult TrustedProcessRunner::runBoundedSync(const ProcessRequest& request
     (void)proc.waitForReadyRead(sliceMs);
     appendBounded(result.stdoutBytes, proc.readAllStandardOutput(),
                   request.maxStdoutBytes, result.truncated);
-    appendBounded(result.stderrBytes, proc.readAllStandardError(),
-                  request.maxStderrBytes, result.truncated);
+    if (!request.mergeStderrIntoStdout) {
+      appendBounded(result.stderrBytes, proc.readAllStandardError(),
+                    request.maxStderrBytes, result.truncated);
+    }
     if (proc.state() != QProcess::NotRunning) {
       (void)proc.waitForFinished(1);
     }
@@ -570,8 +576,10 @@ ProcessResult TrustedProcessRunner::runBoundedSync(const ProcessRequest& request
 
   appendBounded(result.stdoutBytes, proc.readAllStandardOutput(),
                 request.maxStdoutBytes, result.truncated);
-  appendBounded(result.stderrBytes, proc.readAllStandardError(),
-                request.maxStderrBytes, result.truncated);
+  if (!request.mergeStderrIntoStdout) {
+    appendBounded(result.stderrBytes, proc.readAllStandardError(),
+                  request.maxStderrBytes, result.truncated);
+  }
 
   if (!result.timedOut) {
     result.exitCode = proc.exitCode();

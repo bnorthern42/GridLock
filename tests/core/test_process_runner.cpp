@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cerrno>
 #include <memory>
+#include <mutex>
 
 #if defined(__unix__) || defined(__APPLE__)
 #include <signal.h>
@@ -43,6 +44,46 @@ bool isPidAlive(qint64 pid) {
   return false;
 #endif
 }
+
+struct ScopedMergedChannelWarningCapture {
+  inline static std::mutex s_mutex;
+  inline static QStringList s_warnings;
+  inline static QtMessageHandler s_prev = nullptr;
+
+  ScopedMergedChannelWarningCapture() {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    s_warnings.clear();
+    s_prev = qInstallMessageHandler(&ScopedMergedChannelWarningCapture::handleMessage);
+  }
+
+  ~ScopedMergedChannelWarningCapture() {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    qInstallMessageHandler(s_prev);
+    s_prev = nullptr;
+  }
+
+  static void handleMessage(QtMsgType type, const QMessageLogContext& ctx, const QString& msg) {
+    QtMessageHandler prev = nullptr;
+    {
+      std::lock_guard<std::mutex> lock(s_mutex);
+      if (msg.contains(QStringLiteral("readAllStandardError: Called with MergedChannels"))) {
+        s_warnings.append(msg);
+      }
+      prev = s_prev;
+    }
+    if (prev) prev(type, ctx, msg);
+  }
+
+  [[nodiscard]] QStringList matchedWarnings() const {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    return s_warnings;
+  }
+
+  void clear() {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    s_warnings.clear();
+  }
+};
 
 }  // namespace
 
@@ -483,6 +524,109 @@ class TestProcessRunner : public QObject {
     QCOMPARE(req0.args, QStringList({QStringLiteral("-q"), QStringLiteral("FORMAT json(object)"),
                                      QStringLiteral("--"), trickyPath}));
     QCOMPARE(req1.args, QStringList({QStringLiteral("-t"), QStringLiteral("--"), trickyPath}));
+  }
+
+  // 12. MergedChannels in runBoundedSync and runAsync must emit 0 Qt readAllStandardError warnings
+  //     while preserving interleaved stdout + stderr output in stdoutBytes.
+  void testMergedChannelsSyncAndAsyncZeroWarningsAndInterleavedOutput() {
+    const QString sh = QStandardPaths::findExecutable(QStringLiteral("sh"));
+    if (sh.isEmpty()) QSKIP("sh not found on PATH");
+
+    TrustedProcessRunner runner([](const QString&) { return true; });
+    ProcessRequest req;
+    req.program = sh;
+    req.args = {QStringLiteral("-c"),
+                QStringLiteral("printf 'out-1\\n'; printf 'err-1\\n' >&2; sleep 0.08; "
+                               "printf 'out-2\\n'; printf 'err-2\\n' >&2")};
+    req.trustPolicy = ProcessTrustPolicy::SystemToolReadOnly;
+    req.mergeStderrIntoStdout = true;
+    req.timeoutMs = 5000;
+
+    ScopedMergedChannelWarningCapture capture;
+
+    const ProcessResult syncRes = runner.runBoundedSync(req);
+    const QStringList syncWarnings = capture.matchedWarnings();
+    QVERIFY(syncRes.succeeded());
+    const QString syncOut = QString::fromUtf8(syncRes.stdoutBytes);
+    QVERIFY2(syncOut.contains(QStringLiteral("out-1")), qPrintable(syncOut));
+    QVERIFY2(syncOut.contains(QStringLiteral("err-1")), qPrintable(syncOut));
+    QVERIFY2(syncOut.contains(QStringLiteral("out-2")), qPrintable(syncOut));
+    QVERIFY2(syncOut.contains(QStringLiteral("err-2")), qPrintable(syncOut));
+    QVERIFY(syncRes.stderrBytes.isEmpty());
+    QVERIFY2(syncWarnings.isEmpty(),
+             qPrintable(QStringLiteral("runBoundedSync emitted %1 MergedChannels warning(s)")
+                            .arg(syncWarnings.size())));
+
+    capture.clear();
+    bool asyncDone = false;
+    ProcessResult asyncRes;
+    auto handle = runner.runAsync(req, [&](ProcessResult r) {
+      asyncRes = std::move(r);
+      asyncDone = true;
+    });
+    QVERIFY(handle != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(asyncDone, 5000);
+    const QStringList asyncWarnings = capture.matchedWarnings();
+    QVERIFY(asyncRes.succeeded());
+    const QString asyncOut = QString::fromUtf8(asyncRes.stdoutBytes);
+    QVERIFY2(asyncOut.contains(QStringLiteral("out-1")), qPrintable(asyncOut));
+    QVERIFY2(asyncOut.contains(QStringLiteral("err-1")), qPrintable(asyncOut));
+    QVERIFY2(asyncOut.contains(QStringLiteral("out-2")), qPrintable(asyncOut));
+    QVERIFY2(asyncOut.contains(QStringLiteral("err-2")), qPrintable(asyncOut));
+    QVERIFY(asyncRes.stderrBytes.isEmpty());
+    QVERIFY2(asyncWarnings.isEmpty(),
+             qPrintable(QStringLiteral("runAsync emitted %1 MergedChannels warning(s)")
+                            .arg(asyncWarnings.size())));
+  }
+
+  // 13. SeparateChannels (default) in runBoundedSync and runAsync must keep stdout and stderr distinct
+  //     and emit 0 MergedChannels warnings.
+  void testSeparateChannelsSyncAndAsyncPreserveDistinctStreams() {
+    const QString sh = QStandardPaths::findExecutable(QStringLiteral("sh"));
+    if (sh.isEmpty()) QSKIP("sh not found on PATH");
+
+    TrustedProcessRunner runner([](const QString&) { return true; });
+    ProcessRequest req;
+    req.program = sh;
+    req.args = {QStringLiteral("-c"),
+                QStringLiteral("printf 'sep-out-1\\n'; printf 'sep-err-1\\n' >&2; sleep 0.05; "
+                               "printf 'sep-out-2\\n'; printf 'sep-err-2\\n' >&2")};
+    req.trustPolicy = ProcessTrustPolicy::SystemToolReadOnly;
+    req.mergeStderrIntoStdout = false;
+    req.timeoutMs = 5000;
+
+    ScopedMergedChannelWarningCapture capture;
+
+    const ProcessResult syncRes = runner.runBoundedSync(req);
+    QVERIFY(syncRes.succeeded());
+    const QString syncOut = QString::fromUtf8(syncRes.stdoutBytes);
+    const QString syncErr = QString::fromUtf8(syncRes.stderrBytes);
+    QVERIFY(syncOut.contains(QStringLiteral("sep-out-1")));
+    QVERIFY(syncOut.contains(QStringLiteral("sep-out-2")));
+    QVERIFY(!syncOut.contains(QStringLiteral("sep-err-1")));
+    QVERIFY(syncErr.contains(QStringLiteral("sep-err-1")));
+    QVERIFY(syncErr.contains(QStringLiteral("sep-err-2")));
+    QVERIFY(!syncErr.contains(QStringLiteral("sep-out-1")));
+    QVERIFY(capture.matchedWarnings().isEmpty());
+
+    bool asyncDone = false;
+    ProcessResult asyncRes;
+    auto handle = runner.runAsync(req, [&](ProcessResult r) {
+      asyncRes = std::move(r);
+      asyncDone = true;
+    });
+    QVERIFY(handle != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(asyncDone, 5000);
+    QVERIFY(asyncRes.succeeded());
+    const QString asyncOut = QString::fromUtf8(asyncRes.stdoutBytes);
+    const QString asyncErr = QString::fromUtf8(asyncRes.stderrBytes);
+    QVERIFY(asyncOut.contains(QStringLiteral("sep-out-1")));
+    QVERIFY(asyncOut.contains(QStringLiteral("sep-out-2")));
+    QVERIFY(!asyncOut.contains(QStringLiteral("sep-err-1")));
+    QVERIFY(asyncErr.contains(QStringLiteral("sep-err-1")));
+    QVERIFY(asyncErr.contains(QStringLiteral("sep-err-2")));
+    QVERIFY(!asyncErr.contains(QStringLiteral("sep-out-1")));
+    QVERIFY(capture.matchedWarnings().isEmpty());
   }
 };
 
