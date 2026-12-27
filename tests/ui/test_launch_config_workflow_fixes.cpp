@@ -11,14 +11,21 @@
 #include <QDir>
 #include <QFile>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPushButton>
+#include <QSpinBox>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QtTest/QtTest>
 
 #include "core/managers/ConfigManager.hpp"
 #include "core/managers/LaunchConfigManager.hpp"
 #include "core/managers/LaunchConfigParallel.hpp"
+#include "core/managers/ThemeManager.hpp"
 #include "core/project/BuildProfileManager.hpp"
 #include "tests/ui/ScopedEnvGuard.hpp"
+#include "ui/dialogs/project/BeforeLaunchStepsWidget.hpp"
 #include "ui/dialogs/project/LaunchConfigDialog.hpp"
 
 namespace {
@@ -137,6 +144,167 @@ class TestLaunchConfigWorkflowFixes : public QObject {
     QVERIFY(!activeAfter.providerOptions.contains(QStringLiteral("build_system")));
     QCOMPARE(gridlock::core::BuildProfileManager::detectBuildSystem(srcFile, wsDir.path()),
              gridlock::core::BuildToolKind::Meson);
+  }
+
+  void testSecondaryDrawersCollapsedByDefaultAndMpiRowDeduplicated() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    const gridlock::ui_test::ScopedEnvGuard cfgGuard("GRIDLOCK_TEST_CONFIG_DIR",
+                                                     cfgDir.path().toUtf8());
+    auto& cm = gridlock::core::ConfigManager::instance();
+    cm.setConfigDirectoryOverride(cfgDir.path());
+    cm.setWorkspace(wsDir.path());
+
+    gridlock::ui::LaunchConfigDialog dlg(wsDir.path());
+    dlg.show();
+    QApplication::processEvents();
+
+    auto* hpcToggle = dlg.findChild<QToolButton*>(QStringLiteral("launchConfigHpcToggle"));
+    auto* hpcSection = dlg.findChild<QWidget*>(QStringLiteral("launchConfigHpcSection"));
+    auto* beforeToggle = dlg.findChild<QToolButton*>(QStringLiteral("launchConfigBeforeLaunchToggle"));
+    auto* beforeWidget = dlg.findChild<gridlock::ui::BeforeLaunchStepsWidget*>();
+    auto* hpcRanksSpin = dlg.findChild<QSpinBox*>(QStringLiteral("launchConfigRanksSpin"));
+    auto* hpcMpiArgsEdit = dlg.findChild<QLineEdit*>(QStringLiteral("launchConfigMpiArgsEdit"));
+    auto* mpiGroup = dlg.findChild<QWidget*>(QStringLiteral("launchConfigMpiGroup"));
+    auto* parallelRanksSpin = dlg.findChild<QSpinBox*>(QStringLiteral("launchConfigParallelRanksSpin"));
+    QVERIFY(hpcToggle && hpcSection && beforeToggle && beforeWidget &&
+            hpcRanksSpin && hpcMpiArgsEdit && mpiGroup && parallelRanksSpin);
+
+    // Secondary drawers start collapsed by default.
+    QVERIFY(!hpcToggle->isChecked());
+    QVERIFY(!hpcSection->isVisibleTo(&dlg));
+    QVERIFY(!beforeToggle->isChecked());
+    QVERIFY(!beforeWidget->isVisibleTo(&dlg));
+
+    // Expanding HPC drawer on plain C/C++ config shows the HPC MPI row.
+    hpcToggle->setChecked(true);
+    QApplication::processEvents();
+    QVERIFY(hpcSection->isVisibleTo(&dlg));
+    QVERIFY(hpcRanksSpin->isVisibleTo(&dlg));
+    QVERIFY(hpcMpiArgsEdit->isVisibleTo(&dlg));
+
+    // Switching to MPI Application hides duplicate MPI row inside HPC while keeping sync intact.
+    dlg.addConfigurationFromTemplate(QStringLiteral("mpi_app"));
+    QApplication::processEvents();
+    QVERIFY(hpcToggle->isChecked());
+    QVERIFY(mpiGroup->isVisibleTo(&dlg));
+    QVERIFY(!hpcRanksSpin->isVisibleTo(&dlg));
+    QVERIFY(!hpcMpiArgsEdit->isVisibleTo(&dlg));
+    parallelRanksSpin->setValue(8);
+    QCOMPARE(hpcRanksSpin->value(), 8);
+
+    // Hybrid MPI + OpenMP also hides the duplicate HPC MPI row.
+    dlg.addConfigurationFromTemplate(QStringLiteral("hybrid_mpi_openmp"));
+    QApplication::processEvents();
+    QVERIFY(mpiGroup->isVisibleTo(&dlg));
+    QVERIFY(!hpcRanksSpin->isVisibleTo(&dlg));
+    QVERIFY(!hpcMpiArgsEdit->isVisibleTo(&dlg));
+
+    // OpenMP Application (no MPI Execution Settings card) shows HPC MPI row again.
+    dlg.addConfigurationFromTemplate(QStringLiteral("openmp_app"));
+    QApplication::processEvents();
+    QVERIFY(!mpiGroup->isVisibleTo(&dlg));
+    QVERIFY(hpcRanksSpin->isVisibleTo(&dlg));
+    QVERIFY(hpcMpiArgsEdit->isVisibleTo(&dlg));
+  }
+
+  void testRemoveConfigurationInlineUndoRestoresExactConfigAndIndex() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    const gridlock::ui_test::ScopedEnvGuard cfgGuard("GRIDLOCK_TEST_CONFIG_DIR",
+                                                     cfgDir.path().toUtf8());
+    auto& cm = gridlock::core::ConfigManager::instance();
+    cm.setConfigDirectoryOverride(cfgDir.path());
+    cm.setWorkspace(wsDir.path());
+
+    gridlock::ui::LaunchConfigDialog dlg(wsDir.path());
+    dlg.show();
+    QApplication::processEvents();
+
+    auto* list = dlg.findChild<QListWidget*>(QStringLiteral("launchConfigList"));
+    auto* addBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigAddBtn"));
+    auto* remBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigRemoveBtn"));
+    auto* undoBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigUndoDeleteBtn"));
+    auto* nameEdit = dlg.findChild<QLineEdit*>(QStringLiteral("launchConfigNameEdit"));
+    auto* argsEdit = dlg.findChild<QLineEdit*>(QStringLiteral("launchConfigArgsEdit"));
+    auto* statusLbl = dlg.findChild<QLabel*>(QStringLiteral("launchConfigStatusLabel"));
+    QVERIFY(list && addBtn && remBtn && undoBtn && nameEdit && argsEdit && statusLbl);
+
+    QVERIFY(!undoBtn->isVisibleTo(&dlg));
+    QVERIFY(!undoBtn->accessibleName().trimmed().isEmpty());
+
+    nameEdit->setText(QStringLiteral("Alpha"));
+    addBtn->click();
+    nameEdit->setText(QStringLiteral("Beta"));
+    argsEdit->setText(QStringLiteral("--beta-flag 42"));
+    addBtn->click();
+    nameEdit->setText(QStringLiteral("Gamma"));
+    QCOMPARE(list->count(), 3);
+
+    // Delete middle row (Beta) -> inline Undo button appears with status feedback.
+    list->setCurrentRow(1);
+    QApplication::processEvents();
+    remBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(list->count(), 2);
+    QVERIFY(undoBtn->isVisibleTo(&dlg));
+    QVERIFY(statusLbl->text().contains(QStringLiteral("Beta")));
+
+    // Click Undo -> exact config restored at original index 1.
+    undoBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(list->count(), 3);
+    QCOMPARE(list->currentRow(), 1);
+    QCOMPARE(nameEdit->text(), QStringLiteral("Beta"));
+    QCOMPARE(argsEdit->text(), QStringLiteral("--beta-flag 42"));
+    QVERIFY(!undoBtn->isVisibleTo(&dlg));
+    QVERIFY(statusLbl->text().contains(QStringLiteral("Restored")));
+
+    // Removing down to 1 configuration disables the Remove button.
+    remBtn->click();
+    remBtn->click();
+    QCOMPARE(list->count(), 1);
+    QVERIFY(!remBtn->isEnabled());
+  }
+
+  void testFooterCtaHierarchyPrimaryOkAndTopLevelDebug() {
+    QTemporaryDir cfgDir;
+    QTemporaryDir wsDir;
+    QVERIFY(cfgDir.isValid() && wsDir.isValid());
+    const gridlock::ui_test::ScopedEnvGuard cfgGuard("GRIDLOCK_TEST_CONFIG_DIR",
+                                                     cfgDir.path().toUtf8());
+    auto& cm = gridlock::core::ConfigManager::instance();
+    cm.setConfigDirectoryOverride(cfgDir.path());
+    cm.setWorkspace(wsDir.path());
+
+    gridlock::ui::LaunchConfigDialog dlg(wsDir.path());
+    dlg.show();
+    QApplication::processEvents();
+
+    auto* okBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigOkBtn"));
+    auto* debugBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigDebugBtn"));
+    auto* runBtn = dlg.findChild<QToolButton*>(QStringLiteral("launchConfigRunBtn"));
+    QVERIFY(okBtn && debugBtn && runBtn);
+
+    QVERIFY(!okBtn->accessibleName().trimmed().isEmpty());
+    QVERIFY(!debugBtn->accessibleName().trimmed().isEmpty());
+    QVERIFY(!runBtn->accessibleName().trimmed().isEmpty());
+    QVERIFY(okBtn->isDefault());
+    QVERIFY(debugBtn->isVisibleTo(&dlg));
+    QVERIFY(!debugBtn->isDefault());
+
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    QVERIFY2(dlg.styleSheet().contains(QStringLiteral("QPushButton#launchConfigOkBtn")),
+             "Expected primary styling rule for #launchConfigOkBtn");
+    QVERIFY2(dlg.styleSheet().contains(pal.accentHex, Qt::CaseInsensitive),
+             "Expected active theme accent color in dialog stylesheet");
+
+    // Clicking top-level Debug directly requests LaunchDialogAction::Debug and accepts.
+    debugBtn->click();
+    QCOMPARE(dlg.requestedAction(), gridlock::ui::LaunchDialogAction::Debug);
+    QCOMPARE(dlg.result(), static_cast<int>(QDialog::Accepted));
   }
 };
 

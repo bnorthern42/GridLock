@@ -140,8 +140,8 @@ void LaunchConfigDialog::applyDialogStyle() {
   const QString uiPt = QString::number(gridlock::core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
   const QString selBg = pal.accentHex.isEmpty() ? pal.selectionBgHex : pal.accentHex;
   const QColor bgCol(selBg);
-  const bool lightBg = bgCol.isValid() && (0.2126 * bgCol.redF() + 0.7152 * bgCol.greenF() + 0.0722 * bgCol.blueF() > 0.50);
-  const QString selFg = lightBg ? pal.textHex : QStringLiteral("#ffffff");
+  const bool lightBg = bgCol.isValid() && (0.2126 * bgCol.redF() + 0.7152 * bgCol.greenF() + 0.0722 * bgCol.blueF() > 0.45);
+  const QString selFg = lightBg ? QStringLiteral("#111111") : QStringLiteral("#ffffff");
   setStyleSheet(
       workstationDialogStyleSheet() +
       QStringLiteral(
@@ -154,6 +154,9 @@ void LaunchConfigDialog::applyDialogStyle() {
           "QListWidget#launchConfigList::item:selected:!active { background-color: %4; color: %5; font-weight: 600; }"
           "QFrame#launchConfigTrustBanner { background-color: %7; border: 1px solid %9; border-radius: 4px; }"
           "QLabel#launchConfigStatusLabel[isError=\"true\"] { color: %10; font-weight: 600; }"
+          "QPushButton#launchConfigOkBtn { background-color: %4; color: %5; border: 1px solid %4; font-weight: 600; }"
+          "QPushButton#launchConfigOkBtn:hover { background-color: %4; color: %5; border: 1px solid %2; }"
+          "QPushButton#launchConfigOkBtn:focus { border: 1.5px solid %2; outline: none; }"
           "QToolButton#launchConfigExecTargetToggle, QToolButton#launchConfigBuildSettingsToggle, "
           "QToolButton#launchConfigHpcToggle, QToolButton#launchConfigBeforeLaunchToggle { font-weight: 600; text-align: left; "
           "padding: 5px 8px; background-color: %7; color: %2; border: 1px solid %3; border-radius: 4px; }"
@@ -193,6 +196,7 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   m_addBtn->setObjectName(QStringLiteral("launchConfigAddBtn"));
   m_addBtn->setAccessibleName(tr("Add configuration"));
   m_addBtn->setToolTip(tr("Add a new configuration"));
+  m_addBtn->setAutoDefault(false);
   configureFontScaledCompactButton(m_addBtn);
 
   m_templateMenuBtn = new QToolButton(leftPane);
@@ -206,11 +210,13 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   m_dupBtn->setObjectName(QStringLiteral("launchConfigDuplicateBtn"));
   m_dupBtn->setAccessibleName(tr("Duplicate selected configuration"));
   m_dupBtn->setToolTip(tr("Duplicate selected configuration"));
+  m_dupBtn->setAutoDefault(false);
 
   m_removeBtn = new QPushButton(tr("-"), leftPane);
   m_removeBtn->setObjectName(QStringLiteral("launchConfigRemoveBtn"));
   m_removeBtn->setAccessibleName(tr("Remove selected configuration"));
   m_removeBtn->setToolTip(tr("Remove selected configuration"));
+  m_removeBtn->setAutoDefault(false);
   configureFontScaledCompactButton(m_removeBtn);
 
   topBar->addWidget(m_addBtn);
@@ -288,6 +294,7 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   m_targetBrowseBtn = new QPushButton(tr("Browse..."), commonGroup);
   m_targetBrowseBtn->setObjectName(QStringLiteral("launchConfigTargetBrowseBtn"));
   m_targetBrowseBtn->setAccessibleName(tr("Browse Target Executable"));
+  m_targetBrowseBtn->setAutoDefault(false);
   auto* targetRow = new QHBoxLayout();
   targetRow->setSpacing(6);
   targetRow->addWidget(m_targetCombo, 1);
@@ -306,6 +313,7 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   m_workDirBrowseBtn = new QPushButton(tr("Browse..."), commonGroup);
   m_workDirBrowseBtn->setObjectName(QStringLiteral("launchConfigWorkDirBrowseBtn"));
   m_workDirBrowseBtn->setAccessibleName(tr("Browse Working Directory"));
+  m_workDirBrowseBtn->setAutoDefault(false);
   auto* wdRow = new QHBoxLayout();
   wdRow->setSpacing(6);
   wdRow->addWidget(m_workDirEdit, 1);
@@ -400,14 +408,14 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   m_parallelSections = new RunConfigParallelSections(rightContainer);
   rightLayout->addWidget(m_parallelSections);
 
-  // Collapsible HPC & Instrumentation section
+  // Collapsible HPC & Instrumentation section (collapsed by default to keep form focused)
   auto* hpcGroup = new QFrame(rightContainer);
   hpcGroup->setFrameShape(QFrame::StyledPanel);
   auto* hpcGroupLay = new QVBoxLayout(hpcGroup);
   hpcGroupLay->setContentsMargins(8, 6, 8, 8);
   hpcGroupLay->setSpacing(4);
   m_hpcToggle = makeSectionToggle(tr("HPC & Instrumentation (MPI / Threads / Replay)"),
-                                  QStringLiteral("launchConfigHpcToggle"), true, hpcGroup);
+                                  QStringLiteral("launchConfigHpcToggle"), false, hpcGroup);
   hpcGroupLay->addWidget(m_hpcToggle);
 
   m_hpcSection = new QWidget(hpcGroup);
@@ -416,20 +424,25 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   hpcForm->setContentsMargins(2, 4, 2, 2);
   hpcForm->setSpacing(6);
 
-  m_ranksSpin = new QSpinBox(m_hpcSection);
+  m_hpcMpiRowLabel = new QLabel(tr("MPI Ranks (-np):"), m_hpcSection);
+  m_hpcMpiRowLabel->setObjectName(QStringLiteral("launchConfigHpcMpiRowLabel"));
+  m_hpcMpiRowWidget = new QWidget(m_hpcSection);
+  m_hpcMpiRowWidget->setObjectName(QStringLiteral("launchConfigHpcMpiRowWidget"));
+  auto* mpiRow = new QHBoxLayout(m_hpcMpiRowWidget);
+  mpiRow->setContentsMargins(0, 0, 0, 0);
+  mpiRow->setSpacing(6);
+  m_ranksSpin = new QSpinBox(m_hpcMpiRowWidget);
   m_ranksSpin->setObjectName(QStringLiteral("launchConfigRanksSpin"));
   m_ranksSpin->setAccessibleName(tr("MPI Rank Count"));
   m_ranksSpin->setRange(1, gridlock::core::mpi::kMaxMpiRanks);
-  m_mpiArgsEdit = new QLineEdit(m_hpcSection);
+  m_mpiArgsEdit = new QLineEdit(m_hpcMpiRowWidget);
   m_mpiArgsEdit->setObjectName(QStringLiteral("launchConfigMpiArgsEdit"));
   m_mpiArgsEdit->setAccessibleName(tr("MPI Launcher Arguments"));
   m_mpiArgsEdit->setPlaceholderText(tr("e.g., --oversubscribe --bind-to core"));
-  auto* mpiRow = new QHBoxLayout();
-  mpiRow->setSpacing(6);
   mpiRow->addWidget(m_ranksSpin);
-  mpiRow->addWidget(new QLabel(tr("MPI Args:"), m_hpcSection));
+  mpiRow->addWidget(new QLabel(tr("MPI Args:"), m_hpcMpiRowWidget));
   mpiRow->addWidget(m_mpiArgsEdit, 1);
-  hpcForm->addRow(tr("MPI Ranks (-np):"), mpiRow);
+  hpcForm->addRow(m_hpcMpiRowLabel, m_hpcMpiRowWidget);
 
   m_pmpiSidecarCheck = new QCheckBox(
       tr("Preload MPI Message Queue & Request Inspector (libgridlock_pmpi.so)"), m_hpcSection);
@@ -455,14 +468,14 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   bindCollapsibleSection(m_hpcToggle, m_hpcSection);
   rightLayout->addWidget(hpcGroup);
 
-  // Collapsible Before Launch pipeline section
+  // Collapsible Before Launch pipeline section (collapsed by default to reduce scroll height)
   auto* beforeGroup = new QFrame(rightContainer);
   beforeGroup->setFrameShape(QFrame::StyledPanel);
   auto* beforeGroupLay = new QVBoxLayout(beforeGroup);
   beforeGroupLay->setContentsMargins(8, 6, 8, 8);
   beforeGroupLay->setSpacing(4);
   m_beforeLaunchToggle = makeSectionToggle(tr("Before Launch Pipeline"),
-                                           QStringLiteral("launchConfigBeforeLaunchToggle"), true, beforeGroup);
+                                           QStringLiteral("launchConfigBeforeLaunchToggle"), false, beforeGroup);
   beforeGroupLay->addWidget(m_beforeLaunchToggle);
   m_beforeLaunchWidget = new BeforeLaunchStepsWidget(beforeGroup);
   beforeGroupLay->addWidget(m_beforeLaunchWidget);
@@ -478,13 +491,29 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   splitter->setSizes({255, 785});
   rootLayout->addWidget(splitter, 1);
 
-  // --- Consistent Footer: Status | Run (dropdown: Run/Debug/Build Only) | OK / Cancel / Apply ---
+  // --- Consistent Footer: Status + inline Undo | Debug | Run (dropdown) | OK / Cancel / Apply ---
   auto* footerRow = new QHBoxLayout();
   footerRow->setSpacing(8);
   m_statusLabel = new QLabel(tr("Ready"), this);
   m_statusLabel->setObjectName(QStringLiteral("launchConfigStatusLabel"));
   m_statusLabel->setWordWrap(true);
   footerRow->addWidget(m_statusLabel, 1);
+
+  m_undoDeleteBtn = new QPushButton(tr("Undo"), this);
+  m_undoDeleteBtn->setObjectName(QStringLiteral("launchConfigUndoDeleteBtn"));
+  m_undoDeleteBtn->setAccessibleName(tr("Undo Delete Configuration"));
+  m_undoDeleteBtn->setToolTip(tr("Restore the most recently removed configuration"));
+  m_undoDeleteBtn->setAutoDefault(false);
+  m_undoDeleteBtn->setVisible(false);
+  footerRow->addWidget(m_undoDeleteBtn);
+
+  m_debugBtn = new QPushButton(tr("Debug"), this);
+  m_debugBtn->setObjectName(QStringLiteral("launchConfigDebugBtn"));
+  m_debugBtn->setAccessibleName(tr("Debug selected configuration"));
+  m_debugBtn->setToolTip(tr("Save and start debugging the selected configuration"));
+  m_debugBtn->setAutoDefault(false);
+  m_debugBtn->setDefault(false);
+  footerRow->addWidget(m_debugBtn);
 
   m_runBtn = new QToolButton(this);
   m_runBtn->setObjectName(QStringLiteral("launchConfigRunBtn"));
@@ -506,10 +535,23 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
   auto* buttons = new QDialogButtonBox(
       QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply, this);
   buttons->setObjectName(QStringLiteral("launchConfigButtonBox"));
+  m_okBtn = buttons->button(QDialogButtonBox::Ok);
+  if (m_okBtn) {
+    m_okBtn->setObjectName(QStringLiteral("launchConfigOkBtn"));
+    m_okBtn->setAccessibleName(tr("Save and close Run and Debug Configurations"));
+    m_okBtn->setDefault(true);
+    m_okBtn->setAutoDefault(true);
+  }
+  if (auto* cancelBtn = buttons->button(QDialogButtonBox::Cancel)) {
+    cancelBtn->setAutoDefault(false);
+    cancelBtn->setDefault(false);
+  }
   m_applyBtn = buttons->button(QDialogButtonBox::Apply);
   if (m_applyBtn) {
     m_applyBtn->setObjectName(QStringLiteral("launchConfigApplyBtn"));
     m_applyBtn->setAccessibleName(tr("Apply launch configuration changes"));
+    m_applyBtn->setAutoDefault(false);
+    m_applyBtn->setDefault(false);
   }
   footerRow->addWidget(buttons);
   rootLayout->addLayout(footerRow);
@@ -523,6 +565,8 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
       showStatusMessage(tr("Saved configuration settings to .gridlock/settings.toml."));
     });
   }
+  connect(m_undoDeleteBtn, &QPushButton::clicked, this, &LaunchConfigDialog::undoRemoveConfiguration);
+  connect(m_debugBtn, &QPushButton::clicked, this, [this]() { triggerFooterAction(LaunchDialogAction::Debug); });
   connect(m_runBtn, &QToolButton::clicked, this, [this]() { triggerFooterAction(LaunchDialogAction::Run); });
   connect(runAct, &QAction::triggered, this, [this]() { triggerFooterAction(LaunchDialogAction::Run); });
   connect(dbgAct, &QAction::triggered, this, [this]() { triggerFooterAction(LaunchDialogAction::Debug); });
@@ -555,6 +599,7 @@ void LaunchConfigDialog::setupUi(QWidget* parent) {
     if (m_parallelSections) {
       m_parallelSections->setMode(m_configs.at(m_selectedIndex).parallel.mode);
     }
+    syncHpcMpiRowVisibility(m_configs.at(m_selectedIndex).parallel.mode);
     syncActiveProviderPage(m_configs.at(m_selectedIndex).providerId);
     refreshParallelPreview();
     if (QListWidgetItem* item = m_configList->item(m_selectedIndex)) {

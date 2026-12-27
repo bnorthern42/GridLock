@@ -17,6 +17,9 @@
 #include <QString>
 #include <QVector>
 
+#include <optional>
+#include <utility>
+
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -118,10 +121,13 @@ class LaunchConfigDialog : public QDialog {
   void addNewConfiguration();
   void duplicateSelectedConfiguration();
   void removeSelectedConfiguration();
+  void undoRemoveConfiguration();
+  void clearPendingUndoDelete();
   void refreshListLabels();
   void applyConfigListFilter();
   void syncActiveProviderPage(const QString& providerId);
   void syncActiveExecutionTargetPage(const QString& targetId);
+  void syncHpcMpiRowVisibility(core::ParallelRuntimeMode mode);
   void syncTargetBeforeLaunchSteps();
   void refreshParallelPreview();
   void syncTrustStateAcrossProviders();
@@ -135,6 +141,7 @@ class LaunchConfigDialog : public QDialog {
   int m_selectedIndex = -1;
   bool m_loadingForm = false;
   LaunchDialogAction m_requestedAction = LaunchDialogAction::None;
+  std::optional<std::pair<int, gridlock::core::LaunchConfiguration>> m_lastDeletedConfig;
 
   // Left sidebar
   QPushButton* m_addBtn = nullptr;
@@ -178,6 +185,8 @@ class LaunchConfigDialog : public QDialog {
   // Collapsible HPC & Instrumentation section
   QToolButton* m_hpcToggle = nullptr;
   QWidget* m_hpcSection = nullptr;
+  QLabel* m_hpcMpiRowLabel = nullptr;
+  QWidget* m_hpcMpiRowWidget = nullptr;
   QSpinBox* m_ranksSpin = nullptr;
   QLineEdit* m_mpiArgsEdit = nullptr;
   QCheckBox* m_pmpiSidecarCheck = nullptr;
@@ -190,7 +199,10 @@ class LaunchConfigDialog : public QDialog {
 
   // Footer
   QLabel* m_statusLabel = nullptr;
+  QPushButton* m_undoDeleteBtn = nullptr;
+  QPushButton* m_debugBtn = nullptr;
   QToolButton* m_runBtn = nullptr;
+  QPushButton* m_okBtn = nullptr;
   QPushButton* m_applyBtn = nullptr;
 };
 

@@ -155,6 +155,12 @@ void LaunchConfigDialog::syncActiveExecutionTargetPage(const QString& targetId) 
   m_execTargetStack->updateGeometry();
 }
 
+void LaunchConfigDialog::syncHpcMpiRowVisibility(core::ParallelRuntimeMode mode) {
+  const bool showHpcMpiRow = !core::LaunchConfigParallel::hasMpiSection(mode);
+  if (m_hpcMpiRowLabel) m_hpcMpiRowLabel->setVisible(showHpcMpiRow);
+  if (m_hpcMpiRowWidget) m_hpcMpiRowWidget->setVisible(showHpcMpiRow);
+}
+
 void LaunchConfigDialog::refreshParallelPreview() {
   if (!m_parallelSections || m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
   core::LaunchConfiguration snapshot = m_configs.at(m_selectedIndex);
@@ -344,6 +350,7 @@ void LaunchConfigDialog::loadCurrentSelectionToForm() {
   if (m_parallelSections) {
     m_parallelSections->loadFromConfig(cfg);
   }
+  syncHpcMpiRowVisibility(cfg.parallel.mode);
   if (m_execTargetCombo) {
     const QString tid = cfg.executionTarget.targetId.trimmed().isEmpty()
                             ? QStringLiteral("local")
@@ -506,8 +513,12 @@ void LaunchConfigDialog::duplicateSelectedConfiguration() {
 
 void LaunchConfigDialog::removeSelectedConfiguration() {
   if (m_configs.size() <= 1 || m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
-  m_configs.removeAt(m_selectedIndex);
-  const int nextIdx = (std::min)(m_selectedIndex, static_cast<int>(m_configs.size()) - 1);
+  commitFormToSelected();
+  const auto removedCfg = m_configs.at(m_selectedIndex);
+  const int removedIdx = m_selectedIndex;
+  m_lastDeletedConfig = std::make_pair(removedIdx, removedCfg);
+  m_configs.removeAt(removedIdx);
+  const int nextIdx = (std::min)(removedIdx, static_cast<int>(m_configs.size()) - 1);
   refreshListLabels();
   m_selectedIndex = nextIdx;
   {
@@ -515,6 +526,33 @@ void LaunchConfigDialog::removeSelectedConfiguration() {
     m_configList->setCurrentRow(m_selectedIndex);
   }
   loadCurrentSelectionToForm();
+  if (m_undoDeleteBtn) m_undoDeleteBtn->setVisible(true);
+  showStatusMessage(tr("Removed '%1'.").arg(removedCfg.name), false);
+}
+
+void LaunchConfigDialog::undoRemoveConfiguration() {
+  if (!m_lastDeletedConfig.has_value()) {
+    clearPendingUndoDelete();
+    return;
+  }
+  commitFormToSelected();
+  const int insertAt = std::clamp(m_lastDeletedConfig->first, 0, static_cast<int>(m_configs.size()));
+  const auto restoredCfg = m_lastDeletedConfig->second;
+  m_configs.insert(insertAt, restoredCfg);
+  clearPendingUndoDelete();
+  refreshListLabels();
+  m_selectedIndex = insertAt;
+  {
+    const QSignalBlocker blocker(m_configList);
+    m_configList->setCurrentRow(m_selectedIndex);
+  }
+  loadCurrentSelectionToForm();
+  showStatusMessage(tr("Restored '%1'.").arg(restoredCfg.name), false);
+}
+
+void LaunchConfigDialog::clearPendingUndoDelete() {
+  m_lastDeletedConfig.reset();
+  if (m_undoDeleteBtn) m_undoDeleteBtn->setVisible(false);
 }
 
 QString LaunchConfigDialog::activeConfigId() const {
@@ -542,6 +580,7 @@ void LaunchConfigDialog::showStatusMessage(const QString& text, bool isError) {
 
 void LaunchConfigDialog::persistAllChanges() {
   commitFormToSelected();
+  clearPendingUndoDelete();
   const int stackIdx = m_providerStack ? m_providerStack->currentIndex() : -1;
   if (stackIdx == kStackToolchain && m_toolchainSettings) {
     m_toolchainSettings->saveWorkspaceSettings();
