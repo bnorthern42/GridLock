@@ -190,22 +190,7 @@ void MainWindow::refreshLaunchConfigSelector() {
 }
 
 void MainWindow::openLaunchConfigurationsDialog() {
-    const QString ws = !m_state->debug.activeWorkspaceDir.isEmpty()
-                           ? m_state->debug.activeWorkspaceDir
-                           : gridlock::core::ConfigManager::instance().workspacePath();
-    LaunchConfigDialog dlg(ws, this);
-    if (dlg.exec() == QDialog::Accepted) {
-        refreshLaunchConfigSelector();
-        const auto active = gridlock::core::LaunchConfigManager::instance().activeConfig(ws);
-        if (m_state->chrome.rankCountSpin && active.mpiRanks > 0) m_state->chrome.rankCountSpin->setValue(active.mpiRanks);
-        if (!active.targetBinary.isEmpty()) (void)selectTargetByName(active.targetBinary);
-        if (m_state->chrome.mpiDiagnosticsWidget) {
-            m_state->chrome.mpiDiagnosticsWidget->setReplayMode(
-                gridlock::core::mpi::MpiDeterministicReplay::modeFromString(active.mpiReplayMode));
-        }
-        syncCoordinatorWithConfig();
-        markSessionDirty();
-    }
+    openUnifiedLaunchConfigurationsDialog(QString(), QString(), false);
 }
 
 bool MainWindow::isNonDebugRunActive() const {

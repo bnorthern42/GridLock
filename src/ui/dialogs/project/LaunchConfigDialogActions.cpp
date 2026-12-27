@@ -1,0 +1,420 @@
+/**
+ * @file LaunchConfigDialogActions.cpp
+ * @brief Template picker, configuration CRUD, form/provider sync, and persistence for `LaunchConfigDialog`.
+ */
+
+#include "LaunchConfigDialog.hpp"
+
+#include "../../../core/project/providers/BuildSystemRegistry.hpp"
+#include "BeforeLaunchStepsWidget.hpp"
+#include "EnvVarsEditorWidget.hpp"
+#include "MakeAutotoolsProviderSettingsWidget.hpp"
+#include "NativeProviderSettingsWidget.hpp"
+#include "ToolchainProviderSettingsWidget.hpp"
+#include "WorkspaceTrustBannerWidget.hpp"
+
+#include <algorithm>
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QPushButton>
+#include <QSignalBlocker>
+#include <QSpinBox>
+#include <QStackedWidget>
+#include <QToolButton>
+#include <QWidgetAction>
+
+namespace gridlock::ui {
+
+namespace {
+
+constexpr int kStackNative = 0;
+constexpr int kStackToolchain = 1;
+constexpr int kStackMakeAutotools = 2;
+
+}  // namespace
+
+void LaunchConfigDialog::setupTemplatePickerMenu() {
+  m_templateMenu = new QMenu(m_templateMenuBtn);
+  m_templateMenu->setObjectName(QStringLiteral("launchConfigTemplateMenu"));
+
+  auto* searchAct = new QWidgetAction(m_templateMenu);
+  m_templateSearchEdit = new QLineEdit(m_templateMenu);
+  m_templateSearchEdit->setObjectName(QStringLiteral("launchConfigTemplateSearchEdit"));
+  m_templateSearchEdit->setAccessibleName(tr("Search configuration templates"));
+  m_templateSearchEdit->setPlaceholderText(tr("Search templates..."));
+  m_templateSearchEdit->setClearButtonEnabled(true);
+  searchAct->setDefaultWidget(m_templateSearchEdit);
+  m_templateMenu->addAction(searchAct);
+  m_templateMenu->addSeparator();
+
+  connect(m_templateSearchEdit, &QLineEdit::textChanged, this,
+          &LaunchConfigDialog::rebuildTemplateMenuActions);
+  connect(m_templateMenu, &QMenu::aboutToShow, this, [this]() {
+    m_templates = core::buildLaunchConfigTemplates(core::BuildSystemRegistry::instance());
+    if (m_templateSearchEdit) m_templateSearchEdit->clear();
+    rebuildTemplateMenuActions();
+  });
+
+  rebuildTemplateMenuActions();
+  m_templateMenuBtn->setMenu(m_templateMenu);
+}
+
+void LaunchConfigDialog::rebuildTemplateMenuActions(const QString& filterText) {
+  if (!m_templateMenu) return;
+  const QList<QAction*> existing = m_templateMenu->actions();
+  // Keep index 0 (search widget) and index 1 (separator).
+  for (int i = 2; i < existing.size(); ++i) {
+    m_templateMenu->removeAction(existing.at(i));
+    existing.at(i)->deleteLater();
+  }
+
+  const QString needle = filterText.trimmed();
+  int shown = 0;
+  for (const auto& tmpl : m_templates) {
+    if (!needle.isEmpty() && !tmpl.displayName.contains(needle, Qt::CaseInsensitive) &&
+        !tmpl.providerId.contains(needle, Qt::CaseInsensitive) &&
+        !tmpl.groupName.contains(needle, Qt::CaseInsensitive)) {
+      continue;
+    }
+    const QString label = tmpl.isPluginProvider
+                              ? tr("%1 (Plugin)").arg(tmpl.displayName)
+                              : tmpl.displayName;
+    QAction* act = m_templateMenu->addAction(label);
+    act->setObjectName(QStringLiteral("actionAddTemplate_") + tmpl.templateId);
+    act->setData(tmpl.templateId);
+    connect(act, &QAction::triggered, this, [this, tid = tmpl.templateId]() {
+      addConfigurationFromTemplate(tid);
+    });
+    ++shown;
+  }
+  if (shown == 0) {
+    QAction* emptyAct = m_templateMenu->addAction(tr("(No matching templates)"));
+    emptyAct->setEnabled(false);
+  }
+}
+
+void LaunchConfigDialog::populateProviderCombo() {
+  if (!m_providerCombo) return;
+  const QSignalBlocker blocker(m_providerCombo);
+  m_providerCombo->clear();
+  for (const auto& tmpl : m_templates) {
+    const QString label = tmpl.isPluginProvider
+                              ? tr("%1 (Plugin)").arg(tmpl.displayName)
+                              : tmpl.displayName;
+    if (m_providerCombo->findData(tmpl.providerId) < 0) {
+      m_providerCombo->addItem(label, tmpl.providerId);
+    }
+  }
+  // Ensure autotools is selectable if only make was added from the combined template.
+  if (m_providerCombo->findData(QStringLiteral("autotools")) < 0) {
+    m_providerCombo->addItem(tr("GNU Autotools"), QStringLiteral("autotools"));
+  }
+}
+
+bool LaunchConfigDialog::isWorkspaceTrusted() const {
+  return m_trustBanner ? m_trustBanner->isWorkspaceTrusted() : false;
+}
+
+void LaunchConfigDialog::refreshProviderState() {
+  if (m_toolchainSettings) m_toolchainSettings->refreshProjectState();
+  if (m_makeAutotoolsSettings) m_makeAutotoolsSettings->refreshProjectState();
+  syncTrustStateAcrossProviders();
+}
+
+void LaunchConfigDialog::syncTrustStateAcrossProviders() {
+  const bool trusted = isWorkspaceTrusted();
+  if (m_trustBanner) m_trustBanner->setWorkspaceTrusted(trusted);
+  if (m_nativeSettings) m_nativeSettings->setWorkspaceTrusted(trusted);
+  if (m_toolchainSettings) m_toolchainSettings->setWorkspaceTrusted(trusted);
+  if (m_makeAutotoolsSettings) m_makeAutotoolsSettings->setWorkspaceTrusted(trusted);
+}
+
+void LaunchConfigDialog::syncActiveProviderPage(const QString& providerId) {
+  const QString pid = providerId.trimmed().toLower();
+  int activePage = kStackNative;
+  if (core::isToolchainProviderId(pid)) {
+    activePage = kStackToolchain;
+    m_providerStack->setCurrentIndex(kStackToolchain);
+    if (m_selectedIndex >= 0 && m_selectedIndex < m_configs.size()) {
+      m_toolchainSettings->loadFromConfig(m_configs.at(m_selectedIndex));
+    } else {
+      m_toolchainSettings->setActiveProvider(pid);
+    }
+    if (m_hpcToggle && (pid == QLatin1String("odin") || pid == QLatin1String("zig"))) {
+      m_hpcToggle->setChecked(false);
+    }
+  } else if (core::isMakeAutotoolsProviderId(pid)) {
+    activePage = kStackMakeAutotools;
+    m_providerStack->setCurrentIndex(kStackMakeAutotools);
+    if (m_selectedIndex >= 0 && m_selectedIndex < m_configs.size()) {
+      m_makeAutotoolsSettings->loadFromConfig(m_configs.at(m_selectedIndex));
+    }
+  } else {
+    activePage = kStackNative;
+    m_providerStack->setCurrentIndex(kStackNative);
+    if (m_selectedIndex >= 0 && m_selectedIndex < m_configs.size()) {
+      m_nativeSettings->loadFromConfig(m_configs.at(m_selectedIndex));
+    }
+  }
+  for (int i = 0; i < m_providerStack->count(); ++i) {
+    if (QWidget* page = m_providerStack->widget(i)) {
+      page->setSizePolicy(i == activePage ? QSizePolicy::Preferred : QSizePolicy::Ignored,
+                          i == activePage ? QSizePolicy::Preferred : QSizePolicy::Ignored);
+    }
+  }
+  m_providerStack->updateGeometry();
+}
+
+void LaunchConfigDialog::refreshListLabels() {
+  const QSignalBlocker blocker(m_configList);
+  m_configList->clear();
+  for (const auto& c : m_configs) {
+    const QString badge = core::providerDisplayBadge(c.providerId);
+    auto* item = new QListWidgetItem(QStringLiteral("[%1] %2").arg(badge, c.name), m_configList);
+    item->setToolTip(tr("%1 (%2)").arg(c.name, core::templateGroupForProviderId(c.providerId)));
+  }
+  m_removeBtn->setEnabled(m_configs.size() > 1);
+  applyConfigListFilter();
+}
+
+void LaunchConfigDialog::applyConfigListFilter() {
+  if (!m_configFilterEdit || !m_configList) return;
+  const QString needle = m_configFilterEdit->text().trimmed();
+  for (int i = 0; i < m_configList->count(); ++i) {
+    auto* item = m_configList->item(i);
+    if (!item) continue;
+    const bool match = needle.isEmpty() || item->text().contains(needle, Qt::CaseInsensitive);
+    item->setHidden(!match);
+  }
+}
+
+void LaunchConfigDialog::loadCurrentSelectionToForm() {
+  if (m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
+  m_loadingForm = true;
+  const auto& cfg = m_configs.at(m_selectedIndex);
+  m_nameEdit->setText(cfg.name);
+
+  const QString pid = cfg.providerId.trimmed().isEmpty() ? QStringLiteral("native")
+                                                         : cfg.providerId.trimmed().toLower();
+  int provIdx = m_providerCombo->findData(pid);
+  if (provIdx < 0) {
+    // Native subtypes (cmake/meson/ninja/bazel/xmake/spack/single_file_mpi) map to "native" in the top combo.
+    if (pid == QLatin1String("cmake") || pid == QLatin1String("meson") ||
+        pid == QLatin1String("ninja") || pid == QLatin1String("bazel") ||
+        pid == QLatin1String("xmake") || pid == QLatin1String("spack") ||
+        pid == QLatin1String("single_file_mpi")) {
+      provIdx = m_providerCombo->findData(QStringLiteral("native"));
+    } else {
+      m_providerCombo->addItem(core::providerDisplayBadge(pid), pid);
+      provIdx = m_providerCombo->count() - 1;
+    }
+  }
+  if (provIdx >= 0) m_providerCombo->setCurrentIndex(provIdx);
+
+  m_targetCombo->setCurrentText(cfg.targetBinary);
+  m_argsEdit->setText(cfg.programArgs);
+  m_workDirEdit->setText(cfg.workingDirectory);
+  m_ranksSpin->setValue((std::max)(1, cfg.mpiRanks));
+  m_mpiArgsEdit->setText(cfg.mpiArgs);
+  if (m_pmpiSidecarCheck) m_pmpiSidecarCheck->setChecked(cfg.enablePmpiQueueSidecar);
+  if (m_pthreadTraceCheck) m_pthreadTraceCheck->setChecked(cfg.enablePthreadTracing);
+  if (m_replayModeCombo) {
+    const int rIdx = m_replayModeCombo->findData(cfg.mpiReplayMode.trimmed().toLower());
+    m_replayModeCombo->setCurrentIndex(rIdx >= 0 ? rIdx : 0);
+  }
+  m_envEditor->setEnvironmentMap(cfg.environmentMap);
+  m_beforeLaunchWidget->setSteps(cfg.beforeLaunchSteps);
+  syncActiveProviderPage(pid);
+  m_loadingForm = false;
+}
+
+void LaunchConfigDialog::commitFormToSelected() {
+  if (m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
+  auto& cfg = m_configs[m_selectedIndex];
+  const QString nm = m_nameEdit->text().trimmed();
+  if (!nm.isEmpty()) cfg.name = nm;
+  const QString comboPid = m_providerCombo->currentData().toString().trimmed().toLower();
+  if (!comboPid.isEmpty()) cfg.providerId = comboPid;
+  cfg.targetBinary = m_targetCombo->currentText().trimmed();
+  cfg.programArgs = m_argsEdit->text().trimmed();
+  cfg.workingDirectory = m_workDirEdit->text().trimmed();
+  cfg.mpiRanks = m_ranksSpin->value();
+  cfg.mpiArgs = m_mpiArgsEdit->text().trimmed();
+  cfg.enablePmpiQueueSidecar = m_pmpiSidecarCheck ? m_pmpiSidecarCheck->isChecked() : false;
+  cfg.enablePthreadTracing = m_pthreadTraceCheck ? m_pthreadTraceCheck->isChecked() : false;
+  cfg.mpiReplayMode = m_replayModeCombo ? m_replayModeCombo->currentData().toString() : QStringLiteral("off");
+  if (cfg.mpiReplayMode != QLatin1String("off")) {
+    cfg.enablePmpiQueueSidecar = true;
+  }
+  cfg.environmentMap = m_envEditor->environmentMap();
+  cfg.beforeLaunchSteps = m_beforeLaunchWidget->steps();
+
+  const int stackIdx = m_providerStack->currentIndex();
+  if (stackIdx == kStackToolchain) {
+    m_toolchainSettings->applyToConfig(cfg);
+  } else if (stackIdx == kStackMakeAutotools) {
+    m_makeAutotoolsSettings->applyToConfig(cfg);
+  } else {
+    m_nativeSettings->applyToConfig(cfg);
+  }
+}
+
+QString LaunchConfigDialog::generateUniqueId(const QString& basePrefix) const {
+  auto hasId = [this](const QString& candidate) {
+    for (const auto& existing : m_configs) {
+      if (existing.id == candidate) return true;
+    }
+    return false;
+  };
+  int seq = static_cast<int>(m_configs.size()) + 1;
+  QString candidate = QStringLiteral("%1_%2").arg(basePrefix).arg(seq);
+  while (hasId(candidate)) {
+    ++seq;
+    candidate = QStringLiteral("%1_%2").arg(basePrefix).arg(seq);
+  }
+  return candidate;
+}
+
+void LaunchConfigDialog::addNewConfiguration() {
+  commitFormToSelected();
+  gridlock::core::LaunchConfiguration cfg;
+  const QString uniqueId = generateUniqueId(QStringLiteral("config"));
+  cfg.id = uniqueId;
+  cfg.name = tr("Configuration %1").arg(m_configs.size() + 1);
+  cfg.providerId = QStringLiteral("native");
+  cfg.workingDirectory = m_workspacePath;
+  cfg.mpiRanks = 1;
+  cfg.buildProfile = QStringLiteral("Debug");
+  cfg.beforeLaunchSteps = core::LaunchConfigManager::defaultBeforeLaunchStepsForProvider(cfg.providerId);
+  m_configs.append(std::move(cfg));
+  refreshListLabels();
+  m_selectedIndex = static_cast<int>(m_configs.size()) - 1;
+  {
+    const QSignalBlocker blocker(m_configList);
+    m_configList->setCurrentRow(m_selectedIndex);
+  }
+  loadCurrentSelectionToForm();
+}
+
+void LaunchConfigDialog::addConfigurationFromTemplate(const QString& templateId) {
+  commitFormToSelected();
+  const QString needle = templateId.trimmed().toLower();
+  core::LaunchConfigTemplate chosen;
+  bool found = false;
+  for (const auto& t : m_templates) {
+    if (t.templateId.toLower() == needle || t.providerId.toLower() == needle) {
+      chosen = t;
+      found = true;
+      break;
+    }
+  }
+  if (!found) {
+    chosen.templateId = needle.isEmpty() ? QStringLiteral("native_cpp") : needle;
+    chosen.providerId = needle.isEmpty() ? QStringLiteral("native") : needle;
+    chosen.displayName = core::providerDisplayBadge(chosen.providerId);
+    chosen.defaultConfigName = chosen.displayName;
+    chosen.defaultBuildBeforeLaunch = (chosen.providerId != QLatin1String("attach_remote"));
+  }
+
+  const QString uniqueId = generateUniqueId(chosen.providerId);
+  auto cfg = core::createConfigurationFromTemplate(chosen, m_workspacePath, uniqueId);
+  m_configs.append(std::move(cfg));
+  refreshListLabels();
+  m_selectedIndex = static_cast<int>(m_configs.size()) - 1;
+  {
+    const QSignalBlocker blocker(m_configList);
+    m_configList->setCurrentRow(m_selectedIndex);
+  }
+  loadCurrentSelectionToForm();
+}
+
+void LaunchConfigDialog::selectOrCreateProviderConfig(const QString& providerId) {
+  const QString target = providerId.trimmed().toLower();
+  if (target.isEmpty()) return;
+  for (int i = 0; i < m_configs.size(); ++i) {
+    const QString cid = m_configs.at(i).providerId.trimmed().toLower();
+    if (cid == target ||
+        (core::isMakeAutotoolsProviderId(target) && core::isMakeAutotoolsProviderId(cid))) {
+      commitFormToSelected();
+      m_selectedIndex = i;
+      {
+        const QSignalBlocker blocker(m_configList);
+        m_configList->setCurrentRow(i);
+      }
+      loadCurrentSelectionToForm();
+      return;
+    }
+  }
+  addConfigurationFromTemplate(target);
+}
+
+void LaunchConfigDialog::duplicateSelectedConfiguration() {
+  if (m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
+  commitFormToSelected();
+  auto copy = m_configs.at(m_selectedIndex);
+  copy.id = generateUniqueId(copy.id + QStringLiteral("_copy"));
+  copy.name = tr("%1 (Copy)").arg(copy.name);
+  m_configs.append(std::move(copy));
+  refreshListLabels();
+  m_selectedIndex = static_cast<int>(m_configs.size()) - 1;
+  {
+    const QSignalBlocker blocker(m_configList);
+    m_configList->setCurrentRow(m_selectedIndex);
+  }
+  loadCurrentSelectionToForm();
+}
+
+void LaunchConfigDialog::removeSelectedConfiguration() {
+  if (m_configs.size() <= 1 || m_selectedIndex < 0 || m_selectedIndex >= m_configs.size()) return;
+  m_configs.removeAt(m_selectedIndex);
+  const int nextIdx = (std::min)(m_selectedIndex, static_cast<int>(m_configs.size()) - 1);
+  refreshListLabels();
+  m_selectedIndex = nextIdx;
+  {
+    const QSignalBlocker blocker(m_configList);
+    m_configList->setCurrentRow(m_selectedIndex);
+  }
+  loadCurrentSelectionToForm();
+}
+
+QString LaunchConfigDialog::activeConfigId() const {
+  if (m_selectedIndex >= 0 && m_selectedIndex < m_configs.size()) {
+    return m_configs.at(m_selectedIndex).id;
+  }
+  return m_configs.isEmpty() ? QString() : m_configs.first().id;
+}
+
+void LaunchConfigDialog::showStatusMessage(const QString& text, bool isError) {
+  if (!m_statusLabel) return;
+  m_statusLabel->setText(text);
+  m_statusLabel->setProperty("isError", isError);
+}
+
+void LaunchConfigDialog::persistAllChanges() {
+  commitFormToSelected();
+  const int stackIdx = m_providerStack ? m_providerStack->currentIndex() : -1;
+  if (stackIdx == kStackToolchain && m_toolchainSettings) {
+    m_toolchainSettings->saveWorkspaceSettings();
+  } else if (stackIdx == kStackMakeAutotools && m_makeAutotoolsSettings) {
+    m_makeAutotoolsSettings->saveWorkspaceSettings();
+  }
+  const QString chosenId = activeConfigId();
+  gridlock::core::LaunchConfigManager::instance().saveForWorkspace(m_workspacePath, m_configs, chosenId);
+}
+
+void LaunchConfigDialog::triggerFooterAction(LaunchDialogAction action) {
+  m_requestedAction = action;
+  accept();
+}
+
+void LaunchConfigDialog::accept() {
+  persistAllChanges();
+  QDialog::accept();
+}
+
+}  // namespace gridlock::ui

@@ -165,8 +165,12 @@ public:
     bool isNonDebugRunActive() const;
     /** @brief Reloads `#toolbarLaunchConfigSelector` entries from LaunchConfigManager for the active workspace. */
     void refreshLaunchConfigSelector();
-    /** @brief Opens the split-pane Run / Debug Configurations dialog (`LaunchConfigDialog`). */
+    /** @brief Opens the unified Run / Debug Configurations hub (`LaunchConfigDialog`). */
     void openLaunchConfigurationsDialog();
+    /** @brief Opens the unified Run / Debug Configurations hub pre-selected on @p initialProviderId. */
+    void openUnifiedLaunchConfigurationsDialog(const QString& initialProviderId,
+                                               const QString& targetPath = QString(),
+                                               bool nonModal = false);
     /** @brief Steps the focused rank by one machine instruction and synchronizes all inspection views. */
     bool stepInstructionWorkflow();
     /** @brief Continues execution from current PC until the next active breakpoint or exit. */

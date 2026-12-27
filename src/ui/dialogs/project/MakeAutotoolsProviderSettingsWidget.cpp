@@ -1,28 +1,27 @@
 /**
- * @file MakeAutotoolsDialog.cpp
- * @brief Interactive GNU Make & GNU Autotools project manager dialog implementation.
+ * @file MakeAutotoolsProviderSettingsWidget.cpp
+ * @brief Embeddable GNU Make & Autotools settings widget implementation.
  */
 
-#include "MakeAutotoolsDialog.hpp"
+#include "MakeAutotoolsProviderSettingsWidget.hpp"
 
-#include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/project/MakeAutotoolsDetector.hpp"
 #include "../../../core/project/MakeAutotoolsRunner.hpp"
 #include "../../utils/FileDialogHelper.hpp"
 
+#include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
 #include <QFormLayout>
-#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -66,65 +65,54 @@ QMap<QString, QString> parseEnvOverrides(const QString& raw) {
   return out;
 }
 
+bool parseBoolOpt(const QHash<QString, QString>& opts, const QString& key, bool fallback) {
+  if (!opts.contains(key)) return fallback;
+  const QString v = opts.value(key).trimmed().toLower();
+  if (v == QLatin1String("true") || v == QLatin1String("1") || v == QLatin1String("yes")) return true;
+  if (v == QLatin1String("false") || v == QLatin1String("0") || v == QLatin1String("no")) return false;
+  return fallback;
+}
+
 }  // namespace
 
-MakeAutotoolsDialog::MakeAutotoolsDialog(const QString& workspaceRoot,
-                                         const QString& targetPath,
-                                         QWidget* parent)
-    : QDialog(parent),
+MakeAutotoolsProviderSettingsWidget::MakeAutotoolsProviderSettingsWidget(const QString& workspaceRoot,
+                                                                         const QString& targetPath,
+                                                                         QWidget* parent)
+    : QWidget(parent),
       m_workspaceRoot(workspaceRoot.trimmed()),
       m_targetPath(targetPath.trimmed()) {
-  setObjectName(QStringLiteral("MakeAutotoolsDialog"));
-  setWindowTitle(tr("GNU Make & Autotools Project"));
-  resize(860, 640);
+  setObjectName(QStringLiteral("MakeAutotoolsProviderSettingsWidget"));
   setupUi();
   m_tools = core::MakeAutotoolsRunner::detectTools();
-  loadWorkspaceSettingsToUi();
+  applyWorkspaceSettingsToUi(core::MakeAutotoolsDetector::loadWorkspaceSettings(m_workspaceRoot));
   refreshProjectState();
 }
 
-bool MakeAutotoolsDialog::isWorkspaceTrusted() const {
+bool MakeAutotoolsProviderSettingsWidget::isWorkspaceTrusted() const {
   const QString root = !m_detection.projectRoot.isEmpty() ? m_detection.projectRoot : m_workspaceRoot;
   return core::MakeAutotoolsRunner::checkWorkspaceTrust(root);
 }
 
-void MakeAutotoolsDialog::setupUi() {
+void MakeAutotoolsProviderSettingsWidget::setupUi() {
   auto* rootLayout = new QVBoxLayout(this);
-  rootLayout->setSpacing(8);
+  rootLayout->setContentsMargins(0, 2, 0, 2);
+  rootLayout->setSpacing(6);
 
-  // Header: mode badge & root path
   auto* headerRow = new QHBoxLayout();
   m_modeBadge = new QLabel(tr("Mode: None"), this);
   m_modeBadge->setObjectName(QStringLiteral("makeAutotoolsModeBadge"));
   m_modeBadge->setAccessibleName(tr("Make and Autotools project mode"));
   m_rootLabel = new QLabel(this);
   m_rootLabel->setObjectName(QStringLiteral("makeAutotoolsRootLabel"));
+  m_rootLabel->setWordWrap(true);
+  m_rootLabel->setMinimumWidth(0);
   m_rootLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
   headerRow->addWidget(m_modeBadge);
   headerRow->addWidget(m_rootLabel, 1);
   rootLayout->addLayout(headerRow);
 
-  // Trust warning banner (visible when workspace is untrusted)
-  m_trustBanner = new QFrame(this);
-  m_trustBanner->setObjectName(QStringLiteral("makeAutotoolsTrustBanner"));
-  m_trustBanner->setFrameShape(QFrame::StyledPanel);
-  auto* trustRow = new QHBoxLayout(m_trustBanner);
-  trustRow->setContentsMargins(8, 6, 8, 6);
-  m_trustLabel = new QLabel(
-      tr("Workspace is untrusted. Static Makefile targets are browsable, but running make introspection, "
-         "autoreconf, ./configure, config.status, builds, or bear requires trusting this workspace."),
-      m_trustBanner);
-  m_trustLabel->setWordWrap(true);
-  m_trustBtn = new QPushButton(tr("Trust Workspace"), m_trustBanner);
-  m_trustBtn->setObjectName(QStringLiteral("makeAutotoolsTrustBtn"));
-  m_trustBtn->setAccessibleName(tr("Trust this workspace for build commands"));
-  connect(m_trustBtn, &QPushButton::clicked, this, &MakeAutotoolsDialog::onTrustWorkspaceClicked);
-  trustRow->addWidget(m_trustLabel, 1);
-  trustRow->addWidget(m_trustBtn);
-  rootLayout->addWidget(m_trustBanner);
-
-  // Build directory, Makefile, Jobs, Extra Vars, Trace/Dry-Run
   auto* cfgForm = new QFormLayout();
+  cfgForm->setSpacing(6);
   auto* buildDirRow = new QHBoxLayout();
   m_buildLayoutCombo = new QComboBox(this);
   m_buildLayoutCombo->setObjectName(QStringLiteral("makeAutotoolsBuildLayoutCombo"));
@@ -174,35 +162,38 @@ void MakeAutotoolsDialog::setupUi() {
   cfgForm->addRow(tr("Make Variables:"), m_varsEdit);
   rootLayout->addLayout(cfgForm);
 
-  // Main Tabs: Make Targets | Autotools Lifecycle
   m_tabs = new QTabWidget(this);
   m_tabs->setObjectName(QStringLiteral("makeAutotoolsTabs"));
 
-  // Tab 1: Make Targets
   auto* targetsTab = new QWidget(m_tabs);
   auto* targetsLayout = new QVBoxLayout(targetsTab);
+  targetsLayout->setContentsMargins(6, 6, 6, 6);
   auto* filterRow = new QHBoxLayout();
   m_targetFilterEdit = new QLineEdit(targetsTab);
   m_targetFilterEdit->setObjectName(QStringLiteral("makeAutotoolsTargetFilterEdit"));
   m_targetFilterEdit->setAccessibleName(tr("Filter Make targets"));
   m_targetFilterEdit->setPlaceholderText(tr("Filter targets by name..."));
+  filterRow->addWidget(m_targetFilterEdit, 1);
+  targetsLayout->addLayout(filterRow);
+
+  auto* targetActionsRow = new QHBoxLayout();
   m_introspectBtn = new QPushButton(tr("Introspect (make -rRp -n)"), targetsTab);
   m_introspectBtn->setObjectName(QStringLiteral("makeAutotoolsIntrospectBtn"));
   m_introspectBtn->setAccessibleName(tr("Introspect Make database"));
   m_introspectBtn->setToolTip(
       tr("Runs GNU Make database dump (make -rRp -n). Requires a trusted workspace because GNU Make "
          "still runs '+' and $(MAKE) recipe lines during -n."));
-  m_probeBtn = new QPushButton(tr("Check Up-to-Date (-q)"), targetsTab);
+  m_probeBtn = new QPushButton(tr("Check (-q)"), targetsTab);
   m_probeBtn->setObjectName(QStringLiteral("makeAutotoolsProbeBtn"));
   m_probeBtn->setAccessibleName(tr("Check whether selected Make target is up to date"));
   m_buildBtn = new QPushButton(tr("Build Selected Goal"), targetsTab);
   m_buildBtn->setObjectName(QStringLiteral("makeAutotoolsBuildBtn"));
   m_buildBtn->setAccessibleName(tr("Build selected Make goal"));
-  filterRow->addWidget(m_targetFilterEdit, 1);
-  filterRow->addWidget(m_introspectBtn);
-  filterRow->addWidget(m_probeBtn);
-  filterRow->addWidget(m_buildBtn);
-  targetsLayout->addLayout(filterRow);
+  targetActionsRow->addWidget(m_introspectBtn);
+  targetActionsRow->addWidget(m_probeBtn);
+  targetActionsRow->addWidget(m_buildBtn);
+  targetActionsRow->addStretch(1);
+  targetsLayout->addLayout(targetActionsRow);
 
   m_targetsTable = new QTableWidget(0, 4, targetsTab);
   m_targetsTable->setObjectName(QStringLiteral("makeAutotoolsTargetTable"));
@@ -212,12 +203,14 @@ void MakeAutotoolsDialog::setupUi() {
   m_targetsTable->setSelectionMode(QAbstractItemView::SingleSelection);
   m_targetsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
   m_targetsTable->horizontalHeader()->setStretchLastSection(true);
-  targetsLayout->addWidget(m_targetsTable, 1);
+  m_targetsTable->setMinimumHeight(110);
+  m_targetsTable->setMaximumHeight(180);
+  targetsLayout->addWidget(m_targetsTable);
   m_tabs->addTab(targetsTab, tr("Make Targets"));
 
-  // Tab 2: Autotools Lifecycle
   auto* autoTab = new QWidget(m_tabs);
   auto* autoLayout = new QVBoxLayout(autoTab);
+  autoLayout->setContentsMargins(6, 6, 6, 6);
   auto* reconfRow = new QHBoxLayout();
   m_autoreconfBtn = new QPushButton(tr("Run autoreconf"), autoTab);
   m_autoreconfBtn->setObjectName(QStringLiteral("makeAutotoolsAutoreconfBtn"));
@@ -228,26 +221,31 @@ void MakeAutotoolsDialog::setupUi() {
   m_symlinkCheck = new QCheckBox(tr("--symlink"), autoTab);
   m_symlinkCheck->setObjectName(QStringLiteral("makeAutotoolsSymlinkCheck"));
   m_symlinkCheck->setAccessibleName(tr("Pass --symlink to autoreconf"));
+  reconfRow->addWidget(m_autoreconfBtn);
+  reconfRow->addWidget(m_forceCheck);
+  reconfRow->addWidget(m_symlinkCheck);
+  reconfRow->addStretch();
+  autoLayout->addLayout(reconfRow);
+
+  auto* helpRow = new QHBoxLayout();
   m_helpBtn = new QPushButton(tr("Load ./configure --help"), autoTab);
   m_helpBtn->setObjectName(QStringLiteral("makeAutotoolsHelpBtn"));
   m_helpBtn->setAccessibleName(tr("Load configure help options"));
   m_helpRecursiveCheck = new QCheckBox(tr("--help=recursive"), autoTab);
   m_helpRecursiveCheck->setObjectName(QStringLiteral("makeAutotoolsHelpRecursiveCheck"));
   m_helpRecursiveCheck->setAccessibleName(tr("Query recursive configure help for subpackages"));
-  reconfRow->addWidget(m_autoreconfBtn);
-  reconfRow->addWidget(m_forceCheck);
-  reconfRow->addWidget(m_symlinkCheck);
-  reconfRow->addStretch();
-  reconfRow->addWidget(m_helpRecursiveCheck);
-  reconfRow->addWidget(m_helpBtn);
-  autoLayout->addLayout(reconfRow);
+  helpRow->addWidget(m_helpBtn);
+  helpRow->addWidget(m_helpRecursiveCheck);
+  helpRow->addStretch();
+  autoLayout->addLayout(helpRow);
 
   m_optionsTable = new QTableWidget(0, 4, autoTab);
   m_optionsTable->setObjectName(QStringLiteral("makeAutotoolsOptionsTable"));
   m_optionsTable->setAccessibleName(tr("Autotools configure options table"));
   m_optionsTable->setHorizontalHeaderLabels({tr("Option / Env"), tr("Category"), tr("Description"), tr("Value")});
   m_optionsTable->horizontalHeader()->setStretchLastSection(true);
-  autoLayout->addWidget(m_optionsTable, 1);
+  m_optionsTable->setMaximumHeight(130);
+  autoLayout->addWidget(m_optionsTable);
 
   auto* cfgArgsForm = new QFormLayout();
   m_configureArgsEdit = new QLineEdit(autoTab);
@@ -283,16 +281,19 @@ void MakeAutotoolsDialog::setupUi() {
   m_configStatusView->setAccessibleName(tr("Recorded config.status output"));
   m_configStatusView->setReadOnly(true);
   m_configStatusView->setMaximumBlockCount(100);
+  m_configStatusView->setMaximumHeight(80);
   m_configStatusView->setPlaceholderText(tr("config.status --config output appears here."));
   autoLayout->addWidget(m_configStatusView);
   m_tabs->addTab(autoTab, tr("Autotools"));
+  rootLayout->addWidget(m_tabs);
 
-  rootLayout->addWidget(m_tabs, 1);
-
-  // Compilation Database (Bear / compiledb) & Tooling Row
-  auto* dbRow = new QHBoxLayout();
   m_toolStatusLabel = new QLabel(this);
   m_toolStatusLabel->setObjectName(QStringLiteral("makeAutotoolsToolStatusLabel"));
+  m_toolStatusLabel->setWordWrap(true);
+  m_toolStatusLabel->setMinimumWidth(0);
+  rootLayout->addWidget(m_toolStatusLabel);
+
+  auto* dbRow = new QHBoxLayout();
   m_compileDbToolCombo = new QComboBox(this);
   m_compileDbToolCombo->setObjectName(QStringLiteral("makeAutotoolsCompileDbToolCombo"));
   m_compileDbToolCombo->setAccessibleName(tr("Compilation database generator tool"));
@@ -305,30 +306,18 @@ void MakeAutotoolsDialog::setupUi() {
   m_compileDbBtn = new QPushButton(tr("Generate compile_commands.json"), this);
   m_compileDbBtn->setObjectName(QStringLiteral("makeAutotoolsCompileDbBtn"));
   m_compileDbBtn->setAccessibleName(tr("Generate compile_commands.json for clangd"));
-  dbRow->addWidget(m_toolStatusLabel, 1);
   dbRow->addWidget(m_compileDbToolCombo);
   dbRow->addWidget(m_bearDryRunCheck);
+  dbRow->addStretch(1);
   dbRow->addWidget(m_compileDbBtn);
   rootLayout->addLayout(dbRow);
 
-  // Status + Close button box
-  m_statusLabel = new QLabel(this);
-  m_statusLabel->setObjectName(QStringLiteral("makeAutotoolsStatusLabel"));
-  m_statusLabel->setWordWrap(true);
-  rootLayout->addWidget(m_statusLabel);
-
-  auto* box = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Close, this);
-  connect(box, &QDialogButtonBox::accepted, this, [this]() {
-    saveSettingsFromUi();
-    showStatusMessage(tr("Saved Make/Autotools workspace settings to .gridlock/settings.toml."));
-  });
-  connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
-  rootLayout->addWidget(box);
-
-  // Signal wiring
-  connect(m_buildLayoutCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, &MakeAutotoolsDialog::onBuildLayoutChanged);
-  connect(m_buildDirBrowseBtn, &QPushButton::clicked, this, &MakeAutotoolsDialog::onBrowseBuildDir);
-  connect(m_targetFilterEdit, &QLineEdit::textChanged, this, &MakeAutotoolsDialog::applyTargetFilter);
+  connect(m_buildLayoutCombo, qOverload<int>(&QComboBox::currentIndexChanged), this,
+          &MakeAutotoolsProviderSettingsWidget::onBuildLayoutChanged);
+  connect(m_buildDirBrowseBtn, &QPushButton::clicked, this,
+          &MakeAutotoolsProviderSettingsWidget::onBrowseBuildDir);
+  connect(m_targetFilterEdit, &QLineEdit::textChanged, this,
+          &MakeAutotoolsProviderSettingsWidget::applyTargetFilter);
   connect(m_targetsTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
     if (auto* locItem = m_targetsTable->item(row, 3)) {
       const QString file = locItem->data(Qt::UserRole).toString();
@@ -336,19 +325,29 @@ void MakeAutotoolsDialog::setupUi() {
       if (!file.isEmpty() && line > 0) emit jumpToFileLineRequested(file, line);
     }
   });
-  connect(m_introspectBtn, &QPushButton::clicked, this, &MakeAutotoolsDialog::onIntrospectTargets);
-  connect(m_probeBtn, &QPushButton::clicked, this, &MakeAutotoolsDialog::onProbeUpToDate);
-  connect(m_buildBtn, &QPushButton::clicked, this, &MakeAutotoolsDialog::onBuildSelectedTarget);
-  connect(m_autoreconfBtn, &QPushButton::clicked, this, &MakeAutotoolsDialog::onRunAutoreconf);
-  connect(m_helpBtn, &QPushButton::clicked, this, &MakeAutotoolsDialog::onLoadConfigureHelp);
-  connect(m_showConfigBtn, &QPushButton::clicked, this, &MakeAutotoolsDialog::onShowConfigStatus);
-  connect(m_recheckBtn, &QPushButton::clicked, this, &MakeAutotoolsDialog::onRunConfigStatusRecheck);
-  connect(m_configureBtn, &QPushButton::clicked, this, &MakeAutotoolsDialog::onRunConfigure);
-  connect(m_compileDbBtn, &QPushButton::clicked, this, &MakeAutotoolsDialog::onGenerateCompileDb);
+  connect(m_introspectBtn, &QPushButton::clicked, this,
+          &MakeAutotoolsProviderSettingsWidget::onIntrospectTargets);
+  connect(m_probeBtn, &QPushButton::clicked, this,
+          &MakeAutotoolsProviderSettingsWidget::onProbeUpToDate);
+  connect(m_buildBtn, &QPushButton::clicked, this,
+          &MakeAutotoolsProviderSettingsWidget::onBuildSelectedTarget);
+  connect(m_autoreconfBtn, &QPushButton::clicked, this,
+          &MakeAutotoolsProviderSettingsWidget::onRunAutoreconf);
+  connect(m_helpBtn, &QPushButton::clicked, this,
+          &MakeAutotoolsProviderSettingsWidget::onLoadConfigureHelp);
+  connect(m_showConfigBtn, &QPushButton::clicked, this,
+          &MakeAutotoolsProviderSettingsWidget::onShowConfigStatus);
+  connect(m_recheckBtn, &QPushButton::clicked, this,
+          &MakeAutotoolsProviderSettingsWidget::onRunConfigStatusRecheck);
+  connect(m_configureBtn, &QPushButton::clicked, this,
+          &MakeAutotoolsProviderSettingsWidget::onRunConfigure);
+  connect(m_compileDbBtn, &QPushButton::clicked, this,
+          &MakeAutotoolsProviderSettingsWidget::onGenerateCompileDb);
 }
 
-void MakeAutotoolsDialog::loadWorkspaceSettingsToUi() {
-  const auto s = core::MakeAutotoolsDetector::loadWorkspaceSettings(m_workspaceRoot);
+void MakeAutotoolsProviderSettingsWidget::applyWorkspaceSettingsToUi(
+    const core::MakeAutotoolsWorkspaceSettings& s) {
+  m_preferredGoal = s.activeGoal;
   m_buildDirEdit->setText(s.buildDirectory);
   m_makefileEdit->setText(s.makefile);
   m_jobsSpin->setValue(s.jobs);
@@ -364,7 +363,60 @@ void MakeAutotoolsDialog::loadWorkspaceSettingsToUi() {
   if (toolIdx >= 0) m_compileDbToolCombo->setCurrentIndex(toolIdx);
 }
 
-core::MakeAutotoolsWorkspaceSettings MakeAutotoolsDialog::collectSettingsFromUi() const {
+void MakeAutotoolsProviderSettingsWidget::loadFromConfig(const core::LaunchConfiguration& cfg) {
+  core::MakeAutotoolsWorkspaceSettings s = core::MakeAutotoolsDetector::loadWorkspaceSettings(m_workspaceRoot);
+  const auto& o = cfg.providerOptions;
+  if (o.contains(QStringLiteral("build_dir"))) s.buildDirectory = o.value(QStringLiteral("build_dir"));
+  if (o.contains(QStringLiteral("makefile"))) s.makefile = o.value(QStringLiteral("makefile"));
+  if (!cfg.buildTarget.trimmed().isEmpty()) s.activeGoal = cfg.buildTarget.trimmed();
+  if (o.contains(QStringLiteral("jobs"))) {
+    bool ok = false;
+    const int j = o.value(QStringLiteral("jobs")).toInt(&ok);
+    if (ok && j >= 0) s.jobs = j;
+  }
+  if (o.contains(QStringLiteral("extra_make_vars"))) s.extraMakeVars = o.value(QStringLiteral("extra_make_vars"));
+  s.traceEnabled = parseBoolOpt(o, QStringLiteral("trace"), s.traceEnabled);
+  s.dryRunEnabled = parseBoolOpt(o, QStringLiteral("dry_run"), s.dryRunEnabled);
+  if (o.contains(QStringLiteral("configure_args"))) s.configureArgs = o.value(QStringLiteral("configure_args"));
+  if (o.contains(QStringLiteral("configure_env"))) s.configureEnv = parseEnvOverrides(o.value(QStringLiteral("configure_env")));
+  s.autoreconfForce = parseBoolOpt(o, QStringLiteral("autoreconf_force"), s.autoreconfForce);
+  s.autoreconfSymlink = parseBoolOpt(o, QStringLiteral("autoreconf_symlink"), s.autoreconfSymlink);
+  s.bearDryRun = parseBoolOpt(o, QStringLiteral("bear_dry_run"), s.bearDryRun);
+  if (o.contains(QStringLiteral("compile_db_tool"))) s.compileCommandsTool = o.value(QStringLiteral("compile_db_tool"));
+
+  applyWorkspaceSettingsToUi(s);
+  refreshProjectState();
+  if (cfg.providerId.trimmed().toLower() == QLatin1String("autotools") && m_tabs) {
+    m_tabs->setCurrentIndex(1);
+  }
+}
+
+void MakeAutotoolsProviderSettingsWidget::applyToConfig(core::LaunchConfiguration& cfg) const {
+  const auto s = collectSettingsFromUi();
+  auto setStr = [&](const QString& key, const QString& val) {
+    if (!val.trimmed().isEmpty()) cfg.providerOptions.insert(key, val.trimmed());
+    else cfg.providerOptions.remove(key);
+  };
+  auto setBool = [&](const QString& key, bool v) {
+    cfg.providerOptions.insert(key, v ? QStringLiteral("true") : QStringLiteral("false"));
+  };
+  setStr(QStringLiteral("build_dir"), s.buildDirectory);
+  setStr(QStringLiteral("makefile"), s.makefile);
+  cfg.providerOptions.insert(QStringLiteral("jobs"), QString::number(s.jobs));
+  setStr(QStringLiteral("extra_make_vars"), s.extraMakeVars);
+  setBool(QStringLiteral("trace"), s.traceEnabled);
+  setBool(QStringLiteral("dry_run"), s.dryRunEnabled);
+  setStr(QStringLiteral("configure_args"), s.configureArgs);
+  setStr(QStringLiteral("configure_env"), formatEnvMap(s.configureEnv));
+  setBool(QStringLiteral("autoreconf_force"), s.autoreconfForce);
+  setBool(QStringLiteral("autoreconf_symlink"), s.autoreconfSymlink);
+  setBool(QStringLiteral("bear_dry_run"), s.bearDryRun);
+  setStr(QStringLiteral("compile_db_tool"), s.compileCommandsTool);
+  if (!s.activeGoal.trimmed().isEmpty()) cfg.buildTarget = s.activeGoal.trimmed();
+  cfg.extraBuildArgs = s.extraMakeVars;
+}
+
+core::MakeAutotoolsWorkspaceSettings MakeAutotoolsProviderSettingsWidget::collectSettingsFromUi() const {
   core::MakeAutotoolsWorkspaceSettings s;
   s.buildDirectory = m_buildDirEdit->text().trimmed();
   s.makefile = m_makefileEdit->text().trimmed();
@@ -384,14 +436,18 @@ core::MakeAutotoolsWorkspaceSettings MakeAutotoolsDialog::collectSettingsFromUi(
   return s;
 }
 
-void MakeAutotoolsDialog::saveSettingsFromUi() {
+void MakeAutotoolsProviderSettingsWidget::saveWorkspaceSettings() {
   const QString root = !m_detection.projectRoot.isEmpty() ? m_detection.projectRoot : m_workspaceRoot;
   if (!root.isEmpty()) {
     (void)core::MakeAutotoolsDetector::saveWorkspaceSettings(root, collectSettingsFromUi());
   }
 }
 
-void MakeAutotoolsDialog::refreshProjectState() {
+void MakeAutotoolsProviderSettingsWidget::setWorkspaceTrusted(bool) {
+  updateTrustUiState();
+}
+
+void MakeAutotoolsProviderSettingsWidget::refreshProjectState() {
   const QString configuredBuild = m_buildDirEdit->text().trimmed();
   const QString probe = !m_targetPath.isEmpty() ? m_targetPath : m_workspaceRoot;
   m_detection = core::MakeAutotoolsDetector::detectProject(probe, m_workspaceRoot, configuredBuild);
@@ -411,7 +467,6 @@ void MakeAutotoolsDialog::refreshProjectState() {
     m_buildDirEdit->setText(m_detection.buildDirectory);
   }
 
-  // Tool availability summary (bear / compiledb / autotools-language-server)
   QStringList toolBits;
   toolBits << (m_tools.hasBear ? tr("bear: %1").arg(m_tools.bearVersion.isEmpty() ? tr("found") : m_tools.bearVersion)
                                : tr("bear: missing"));
@@ -422,12 +477,11 @@ void MakeAutotoolsDialog::refreshProjectState() {
   m_bearDryRunCheck->setEnabled(m_tools.hasBear && m_tools.bearSupportsParseSh);
   m_helpRecursiveCheck->setEnabled(m_detection.hasConfigSubdirs);
 
-  // Always load static Makefile targets safely (zero subprocesses even in untrusted workspaces).
   const QString mf = !m_makefileEdit->text().trimmed().isEmpty() ? m_makefileEdit->text().trimmed()
                                                                   : m_detection.makefilePath;
   if (!mf.isEmpty() && QFileInfo::exists(mf)) {
     m_lastParse = core::MakeAutotoolsDetector::parseMakefileStatic(mf);
-    populateTargetsTable(m_lastParse);
+    populateTargetsTable(m_lastParse, m_preferredGoal);
   } else {
     m_lastParse = {};
     m_targetsTable->setRowCount(0);
@@ -436,14 +490,13 @@ void MakeAutotoolsDialog::refreshProjectState() {
   updateTrustUiState();
 }
 
-void MakeAutotoolsDialog::updateTrustUiState() {
+void MakeAutotoolsProviderSettingsWidget::updateTrustUiState() {
   const bool trusted = isWorkspaceTrusted();
   const bool hasProject = (m_detection.kind != core::MakeAutotoolsProjectKind::None);
   const bool isAutotools = (m_detection.kind == core::MakeAutotoolsProjectKind::AutotoolsUnconfigured ||
                             m_detection.kind == core::MakeAutotoolsProjectKind::AutotoolsConfigured);
   const bool hasConfigStatus = !m_detection.configStatusPath.isEmpty() && QFileInfo::exists(m_detection.configStatusPath);
 
-  m_trustBanner->setVisible(!trusted);
   m_introspectBtn->setEnabled(trusted && hasProject);
   m_probeBtn->setEnabled(trusted && hasProject);
   m_buildBtn->setEnabled(trusted && hasProject);
@@ -455,9 +508,12 @@ void MakeAutotoolsDialog::updateTrustUiState() {
   m_compileDbBtn->setEnabled(trusted && hasProject);
 }
 
-void MakeAutotoolsDialog::populateTargetsTable(const core::MakeParseResult& parsed) {
+void MakeAutotoolsProviderSettingsWidget::populateTargetsTable(const core::MakeParseResult& parsed,
+                                                               const QString& preferredGoal) {
   m_targetsTable->setRowCount(0);
-  const QString savedGoal = core::MakeAutotoolsDetector::loadWorkspaceSettings(m_workspaceRoot).activeGoal;
+  const QString savedGoal = !preferredGoal.trimmed().isEmpty()
+                                ? preferredGoal.trimmed()
+                                : core::MakeAutotoolsDetector::loadWorkspaceSettings(m_workspaceRoot).activeGoal;
   int selectRow = -1;
   for (const auto& t : parsed.targets) {
     const int row = m_targetsTable->rowCount();
@@ -480,7 +536,7 @@ void MakeAutotoolsDialog::populateTargetsTable(const core::MakeParseResult& pars
   applyTargetFilter();
 }
 
-void MakeAutotoolsDialog::applyTargetFilter() {
+void MakeAutotoolsProviderSettingsWidget::applyTargetFilter() {
   const QString needle = m_targetFilterEdit->text().trimmed();
   for (int r = 0; r < m_targetsTable->rowCount(); ++r) {
     auto* item = m_targetsTable->item(r, 0);
@@ -489,7 +545,7 @@ void MakeAutotoolsDialog::applyTargetFilter() {
   }
 }
 
-void MakeAutotoolsDialog::populateOptionsTable(const core::AutotoolsConfigureHelp& help) {
+void MakeAutotoolsProviderSettingsWidget::populateOptionsTable(const core::AutotoolsConfigureHelp& help) {
   m_optionsTable->setRowCount(0);
   for (const auto& opt : help.options) {
     const int row = m_optionsTable->rowCount();
@@ -513,7 +569,7 @@ void MakeAutotoolsDialog::populateOptionsTable(const core::AutotoolsConfigureHel
   }
 }
 
-QStringList MakeAutotoolsDialog::collectSelectedOptionFlags() const {
+QStringList MakeAutotoolsProviderSettingsWidget::collectSelectedOptionFlags() const {
   QStringList flags;
   for (int r = 0; r < m_optionsTable->rowCount(); ++r) {
     auto* flagItem = m_optionsTable->item(r, 0);
@@ -528,20 +584,11 @@ QStringList MakeAutotoolsDialog::collectSelectedOptionFlags() const {
   return flags;
 }
 
-void MakeAutotoolsDialog::showStatusMessage(const QString& text, bool isError) {
-  m_statusLabel->setText(text);
-  m_statusLabel->setProperty("errorState", isError);
+void MakeAutotoolsProviderSettingsWidget::showStatusMessage(const QString& text, bool isError) {
+  emit statusMessageChanged(text, isError);
 }
 
-void MakeAutotoolsDialog::onTrustWorkspaceClicked() {
-  const QString root = !m_detection.projectRoot.isEmpty() ? m_detection.projectRoot : m_workspaceRoot;
-  if (root.isEmpty()) return;
-  core::ConfigManager::instance().trustWorkspace(root);
-  updateTrustUiState();
-  showStatusMessage(tr("Trusted workspace '%1' in global config.toml.").arg(root));
-}
-
-void MakeAutotoolsDialog::onBrowseBuildDir() {
+void MakeAutotoolsProviderSettingsWidget::onBrowseBuildDir() {
   const QString startDir = !m_buildDirEdit->text().trimmed().isEmpty() ? m_buildDirEdit->text().trimmed()
                                                                        : m_detection.projectRoot;
   const QString chosen = FileDialogHelper::getExistingDirectory(this, tr("Select Build Directory"), startDir);
@@ -551,7 +598,7 @@ void MakeAutotoolsDialog::onBrowseBuildDir() {
   }
 }
 
-void MakeAutotoolsDialog::onBuildLayoutChanged(int idx) {
+void MakeAutotoolsProviderSettingsWidget::onBuildLayoutChanged(int idx) {
   const QString mode = m_buildLayoutCombo->itemData(idx).toString();
   if (m_detection.projectRoot.isEmpty()) return;
   if (mode == QLatin1String("vpath")) {
@@ -561,8 +608,8 @@ void MakeAutotoolsDialog::onBuildLayoutChanged(int idx) {
   }
 }
 
-void MakeAutotoolsDialog::onIntrospectTargets() {
-  saveSettingsFromUi();
+void MakeAutotoolsProviderSettingsWidget::onIntrospectTargets() {
+  saveWorkspaceSettings();
   const auto s = collectSettingsFromUi();
   const QString root = !m_detection.projectRoot.isEmpty() ? m_detection.projectRoot : m_workspaceRoot;
   const QString buildDir = !s.buildDirectory.isEmpty() ? s.buildDirectory : m_detection.buildDirectory;
@@ -573,13 +620,13 @@ void MakeAutotoolsDialog::onIntrospectTargets() {
     return;
   }
   m_lastParse = res;
-  populateTargetsTable(res);
+  populateTargetsTable(res, s.activeGoal);
   showStatusMessage(tr("Introspected %1 targets and %2 variables via make -rRp -n.")
                         .arg(res.targets.size())
                         .arg(res.variables.size()));
 }
 
-void MakeAutotoolsDialog::onProbeUpToDate() {
+void MakeAutotoolsProviderSettingsWidget::onProbeUpToDate() {
   const auto s = collectSettingsFromUi();
   const QString root = !m_detection.projectRoot.isEmpty() ? m_detection.projectRoot : m_workspaceRoot;
   const QString buildDir = !s.buildDirectory.isEmpty() ? s.buildDirectory : m_detection.buildDirectory;
@@ -602,22 +649,22 @@ void MakeAutotoolsDialog::onProbeUpToDate() {
   }
 }
 
-void MakeAutotoolsDialog::onBuildSelectedTarget() {
+void MakeAutotoolsProviderSettingsWidget::onBuildSelectedTarget() {
   QString trustErr;
   const QString root = !m_detection.projectRoot.isEmpty() ? m_detection.projectRoot : m_workspaceRoot;
   if (!core::MakeAutotoolsRunner::checkWorkspaceTrust(root, &trustErr)) {
     showStatusMessage(trustErr, true);
     return;
   }
-  saveSettingsFromUi();
+  saveWorkspaceSettings();
   const auto s = collectSettingsFromUi();
   const auto spec = core::MakeAutotoolsRunner::buildMakeCommand(m_detection, s);
   emit runBuildCommandRequested(spec, tr("BUILDING [Make]"), QString());
   showStatusMessage(tr("Started: %1").arg(spec.shellCommand));
 }
 
-void MakeAutotoolsDialog::onRunAutoreconf() {
-  saveSettingsFromUi();
+void MakeAutotoolsProviderSettingsWidget::onRunAutoreconf() {
+  saveWorkspaceSettings();
   const QString root = !m_detection.projectRoot.isEmpty() ? m_detection.projectRoot : m_workspaceRoot;
   QString err;
   const auto spec = core::MakeAutotoolsRunner::buildAutoreconfCommand(
@@ -630,7 +677,7 @@ void MakeAutotoolsDialog::onRunAutoreconf() {
   showStatusMessage(tr("Started: %1").arg(spec.shellCommand));
 }
 
-void MakeAutotoolsDialog::onLoadConfigureHelp() {
+void MakeAutotoolsProviderSettingsWidget::onLoadConfigureHelp() {
   const QString root = !m_detection.projectRoot.isEmpty() ? m_detection.projectRoot : m_workspaceRoot;
   const QString cfgPath = !m_detection.configureScriptPath.isEmpty()
                               ? m_detection.configureScriptPath
@@ -645,7 +692,7 @@ void MakeAutotoolsDialog::onLoadConfigureHelp() {
   showStatusMessage(tr("Loaded %1 configure options.").arg(help.options.size()));
 }
 
-void MakeAutotoolsDialog::onShowConfigStatus() {
+void MakeAutotoolsProviderSettingsWidget::onShowConfigStatus() {
   const QString root = !m_detection.projectRoot.isEmpty() ? m_detection.projectRoot : m_workspaceRoot;
   QString raw;
   QStringList parsed;
@@ -659,7 +706,7 @@ void MakeAutotoolsDialog::onShowConfigStatus() {
   showStatusMessage(tr("Loaded %1 recorded configure option(s).").arg(parsed.size()));
 }
 
-void MakeAutotoolsDialog::onRunConfigStatusRecheck() {
+void MakeAutotoolsProviderSettingsWidget::onRunConfigStatusRecheck() {
   const QString root = !m_detection.projectRoot.isEmpty() ? m_detection.projectRoot : m_workspaceRoot;
   QString err;
   const auto spec = core::MakeAutotoolsRunner::buildConfigStatusRecheckCommand(root, m_detection, &err);
@@ -671,8 +718,8 @@ void MakeAutotoolsDialog::onRunConfigStatusRecheck() {
   showStatusMessage(tr("Started: %1").arg(spec.shellCommand));
 }
 
-void MakeAutotoolsDialog::onRunConfigure() {
-  saveSettingsFromUi();
+void MakeAutotoolsProviderSettingsWidget::onRunConfigure() {
+  saveWorkspaceSettings();
   const auto s = collectSettingsFromUi();
   const QString root = !m_detection.projectRoot.isEmpty() ? m_detection.projectRoot : m_workspaceRoot;
   QString err;
@@ -686,8 +733,8 @@ void MakeAutotoolsDialog::onRunConfigure() {
   showStatusMessage(tr("Started: %1").arg(spec.shellCommand));
 }
 
-void MakeAutotoolsDialog::onGenerateCompileDb() {
-  saveSettingsFromUi();
+void MakeAutotoolsProviderSettingsWidget::onGenerateCompileDb() {
+  saveWorkspaceSettings();
   const auto s = collectSettingsFromUi();
   const QString root = !m_detection.projectRoot.isEmpty() ? m_detection.projectRoot : m_workspaceRoot;
   QString outDbPath;

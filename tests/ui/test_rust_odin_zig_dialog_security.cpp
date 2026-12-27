@@ -5,31 +5,39 @@
  */
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QObject>
+#include <QPixmap>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
 #include "core/managers/ConfigManager.hpp"
+#include "core/managers/LaunchConfigManager.hpp"
+#include "core/managers/ThemeManager.hpp"
 #include "core/project/BuildProfileManager.hpp"
 #include "core/project/ToolchainProjectDetector.hpp"
 #include "core/project/ExternalToolchainTypes.hpp"
-#include "ui/dialogs/project/RustOdinZigDialog.hpp"
+#include "ui/dialogs/project/LaunchConfigDialog.hpp"
 #include "ui/docks/BuildDiagnosticsDockWidget.hpp"
 
 using gridlock::core::BuildCommandSpec;
 using gridlock::core::ConfigManager;
+using gridlock::core::LaunchConfigManager;
 using gridlock::core::ToolchainProjectDetector;
 using gridlock::core::ToolchainWorkspaceSettings;
 using gridlock::ui::BuildDiagnosticsDockWidget;
-using gridlock::ui::RustOdinZigDialog;
+using gridlock::ui::LaunchConfigDialog;
 
 namespace {
 
@@ -79,6 +87,7 @@ class TestRustOdinZigDialogSecurity : public QObject {
  private slots:
   void testDialogOpenUntrustedDoesNotExecuteZigOrOdinSentinel();
   void testDialogSavePreservesOdinPathAndExtraArgs();
+  void testUnifiedTemplatePickerBeforeLaunchAndUntrustedGating();
   void testBuildDockAppendsFallbackPathAfterUserPath();
   void testBuildDockSequentialQueueAbortsOnFailureAndNamesMissingExe();
   void testRustStandaloneCleanDoesNotCompileAndStatusLabelsMatch();
@@ -106,12 +115,12 @@ void TestRustOdinZigDialogSecurity::testDialogOpenUntrustedDoesNotExecuteZigOrOd
   QVERIFY(ToolchainProjectDetector::saveWorkspaceSettings(ws, s));
   QVERIFY(!ConfigManager::instance().isWorkspaceTrusted(ws));
 
-  RustOdinZigDialog dlg(ws, ws);
+  LaunchConfigDialog dlg(ws, nullptr, QStringLiteral("zig"), ws);
   QApplication::processEvents();
   QVERIFY2(!QFileInfo::exists(zigMarker),
-           "Opening RustOdinZigDialog on untrusted workspace executed workspace zig_path!");
+           "Opening LaunchConfigDialog on untrusted workspace executed workspace zig_path!");
   QVERIFY2(!QFileInfo::exists(odinMarker),
-           "Opening RustOdinZigDialog on untrusted workspace executed workspace odin_path!");
+           "Opening LaunchConfigDialog on untrusted workspace executed workspace odin_path!");
 }
 
 void TestRustOdinZigDialogSecurity::testDialogSavePreservesOdinPathAndExtraArgs() {
@@ -127,15 +136,106 @@ void TestRustOdinZigDialogSecurity::testDialogSavePreservesOdinPathAndExtraArgs(
   initial.odinExtraArgs = QStringLiteral("-microarch:native -define:FOO=1");
   QVERIFY(ToolchainProjectDetector::saveWorkspaceSettings(ws, initial));
 
-  RustOdinZigDialog dlg(ws, ws);
-  auto* saveBtn = dlg.findChild<QPushButton*>(QStringLiteral("polyglotSaveBtn"));
-  QVERIFY(saveBtn != nullptr);
-  saveBtn->click();
+  LaunchConfigDialog dlg(ws, nullptr, QStringLiteral("odin"), ws);
+  auto* applyBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigApplyBtn"));
+  QVERIFY(applyBtn != nullptr);
+  applyBtn->click();
   QApplication::processEvents();
 
   const auto reloaded = ToolchainProjectDetector::loadWorkspaceSettings(ws);
   QCOMPARE(reloaded.odinPath, QStringLiteral("/opt/odin/odin"));
   QCOMPARE(reloaded.odinExtraArgs, QStringLiteral("-microarch:native -define:FOO=1"));
+}
+
+void TestRustOdinZigDialogSecurity::testUnifiedTemplatePickerBeforeLaunchAndUntrustedGating() {
+  IsolatedConfigGuard cfg;
+  QVERIFY(cfg.cfgTmp.isValid());
+  QTemporaryDir wsTmp;
+  QVERIFY(wsTmp.isValid());
+
+  const QString ws = wsTmp.path();
+  writeFile(ws + QStringLiteral("/Makefile"), ".PHONY: all clean\nall:\n\t@true\nclean:\n\t@true\n");
+  writeFile(ws + QStringLiteral("/ols.json"), "{\"collections\":[{\"name\":\"core_ext\",\"path\":\"libs/ext\"}]}\n");
+  writeFile(ws + QStringLiteral("/Cargo.toml"), "[package]\nname = \"solver_rs\"\nversion = \"0.1.0\"\n");
+
+  LaunchConfigDialog dlg(ws, nullptr, QStringLiteral("odin"), ws);
+  QMenu* tmplMenu = dlg.templatePickerMenu();
+  QVERIFY(tmplMenu != nullptr);
+  QVERIFY(tmplMenu->findChild<QLineEdit*>(QStringLiteral("launchConfigTemplateSearchEdit")) != nullptr);
+  QVERIFY(tmplMenu->findChild<QAction*>(QStringLiteral("actionAddTemplate_odin")) != nullptr);
+  QVERIFY(tmplMenu->findChild<QAction*>(QStringLiteral("actionAddTemplate_cargo")) != nullptr);
+  QVERIFY(tmplMenu->findChild<QAction*>(QStringLiteral("actionAddTemplate_zig")) != nullptr);
+  QVERIFY(tmplMenu->findChild<QAction*>(QStringLiteral("actionAddTemplate_make_autotools")) != nullptr);
+  QVERIFY(tmplMenu->findChild<QAction*>(QStringLiteral("actionAddTemplate_native_cpp")) != nullptr);
+
+  // Untrusted workspace blocks Odin and Make build buttons while keeping static manifests readable.
+  auto* banner = dlg.findChild<QFrame*>(QStringLiteral("launchConfigTrustBanner"));
+  auto* odinBuildBtn = dlg.findChild<QPushButton*>(QStringLiteral("odinBuildBtn"));
+  auto* odinCols = dlg.findChild<QTableWidget*>(QStringLiteral("odinCollectionsTable"));
+  QVERIFY(banner && odinBuildBtn && odinCols);
+  QVERIFY(!banner->isHidden());
+  QVERIFY(!odinBuildBtn->isEnabled());
+  QCOMPARE(odinCols->rowCount(), 1);
+
+  // Before Launch steps: add Configure step and move it above Build, then persist & verify round-trip.
+  auto* stepsTable = dlg.findChild<QTableWidget*>(QStringLiteral("beforeLaunchStepsTable"));
+  auto* stepKindCombo = dlg.findChild<QComboBox*>(QStringLiteral("beforeLaunchStepKindCombo"));
+  auto* stepAddBtn = dlg.findChild<QPushButton*>(QStringLiteral("beforeLaunchAddBtn"));
+  auto* stepUpBtn = dlg.findChild<QPushButton*>(QStringLiteral("beforeLaunchMoveUpBtn"));
+  QVERIFY(stepsTable && stepKindCombo && stepAddBtn && stepUpBtn);
+  QCOMPARE(stepsTable->rowCount(), 1);
+  stepKindCombo->setCurrentIndex(stepKindCombo->findData(QStringLiteral("configure")));
+  stepAddBtn->click();
+  QCOMPARE(stepsTable->rowCount(), 2);
+  stepUpBtn->click();
+  QCOMPARE(stepsTable->item(0, 1)->text(), QStringLiteral("Configure"));
+  QCOMPARE(stepsTable->item(1, 1)->text(), QStringLiteral("Build"));
+
+  // Switch to Make/Autotools template -> static Makefile targets visible, build/introspect blocked when untrusted.
+  dlg.addConfigurationFromTemplate(QStringLiteral("make_autotools"));
+  auto* makeIntroBtn = dlg.findChild<QPushButton*>(QStringLiteral("makeAutotoolsIntrospectBtn"));
+  auto* makeBuildBtn = dlg.findChild<QPushButton*>(QStringLiteral("makeAutotoolsBuildBtn"));
+  auto* makeTable = dlg.findChild<QTableWidget*>(QStringLiteral("makeAutotoolsTargetTable"));
+  QVERIFY(makeIntroBtn && makeBuildBtn && makeTable);
+  QVERIFY(!makeIntroBtn->isEnabled());
+  QVERIFY(!makeBuildBtn->isEnabled());
+  QCOMPARE(makeTable->rowCount(), 2);
+
+  // Optional offscreen screenshot capture for documentation & visual verification.
+  const QString shotDir = QString::fromUtf8(qgetenv("GRIDLOCK_SAVE_LAUNCH_HUB_SCREENSHOTS")).trimmed();
+  if (!shotDir.isEmpty()) {
+    QDir().mkpath(shotDir);
+    dlg.addConfigurationFromTemplate(QStringLiteral("cargo"));
+    dlg.resize(1120, 740);
+    auto capturePair = [&](const QString& tag, const QString& provider) {
+      dlg.selectOrCreateProviderConfig(provider);
+      gridlock::core::ThemeManager::instance().applyTheme(QStringLiteral("nord_dark"), false);
+      dlg.show();
+      QApplication::processEvents();
+      QVERIFY(dlg.grab().save(QDir(shotDir).filePath(QStringLiteral("%1-dark.png").arg(tag))));
+      gridlock::core::ThemeManager::instance().applyTheme(QStringLiteral("github_light"), false);
+      QApplication::processEvents();
+      QVERIFY(dlg.grab().save(QDir(shotDir).filePath(QStringLiteral("%1-light.png").arg(tag))));
+    };
+    capturePair(QStringLiteral("run_debug_configs_native"), QStringLiteral("native"));
+    capturePair(QStringLiteral("run_debug_configs_odin"), QStringLiteral("odin"));
+    capturePair(QStringLiteral("run_debug_configs_make"), QStringLiteral("make"));
+    capturePair(QStringLiteral("run_debug_configs_cargo"), QStringLiteral("cargo"));
+    dlg.hide();
+  }
+
+  dlg.accept();
+  const auto saved = LaunchConfigManager::instance().loadForWorkspace(ws);
+  bool verifiedOdinSteps = false;
+  for (const auto& c : saved) {
+    if (c.providerId == QLatin1String("odin")) {
+      QCOMPARE(c.beforeLaunchSteps.size(), 2);
+      QCOMPARE(c.beforeLaunchSteps.at(0).kind, QStringLiteral("configure"));
+      QCOMPARE(c.beforeLaunchSteps.at(1).kind, QStringLiteral("build"));
+      verifiedOdinSteps = true;
+    }
+  }
+  QVERIFY(verifiedOdinSteps);
 }
 
 void TestRustOdinZigDialogSecurity::testBuildDockAppendsFallbackPathAfterUserPath() {
@@ -234,8 +334,8 @@ void TestRustOdinZigDialogSecurity::testRustStandaloneCleanDoesNotCompileAndStat
   writeFile(src, "fn main() {}\n");
   ConfigManager::instance().trustWorkspace(ws);
 
-  RustOdinZigDialog dlg(ws, src);
-  QSignalSpy runSpy(&dlg, &RustOdinZigDialog::runBuildCommandRequested);
+  LaunchConfigDialog dlg(ws, nullptr, QStringLiteral("cargo"), src);
+  QSignalSpy runSpy(&dlg, &LaunchConfigDialog::runBuildCommandRequested);
   auto* cleanBtn = dlg.findChild<QPushButton*>(QStringLiteral("rustCleanBtn"));
   QVERIFY(cleanBtn != nullptr);
   cleanBtn->click();

@@ -8,12 +8,18 @@ Modal dialogs managing HPC/MPI project creation, workspace imports, Make/Autotoo
   - Single-screen split-pane `New Project` dialog (`Ctrl+Shift+N` / `File -> New Project...`) backed by `ProjectScaffolder`, template catalog, build-system selection, collapsible MPI topology/binding drawer (`ProjectWizardMpi.cpp`), generated-file preview, and inline validation.
 - `ProjectSettingsDialog.hpp`, `ProjectSettingsDialog.cpp`:
   - Configures active executable binary path (including `target/debug` and `zig-out/bin` discovery), runtime arguments, MPI rank count, working directory, and `KEY=VALUE` environment variables persisted to `.gridlock/settings.toml`.
-- `LaunchConfigDialog.hpp`, `LaunchConfigDialog.cpp`:
-  - Split-pane Run/Debug configuration editor (`LaunchConfigManager`) supporting multiple named profiles, Add/Duplicate/Remove, build profile selection, and environment variable editing.
-- `MakeAutotoolsDialog.hpp`, `MakeAutotoolsDialog.cpp`:
-  - Interactive GNU Make and GNU Autotools project manager dialog: project classification, target/variable discovery, `./configure` option runner, `config.status --config` viewer, and `bear`/`compiledb` compile-commands generation.
-- `RustOdinZigDialog.hpp`, `RustOdinZigDialog.cpp`, `RustOdinZigDialogActions.cpp`:
-  - Interactive Rust/Cargo, Odin, and Zig project build dialog: mode badge, workspace trust banner (zero tool probing before trust verification), manifest views, settings persistence, and trust-gated action dispatch (`RustOdinZigDialogActions.cpp`).
+- `LaunchConfigDialog.hpp`, `LaunchConfigDialog.cpp`, `LaunchConfigDialogActions.cpp`:
+  - Unified Run / Debug Configurations hub (`LaunchConfigManager` + `BuildSystemRegistry`) supporting dynamic `+ Template` creation, grouped/filterable profiles, embedded per-provider settings panels, collapsible HPC instrumentation, Before Launch pipeline steps, and Run/Debug/Build Only footer actions.
+- `NativeProviderSettingsWidget.hpp`, `NativeProviderSettingsWidget.cpp`:
+  - Embeddable build settings widget for CMake, Meson, Ninja, Bazel, Xmake, Spack, Fortran (FPM), Single-File MPI, Custom Build Script, plugin providers, and Attach / Remote configurations.
+- `ToolchainProviderSettingsWidget.hpp`, `ToolchainProviderSettingsWidget.cpp`, `ToolchainProviderSettingsActions.cpp`:
+  - Embeddable Rust/Cargo, Odin, and Zig build settings panel: mode badge, static manifest inspection (`Cargo.toml`, `ols.json`, `build.zig.zon`), zero-click ACE protection before trust verification, settings sync, and trust-gated build actions.
+- `MakeAutotoolsProviderSettingsWidget.hpp`, `MakeAutotoolsProviderSettingsWidget.cpp`:
+  - Embeddable GNU Make and GNU Autotools settings panel: VPATH/in-tree layout, static and introspected Make targets, `./configure` option runner, `config.status --config` viewer, and `bear`/`compiledb` compile-commands generation.
+- `BeforeLaunchStepsWidget.hpp`, `BeforeLaunchStepsWidget.cpp`:
+  - Ordered Before Launch step editor (`+`, `-`, `Edit`, `Up`, `Down`) persisted under `[[launch_config.before_launch]]`.
+- `WorkspaceTrustBannerWidget.hpp`, `WorkspaceTrustBannerWidget.cpp`:
+  - Shared untrusted-workspace warning banner reused across all embedded provider sections in `LaunchConfigDialog`.
 - `EnvVarsEditorWidget.hpp`, `EnvVarsEditorWidget.cpp`:
   - Reusable `KEY=VALUE` environment variable table supporting Add, Remove, and multi-line paste validation.
 - `AboutDialog.hpp`, `AboutDialog.cpp`:
@@ -27,7 +33,7 @@ Modal dialogs managing HPC/MPI project creation, workspace imports, Make/Autotoo
 
 - All styling routes through `ThemeManager::activePalette()` using `pt` typography units with zero hardcoded `#hex` or `px` font rules.
 - `ProjectWizard` performs zero side-effect writes until accepted, delegating disk and `.gridlock/` TOML creation once to `ProjectScaffolder::scaffoldProject()`.
-- `RustOdinZigDialog` and `MakeAutotoolsDialog` never execute workspace-configured binaries or build tools before workspace trust is verified.
+- `LaunchConfigDialog` and its embedded `ToolchainProviderSettingsWidget` and `MakeAutotoolsProviderSettingsWidget` panels never execute workspace-configured binaries or build tools before workspace trust is verified.
 
 ## Verification
 

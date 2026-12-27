@@ -127,6 +127,13 @@ QProcessEnvironment LaunchConfigManager::buildEffectiveProcessEnvironment(
   return effective;
 }
 
+QVector<LaunchBeforeStep> LaunchConfigManager::defaultBeforeLaunchStepsForProvider(
+    const QString& providerId) {
+  const QString id = providerId.trimmed().toLower();
+  if (id == QLatin1String("attach_remote")) return {};
+  return {LaunchBeforeStep{QStringLiteral("build"), QStringLiteral("Build"), QString(), true}};
+}
+
 QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& workspacePath) const {
   QList<LaunchConfiguration> out;
   const QString wsClean = workspacePath.trimmed();
@@ -143,7 +150,11 @@ QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& 
           cfg.name = QString::fromStdString((*entry)["name"].value_or(""));
           cfg.id = sanitizeConfigId(QString::fromStdString((*entry)["id"].value_or("")), cfg.name, idx);
           if (cfg.name.trimmed().isEmpty()) cfg.name = cfg.id;
+          cfg.providerId = QString::fromStdString((*entry)["providerId"].value_or("")).trimmed().toLower();
+          if (cfg.providerId.isEmpty()) cfg.providerId = QStringLiteral("native");
           cfg.targetBinary = QString::fromStdString((*entry)["targetBinary"].value_or(""));
+          cfg.buildTarget = QString::fromStdString((*entry)["buildTarget"].value_or(""));
+          cfg.extraBuildArgs = QString::fromStdString((*entry)["extraBuildArgs"].value_or(""));
           cfg.programArgs = QString::fromStdString((*entry)["programArgs"].value_or(""));
           cfg.workingDirectory = QString::fromStdString((*entry)["workingDirectory"].value_or(""));
           cfg.mpiRanks = (std::max)(1, (*entry)["mpiRanks"].value_or(1));
@@ -163,6 +174,30 @@ QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& 
           } else if (auto envStr = (*entry)["environmentVariables"].value<std::string>()) {
             cfg.environmentMap = parseEnvironmentLines(QString::fromStdString(*envStr));
           }
+          if (const auto* optTbl = (*entry)["provider_options"].as_table()) {
+            for (const auto& [k, v] : *optTbl) {
+              if (v.is_string()) {
+                cfg.providerOptions.insert(QString::fromStdString(std::string(k.str())),
+                                           QString::fromStdString(v.as_string()->get()));
+              }
+            }
+          }
+          if (const auto* stepsArr = (*entry)["before_launch"].as_array()) {
+            for (const auto& stepNode : *stepsArr) {
+              const auto* stepTbl = stepNode.as_table();
+              if (!stepTbl) continue;
+              LaunchBeforeStep st;
+              st.kind = QString::fromStdString((*stepTbl)["kind"].value_or("build")).trimmed().toLower();
+              if (st.kind.isEmpty()) st.kind = QStringLiteral("build");
+              st.label = QString::fromStdString((*stepTbl)["label"].value_or("")).trimmed();
+              if (st.label.isEmpty()) st.label = st.kind;
+              st.argument = QString::fromStdString((*stepTbl)["argument"].value_or("")).trimmed();
+              st.enabled = (*stepTbl)["enabled"].value_or(true);
+              cfg.beforeLaunchSteps.append(std::move(st));
+            }
+          } else {
+            cfg.beforeLaunchSteps = defaultBeforeLaunchStepsForProvider(cfg.providerId);
+          }
           out.append(std::move(cfg));
           ++idx;
         }
@@ -177,6 +212,7 @@ QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& 
     defCfg.name = ps.projectName.trimmed().isEmpty()
                       ? QStringLiteral("Default Target")
                       : ps.projectName.trimmed();
+    defCfg.providerId = QStringLiteral("native");
     defCfg.targetBinary = QString::fromStdString(ps.targetBinary).trimmed();
     defCfg.programArgs = !ps.targetArguments.isEmpty()
                              ? ps.targetArguments
@@ -184,12 +220,13 @@ QList<LaunchConfiguration> LaunchConfigManager::loadForWorkspace(const QString& 
     defCfg.workingDirectory = QString::fromStdString(ps.workingDirectory).trimmed();
     if (defCfg.workingDirectory.isEmpty()) defCfg.workingDirectory = wsClean;
     defCfg.environmentMap = parseEnvironmentLines(QString::fromStdString(ps.environmentVariables));
+    defCfg.beforeLaunchSteps = defaultBeforeLaunchStepsForProvider(defCfg.providerId);
     defCfg.mpiRanks = (std::max)(1, ps.mpiRanks);
     defCfg.mpiArgs = ps.mpiArgs;
     defCfg.enablePmpiQueueSidecar = ps.enablePmpiQueueSidecar;
     defCfg.enablePthreadTracing = ps.enablePthreadTracing;
     defCfg.mpiReplayMode = ps.mpiReplayMode;
-    defCfg.buildProfile = QStringLiteral("Debug");
+    defCfg.buildProfile = ps.buildProfile.trimmed().isEmpty() ? QStringLiteral("Debug") : ps.buildProfile.trimmed();
     out.append(std::move(defCfg));
   }
   return out;
@@ -215,13 +252,22 @@ bool LaunchConfigManager::saveForWorkspace(const QString& workspacePath,
     LaunchConfiguration cfg = configs.at(i);
     cfg.name = cfg.name.trimmed().isEmpty() ? QStringLiteral("Config %1").arg(i + 1) : cfg.name.trimmed();
     cfg.id = sanitizeConfigId(cfg.id, cfg.name, i);
+    cfg.providerId = cfg.providerId.trimmed().toLower();
+    if (cfg.providerId.isEmpty()) cfg.providerId = QStringLiteral("native");
     cfg.mpiRanks = (std::max)(1, cfg.mpiRanks);
     if (cfg.buildProfile.trimmed().isEmpty()) cfg.buildProfile = QStringLiteral("Debug");
 
     toml::table entry;
     entry.insert("id", cfg.id.toStdString());
     entry.insert("name", cfg.name.toStdString());
+    entry.insert("providerId", cfg.providerId.toStdString());
     entry.insert("targetBinary", cfg.targetBinary.trimmed().toStdString());
+    if (!cfg.buildTarget.trimmed().isEmpty()) {
+      entry.insert("buildTarget", cfg.buildTarget.trimmed().toStdString());
+    }
+    if (!cfg.extraBuildArgs.trimmed().isEmpty()) {
+      entry.insert("extraBuildArgs", cfg.extraBuildArgs.trimmed().toStdString());
+    }
     entry.insert("programArgs", cfg.programArgs.trimmed().toStdString());
     entry.insert("workingDirectory", cfg.workingDirectory.trimmed().toStdString());
     entry.insert("mpiRanks", cfg.mpiRanks);
@@ -232,11 +278,40 @@ bool LaunchConfigManager::saveForWorkspace(const QString& workspacePath,
     entry.insert("buildProfile", cfg.buildProfile.trimmed().toStdString());
 
     toml::table envTbl;
-    for (auto it = cfg.environmentMap.constBegin(); it != cfg.environmentMap.constEnd(); ++it) {
-      const QString key = it.key().trimmed();
-      if (!key.isEmpty()) envTbl.insert(key.toStdString(), it.value().toStdString());
+    QStringList envKeys = cfg.environmentMap.keys();
+    std::sort(envKeys.begin(), envKeys.end());
+    for (const QString& rawKey : envKeys) {
+      const QString key = rawKey.trimmed();
+      if (!key.isEmpty()) envTbl.insert(key.toStdString(), cfg.environmentMap.value(rawKey).toStdString());
     }
     entry.insert("env", std::move(envTbl));
+
+    if (!cfg.providerOptions.isEmpty()) {
+      toml::table optTbl;
+      QStringList optKeys = cfg.providerOptions.keys();
+      std::sort(optKeys.begin(), optKeys.end());
+      for (const QString& rawKey : optKeys) {
+        const QString key = rawKey.trimmed();
+        if (!key.isEmpty()) {
+          optTbl.insert(key.toStdString(), cfg.providerOptions.value(rawKey).toStdString());
+        }
+      }
+      entry.insert("provider_options", std::move(optTbl));
+    }
+
+    toml::array stepsArr;
+    for (const auto& step : cfg.beforeLaunchSteps) {
+      toml::table stepTbl;
+      const QString kind = step.kind.trimmed().isEmpty() ? QStringLiteral("build") : step.kind.trimmed().toLower();
+      const QString label = step.label.trimmed().isEmpty() ? kind : step.label.trimmed();
+      stepTbl.insert("kind", kind.toStdString());
+      stepTbl.insert("label", label.toStdString());
+      stepTbl.insert("argument", step.argument.trimmed().toStdString());
+      stepTbl.insert("enabled", step.enabled);
+      stepsArr.push_back(std::move(stepTbl));
+    }
+    entry.insert("before_launch", std::move(stepsArr));
+
     cfgArr.push_back(std::move(entry));
     normalized.append(std::move(cfg));
   }

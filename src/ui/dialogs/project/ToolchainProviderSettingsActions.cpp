@@ -1,20 +1,18 @@
 /**
- * @file RustOdinZigDialogActions.cpp
- * @brief Settings load/save, trust-gated tool probing, manifest views, and action dispatch
- *        for RustOdinZigDialog.
+ * @file ToolchainProviderSettingsActions.cpp
+ * @brief Settings synchronization, trust-gated tool probing, manifest views, and action dispatch
+ *        for `ToolchainProviderSettingsWidget`.
  */
 
-#include "RustOdinZigDialog.hpp"
+#include "ToolchainProviderSettingsWidget.hpp"
 
-#include "../../../core/managers/ConfigManager.hpp"
-#include "../../../core/project/ToolchainProjectDetector.hpp"
 #include "../../../core/project/ToolchainBuildRunner.hpp"
+#include "../../../core/project/ToolchainProjectDetector.hpp"
 #include "../../utils/FileDialogHelper.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
-#include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -63,17 +61,38 @@ QString statusLabelForAction(core::ToolchainBuildAction action, const QString& s
   }
 }
 
+bool parseBoolOpt(const QHash<QString, QString>& opts, const QString& key, bool fallback) {
+  if (!opts.contains(key)) return fallback;
+  const QString v = opts.value(key).trimmed().toLower();
+  if (v == QLatin1String("true") || v == QLatin1String("1") || v == QLatin1String("yes")) return true;
+  if (v == QLatin1String("false") || v == QLatin1String("0") || v == QLatin1String("no")) return false;
+  return fallback;
+}
+
 }  // namespace
 
-void RustOdinZigDialog::loadWorkspaceSettingsToUi() {
-  const auto s = core::ToolchainProjectDetector::loadWorkspaceSettings(m_workspaceRoot);
-  m_loadedSettings = s;
+void ToolchainProviderSettingsWidget::setActiveProvider(const QString& providerId) {
+  m_activeProviderId = providerId.trimmed().toLower();
+  if (m_activeProviderId == QLatin1String("odin")) {
+    m_pages->setCurrentIndex(kPageOdin);
+  } else if (m_activeProviderId == QLatin1String("zig") ||
+             m_activeProviderId == QLatin1String("zig_standalone")) {
+    m_pages->setCurrentIndex(kPageZig);
+  } else {
+    m_pages->setCurrentIndex(kPageRust);
+  }
+  refreshProjectState();
+}
+
+void ToolchainProviderSettingsWidget::applyWorkspaceSettingsToUi(
+    const core::ToolchainWorkspaceSettings& s) {
   {
     const QSignalBlocker b(m_overrideCombo);
     const int idx = m_overrideCombo->findData(s.buildSystemOverride.trimmed().toLower());
     m_overrideCombo->setCurrentIndex(idx >= 0 ? idx : 0);
   }
   if (!s.rustToolchain.isEmpty()) setOrAddComboText(m_rustToolchainCombo, s.rustToolchain);
+  else m_rustToolchainCombo->setCurrentIndex(0);
   setOrAddComboText(m_rustPackageCombo, s.cargoPackage);
   setOrAddComboText(m_rustBinCombo, s.cargoBin);
   setOrAddComboText(m_rustProfileCombo, s.cargoProfile);
@@ -104,7 +123,102 @@ void RustOdinZigDialog::loadWorkspaceSettingsToUi() {
   m_zigExtraArgsEdit->setText(s.zigExtraArgs);
 }
 
-core::ToolchainWorkspaceSettings RustOdinZigDialog::collectSettingsFromUi() const {
+void ToolchainProviderSettingsWidget::loadFromConfig(const core::LaunchConfiguration& cfg) {
+  core::ToolchainWorkspaceSettings s = core::ToolchainProjectDetector::loadWorkspaceSettings(m_workspaceRoot);
+  const auto& o = cfg.providerOptions;
+  auto pick = [&](const QString& key, QString& dst) {
+    if (o.contains(key)) dst = o.value(key);
+  };
+  pick(QStringLiteral("build_system_override"), s.buildSystemOverride);
+  pick(QStringLiteral("rust_toolchain"), s.rustToolchain);
+  pick(QStringLiteral("cargo_package"), s.cargoPackage);
+  pick(QStringLiteral("cargo_bin"), s.cargoBin);
+  pick(QStringLiteral("cargo_profile"), s.cargoProfile);
+  pick(QStringLiteral("cargo_features"), s.cargoFeatures);
+  s.cargoNoDefaultFeatures = parseBoolOpt(o, QStringLiteral("cargo_no_default_features"), s.cargoNoDefaultFeatures);
+  pick(QStringLiteral("cargo_target_triple"), s.cargoTargetTriple);
+  pick(QStringLiteral("cargo_extra_args"), s.cargoExtraArgs);
+  pick(QStringLiteral("rust_gdb_path"), s.rustGdbPath);
+  pick(QStringLiteral("rust_lldb_path"), s.rustLldbPath);
+
+  pick(QStringLiteral("odin_path"), s.odinPath);
+  s.odinSingleFileMode = parseBoolOpt(o, QStringLiteral("odin_single_file_mode"), s.odinSingleFileMode);
+  pick(QStringLiteral("odin_single_file"), s.odinSingleFile);
+  s.odinDebugPreset = parseBoolOpt(o, QStringLiteral("odin_debug_preset"), s.odinDebugPreset);
+  pick(QStringLiteral("odin_opt_mode"), s.odinOptMode);
+  pick(QStringLiteral("odin_build_mode"), s.odinBuildMode);
+  pick(QStringLiteral("odin_extra_collections"), s.odinExtraCollections);
+  pick(QStringLiteral("odin_extra_args"), s.odinExtraArgs);
+  s.odinVet = parseBoolOpt(o, QStringLiteral("odin_vet"), s.odinVet);
+  s.odinStrictStyle = parseBoolOpt(o, QStringLiteral("odin_strict_style"), s.odinStrictStyle);
+  s.odinJsonErrors = parseBoolOpt(o, QStringLiteral("odin_json_errors"), s.odinJsonErrors);
+  s.odinKeepTestExecutable = parseBoolOpt(o, QStringLiteral("odin_keep_test_exe"), s.odinKeepTestExecutable);
+  pick(QStringLiteral("output_binary_override"), s.outputBinaryOverride);
+
+  pick(QStringLiteral("zig_path"), s.zigPath);
+  pick(QStringLiteral("zig_step"), s.zigStep);
+  pick(QStringLiteral("zig_optimize"), s.zigOptimize);
+  pick(QStringLiteral("zig_target_triple"), s.zigTargetTriple);
+  pick(QStringLiteral("zig_extra_args"), s.zigExtraArgs);
+
+  m_loadedSettings = s;
+  applyWorkspaceSettingsToUi(s);
+  setActiveProvider(cfg.providerId);
+}
+
+void ToolchainProviderSettingsWidget::applyToConfig(core::LaunchConfiguration& cfg) const {
+  const auto s = collectSettingsFromUi();
+  auto setBool = [&](const QString& key, bool v) {
+    cfg.providerOptions.insert(key, v ? QStringLiteral("true") : QStringLiteral("false"));
+  };
+  auto setStr = [&](const QString& key, const QString& v) {
+    if (!v.trimmed().isEmpty()) cfg.providerOptions.insert(key, v.trimmed());
+    else cfg.providerOptions.remove(key);
+  };
+
+  setStr(QStringLiteral("build_system_override"), s.buildSystemOverride);
+  if (m_activeProviderId == QLatin1String("odin")) {
+    setStr(QStringLiteral("odin_path"), s.odinPath);
+    setBool(QStringLiteral("odin_single_file_mode"), s.odinSingleFileMode);
+    setStr(QStringLiteral("odin_single_file"), s.odinSingleFile);
+    setBool(QStringLiteral("odin_debug_preset"), s.odinDebugPreset);
+    setStr(QStringLiteral("odin_opt_mode"), s.odinOptMode);
+    setStr(QStringLiteral("odin_build_mode"), s.odinBuildMode);
+    setStr(QStringLiteral("odin_extra_collections"), s.odinExtraCollections);
+    setStr(QStringLiteral("odin_extra_args"), s.odinExtraArgs);
+    setBool(QStringLiteral("odin_vet"), s.odinVet);
+    setBool(QStringLiteral("odin_strict_style"), s.odinStrictStyle);
+    setBool(QStringLiteral("odin_json_errors"), s.odinJsonErrors);
+    setBool(QStringLiteral("odin_keep_test_exe"), s.odinKeepTestExecutable);
+    setStr(QStringLiteral("output_binary_override"), s.outputBinaryOverride);
+    cfg.buildTarget = s.odinSingleFileMode ? s.odinSingleFile : QStringLiteral(".");
+    cfg.extraBuildArgs = s.odinExtraArgs;
+  } else if (m_activeProviderId == QLatin1String("zig") ||
+             m_activeProviderId == QLatin1String("zig_standalone")) {
+    setStr(QStringLiteral("zig_path"), s.zigPath);
+    setStr(QStringLiteral("zig_step"), s.zigStep);
+    setStr(QStringLiteral("zig_optimize"), s.zigOptimize);
+    setStr(QStringLiteral("zig_target_triple"), s.zigTargetTriple);
+    setStr(QStringLiteral("zig_extra_args"), s.zigExtraArgs);
+    cfg.buildTarget = s.zigStep;
+    cfg.extraBuildArgs = s.zigExtraArgs;
+  } else {
+    setStr(QStringLiteral("rust_toolchain"), s.rustToolchain);
+    setStr(QStringLiteral("cargo_package"), s.cargoPackage);
+    setStr(QStringLiteral("cargo_bin"), s.cargoBin);
+    setStr(QStringLiteral("cargo_profile"), s.cargoProfile);
+    setStr(QStringLiteral("cargo_features"), s.cargoFeatures);
+    setBool(QStringLiteral("cargo_no_default_features"), s.cargoNoDefaultFeatures);
+    setStr(QStringLiteral("cargo_target_triple"), s.cargoTargetTriple);
+    setStr(QStringLiteral("cargo_extra_args"), s.cargoExtraArgs);
+    setStr(QStringLiteral("rust_gdb_path"), s.rustGdbPath);
+    setStr(QStringLiteral("rust_lldb_path"), s.rustLldbPath);
+    cfg.buildTarget = !s.cargoBin.isEmpty() ? s.cargoBin : s.cargoPackage;
+    cfg.extraBuildArgs = s.cargoExtraArgs;
+  }
+}
+
+core::ToolchainWorkspaceSettings ToolchainProviderSettingsWidget::collectSettingsFromUi() const {
   core::ToolchainWorkspaceSettings s = m_loadedSettings;
   s.buildSystemOverride = m_overrideCombo->currentData().toString();
   const QString tcText = m_rustToolchainCombo->currentText().trimmed();
@@ -144,17 +258,26 @@ core::ToolchainWorkspaceSettings RustOdinZigDialog::collectSettingsFromUi() cons
   return s;
 }
 
-void RustOdinZigDialog::saveSettingsFromUi() {
+void ToolchainProviderSettingsWidget::saveWorkspaceSettings() {
   m_loadedSettings = collectSettingsFromUi();
   (void)core::ToolchainProjectDetector::saveWorkspaceSettings(m_workspaceRoot, m_loadedSettings);
 }
 
-void RustOdinZigDialog::refreshProjectState() {
-  const QString ov = m_overrideCombo->currentData().toString();
+void ToolchainProviderSettingsWidget::setWorkspaceTrusted(bool trusted) {
+  m_trusted = trusted;
+  refreshProjectState();
+}
+
+void ToolchainProviderSettingsWidget::refreshProjectState() {
+  QString ov = m_overrideCombo->currentData().toString();
+  if ((ov.isEmpty() || ov == QLatin1String("auto")) && !m_activeProviderId.isEmpty()) {
+    ov = m_activeProviderId;
+  }
   m_detection = core::ToolchainProjectDetector::detectProject(m_targetPath, m_workspaceRoot, ov);
-  // Never execute custom workspace-configured odin_path / zig_path until workspace is trusted.
+  // Zero-click ACE guard: never probe workspace-configured odin_path or zig_path until trusted.
+  m_trusted = isWorkspaceTrusted();
   m_tools = core::ToolchainBuildRunner::detectTools(m_odinExeEdit->text().trimmed(),
-                                                   m_zigExeEdit->text().trimmed(), isWorkspaceTrusted());
+                                                    m_zigExeEdit->text().trimmed(), m_trusted);
 
   m_modeBadge->setText(tr("Mode: %1").arg(core::ToolchainProjectDetector::kindDisplayName(m_detection.kind)));
   const QString displayRoot = !m_detection.projectRoot.isEmpty() ? m_detection.projectRoot : m_workspaceRoot;
@@ -182,7 +305,7 @@ void RustOdinZigDialog::refreshProjectState() {
   updateTrustUiState();
 }
 
-void RustOdinZigDialog::populateStaticManifestViews() {
+void ToolchainProviderSettingsWidget::populateStaticManifestViews() {
   if (m_detection.cargo.parseOk) {
     if (!m_detection.cargo.rustToolchainChannel.isEmpty() &&
         m_rustToolchainCombo->findText(m_detection.cargo.rustToolchainChannel) < 0) {
@@ -258,7 +381,7 @@ void RustOdinZigDialog::populateStaticManifestViews() {
   updateZigVersionBanner();
 }
 
-void RustOdinZigDialog::updateOdinVersionBanner() {
+void ToolchainProviderSettingsWidget::updateOdinVersionBanner() {
   if (m_tools.customOdinPathDeferred) {
     m_odinVersionBadge->setText(tr("Workspace untrusted: custom tool path not probed."));
     return;
@@ -274,7 +397,7 @@ void RustOdinZigDialog::updateOdinVersionBanner() {
   m_odinVersionBadge->setText(tr("OK: %1 (%2)").arg(m_tools.odinVersion, m_tools.odinPath));
 }
 
-void RustOdinZigDialog::updateZigVersionBanner() {
+void ToolchainProviderSettingsWidget::updateZigVersionBanner() {
   if (m_tools.customZigPathDeferred) {
     m_zigVersionBadge->setText(tr("Workspace untrusted: custom tool path not probed."));
     return;
@@ -298,7 +421,19 @@ void RustOdinZigDialog::updateZigVersionBanner() {
   }
 }
 
-void RustOdinZigDialog::updatePageFromDetection() {
+void ToolchainProviderSettingsWidget::updatePageFromDetection() {
+  if (m_activeProviderId == QLatin1String("odin")) {
+    m_pages->setCurrentIndex(kPageOdin);
+    return;
+  }
+  if (m_activeProviderId == QLatin1String("zig") || m_activeProviderId == QLatin1String("zig_standalone")) {
+    m_pages->setCurrentIndex(kPageZig);
+    return;
+  }
+  if (m_activeProviderId == QLatin1String("cargo") || m_activeProviderId == QLatin1String("rust_standalone")) {
+    m_pages->setCurrentIndex(kPageRust);
+    return;
+  }
   switch (m_detection.kind) {
     case core::ToolchainBuildKind::Odin:
       m_pages->setCurrentIndex(kPageOdin);
@@ -315,10 +450,8 @@ void RustOdinZigDialog::updatePageFromDetection() {
   }
 }
 
-void RustOdinZigDialog::updateTrustUiState() {
+void ToolchainProviderSettingsWidget::updateTrustUiState() {
   const bool trusted = isWorkspaceTrusted();
-  m_trustBanner->setVisible(!trusted);
-
   m_rustRefreshBtn->setEnabled(trusted);
   m_rustCheckBtn->setEnabled(trusted);
   m_rustBuildBtn->setEnabled(trusted);
@@ -336,33 +469,26 @@ void RustOdinZigDialog::updateTrustUiState() {
   m_zigCleanBtn->setEnabled(trusted);
 }
 
-void RustOdinZigDialog::showStatusMessage(const QString& text, bool isError) {
-  m_statusLabel->setText(text);
-  m_statusLabel->setProperty("isError", isError);
+void ToolchainProviderSettingsWidget::showStatusMessage(const QString& text, bool isError) {
+  emit statusMessageChanged(text, isError);
 }
 
-void RustOdinZigDialog::onTrustWorkspaceClicked() {
-  const QString root = !m_workspaceRoot.isEmpty() ? m_workspaceRoot : m_detection.projectRoot;
-  if (root.isEmpty()) return;
-  core::ConfigManager::instance().trustWorkspace(root);
-  refreshProjectState();
-  showStatusMessage(tr("Trusted workspace %1 in global config.toml.").arg(root));
-}
-
-void RustOdinZigDialog::onSubprojectChanged(int idx) {
+void ToolchainProviderSettingsWidget::onSubprojectChanged(int idx) {
   if (idx < 0) return;
   const QString dir = m_subprojectCombo->itemData(idx).toString();
   if (!dir.isEmpty()) {
     m_targetPath = dir;
+    m_activeProviderId.clear();
     refreshProjectState();
   }
 }
 
-void RustOdinZigDialog::onOverrideChanged(int) {
+void ToolchainProviderSettingsWidget::onOverrideChanged(int) {
+  m_activeProviderId.clear();
   refreshProjectState();
 }
 
-void RustOdinZigDialog::onRefreshRustMetadata() {
+void ToolchainProviderSettingsWidget::onRefreshRustMetadata() {
   const auto s = collectSettingsFromUi();
   const auto rp = core::ToolchainBuildRunner::queryRustupToolchains(m_workspaceRoot);
   if (rp.ok) {
@@ -398,8 +524,8 @@ void RustOdinZigDialog::onRefreshRustMetadata() {
                         .arg(md.targets.size()));
 }
 
-void RustOdinZigDialog::onRunCargoAction(core::ToolchainBuildAction action) {
-  saveSettingsFromUi();
+void ToolchainProviderSettingsWidget::onRunCargoAction(core::ToolchainBuildAction action) {
+  saveWorkspaceSettings();
   const auto s = collectSettingsFromUi();
   QString err;
   QString expectedBin;
@@ -410,7 +536,7 @@ void RustOdinZigDialog::onRunCargoAction(core::ToolchainBuildAction action) {
                                                                          s, &expectedBin, &err);
     } else {
       spec = core::ToolchainBuildRunner::buildRustcStandaloneCommand(m_workspaceRoot, m_detection.singleSourceFile, s,
-                                                                    &expectedBin, &err);
+                                                                     &expectedBin, &err);
     }
   } else {
     spec = core::ToolchainBuildRunner::buildCargoCommand(m_workspaceRoot, m_detection, s, action, &err);
@@ -422,18 +548,18 @@ void RustOdinZigDialog::onRunCargoAction(core::ToolchainBuildAction action) {
   emit runBuildCommandRequested(spec, statusLabelForAction(action, QStringLiteral("Cargo")), expectedBin);
 }
 
-void RustOdinZigDialog::onBrowseOdinExecutable() {
+void ToolchainProviderSettingsWidget::onBrowseOdinExecutable() {
   const QString picked = FileDialogHelper::getOpenFileName(this, tr("Select Odin Executable"), QString(), QString());
   if (!picked.trimmed().isEmpty()) {
     m_odinExeEdit->setText(picked.trimmed());
     m_tools = core::ToolchainBuildRunner::detectTools(picked.trimmed(), m_zigExeEdit->text().trimmed(),
-                                                     isWorkspaceTrusted());
+                                                      isWorkspaceTrusted());
     updateOdinVersionBanner();
   }
 }
 
-void RustOdinZigDialog::onRunOdinAction(core::ToolchainBuildAction action) {
-  saveSettingsFromUi();
+void ToolchainProviderSettingsWidget::onRunOdinAction(core::ToolchainBuildAction action) {
+  saveWorkspaceSettings();
   const auto s = collectSettingsFromUi();
   QString err;
   QString expectedBin;
@@ -446,19 +572,19 @@ void RustOdinZigDialog::onRunOdinAction(core::ToolchainBuildAction action) {
   emit runBuildCommandRequested(spec, statusLabelForAction(action, QStringLiteral("Odin")), expectedBin);
 }
 
-void RustOdinZigDialog::onBrowseZigExecutable() {
+void ToolchainProviderSettingsWidget::onBrowseZigExecutable() {
   const QString picked = FileDialogHelper::getOpenFileName(this, tr("Select Zig Executable"), QString(), QString());
   if (!picked.trimmed().isEmpty()) {
     m_zigExeEdit->setText(picked.trimmed());
     m_tools = core::ToolchainBuildRunner::detectTools(m_odinExeEdit->text().trimmed(), picked.trimmed(),
-                                                     isWorkspaceTrusted());
+                                                      isWorkspaceTrusted());
     updateZigVersionBanner();
   }
 }
 
-void RustOdinZigDialog::onRefreshZigSteps() {
+void ToolchainProviderSettingsWidget::onRefreshZigSteps() {
   const auto res = core::ToolchainBuildRunner::queryZigBuildSteps(m_workspaceRoot, m_detection.projectRoot,
-                                                                 m_zigExeEdit->text().trimmed());
+                                                                  m_zigExeEdit->text().trimmed());
   if (!res.ok) {
     showStatusMessage(res.errorMessage, true);
     return;
@@ -474,8 +600,8 @@ void RustOdinZigDialog::onRefreshZigSteps() {
   showStatusMessage(tr("Discovered %1 Zig build step(s).").arg(res.steps.size()));
 }
 
-void RustOdinZigDialog::onRunZigAction(core::ToolchainBuildAction action) {
-  saveSettingsFromUi();
+void ToolchainProviderSettingsWidget::onRunZigAction(core::ToolchainBuildAction action) {
+  saveWorkspaceSettings();
   const auto s = collectSettingsFromUi();
   QString err;
   QString expectedBin;

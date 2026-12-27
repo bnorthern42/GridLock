@@ -15,6 +15,8 @@
 #include "../../core/hpc/system/LocalSlurmBackend.hpp"
 #include "../../core/managers/ConfigAutoReloader.hpp"
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/managers/LaunchConfigManager.hpp"
+#include "../../core/managers/LaunchConfigTemplates.hpp"
 #include "../../core/mpi/MpiDeterministicReplay.hpp"
 #include "../../core/project/BuildProfileManager.hpp"
 #include "../../core/project/providers/BuildSystemRegistry.hpp"
@@ -31,8 +33,7 @@
 #include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../dialogs/debugger/AttachProcessDialog.hpp"
 #include "../dialogs/preferences/HpcSettingsPages.hpp"
-#include "../dialogs/project/MakeAutotoolsDialog.hpp"
-#include "../dialogs/project/RustOdinZigDialog.hpp"
+#include "../dialogs/project/LaunchConfigDialog.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../utils/FileDialogHelper.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
@@ -468,31 +469,33 @@ void MainWindow::saveRemoteTargetDialogState(const RemoteTargetDialogState& stat
     s.sync();
 }
 
-void MainWindow::openMakeAutotoolsDialog(const QString& targetPath) {
+void MainWindow::openUnifiedLaunchConfigurationsDialog(const QString& initialProviderId,
+                                                       const QString& targetPath,
+                                                       bool nonModal) {
     const QString wsRoot = !m_state->debug.activeWorkspaceDir.trimmed().isEmpty()
                                ? m_state->debug.activeWorkspaceDir
                                : (!gridlock::core::ConfigManager::instance().workspacePath().trimmed().isEmpty()
                                       ? gridlock::core::ConfigManager::instance().workspacePath()
                                       : QDir::currentPath());
-    auto* dlg = new MakeAutotoolsDialog(wsRoot, targetPath, this);
-    dlg->setAttribute(Qt::WA_DeleteOnClose, true);
-    connect(dlg, &MakeAutotoolsDialog::jumpToFileLineRequested, this, [this](const QString& filePath, int line) {
+    const QString effTarget = !targetPath.trimmed().isEmpty() ? targetPath.trimmed() : activeTargetSourcePath();
+    auto* dlg = new LaunchConfigDialog(wsRoot, this, initialProviderId, effTarget);
+    connect(dlg, &LaunchConfigDialog::jumpToFileLineRequested, this, [this](const QString& filePath, int line) {
         (void)openFileAtLine(filePath, line, 1);
     });
-    connect(dlg, &MakeAutotoolsDialog::runBuildCommandRequested, this,
-            [this, dlgGuard = QPointer<MakeAutotoolsDialog>(dlg)](
+    connect(dlg, &LaunchConfigDialog::runBuildCommandRequested, this,
+            [this, wsRoot, dlgGuard = QPointer<LaunchConfigDialog>(dlg)](
                 const gridlock::core::BuildCommandSpec& spec, const QString& statusLabel,
-                const QString& compileDbDirOnSuccess) {
+                const QString& auxiliaryPath, bool isCompileDbDir) {
                 if (!m_state->chrome.buildDiagnosticsDock) return;
                 activateBottomTab(m_state->chrome.buildDiagnosticsDock);
                 auto conn = std::make_shared<QMetaObject::Connection>();
                 *conn = connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildFinished,
-                                this, [this, dlgGuard, compileDbDirOnSuccess, conn](
+                                this, [this, wsRoot, dlgGuard, auxiliaryPath, isCompileDbDir, conn](
                                           bool ok, int, const gridlock::core::BuildCommandSpec&) {
                                     if (*conn) QObject::disconnect(*conn);
-                                    if (ok && !compileDbDirOnSuccess.isEmpty()) {
+                                    if (ok && isCompileDbDir && !auxiliaryPath.isEmpty()) {
                                         auto& lsp = gridlock::core::ClangdLspClient::instance();
-                                        lsp.setCompileCommandsDir(compileDbDirOnSuccess);
+                                        lsp.setCompileCommandsDir(auxiliaryPath);
                                         if (lsp.isRunning()) {
                                             (void)lsp.restart();
                                         } else if (!m_state->debug.activeWorkspaceDir.isEmpty()) {
@@ -501,47 +504,15 @@ void MainWindow::openMakeAutotoolsDialog(const QString& targetPath) {
                                         if (statusBar()) {
                                             statusBar()->showMessage(
                                                 tr("Updated compile_commands.json in %1 and reloaded clangd.")
-                                                    .arg(compileDbDirOnSuccess),
+                                                    .arg(auxiliaryPath),
                                                 5000);
                                         }
-                                    }
-                                    if (dlgGuard) dlgGuard->refreshProjectState();
-                                });
-                m_state->chrome.buildDiagnosticsDock->startBuildCommand(spec, statusLabel);
-                updateDebugToolbarState();
-                updateStatusTelemetry(m_state->debug.currentSeekOrPc, statusLabel);
-            });
-    dlg->show();
-    dlg->raise();
-    dlg->activateWindow();
-}
-
-void MainWindow::openRustOdinZigDialog(const QString& targetPath) {
-    const QString wsRoot = !m_state->debug.activeWorkspaceDir.trimmed().isEmpty()
-                               ? m_state->debug.activeWorkspaceDir
-                               : (!gridlock::core::ConfigManager::instance().workspacePath().trimmed().isEmpty()
-                                      ? gridlock::core::ConfigManager::instance().workspacePath()
-                                      : QDir::currentPath());
-    const QString effTarget = !targetPath.trimmed().isEmpty() ? targetPath.trimmed() : activeTargetSourcePath();
-    auto* dlg = new RustOdinZigDialog(wsRoot, effTarget, this);
-    dlg->setAttribute(Qt::WA_DeleteOnClose, true);
-    connect(dlg, &RustOdinZigDialog::runBuildCommandRequested, this,
-            [this, wsRoot, dlgGuard = QPointer<RustOdinZigDialog>(dlg)](
-                const gridlock::core::BuildCommandSpec& spec, const QString& statusLabel,
-                const QString& expectedBinaryPath) {
-                if (!m_state->chrome.buildDiagnosticsDock) return;
-                activateBottomTab(m_state->chrome.buildDiagnosticsDock);
-                auto conn = std::make_shared<QMetaObject::Connection>();
-                *conn = connect(m_state->chrome.buildDiagnosticsDock, &BuildDiagnosticsDockWidget::buildFinished,
-                                this, [this, wsRoot, dlgGuard, expectedBinaryPath, conn](
-                                          bool ok, int, const gridlock::core::BuildCommandSpec&) {
-                                    if (*conn) QObject::disconnect(*conn);
-                                    if (ok && m_state->chrome.buildDiagnosticsDock) {
+                                    } else if (ok && !isCompileDbDir && m_state->chrome.buildDiagnosticsDock) {
                                         QString builtBin;
                                         const QStringList cargoBins =
                                             m_state->chrome.buildDiagnosticsDock->lastBuiltExecutables();
                                         if (!cargoBins.isEmpty()) builtBin = cargoBins.last();
-                                        else if (!expectedBinaryPath.isEmpty()) builtBin = expectedBinaryPath;
+                                        else if (!auxiliaryPath.isEmpty()) builtBin = auxiliaryPath;
                                         if (!builtBin.isEmpty() && isRunnableElfExecutable(builtBin) &&
                                             m_state->chrome.targetSelector) {
                                             const QString absBin = QFileInfo(builtBin).absoluteFilePath();
@@ -563,15 +534,74 @@ void MainWindow::openRustOdinZigDialog(const QString& targetPath) {
                                             }
                                         }
                                     }
-                                    if (dlgGuard) dlgGuard->refreshProjectState();
+                                    if (dlgGuard) dlgGuard->refreshProviderState();
                                 });
                 m_state->chrome.buildDiagnosticsDock->startBuildCommand(spec, statusLabel);
                 updateDebugToolbarState();
                 updateStatusTelemetry(m_state->debug.currentSeekOrPc, statusLabel);
             });
-    dlg->show();
-    dlg->raise();
-    dlg->activateWindow();
+
+    auto applyAcceptedConfig = [this, wsRoot](LaunchDialogAction action) {
+        refreshLaunchConfigSelector();
+        const auto active = gridlock::core::LaunchConfigManager::instance().activeConfig(wsRoot);
+        if (m_state->chrome.rankCountSpin && active.mpiRanks > 0) {
+            m_state->chrome.rankCountSpin->setValue(active.mpiRanks);
+        }
+        if (!active.targetBinary.isEmpty()) (void)selectTargetByName(active.targetBinary);
+        if (m_state->chrome.mpiDiagnosticsWidget) {
+            m_state->chrome.mpiDiagnosticsWidget->setReplayMode(
+                gridlock::core::mpi::MpiDeterministicReplay::modeFromString(active.mpiReplayMode));
+        }
+        syncCoordinatorWithConfig();
+        markSessionDirty();
+        if (action == LaunchDialogAction::Run) {
+            (void)runTargetWithoutDebuggerWorkflow();
+        } else if (action == LaunchDialogAction::Debug) {
+            runTargetRequested();
+        } else if (action == LaunchDialogAction::BuildOnly) {
+            (void)buildTargetWorkflow();
+        }
+    };
+
+    if (nonModal) {
+        dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+        connect(dlg, &QDialog::accepted, this, [dlg, applyAcceptedConfig]() {
+            applyAcceptedConfig(dlg->requestedAction());
+        });
+        dlg->show();
+        dlg->raise();
+        dlg->activateWindow();
+    } else {
+        const int res = dlg->exec();
+        const LaunchDialogAction action = dlg->requestedAction();
+        delete dlg;
+        if (res == QDialog::Accepted) {
+            applyAcceptedConfig(action);
+        }
+    }
+}
+
+void MainWindow::openMakeAutotoolsDialog(const QString& targetPath) {
+    const QString wsRoot = !m_state->debug.activeWorkspaceDir.trimmed().isEmpty()
+                               ? m_state->debug.activeWorkspaceDir
+                               : (!gridlock::core::ConfigManager::instance().workspacePath().trimmed().isEmpty()
+                                      ? gridlock::core::ConfigManager::instance().workspacePath()
+                                      : QDir::currentPath());
+    const QString providerId = gridlock::core::detectPreferredProviderForWorkspace(
+        wsRoot, targetPath, QStringLiteral("make_autotools"));
+    openUnifiedLaunchConfigurationsDialog(providerId, targetPath, true);
+}
+
+void MainWindow::openRustOdinZigDialog(const QString& targetPath) {
+    const QString wsRoot = !m_state->debug.activeWorkspaceDir.trimmed().isEmpty()
+                               ? m_state->debug.activeWorkspaceDir
+                               : (!gridlock::core::ConfigManager::instance().workspacePath().trimmed().isEmpty()
+                                      ? gridlock::core::ConfigManager::instance().workspacePath()
+                                      : QDir::currentPath());
+    const QString effTarget = !targetPath.trimmed().isEmpty() ? targetPath.trimmed() : activeTargetSourcePath();
+    const QString providerId = gridlock::core::detectPreferredProviderForWorkspace(
+        wsRoot, effTarget, QStringLiteral("toolchain"));
+    openUnifiedLaunchConfigurationsDialog(providerId, effTarget, true);
 }
 
 }  // namespace gridlock::ui

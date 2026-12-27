@@ -194,6 +194,7 @@ def define_core_libs():
             "src/core/managers/ConfigManagerLayoutProfiles.cpp",
             "src/core/managers/ConfigManagerWorkspace.cpp",
             "src/core/managers/LaunchConfigManager.cpp",
+            "src/core/managers/LaunchConfigTemplates.cpp",
             "src/core/managers/SessionManager.cpp",
             "src/core/managers/ShortcutManager.cpp",
             "src/core/managers/DocsetManager.cpp",

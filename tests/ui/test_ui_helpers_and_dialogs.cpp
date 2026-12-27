@@ -45,8 +45,7 @@
 #include "core/managers/ThemeManager.hpp"
 #include "ui/dialogs/debugger/ConditionalBreakpointDialog.hpp"
 #include "ui/dialogs/project/AboutDialog.hpp"
-#include "ui/dialogs/project/MakeAutotoolsDialog.hpp"
-#include "ui/dialogs/project/RustOdinZigDialog.hpp"
+#include "ui/dialogs/project/LaunchConfigDialog.hpp"
 #include "ui/dialogs/project/ProjectWizard.hpp"
 #include "ui/dialogs/tutorial/TutorialDialog.hpp"
 #include "ui/utils/FileDialogHelper.hpp"
@@ -594,10 +593,10 @@ class TestUiHelpersAndDialogs : public QObject {
       f.write(".PHONY: all clean\nall:\n\t@true\nclean:\n\t@true\n");
     }
 
-    gridlock::ui::MakeAutotoolsDialog dlg(wsDir.path());
+    gridlock::ui::LaunchConfigDialog dlg(wsDir.path(), nullptr, QStringLiteral("make"));
     auto* modeBadge = dlg.findChild<QLabel*>(QStringLiteral("makeAutotoolsModeBadge"));
-    auto* trustBanner = dlg.findChild<QFrame*>(QStringLiteral("makeAutotoolsTrustBanner"));
-    auto* trustBtn = dlg.findChild<QPushButton*>(QStringLiteral("makeAutotoolsTrustBtn"));
+    auto* trustBanner = dlg.findChild<QFrame*>(QStringLiteral("launchConfigTrustBanner"));
+    auto* trustBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigTrustBtn"));
     auto* introBtn = dlg.findChild<QPushButton*>(QStringLiteral("makeAutotoolsIntrospectBtn"));
     auto* buildBtn = dlg.findChild<QPushButton*>(QStringLiteral("makeAutotoolsBuildBtn"));
     auto* dbBtn = dlg.findChild<QPushButton*>(QStringLiteral("makeAutotoolsCompileDbBtn"));
@@ -650,10 +649,11 @@ class TestUiHelpersAndDialogs : public QObject {
               ".{ .name = .zig_demo, .minimum_zig_version = \"0.14.0\" }\n");
 
     // 1. Untrusted Rust subproject: static manifest readable, subprocess buttons disabled, trust banner visible.
-    gridlock::ui::RustOdinZigDialog dlg(wsDir.path(), QDir(wsDir.path()).filePath(QStringLiteral("rust")));
+    gridlock::ui::LaunchConfigDialog dlg(wsDir.path(), nullptr, QStringLiteral("cargo"),
+                                         QDir(wsDir.path()).filePath(QStringLiteral("rust")));
     auto* modeBadge = dlg.findChild<QLabel*>(QStringLiteral("polyglotModeBadge"));
-    auto* trustBanner = dlg.findChild<QFrame*>(QStringLiteral("polyglotTrustBanner"));
-    auto* trustBtn = dlg.findChild<QPushButton*>(QStringLiteral("polyglotTrustBtn"));
+    auto* trustBanner = dlg.findChild<QFrame*>(QStringLiteral("launchConfigTrustBanner"));
+    auto* trustBtn = dlg.findChild<QPushButton*>(QStringLiteral("launchConfigTrustBtn"));
     auto* rustRefreshBtn = dlg.findChild<QPushButton*>(QStringLiteral("rustRefreshMetadataBtn"));
     auto* rustBuildBtn = dlg.findChild<QPushButton*>(QStringLiteral("rustBuildBtn"));
     auto* rustSummary = dlg.findChild<QLabel*>(QStringLiteral("rustManifestSummaryLabel"));

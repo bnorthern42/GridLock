@@ -1,22 +1,19 @@
 #pragma once
 
 /**
- * @file MakeAutotoolsDialog.hpp
- * @brief Interactive GNU Make & GNU Autotools project manager dialog: project classification,
- *        VPATH/in-tree build directory selection, static + trusted target/variable discovery,
- *        Autotools `autoreconf`/`./configure`/`config.status` lifecycle, and `bear`/`compiledb`
- *        compilation database generation.
+ * @file MakeAutotoolsProviderSettingsWidget.hpp
+ * @brief Embeddable GNU Make & Autotools build settings panel for `LaunchConfigDialog`.
  */
 
+#include "../../../core/managers/LaunchConfigManager.hpp"
 #include "../../../core/project/BuildProfileManager.hpp"
 #include "../../../core/project/MakeAutotoolsTypes.hpp"
 
-#include <QDialog>
 #include <QString>
+#include <QWidget>
 
 class QCheckBox;
 class QComboBox;
-class QFrame;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
@@ -27,46 +24,59 @@ class QTableWidget;
 
 namespace gridlock::ui {
 
-class MakeAutotoolsDialog : public QDialog {
+/// @brief Embeddable GNU Make / Autotools settings widget embedded inside `LaunchConfigDialog`.
+class MakeAutotoolsProviderSettingsWidget : public QWidget {
   Q_OBJECT
 
  public:
-  explicit MakeAutotoolsDialog(const QString& workspaceRoot,
-                               const QString& targetPath = QString(),
-                               QWidget* parent = nullptr);
+  explicit MakeAutotoolsProviderSettingsWidget(const QString& workspaceRoot,
+                                               const QString& targetPath = QString(),
+                                               QWidget* parent = nullptr);
 
-  /// @brief Refreshes project detection, trust state, static targets, and tool status.
+  /// @brief Loads per-configuration overrides overlaid on `[make_autotools]` workspace settings.
+  void loadFromConfig(const core::LaunchConfiguration& cfg);
+
+  /// @brief Writes UI values back into `cfg.providerOptions` and `cfg.buildTarget`.
+  void applyToConfig(core::LaunchConfiguration& cfg) const;
+
+  /// @brief Persists UI settings to `.gridlock/settings.toml` (`[make_autotools]`).
+  void saveWorkspaceSettings();
+
+  /// @brief Refreshes static Makefile targets, project mode badge, and trust-gated controls.
   void refreshProjectState();
 
-  /// @brief Returns the active project detection snapshot.
-  [[nodiscard]] const core::MakeAutotoolsDetection& detection() const noexcept { return m_detection; }
+  /// @brief Updates trust-gated buttons after workspace trust changes.
+  void setWorkspaceTrusted(bool trusted);
 
-  /// @brief Returns true when the current workspace is trusted for subprocess execution.
+  /// @brief Returns true when the active workspace is trusted for subprocess execution.
   [[nodiscard]] bool isWorkspaceTrusted() const;
 
+  /// @brief Returns the latest Make/Autotools detection snapshot.
+  [[nodiscard]] const core::MakeAutotoolsDetection& detection() const noexcept { return m_detection; }
+
  signals:
-  /// @brief Requests jumping to `filePath:line` in the editor.
+  /// @brief Requests jumping to `filePath:line` in the editor when a Make target row is double-clicked.
   void jumpToFileLineRequested(const QString& filePath, int line);
 
-  /// @brief Requests running `spec` via Build Output (`BuildDiagnosticsDockWidget`).
-  ///        When `compileDbDirOnSuccess` is non-empty, triggers `clangd` reload on exit 0.
+  /// @brief Requests running @p spec via Build Output (`BuildDiagnosticsDockWidget`).
   void runBuildCommandRequested(const gridlock::core::BuildCommandSpec& spec,
                                 const QString& statusLabel,
                                 const QString& compileDbDirOnSuccess);
 
+  /// @brief Emitted when a status or error message should be shown in the parent dialog footer.
+  void statusMessageChanged(const QString& text, bool isError);
+
  private:
   void setupUi();
-  void loadWorkspaceSettingsToUi();
+  void applyWorkspaceSettingsToUi(const core::MakeAutotoolsWorkspaceSettings& s);
   [[nodiscard]] core::MakeAutotoolsWorkspaceSettings collectSettingsFromUi() const;
-  void saveSettingsFromUi();
   void updateTrustUiState();
-  void populateTargetsTable(const core::MakeParseResult& parsed);
+  void populateTargetsTable(const core::MakeParseResult& parsed, const QString& preferredGoal);
   void applyTargetFilter();
   void populateOptionsTable(const core::AutotoolsConfigureHelp& help);
   [[nodiscard]] QStringList collectSelectedOptionFlags() const;
   void showStatusMessage(const QString& text, bool isError = false);
 
-  void onTrustWorkspaceClicked();
   void onBrowseBuildDir();
   void onBuildLayoutChanged(int idx);
   void onIntrospectTargets();
@@ -81,15 +91,13 @@ class MakeAutotoolsDialog : public QDialog {
 
   QString m_workspaceRoot;
   QString m_targetPath;
+  QString m_preferredGoal;
   core::MakeAutotoolsDetection m_detection;
   core::MakeAutotoolsToolAvailability m_tools;
   core::MakeParseResult m_lastParse;
 
   QLabel* m_modeBadge = nullptr;
   QLabel* m_rootLabel = nullptr;
-  QFrame* m_trustBanner = nullptr;
-  QLabel* m_trustLabel = nullptr;
-  QPushButton* m_trustBtn = nullptr;
 
   QComboBox* m_buildLayoutCombo = nullptr;
   QLineEdit* m_buildDirEdit = nullptr;
@@ -124,7 +132,6 @@ class MakeAutotoolsDialog : public QDialog {
   QComboBox* m_compileDbToolCombo = nullptr;
   QCheckBox* m_bearDryRunCheck = nullptr;
   QPushButton* m_compileDbBtn = nullptr;
-  QLabel* m_statusLabel = nullptr;
 };
 
 }  // namespace gridlock::ui

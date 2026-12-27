@@ -1,21 +1,20 @@
 #pragma once
 
 /**
- * @file RustOdinZigDialog.hpp
- * @brief Interactive Rust/Cargo, Odin, and Zig project build dialog: mode badge, trust banner,
- *        static manifest inspection (`Cargo.toml`, `ols.json`, `build.zig.zon`), trust-gated
- *        `rustup`/metadata/`zig build --list-steps` discovery, and `.gridlock/settings.toml`
- *        persistence.
+ * @file ToolchainProviderSettingsWidget.hpp
+ * @brief Embeddable Rust/Cargo, Odin, and Zig build settings panel for the unified
+ *        `LaunchConfigDialog` hub: static manifest inspection, trust-gated tool probes,
+ *        and per-configuration + workspace settings synchronization.
  */
 
+#include "../../../core/managers/LaunchConfigManager.hpp"
 #include "../../../core/project/ExternalToolchainTypes.hpp"
 
-#include <QDialog>
 #include <QString>
+#include <QWidget>
 
 class QCheckBox;
 class QComboBox;
-class QFrame;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -24,39 +23,55 @@ class QTableWidget;
 
 namespace gridlock::ui {
 
-class RustOdinZigDialog : public QDialog {
+/// @brief Embeddable settings panel for Cargo (Rust), Odin, and Zig build providers.
+class ToolchainProviderSettingsWidget : public QWidget {
   Q_OBJECT
 
  public:
-  explicit RustOdinZigDialog(const QString& workspaceRoot,
-                               const QString& targetPath = QString(),
-                               QWidget* parent = nullptr);
+  explicit ToolchainProviderSettingsWidget(const QString& workspaceRoot,
+                                           const QString& targetPath = QString(),
+                                           QWidget* parent = nullptr);
 
-  /// @brief Refreshes static project detection, trust state, and tool version/shadow status.
+  /// @brief Switches the active subpage (`"cargo"`, `"odin"`, or `"zig"`) and refreshes detection.
+  void setActiveProvider(const QString& providerId);
+
+  /// @brief Loads per-configuration `providerOptions` overlaid on `[toolchain_build]` workspace settings.
+  void loadFromConfig(const core::LaunchConfiguration& cfg);
+
+  /// @brief Writes current UI settings back into `cfg.providerOptions`, `cfg.buildTarget`, and `cfg.extraBuildArgs`.
+  void applyToConfig(core::LaunchConfiguration& cfg) const;
+
+  /// @brief Persists the current UI values to `.gridlock/settings.toml` (`[toolchain_build]`).
+  void saveWorkspaceSettings();
+
+  /// @brief Refreshes static project detection, manifest summaries, trust UI state, and safe tool detection.
   void refreshProjectState();
 
-  /// @brief Returns the active pure-filesystem detection snapshot.
-  [[nodiscard]] const core::ToolchainProjectDetection& detection() const noexcept { return m_detection; }
+  /// @brief Updates trust-gated button enabled states without re-reading disk when trust changes.
+  void setWorkspaceTrusted(bool trusted);
 
   /// @brief Returns true when the current workspace is trusted for subprocess execution.
   [[nodiscard]] bool isWorkspaceTrusted() const;
 
+  /// @brief Returns the active pure-filesystem detection snapshot.
+  [[nodiscard]] const core::ToolchainProjectDetection& detection() const noexcept { return m_detection; }
+
  signals:
-  /// @brief Requests running `spec` in Build Output (`BuildDiagnosticsDockWidget`).
-  ///        `expectedBinaryPath` may be populated for Odin / standalone builds; Cargo builds
-  ///        extract `.executable` directly from `--message-format=json-render-diagnostics`.
+  /// @brief Requests running @p spec in Build Output (`BuildDiagnosticsDockWidget`).
   void runBuildCommandRequested(const gridlock::core::BuildCommandSpec& spec,
                                 const QString& statusLabel,
                                 const QString& expectedBinaryPath);
+
+  /// @brief Emitted when a status or error message should be shown in the parent dialog footer.
+  void statusMessageChanged(const QString& text, bool isError);
 
  private:
   void setupUi();
   QWidget* buildRustPage();
   QWidget* buildOdinPage();
   QWidget* buildZigPage();
-  void loadWorkspaceSettingsToUi();
+  void applyWorkspaceSettingsToUi(const core::ToolchainWorkspaceSettings& s);
   [[nodiscard]] core::ToolchainWorkspaceSettings collectSettingsFromUi() const;
-  void saveSettingsFromUi();
   void updateTrustUiState();
   void updatePageFromDetection();
   void populateStaticManifestViews();
@@ -64,7 +79,6 @@ class RustOdinZigDialog : public QDialog {
   void updateZigVersionBanner();
   void showStatusMessage(const QString& text, bool isError = false);
 
-  void onTrustWorkspaceClicked();
   void onSubprojectChanged(int idx);
   void onOverrideChanged(int idx);
   void onRefreshRustMetadata();
@@ -77,6 +91,8 @@ class RustOdinZigDialog : public QDialog {
 
   QString m_workspaceRoot;
   QString m_targetPath;
+  QString m_activeProviderId;
+  bool m_trusted = false;
   core::ToolchainProjectDetection m_detection;
   core::ToolchainAvailability m_tools;
   core::ToolchainWorkspaceSettings m_loadedSettings;
@@ -85,11 +101,6 @@ class RustOdinZigDialog : public QDialog {
   QLabel* m_rootLabel = nullptr;
   QComboBox* m_subprojectCombo = nullptr;
   QComboBox* m_overrideCombo = nullptr;
-
-  QFrame* m_trustBanner = nullptr;
-  QLabel* m_trustLabel = nullptr;
-  QPushButton* m_trustBtn = nullptr;
-
   QStackedWidget* m_pages = nullptr;
 
   // Rust page
@@ -145,8 +156,6 @@ class RustOdinZigDialog : public QDialog {
   QPushButton* m_zigBuildBtn = nullptr;
   QPushButton* m_zigTestBtn = nullptr;
   QPushButton* m_zigCleanBtn = nullptr;
-
-  QLabel* m_statusLabel = nullptr;
 };
 
 }  // namespace gridlock::ui

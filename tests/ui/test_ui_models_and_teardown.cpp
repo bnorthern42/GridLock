@@ -157,7 +157,8 @@ class TestUiModelsAndTeardown : public QObject {
     QVERIFY(!finishedSpy.at(0).at(0).toBool());
 
     gridlock::core::BuildCommandSpec fastSpec;
-    fastSpec.shellCommand = QStringLiteral("sleep 0.15; echo REPLACEMENT_BUILD_OK");
+    fastSpec.program = QStringLiteral("/bin/sleep");
+    fastSpec.arguments = {QStringLiteral("0.15")};
     dock.startBuildCommand(fastSpec, QStringLiteral("Fast Build"));
     QVERIFY(dock.isBuildRunning());
 

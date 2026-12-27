@@ -567,6 +567,7 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/managers/ConfigManagerLayoutProfiles.cpp
   src/core/managers/ConfigManagerWorkspace.cpp
   src/core/managers/LaunchConfigManager.cpp
+  src/core/managers/LaunchConfigTemplates.cpp
   src/core/managers/SessionManager.cpp
   src/core/managers/ShortcutManager.cpp
   src/core/managers/DocsetManager.cpp
@@ -1000,10 +1001,14 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/debugger/ActionPipelineEditorWidget.cpp
   src/ui/dialogs/debugger/XrefInspectorDialog.cpp
   src/ui/dialogs/project/ProjectSettingsDialog.cpp
-  src/ui/dialogs/project/MakeAutotoolsDialog.cpp
-  src/ui/dialogs/project/RustOdinZigDialog.cpp
-  src/ui/dialogs/project/RustOdinZigDialogActions.cpp
+  src/ui/dialogs/project/BeforeLaunchStepsWidget.cpp
   src/ui/dialogs/project/LaunchConfigDialog.cpp
+  src/ui/dialogs/project/LaunchConfigDialogActions.cpp
+  src/ui/dialogs/project/MakeAutotoolsProviderSettingsWidget.cpp
+  src/ui/dialogs/project/NativeProviderSettingsWidget.cpp
+  src/ui/dialogs/project/ToolchainProviderSettingsActions.cpp
+  src/ui/dialogs/project/ToolchainProviderSettingsWidget.cpp
+  src/ui/dialogs/project/WorkspaceTrustBannerWidget.cpp
   src/ui/dialogs/project/EnvVarsEditorWidget.cpp
   src/ui/dialogs/project/AboutDialog.cpp
   src/ui/dialogs/project/ProjectWizard.cpp
@@ -1172,9 +1177,12 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/project/AboutDialog.hpp
   src/ui/dialogs/project/UiShowcaseDialog.hpp
   src/ui/dialogs/project/ProjectSettingsDialog.hpp
-  src/ui/dialogs/project/MakeAutotoolsDialog.hpp
-  src/ui/dialogs/project/RustOdinZigDialog.hpp
+  src/ui/dialogs/project/BeforeLaunchStepsWidget.hpp
   src/ui/dialogs/project/LaunchConfigDialog.hpp
+  src/ui/dialogs/project/MakeAutotoolsProviderSettingsWidget.hpp
+  src/ui/dialogs/project/NativeProviderSettingsWidget.hpp
+  src/ui/dialogs/project/ToolchainProviderSettingsWidget.hpp
+  src/ui/dialogs/project/WorkspaceTrustBannerWidget.hpp
   src/ui/dialogs/project/EnvVarsEditorWidget.hpp
   src/ui/dialogs/project/ProjectWizard.hpp
   src/ui/style/WorkstationProxyStyle.hpp

@@ -22,7 +22,9 @@ Application-wide persistence (`config.toml` `schema_version = 1`, XDG `state.tom
 
 ### Launch Configurations, Breakpoints & Sessions
 - `LaunchConfigManager.hpp`, `LaunchConfigManager.cpp`:
-  - Per-workspace named Run/Debug `[[launch_config]]` persistence (`LaunchConfiguration`) in `.gridlock/settings.toml` with active-config synchronization.
+  - Per-workspace named Run/Debug `[[launch_config]]` persistence (`LaunchConfiguration`, `providerId`, `provider_options`, `before_launch`) in `.gridlock/settings.toml` with active-config synchronization and legacy migration.
+- `LaunchConfigTemplates.hpp`, `LaunchConfigTemplates.cpp`:
+  - Dynamic Run/Debug configuration template catalog populated from `BuildSystemRegistry` (including ABI v2.2 plugin providers) plus workspace provider detection helpers.
 - `BreakpointManager.hpp`, `BreakpointManager.cpp`:
   - Centralized symbolic function breakpoint management (`BreakInsertFlag`, `TraceTelemetryRecord`), MI formatting, persistence, and multi-rank synchronization.
 - `SessionManager.hpp`, `SessionManager.cpp`:

@@ -1,17 +1,17 @@
 /**
- * @file RustOdinZigDialog.cpp
- * @brief Interactive Rust/Cargo, Odin, and Zig project build dialog UI construction.
+ * @file ToolchainProviderSettingsWidget.cpp
+ * @brief Embeddable Rust/Cargo, Odin, and Zig build settings UI construction.
  */
 
-#include "RustOdinZigDialog.hpp"
+#include "ToolchainProviderSettingsWidget.hpp"
 
 #include "../../../core/project/ToolchainBuildRunner.hpp"
+#include "../../../core/project/ToolchainProjectDetector.hpp"
 
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
-#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -23,42 +23,43 @@
 
 namespace gridlock::ui {
 
-RustOdinZigDialog::RustOdinZigDialog(const QString& workspaceRoot,
-                                         const QString& targetPath,
-                                         QWidget* parent)
-    : QDialog(parent),
+ToolchainProviderSettingsWidget::ToolchainProviderSettingsWidget(const QString& workspaceRoot,
+                                                                 const QString& targetPath,
+                                                                 QWidget* parent)
+    : QWidget(parent),
       m_workspaceRoot(workspaceRoot.trimmed()),
       m_targetPath(targetPath.trimmed()) {
-  setObjectName(QStringLiteral("RustOdinZigDialog"));
-  setWindowTitle(tr("Rust, Odin & Zig Project Build"));
-  resize(820, 560);
+  setObjectName(QStringLiteral("ToolchainProviderSettingsWidget"));
   setupUi();
-  loadWorkspaceSettingsToUi();
+  m_loadedSettings = core::ToolchainProjectDetector::loadWorkspaceSettings(m_workspaceRoot);
+  applyWorkspaceSettingsToUi(m_loadedSettings);
+  m_trusted = isWorkspaceTrusted();
   refreshProjectState();
 }
 
-bool RustOdinZigDialog::isWorkspaceTrusted() const {
+bool ToolchainProviderSettingsWidget::isWorkspaceTrusted() const {
   const QString root = !m_workspaceRoot.isEmpty() ? m_workspaceRoot : m_detection.projectRoot;
   return core::ToolchainBuildRunner::checkWorkspaceTrust(root);
 }
 
-void RustOdinZigDialog::setupUi() {
+void ToolchainProviderSettingsWidget::setupUi() {
   auto* rootLayout = new QVBoxLayout(this);
-  rootLayout->setContentsMargins(10, 8, 10, 8);
+  rootLayout->setContentsMargins(0, 2, 0, 2);
   rootLayout->setSpacing(6);
 
-  // Header row: mode badge, root path, subproject selector, build-system override.
   auto* headerRow = new QHBoxLayout();
   headerRow->setSpacing(8);
   m_modeBadge = new QLabel(tr("Mode: None"), this);
   m_modeBadge->setObjectName(QStringLiteral("polyglotModeBadge"));
-  m_modeBadge->setAccessibleName(tr("Polyglot project build mode"));
+  m_modeBadge->setAccessibleName(tr("Toolchain project build mode"));
   m_rootLabel = new QLabel(this);
   m_rootLabel->setObjectName(QStringLiteral("polyglotRootLabel"));
+  m_rootLabel->setWordWrap(true);
+  m_rootLabel->setMinimumWidth(0);
   m_rootLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
   m_subprojectCombo = new QComboBox(this);
   m_subprojectCombo->setObjectName(QStringLiteral("polyglotSubprojectCombo"));
-  m_subprojectCombo->setAccessibleName(tr("Polyglot subproject directory"));
+  m_subprojectCombo->setAccessibleName(tr("Toolchain subproject directory"));
   m_subprojectCombo->setVisible(false);
   m_overrideCombo = new QComboBox(this);
   m_overrideCombo->setObjectName(QStringLiteral("polyglotOverrideCombo"));
@@ -76,27 +77,6 @@ void RustOdinZigDialog::setupUi() {
   headerRow->addWidget(m_overrideCombo);
   rootLayout->addLayout(headerRow);
 
-  // Trust warning banner (visible whenever workspace is untrusted).
-  m_trustBanner = new QFrame(this);
-  m_trustBanner->setObjectName(QStringLiteral("polyglotTrustBanner"));
-  m_trustBanner->setFrameShape(QFrame::StyledPanel);
-  auto* trustRow = new QHBoxLayout(m_trustBanner);
-  trustRow->setContentsMargins(8, 5, 8, 5);
-  m_trustLabel = new QLabel(
-      tr("Workspace is untrusted. Static Cargo.toml, ols.json, and build.zig.zon manifests are readable, "
-         "but running rustup, cargo, odin, or zig build subprocesses (including custom tool paths) "
-         "requires trusting this workspace."),
-      m_trustBanner);
-  m_trustLabel->setWordWrap(true);
-  m_trustBtn = new QPushButton(tr("Trust Workspace"), m_trustBanner);
-  m_trustBtn->setObjectName(QStringLiteral("polyglotTrustBtn"));
-  m_trustBtn->setAccessibleName(tr("Trust this workspace for Rust, Odin, and Zig builds"));
-  connect(m_trustBtn, &QPushButton::clicked, this, &RustOdinZigDialog::onTrustWorkspaceClicked);
-  trustRow->addWidget(m_trustLabel, 1);
-  trustRow->addWidget(m_trustBtn);
-  rootLayout->addWidget(m_trustBanner);
-
-  // Contextual per-ecosystem configuration stack.
   m_pages = new QStackedWidget(this);
   m_pages->setObjectName(QStringLiteral("polyglotPagesStack"));
   m_pages->addWidget(buildRustPage());
@@ -104,34 +84,13 @@ void RustOdinZigDialog::setupUi() {
   m_pages->addWidget(buildZigPage());
   rootLayout->addWidget(m_pages, 1);
 
-  // Footer row: status message + Save + Close.
-  auto* footerRow = new QHBoxLayout();
-  m_statusLabel = new QLabel(tr("Ready"), this);
-  m_statusLabel->setObjectName(QStringLiteral("polyglotStatusLabel"));
-  m_statusLabel->setWordWrap(true);
-  auto* saveBtn = new QPushButton(tr("Save Settings"), this);
-  saveBtn->setObjectName(QStringLiteral("polyglotSaveBtn"));
-  saveBtn->setAccessibleName(tr("Save polyglot build settings to workspace"));
-  auto* closeBtn = new QPushButton(tr("Close"), this);
-  closeBtn->setObjectName(QStringLiteral("polyglotCloseBtn"));
-  closeBtn->setAccessibleName(tr("Close polyglot build dialog"));
-  footerRow->addWidget(m_statusLabel, 1);
-  footerRow->addWidget(saveBtn);
-  footerRow->addWidget(closeBtn);
-  rootLayout->addLayout(footerRow);
-
   connect(m_subprojectCombo, qOverload<int>(&QComboBox::currentIndexChanged), this,
-          &RustOdinZigDialog::onSubprojectChanged);
+          &ToolchainProviderSettingsWidget::onSubprojectChanged);
   connect(m_overrideCombo, qOverload<int>(&QComboBox::currentIndexChanged), this,
-          &RustOdinZigDialog::onOverrideChanged);
-  connect(saveBtn, &QPushButton::clicked, this, [this]() {
-    saveSettingsFromUi();
-    showStatusMessage(tr("Saved Rust/Odin/Zig workspace settings to .gridlock/settings.toml."));
-  });
-  connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
+          &ToolchainProviderSettingsWidget::onOverrideChanged);
 }
 
-QWidget* RustOdinZigDialog::buildRustPage() {
+QWidget* ToolchainProviderSettingsWidget::buildRustPage() {
   auto* page = new QWidget(this);
   page->setObjectName(QStringLiteral("polyglotRustPage"));
   auto* lay = new QVBoxLayout(page);
@@ -153,7 +112,7 @@ QWidget* RustOdinZigDialog::buildRustPage() {
   m_rustToolchainCombo->setAccessibleName(tr("Rustup toolchain selector"));
   m_rustToolchainCombo->setEditable(true);
   m_rustToolchainCombo->addItem(tr("(Default)"), QString());
-  m_rustRefreshBtn = new QPushButton(tr("Refresh Metadata & Toolchains"), page);
+  m_rustRefreshBtn = new QPushButton(tr("Refresh Metadata && Toolchains"), page);
   m_rustRefreshBtn->setObjectName(QStringLiteral("rustRefreshMetadataBtn"));
   m_rustRefreshBtn->setAccessibleName(tr("Refresh Cargo metadata and rustup toolchains"));
   tcRow->addWidget(m_rustToolchainCombo, 1);
@@ -241,9 +200,9 @@ QWidget* RustOdinZigDialog::buildRustPage() {
   actRow->addWidget(m_rustCleanBtn);
   actRow->addStretch(1);
   lay->addLayout(actRow);
-  lay->addStretch(1);
 
-  connect(m_rustRefreshBtn, &QPushButton::clicked, this, &RustOdinZigDialog::onRefreshRustMetadata);
+  connect(m_rustRefreshBtn, &QPushButton::clicked, this,
+          &ToolchainProviderSettingsWidget::onRefreshRustMetadata);
   connect(m_rustCheckBtn, &QPushButton::clicked, this,
           [this]() { onRunCargoAction(core::ToolchainBuildAction::Check); });
   connect(m_rustBuildBtn, &QPushButton::clicked, this,
@@ -255,7 +214,7 @@ QWidget* RustOdinZigDialog::buildRustPage() {
   return page;
 }
 
-QWidget* RustOdinZigDialog::buildOdinPage() {
+QWidget* ToolchainProviderSettingsWidget::buildOdinPage() {
   auto* page = new QWidget(this);
   page->setObjectName(QStringLiteral("polyglotOdinPage"));
   auto* lay = new QVBoxLayout(page);
@@ -298,7 +257,7 @@ QWidget* RustOdinZigDialog::buildOdinPage() {
   form->addRow(tr("Mode:"), modeRow);
 
   auto* optRow = new QHBoxLayout();
-  m_odinDebugPresetCheck = new QCheckBox(tr("Debug for GDB (-debug -o:none)"), page);
+  m_odinDebugPresetCheck = new QCheckBox(tr("Debug (-debug -o:none)"), page);
   m_odinDebugPresetCheck->setObjectName(QStringLiteral("odinDebugPresetCheck"));
   m_odinDebugPresetCheck->setAccessibleName(tr("Enable Odin GDB debug preset"));
   m_odinDebugPresetCheck->setChecked(true);
@@ -315,8 +274,9 @@ QWidget* RustOdinZigDialog::buildOdinPage() {
   optRow->addWidget(m_odinDebugPresetCheck);
   optRow->addWidget(new QLabel(tr("-o:"), page));
   optRow->addWidget(m_odinOptCombo);
-  optRow->addWidget(new QLabel(tr("Build Mode:"), page));
+  optRow->addWidget(new QLabel(tr("Mode:"), page));
   optRow->addWidget(m_odinBuildModeCombo);
+  optRow->addStretch(1);
   form->addRow(tr("Optimization / Mode:"), optRow);
 
   auto* flagsRow = new QHBoxLayout();
@@ -341,11 +301,13 @@ QWidget* RustOdinZigDialog::buildOdinPage() {
   flagsRow->addStretch(1);
   form->addRow(tr("Diagnostics / Style:"), flagsRow);
 
-  auto* outRow = new QHBoxLayout();
   m_odinOutputEdit = new QLineEdit(page);
   m_odinOutputEdit->setObjectName(QStringLiteral("odinOutputBinaryEdit"));
   m_odinOutputEdit->setAccessibleName(tr("Odin output executable path"));
   m_odinOutputEdit->setPlaceholderText(tr("default: <project_dir>/<name>"));
+  form->addRow(tr("Output Binary:"), m_odinOutputEdit);
+
+  auto* colArgsRow = new QHBoxLayout();
   m_odinExtraCollectionsEdit = new QLineEdit(page);
   m_odinExtraCollectionsEdit->setObjectName(QStringLiteral("odinExtraCollectionsEdit"));
   m_odinExtraCollectionsEdit->setAccessibleName(tr("Extra Odin collection mappings"));
@@ -354,10 +316,9 @@ QWidget* RustOdinZigDialog::buildOdinPage() {
   m_odinExtraArgsEdit->setObjectName(QStringLiteral("odinExtraArgsEdit"));
   m_odinExtraArgsEdit->setAccessibleName(tr("Extra Odin build arguments"));
   m_odinExtraArgsEdit->setPlaceholderText(tr("extra odin flags"));
-  outRow->addWidget(m_odinOutputEdit, 1);
-  outRow->addWidget(m_odinExtraCollectionsEdit, 1);
-  outRow->addWidget(m_odinExtraArgsEdit, 1);
-  form->addRow(tr("Output / Collections / Args:"), outRow);
+  colArgsRow->addWidget(m_odinExtraCollectionsEdit, 1);
+  colArgsRow->addWidget(m_odinExtraArgsEdit, 1);
+  form->addRow(tr("Collections / Args:"), colArgsRow);
   lay->addLayout(form);
 
   m_odinCollectionsTable = new QTableWidget(0, 2, page);
@@ -368,7 +329,8 @@ QWidget* RustOdinZigDialog::buildOdinPage() {
   m_odinCollectionsTable->verticalHeader()->setVisible(false);
   m_odinCollectionsTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
   m_odinCollectionsTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-  lay->addWidget(m_odinCollectionsTable, 1);
+  m_odinCollectionsTable->setMaximumHeight(110);
+  lay->addWidget(m_odinCollectionsTable);
 
   auto* actRow = new QHBoxLayout();
   m_odinCheckBtn = new QPushButton(tr("Check"), page);
@@ -390,10 +352,11 @@ QWidget* RustOdinZigDialog::buildOdinPage() {
   actRow->addStretch(1);
   lay->addLayout(actRow);
 
-  connect(m_odinBrowseBtn, &QPushButton::clicked, this, &RustOdinZigDialog::onBrowseOdinExecutable);
+  connect(m_odinBrowseBtn, &QPushButton::clicked, this,
+          &ToolchainProviderSettingsWidget::onBrowseOdinExecutable);
   connect(m_odinExeEdit, &QLineEdit::editingFinished, this, [this]() {
     m_tools = core::ToolchainBuildRunner::detectTools(m_odinExeEdit->text().trimmed(),
-                                                     m_zigExeEdit->text().trimmed(), isWorkspaceTrusted());
+                                                      m_zigExeEdit->text().trimmed(), isWorkspaceTrusted());
     updateOdinVersionBanner();
   });
   connect(m_odinDebugPresetCheck, &QCheckBox::toggled, this, [this](bool on) {
@@ -410,7 +373,7 @@ QWidget* RustOdinZigDialog::buildOdinPage() {
   return page;
 }
 
-QWidget* RustOdinZigDialog::buildZigPage() {
+QWidget* ToolchainProviderSettingsWidget::buildZigPage() {
   auto* page = new QWidget(this);
   page->setObjectName(QStringLiteral("polyglotZigPage"));
   auto* lay = new QVBoxLayout(page);
@@ -493,13 +456,14 @@ QWidget* RustOdinZigDialog::buildZigPage() {
   actRow->addWidget(m_zigCleanBtn);
   actRow->addStretch(1);
   lay->addLayout(actRow);
-  lay->addStretch(1);
 
-  connect(m_zigBrowseBtn, &QPushButton::clicked, this, &RustOdinZigDialog::onBrowseZigExecutable);
-  connect(m_zigRefreshStepsBtn, &QPushButton::clicked, this, &RustOdinZigDialog::onRefreshZigSteps);
+  connect(m_zigBrowseBtn, &QPushButton::clicked, this,
+          &ToolchainProviderSettingsWidget::onBrowseZigExecutable);
+  connect(m_zigRefreshStepsBtn, &QPushButton::clicked, this,
+          &ToolchainProviderSettingsWidget::onRefreshZigSteps);
   connect(m_zigExeEdit, &QLineEdit::editingFinished, this, [this]() {
     m_tools = core::ToolchainBuildRunner::detectTools(m_odinExeEdit->text().trimmed(),
-                                                     m_zigExeEdit->text().trimmed(), isWorkspaceTrusted());
+                                                      m_zigExeEdit->text().trimmed(), isWorkspaceTrusted());
     updateZigVersionBanner();
   });
   connect(m_zigBuildBtn, &QPushButton::clicked, this,
