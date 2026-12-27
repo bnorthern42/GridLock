@@ -7,9 +7,12 @@
  *        4. Go to Address or Symbol strict validation & PC/SEEK preservation on error.
  */
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QStatusBar>
 #include <QTemporaryDir>
@@ -23,6 +26,7 @@
 #include "ui/EditorTabManager.hpp"
 #include "ui/mainwindow/MainWindow.hpp"
 #include "ui/views/editor/SourceCodeView.hpp"
+#include "ui/widgets/explorer/ProjectExplorerWidget.hpp"
 
 namespace {
 
@@ -274,6 +278,91 @@ class TestTestbedE2eRegressions : public QObject {
       QVERIFY(view.snippetSession().isActive());
       QVERIFY(eng.undo());
       QVERIFY(!view.snippetSession().isActive());
+    }
+  }
+
+  void testGoToAddressRejectsInvalidAndPreservesSeekState() {
+    QTemporaryDir cfgDir;
+    QVERIFY(cfgDir.isValid());
+    const gridlock::ui_test::ScopedEnvGuard cfgGuard("GRIDLOCK_TEST_CONFIG_DIR",
+                                                     cfgDir.path().toUtf8());
+    gridlock::core::ConfigManager::instance().setConfigDirectoryOverride(cfgDir.path());
+
+    gridlock::ui::MainWindow mw;
+    auto* seekBar = mw.findChild<QLineEdit*>(QStringLiteral("cutterSeekBar"));
+    QVERIFY(seekBar != nullptr);
+    QLabel* telemetryLabel = nullptr;
+    for (auto* lbl : mw.findChildren<QLabel*>()) {
+      if (lbl && lbl->text().contains(QStringLiteral("PC/SEEK:"))) {
+        telemetryLabel = lbl;
+        break;
+      }
+    }
+    QVERIFY(telemetryLabel != nullptr);
+
+    // Seed a valid previous address.
+    QVERIFY(mw.seekToAddressOrExpression(QStringLiteral("0x00401120")));
+    QCOMPARE(seekBar->text(), QStringLiteral("0x00401120"));
+    QVERIFY(telemetryLabel->text().contains(QStringLiteral("PC/SEEK: 0x00401120")));
+
+    // Reject malformed hex, overflow, empty/whitespace, and unknown symbols without corrupting state.
+    const QStringList invalidInputs = {
+        QStringLiteral("0xdeadbeef_invalid"),
+        QStringLiteral("0x"),
+        QStringLiteral("0x1234g"),
+        QStringLiteral("0x12345678901234567"),
+        QStringLiteral("0x-1"),
+        QStringLiteral("nonexistent_sym_xyz"),
+        QStringLiteral(""),
+        QStringLiteral("   "),
+    };
+    for (const QString& bad : invalidInputs) {
+      seekBar->setText(bad);
+      QVERIFY2(!mw.seekToAddressOrExpression(bad),
+               qPrintable(QStringLiteral("Expected rejection for: %1").arg(bad)));
+      QCOMPARE(seekBar->text(), QStringLiteral("0x00401120"));
+      QVERIFY2(telemetryLabel->text().contains(QStringLiteral("PC/SEEK: 0x00401120")),
+               qPrintable(telemetryLabel->text()));
+      if (!bad.trimmed().isEmpty()) {
+        if (bad.trimmed() != QStringLiteral("0x")) {
+          QVERIFY(!telemetryLabel->text().contains(bad.trimmed()));
+        }
+        QVERIFY(mw.statusBar() != nullptr);
+        QVERIFY2(mw.statusBar()->currentMessage().startsWith(QStringLiteral("Error:")),
+                 qPrintable(mw.statusBar()->currentMessage()));
+      }
+    }
+
+    // Valid symbols (including C++ namespace names) still resolve cleanly.
+    auto* pe = mw.findChild<gridlock::ui::ProjectExplorerWidget*>();
+    QVERIFY(pe != nullptr);
+    pe->setSymbols({
+        {QStringLiteral("main"), 0x00401200ULL, 32},
+        {QStringLiteral("ns::foo"), 0x00401240ULL, 16},
+    });
+    QVERIFY(mw.seekToAddressOrExpression(QStringLiteral("main")));
+    QVERIFY(mw.seekToAddressOrExpression(QStringLiteral("ns::foo")));
+
+    // Valid bare hex (>= 4 hex digits) and prefixed hex still work.
+    QVERIFY(mw.seekToAddressOrExpression(QStringLiteral("401140")));
+    QCOMPARE(seekBar->text(), QStringLiteral("0x401140"));
+    QVERIFY(telemetryLabel->text().contains(QStringLiteral("PC/SEEK: 0x401140")));
+
+    // Real ELF section lookup (e.g., .rodata) resolves to a valid virtual address.
+    // Pick a small system ELF binary so static debug test builds do not parse 100+ MB of symbols.
+    QString probeElf;
+    for (const QString& cand : {QStringLiteral("/usr/bin/true"), QStringLiteral("/bin/true"),
+                                QCoreApplication::applicationFilePath()}) {
+      const QFileInfo fi(cand);
+      if (fi.exists() && fi.isFile() && fi.size() > 0 && fi.size() < 2 * 1024 * 1024) {
+        probeElf = cand;
+        break;
+      }
+    }
+    if (!probeElf.isEmpty() && mw.loadBinaryTarget(probeElf)) {
+      QVERIFY(mw.seekToAddressOrExpression(QStringLiteral(".rodata")));
+      QVERIFY(seekBar->text().startsWith(QStringLiteral("0x")));
+      QVERIFY(telemetryLabel->text().contains(QStringLiteral("PC/SEEK: 0x")));
     }
   }
 };

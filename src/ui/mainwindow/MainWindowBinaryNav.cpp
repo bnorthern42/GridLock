@@ -15,6 +15,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QSplitter>
+#include <QStatusBar>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QToolBar>
@@ -35,6 +36,35 @@
 
 namespace gridlock::ui {
 
+namespace {
+
+bool isAsciiHexDigit(QChar c) noexcept {
+    const char16_t u = c.unicode();
+    return (u >= u'0' && u <= u'9') || (u >= u'a' && u <= u'f') || (u >= u'A' && u <= u'F');
+}
+
+bool parseStrictHexAddress(const QString& cleaned, uint64_t* outAddr, QString* outNormalized) {
+    if (cleaned.isEmpty()) return false;
+    const bool hasPrefix = cleaned.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive);
+    const QString digits = hasPrefix ? cleaned.mid(2) : cleaned;
+    if (hasPrefix) {
+        if (digits.isEmpty() || digits.size() > 16) return false;
+    } else {
+        if (digits.size() < 4 || digits.size() > 16) return false;
+    }
+    for (QChar ch : digits) {
+        if (!isAsciiHexDigit(ch)) return false;
+    }
+    bool ok = false;
+    const uint64_t val = digits.toULongLong(&ok, 16);
+    if (!ok) return false;
+    if (outAddr) *outAddr = val;
+    if (outNormalized) *outNormalized = hasPrefix ? cleaned : (QStringLiteral("0x") + digits);
+    return true;
+}
+
+}  // namespace
+
 /**
  * @brief Synchronizes all inspection views to an address or symbol expression.
  * @param expr Hexadecimal address, symbol, or string query.
@@ -48,10 +78,24 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
     } guard{m_state->debug.inSeek};
     m_state->debug.inSeek = true;
 
-    const QString cleaned = expr.trimmed();
-    if (cleaned.isEmpty()) return false;
+    auto restoreSeekBarToPrevious = [this]() {
+        if (!m_state->chrome.seekBar) return;
+        const QString prev = m_state->debug.currentSeekOrPc;
+        const QString restored = (prev == QStringLiteral("\u2014")) ? QString() : prev;
+        if (m_state->chrome.seekBar->text() != restored) {
+            const bool blocked = m_state->chrome.seekBar->blockSignals(true);
+            m_state->chrome.seekBar->setText(restored);
+            m_state->chrome.seekBar->blockSignals(blocked);
+        }
+    };
 
-    // Check exact symbol/string table lookups BEFORE coercing bare hex-letter tokens (e.g., "add", "dead").
+    const QString cleaned = expr.trimmed();
+    if (cleaned.isEmpty()) {
+        restoreSeekBarToPrevious();
+        return false;
+    }
+
+    // Check exact symbol/section/string lookups BEFORE coercing bare hex-letter tokens (e.g., "add", "dead").
     // Release m_inSeek prior to delegating so symbolAddressSelected -> seekToAddressOrExpression("0x...") succeeds.
     if (!cleaned.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) &&
         (m_state->chrome.symbolsDockWidget || m_state->chrome.projectExplorerWidget ||
@@ -67,6 +111,11 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
                     return seekToAddressOrExpression(QStringLiteral("0x%1").arg(sym.address, 8, 16, QChar('0')));
                 }
             }
+            for (const auto& sec : m_state->debug.elfInspector->sections()) {
+                if (sec.address != 0ULL && sec.name.compare(cleaned, Qt::CaseInsensitive) == 0) {
+                    return seekToAddressOrExpression(QStringLiteral("0x%1").arg(sec.address, 8, 16, QChar('0')));
+                }
+            }
             for (const auto& str : m_state->debug.elfInspector->strings()) {
                 if (str.address != 0ULL && str.value.compare(cleaned, Qt::CaseInsensitive) == 0) {
                     return seekToAddressOrExpression(QStringLiteral("0x%1").arg(str.address, 8, 16, QChar('0')));
@@ -76,20 +125,18 @@ bool MainWindow::seekToAddressOrExpression(const QString& expr) {
         m_state->debug.inSeek = true;
     }
 
-    // Auto-prefix hexadecimal values missing the "0x" notation.
-    QString normalized = cleaned;
-    bool isHexWithoutPrefix = false;
-    if (!normalized.startsWith("0x", Qt::CaseInsensitive)) {
-        (void)normalized.toULongLong(&isHexWithoutPrefix, 16);
-        if (isHexWithoutPrefix && normalized.size() >= 4) {
-            normalized = QStringLiteral("0x") + normalized;
+    // Strictly validate hexadecimal address syntax and 64-bit range; reject malformed or unknown symbols cleanly.
+    QString normalized;
+    uint64_t parsedAddr = 0ULL;
+    const bool hexOk = parseStrictHexAddress(cleaned, &parsedAddr, &normalized);
+    if (!hexOk) {
+        restoreSeekBarToPrevious();
+        if (statusBar()) {
+            statusBar()->showMessage(
+                tr("Error: Invalid address or unknown symbol \"%1\"").arg(cleaned), 5000);
         }
+        return false;
     }
-
-    bool hexOk = false;
-    QString hexPart = normalized;
-    if (hexPart.startsWith("0x", Qt::CaseInsensitive)) hexPart = hexPart.mid(2);
-    const uint64_t parsedAddr = hexPart.toULongLong(&hexOk, 16);
 
     if (m_state->chrome.seekBar && m_state->chrome.seekBar->text() != normalized) m_state->chrome.seekBar->setText(normalized);
 
