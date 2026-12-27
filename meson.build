@@ -436,6 +436,7 @@ core_src_files = [
   'src/core/hpc/analysis/CaliperQueryRunner.cpp',
   'src/core/config/InitLuaLoader.cpp',
   'src/core/config/InitLuaSettings.cpp',
+  'src/core/plugins/PluginIdeBridgeStores.cpp',
 ]
 
 core_moc_headers = [
@@ -633,6 +634,8 @@ plugins_src_files = [
   'src/core/plugins/extras/MarksAndRegistersStore.cpp',
   'src/core/plugins/extras/PluginDiagnosticsStore.cpp',
   'src/core/plugins/language/LanguageProviderRegistry.cpp',
+  'src/core/plugins/ide/PluginIdeBuildAndRefactorAdapters.cpp',
+  'src/core/plugins/ide/PluginIdeProviderRegistry.cpp',
 ] + (have_plugin_playground ? ['src/core/plugins/playground/PluginPlaygroundRunner.cpp'] : [])
 
 plugins_moc_headers = [
@@ -651,6 +654,7 @@ plugins_moc_headers = [
   'src/core/plugins/extras/MarksAndRegistersStore.hpp',
   'src/core/plugins/extras/PluginDiagnosticsStore.hpp',
   'src/core/plugins/language/LanguageProviderRegistry.hpp',
+  'src/core/plugins/ide/PluginIdeProviderRegistry.hpp',
 ] + (have_plugin_playground ? ['src/core/plugins/playground/PluginPlaygroundRunner.hpp'] : [])
 
 plugins_moc_files = qt6.compile_moc(
@@ -1592,6 +1596,16 @@ gridlock_plugin_lang_providers_tests = executable('gridlock_plugin_lang_provider
   build_by_default : false,
 )
 test('plugin_lang_providers_tests', gridlock_plugin_lang_providers_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+test_plugin_abi_v22_ide_hooks = executable('test_plugin_abi_v22_ide_hooks',
+  ['tests/core/test_plugin_abi_v22_ide_hooks.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_plugin_abi_v22_ide_hooks.cpp', dependencies : qt6_dep),
+  cpp_args : ['-DGRIDLOCK_TEST_INCLUDE_DIR="' + meson.current_source_dir() + '/include"'],
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_by_default : false,
+)
+test('test_plugin_abi_v22_ide_hooks', test_plugin_abi_v22_ide_hooks, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_struct_layouts_tests = executable('gridlock_struct_layouts_tests',
   ['tests/core/test_struct_layouts.cpp'],

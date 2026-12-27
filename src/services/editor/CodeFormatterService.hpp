@@ -108,6 +108,15 @@ class ICodeFormatter {
     return desc.resolveConfiguredBinary ? desc.resolveConfiguredBinary(filePath, workspaceRoot)
                                         : QString();
   }
+
+  /// @brief Returns true when this formatter runs an in-process UTF-8 transform instead of spawning a subprocess.
+  [[nodiscard]] virtual bool isInProcess() const noexcept { return false; }
+
+  /// @brief Executes an in-process UTF-8 formatting transform when `isInProcess()` is true.
+  [[nodiscard]] virtual FormatResult formatInProcess(const FormatOptions& options) const {
+    Q_UNUSED(options);
+    return {};
+  }
 };
 
 /**

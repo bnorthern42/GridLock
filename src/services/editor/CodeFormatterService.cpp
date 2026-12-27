@@ -7,6 +7,7 @@
 #include "CodeFormatterService.hpp"
 
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/plugins/PluginIdeBridgeStores.hpp"
 #include "../../core/process/TrustedProcessRunner.hpp"
 #include "../../core/project/PolyglotBuildDetector.hpp"
 #include "../../core/utils/ErrorLog.hpp"
@@ -42,6 +43,42 @@ class DescriptorCodeFormatter final : public ICodeFormatter {
   const FormatterDescriptor& descriptor() const noexcept override { return m_desc; }
 
  private:
+  FormatterDescriptor m_desc;
+};
+
+class PluginBridgedCodeFormatter final : public ICodeFormatter {
+ public:
+  explicit PluginBridgedCodeFormatter(core::plugins::PluginFormatterSpec spec)
+      : m_spec(std::move(spec)) {
+    m_desc.id = m_spec.id;
+    m_desc.extensions = m_spec.extensions;
+    m_desc.executable = m_spec.program;
+    m_desc.inputMode = m_spec.useStdin ? FormatterInputMode::Stdin : FormatterInputMode::InPlaceFile;
+    m_desc.requiresTrust = true;
+    m_desc.buildArgs = [args = m_spec.args](const FormatOptions&, const QString&) { return args; };
+  }
+
+  const FormatterDescriptor& descriptor() const noexcept override { return m_desc; }
+
+  bool isInProcess() const noexcept override {
+    return m_spec.mode == core::plugins::PluginFormatterExecMode::InProcess;
+  }
+
+  FormatResult formatInProcess(const FormatOptions& options) const override {
+    FormatResult res;
+    if (!m_spec.inProcessFormat) {
+      res.errorMessage = QObject::tr("In-process formatter '%1' has no callback.").arg(m_spec.id);
+      return res;
+    }
+    const auto out = m_spec.inProcessFormat(options.filePath, options.sourceText, options.workspaceRoot);
+    res.ok = out.ok;
+    res.formattedText = out.formattedText;
+    res.errorMessage = out.errorMessage;
+    return res;
+  }
+
+ private:
+  core::plugins::PluginFormatterSpec m_spec;
   FormatterDescriptor m_desc;
 };
 
@@ -327,23 +364,38 @@ std::shared_ptr<const ICodeFormatter> CodeFormatterService::findFormatterForFile
       if (clean == ext) return fmt;
     }
   }
+  if (auto plug = core::plugins::PluginFormatterStore::instance().findForFile(filePath); plug.has_value()) {
+    return std::make_shared<PluginBridgedCodeFormatter>(std::move(*plug));
+  }
   return nullptr;
 }
 
 std::shared_ptr<const ICodeFormatter> CodeFormatterService::findFormatterById(const QString& id) {
   if (id.trimmed().isEmpty()) return nullptr;
-  auto& state = registryState();
-  std::scoped_lock lock(state.mutex);
-  for (auto it = state.formatters.rbegin(); it != state.formatters.rend(); ++it) {
-    if (*it && (*it)->descriptor().id == id) return *it;
+  {
+    auto& state = registryState();
+    std::scoped_lock lock(state.mutex);
+    for (auto it = state.formatters.rbegin(); it != state.formatters.rend(); ++it) {
+      if (*it && (*it)->descriptor().id == id) return *it;
+    }
+  }
+  if (auto plug = core::plugins::PluginFormatterStore::instance().findById(id); plug.has_value()) {
+    return std::make_shared<PluginBridgedCodeFormatter>(std::move(*plug));
   }
   return nullptr;
 }
 
 std::vector<std::shared_ptr<const ICodeFormatter>> CodeFormatterService::registeredFormatters() {
-  auto& state = registryState();
-  std::scoped_lock lock(state.mutex);
-  return state.formatters;
+  std::vector<std::shared_ptr<const ICodeFormatter>> out;
+  {
+    auto& state = registryState();
+    std::scoped_lock lock(state.mutex);
+    out = state.formatters;
+  }
+  for (auto& spec : core::plugins::PluginFormatterStore::instance().allFormatters()) {
+    out.push_back(std::make_shared<PluginBridgedCodeFormatter>(std::move(spec)));
+  }
+  return out;
 }
 
 bool CodeFormatterService::supportsFile(const QString& filePath) {
@@ -503,6 +555,10 @@ FormatResult CodeFormatterService::formatSync(const FormatOptions& options) {
     return res;
   }
 
+  if (formatter->isInProcess()) {
+    return formatter->formatInProcess(options);
+  }
+
   const FormatterDescriptor& desc = formatter->descriptor();
   const QString binName = desc.executable;
   const QString effectiveRoot = !options.workspaceRoot.trimmed().isEmpty()
@@ -527,7 +583,12 @@ FormatResult CodeFormatterService::formatSync(const FormatOptions& options) {
 
   const QString configuredBin =
       formatter->resolveConfiguredExecutable(options.filePath, effectiveRoot);
-  const QString exe = resolveExecutable(options, binName, configuredBin, desc.searchUserToolDirs);
+  // When a custom/mock IProcessRunner is injected in tests, allow executing configured/symbolic binary names directly.
+  const QString exe = options.processRunner
+                          ? (!options.binaryOverride.trimmed().isEmpty()
+                                 ? options.binaryOverride.trimmed()
+                                 : (!configuredBin.isEmpty() ? configuredBin : binName))
+                          : resolveExecutable(options, binName, configuredBin, desc.searchUserToolDirs);
   if (exe.isEmpty()) {
     res.binaryMissing = true;
     res.missingBinaryName = binName;

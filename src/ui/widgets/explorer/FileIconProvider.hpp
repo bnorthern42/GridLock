@@ -32,6 +32,7 @@ enum class FileIconKind : uint8_t {
     FolderVector,   ///< Renders a high-DPI `@2x` vector folder with optional `badgeLabel` mark.
     DocVector,      ///< Renders a high-DPI `@2x` document vector.
     BuildVector,    ///< Renders a high-DPI `@2x` build prism vector.
+    SvgVector,      ///< Renders validated static inline SVG bytes (`<= 64 KiB`).
 };
 
 /** @brief Declarative file or directory icon entry registered in `FileIconProvider`. */
@@ -52,6 +53,7 @@ struct FileIconDescriptor {
     bool isMarkdownDoc = false;  ///< True for `DocVector` markdown badge variant.
     int priority = 0;            ///< Higher priority wins on collision within the same match tier.
     bool caseSensitive = false;  ///< Default case-insensitive so `.RS`, `.ZIG`, `.NASM` match cleanly.
+    QByteArray svgBytes;         ///< Validated static SVG UTF-8 payload when `kind == FileIconKind::SvgVector`.
 };
 
 /**

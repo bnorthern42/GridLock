@@ -38,6 +38,10 @@ struct PolyglotServerProfile {
   QString languageId;
   QStringList extensions;
   QStringList rootMarkers;
+  QString executable;
+  QStringList defaultArgs;
+  QJsonObject initOptions;
+  uint32_t capabilityFlags = 0u;
   bool requiresTrust = true;
 };
 

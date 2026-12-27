@@ -24,6 +24,9 @@ namespace gridlock::core::refactor {
  */
 class RefactorRegistry final {
  public:
+  /** @brief Returns the process-shared registry pre-populated with built-in providers. */
+  [[nodiscard]] static RefactorRegistry& sharedInstance();
+
   RefactorRegistry() = default;
   ~RefactorRegistry() = default;
 
@@ -37,6 +40,9 @@ class RefactorRegistry final {
    *        Returns false if @p provider is null or has an empty languageId().
    */
   bool registerProvider(std::unique_ptr<ILanguageRefactorProvider> provider);
+
+  /** @brief Unregisters a provider by canonical @p languageId. Returns true if removed. */
+  bool unregisterProvider(QStringView languageId);
 
   /** @brief Looks up a provider by language ID (case-insensitive); returns nullptr if unregistered. */
   [[nodiscard]] const ILanguageRefactorProvider* providerForLanguage(

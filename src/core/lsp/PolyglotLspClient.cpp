@@ -27,35 +27,38 @@ namespace polyglot_lsp {
 
 PolyglotServerProfile profileForKind(PolyglotLspKind kind) {
   switch (kind) {
-    case PolyglotLspKind::RustAnalyzer:
-      return PolyglotServerProfile{
-          .kind = PolyglotLspKind::RustAnalyzer,
-          .serverName = QStringLiteral("rust-analyzer"),
-          .languageId = QStringLiteral("rust"),
-          .extensions = {QStringLiteral("rs")},
-          .rootMarkers = {QStringLiteral("Cargo.toml"), QStringLiteral("rust-project.json"),
-                          QStringLiteral("rust-toolchain.toml"), QStringLiteral(".git")},
-          .requiresTrust = true,
-      };
-    case PolyglotLspKind::Zls:
-      return PolyglotServerProfile{
-          .kind = PolyglotLspKind::Zls,
-          .serverName = QStringLiteral("zls"),
-          .languageId = QStringLiteral("zig"),
-          .extensions = {QStringLiteral("zig"), QStringLiteral("zon")},
-          .rootMarkers = {QStringLiteral("build.zig"), QStringLiteral("build.zig.zon"),
-                          QStringLiteral(".git")},
-          .requiresTrust = true,
-      };
-    case PolyglotLspKind::Ols:
-      return PolyglotServerProfile{
-          .kind = PolyglotLspKind::Ols,
-          .serverName = QStringLiteral("ols"),
-          .languageId = QStringLiteral("odin"),
-          .extensions = {QStringLiteral("odin")},
-          .rootMarkers = {QStringLiteral("ols.json"), QStringLiteral(".git")},
-          .requiresTrust = true,
-      };
+    case PolyglotLspKind::RustAnalyzer: {
+      PolyglotServerProfile p;
+      p.kind = PolyglotLspKind::RustAnalyzer;
+      p.serverName = QStringLiteral("rust-analyzer");
+      p.languageId = QStringLiteral("rust");
+      p.extensions = {QStringLiteral("rs")};
+      p.rootMarkers = {QStringLiteral("Cargo.toml"), QStringLiteral("rust-project.json"),
+                       QStringLiteral("rust-toolchain.toml"), QStringLiteral(".git")};
+      p.requiresTrust = true;
+      return p;
+    }
+    case PolyglotLspKind::Zls: {
+      PolyglotServerProfile p;
+      p.kind = PolyglotLspKind::Zls;
+      p.serverName = QStringLiteral("zls");
+      p.languageId = QStringLiteral("zig");
+      p.extensions = {QStringLiteral("zig"), QStringLiteral("zon")};
+      p.rootMarkers = {QStringLiteral("build.zig"), QStringLiteral("build.zig.zon"),
+                       QStringLiteral(".git")};
+      p.requiresTrust = true;
+      return p;
+    }
+    case PolyglotLspKind::Ols: {
+      PolyglotServerProfile p;
+      p.kind = PolyglotLspKind::Ols;
+      p.serverName = QStringLiteral("ols");
+      p.languageId = QStringLiteral("odin");
+      p.extensions = {QStringLiteral("odin")};
+      p.rootMarkers = {QStringLiteral("ols.json"), QStringLiteral(".git")};
+      p.requiresTrust = true;
+      return p;
+    }
     case PolyglotLspKind::None:
       break;
   }
@@ -322,10 +325,61 @@ void PolyglotLspClient::registerServerProfile(const QString& serverId,
   if (id.isEmpty()) return;
   PolyglotServerProfile stored = profile;
   if (stored.serverName.trimmed().isEmpty()) stored.serverName = id;
+  for (QString& ext : stored.extensions) {
+    ext = ext.trimmed().toLower();
+    while (ext.startsWith(QLatin1Char('.'))) ext.remove(0, 1);
+  }
   m_profiles.insert(id, stored);
   auto& sess = m_sessions[id];
   sess.serverId = id;
   sess.kind = stored.kind;
+}
+
+bool PolyglotLspClient::unregisterServerProfile(const QString& serverId) {
+  const QString id = serverId.trimmed();
+  if (id.isEmpty()) return false;
+  bool removed = false;
+  if (auto it = m_sessions.find(id); it != m_sessions.end()) {
+    stopSession(it.value());
+    m_sessions.erase(it);
+    removed = true;
+  }
+  if (m_profiles.remove(id) > 0) removed = true;
+  return removed;
+}
+
+std::optional<PolyglotServerProfile> PolyglotLspClient::serverProfile(const QString& serverId) const {
+  const QString id = serverId.trimmed();
+  if (id.isEmpty() || !m_profiles.contains(id)) return std::nullopt;
+  return m_profiles.value(id);
+}
+
+bool PolyglotLspClient::canSpawnServerForWorkspace(const QString& serverId,
+                                                   const QString& workspaceRoot,
+                                                   QString* outReason) const {
+  const auto profOpt = serverProfile(serverId);
+  if (!profOpt.has_value()) {
+    if (outReason) *outReason = QStringLiteral("Unknown LSP server profile '%1'.").arg(serverId);
+    return false;
+  }
+  if (profOpt->kind != PolyglotLspKind::None) {
+    return polyglot_lsp::canSpawnForWorkspace(profOpt->kind, workspaceRoot, outReason);
+  }
+  const QString root = workspaceRoot.trimmed();
+  if (root.isEmpty()) {
+    if (outReason) {
+      *outReason = QStringLiteral("Workspace root is empty; refusing to spawn '%1'.").arg(profOpt->serverName);
+    }
+    return false;
+  }
+  if (profOpt->requiresTrust && !ConfigManager::instance().isWorkspaceTrusted(root)) {
+    if (outReason) {
+      *outReason = QStringLiteral("Workspace '%1' is untrusted; trust this workspace before starting '%2'.")
+                       .arg(root, profOpt->serverName);
+    }
+    return false;
+  }
+  return true;
 }
 
 QStringList PolyglotLspClient::registeredServerIds() const {

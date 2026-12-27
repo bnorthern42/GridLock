@@ -590,6 +590,7 @@ add_library(gridlock_core STATIC
   src/core/hpc/analysis/CaliperQueryRunner.cpp
   src/core/config/InitLuaLoader.cpp
   src/core/config/InitLuaSettings.cpp
+  src/core/plugins/PluginIdeBridgeStores.cpp
   # Headers with Q_OBJECT for AUTOMOC
   src/core/editor/SnippetRegistry.hpp
   src/core/editor/SnippetPackImporter.hpp
@@ -765,6 +766,8 @@ set(GRIDLOCK_PLUGINS_SOURCES
   src/core/plugins/extras/MarksAndRegistersStore.cpp
   src/core/plugins/extras/PluginDiagnosticsStore.cpp
   src/core/plugins/language/LanguageProviderRegistry.cpp
+  src/core/plugins/ide/PluginIdeBuildAndRefactorAdapters.cpp
+  src/core/plugins/ide/PluginIdeProviderRegistry.cpp
   # Headers with Q_OBJECT for AUTOMOC
   src/core/plugins/PluginHostBridge.hpp
   src/core/plugins/PluginInstaller.hpp
@@ -781,6 +784,7 @@ set(GRIDLOCK_PLUGINS_SOURCES
   src/core/plugins/extras/MarksAndRegistersStore.hpp
   src/core/plugins/extras/PluginDiagnosticsStore.hpp
   src/core/plugins/language/LanguageProviderRegistry.hpp
+  src/core/plugins/ide/PluginIdeProviderRegistry.hpp
 )
 if(GRIDLOCK_PLUGIN_PLAYGROUND)
   list(APPEND GRIDLOCK_PLUGINS_SOURCES
@@ -1716,6 +1720,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(gridlock_plugin_lang_providers_tests PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(plugin_lang_providers_tests gridlock_plugin_lang_providers_tests)
+
+  add_executable(test_plugin_abi_v22_ide_hooks tests/core/test_plugin_abi_v22_ide_hooks.cpp)
+  target_compile_definitions(test_plugin_abi_v22_ide_hooks PRIVATE
+    GRIDLOCK_TEST_INCLUDE_DIR="${CMAKE_SOURCE_DIR}/include"
+  )
+  target_link_libraries(test_plugin_abi_v22_ide_hooks PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_plugin_abi_v22_ide_hooks test_plugin_abi_v22_ide_hooks)
 
   add_executable(gridlock_struct_layouts_tests tests/core/test_struct_layouts.cpp)
   target_link_libraries(gridlock_struct_layouts_tests PRIVATE gridlock_hpc Qt6::Test)

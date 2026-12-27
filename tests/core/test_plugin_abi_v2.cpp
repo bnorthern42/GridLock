@@ -252,6 +252,8 @@ class TestPluginAbiV2 : public QObject {
     QVERIFY(api.mcp != nullptr);
     QVERIFY(api.lang != nullptr);
     QCOMPARE(api.lang->struct_size, static_cast<uint32_t>(sizeof(gridlock_lang_api_t)));
+    QVERIFY(api.ide != nullptr);
+    QCOMPARE(api.ide->struct_size, static_cast<uint32_t>(sizeof(gridlock_ide_api_t)));
     QCOMPARE(api.core->struct_size, static_cast<uint32_t>(sizeof(gridlock_core_api_t)));
     QCOMPARE(api.buf->struct_size, static_cast<uint32_t>(sizeof(gridlock_buf_api_t)));
     QCOMPARE(api.keymap->struct_size, static_cast<uint32_t>(sizeof(gridlock_keymap_api_t)));

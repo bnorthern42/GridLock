@@ -19,6 +19,7 @@
 #include <QVector>
 
 #include <functional>
+#include <optional>
 
 #include "../utils/JsonRpcFramer.hpp"
 #include "ClangdLspClient.hpp"
@@ -50,6 +51,11 @@ class PolyglotLspClient : public ILspClient {
 
   // Dynamic server profile registration backed by QHash<QString, ServerSession>.
   void registerServerProfile(const QString& serverId, const PolyglotServerProfile& profile);
+  bool unregisterServerProfile(const QString& serverId);
+  [[nodiscard]] std::optional<PolyglotServerProfile> serverProfile(const QString& serverId) const;
+  [[nodiscard]] bool canSpawnServerForWorkspace(const QString& serverId,
+                                                const QString& workspaceRoot,
+                                                QString* outReason = nullptr) const;
   [[nodiscard]] QStringList registeredServerIds() const;
   [[nodiscard]] bool hasServerSession(const QString& serverId) const;
 

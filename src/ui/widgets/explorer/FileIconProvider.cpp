@@ -13,7 +13,13 @@
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../../core/plugins/PluginIdeBridgeStores.hpp"
 #include "../../../core/project/providers/BuildSystemRegistry.hpp"
+#include "gridlock/plugin_ide_api.h"
+
+#if defined(GRIDLOCK_HAS_QT_SVG) && GRIDLOCK_HAS_QT_SVG
+#include <QSvgRenderer>
+#endif
 
 #include <QColor>
 #include <QCoreApplication>
@@ -415,9 +421,51 @@ bool FileIconProvider::unregisterIcon(QStringView id) {
     return false;
 }
 
+FileIconDescriptor pluginIconToDescriptor(const gridlock::core::plugins::PluginFileIconSpec &spec) {
+    FileIconDescriptor d;
+    d.id = spec.id;
+    d.exactFileNames = spec.exactFileNames;
+    d.extensions = spec.extensions;
+    d.priority = spec.priority;
+    d.caseSensitive = spec.caseSensitive;
+    d.isDir = false;
+    if (spec.isSvg) {
+        d.kind = FileIconKind::SvgVector;
+        d.svgBytes = spec.svgBytes;
+        d.badgeLabel = QStringLiteral("SVG");
+        d.darkHex = QStringLiteral("#38bdf8");
+        d.lightHex = QStringLiteral("#0369a1");
+    } else {
+        d.kind = FileIconKind::Badge;
+        d.badgeLabel = spec.badgeText;
+        d.badgeFontPixelSize = spec.badgeText.size() >= 4 ? 5 : (spec.badgeText.size() == 3 ? 6 : 7);
+        auto roleHex = [](uint32_t role, bool dark) -> QString {
+            switch (role) {
+                case GRIDLOCK_ICON_COLOR_INFO: return dark ? QStringLiteral("#38bdf8") : QStringLiteral("#0369a1");
+                case GRIDLOCK_ICON_COLOR_SUCCESS: return dark ? QStringLiteral("#34d399") : QStringLiteral("#047857");
+                case GRIDLOCK_ICON_COLOR_WARNING: return dark ? QStringLiteral("#f59e0b") : QStringLiteral("#b45309");
+                case GRIDLOCK_ICON_COLOR_ERROR: return dark ? QStringLiteral("#f87171") : QStringLiteral("#b91c1c");
+                case GRIDLOCK_ICON_COLOR_MUTED: return dark ? QStringLiteral("#64748b") : QStringLiteral("#475569");
+                case GRIDLOCK_ICON_COLOR_PRIMARY_TEXT: return dark ? QStringLiteral("#f8fafc") : QStringLiteral("#0f172a");
+                case GRIDLOCK_ICON_COLOR_INVERSE_TEXT: return dark ? QStringLiteral("#0f172a") : QStringLiteral("#ffffff");
+                case GRIDLOCK_ICON_COLOR_ACCENT:
+                default: return dark ? QStringLiteral("#818cf8") : QStringLiteral("#4f46e5");
+            }
+        };
+        d.darkHex = roleHex(spec.badgeBgRole, true);
+        d.lightHex = roleHex(spec.badgeBgRole, false);
+        d.badgeFgHex = roleHex(spec.badgeFgRole, true);
+    }
+    return d;
+}
+
 std::optional<FileIconDescriptor> FileIconProvider::findIconDescriptor(QStringView id) {
     const QString key = id.trimmed().toString();
     if (key.isEmpty()) return std::nullopt;
+    if (const auto plug = gridlock::core::plugins::PluginFileIconStore::instance().findById(key);
+        plug.has_value()) {
+        return pluginIconToDescriptor(*plug);
+    }
     auto &reg = iconRegistry();
     std::lock_guard<std::mutex> lock(reg.mutex);
     ensureBuiltInsRegisteredLocked(reg);
@@ -428,19 +476,25 @@ std::optional<FileIconDescriptor> FileIconProvider::findIconDescriptor(QStringVi
 }
 
 QStringList FileIconProvider::registeredIconIds() {
-    auto &reg = iconRegistry();
-    std::lock_guard<std::mutex> lock(reg.mutex);
-    ensureBuiltInsRegisteredLocked(reg);
     QStringList ids;
-    ids.reserve(static_cast<qsizetype>(reg.entries.size()));
-    for (const auto &entry : reg.entries) {
-        ids.append(entry.descriptor.id);
+    {
+        auto &reg = iconRegistry();
+        std::lock_guard<std::mutex> lock(reg.mutex);
+        ensureBuiltInsRegisteredLocked(reg);
+        ids.reserve(static_cast<qsizetype>(reg.entries.size()));
+        for (const auto &entry : reg.entries) {
+            ids.append(entry.descriptor.id);
+        }
+    }
+    for (const auto &spec : gridlock::core::plugins::PluginFileIconStore::instance().allIcons()) {
+        if (!ids.contains(spec.id)) ids.append(spec.id);
     }
     return ids;
 }
 
 uint64_t FileIconProvider::registryGeneration() noexcept {
-    return iconRegistry().generation.load(std::memory_order_acquire);
+    return iconRegistry().generation.load(std::memory_order_acquire) +
+           gridlock::core::plugins::PluginFileIconStore::instance().generation();
 }
 
 FileIconProvider::FileIconProvider() : QAbstractFileIconProvider() {
@@ -497,13 +551,23 @@ bool FileIconProvider::isBuildArtifactFile(const QFileInfo &info) {
 }
 
 QString FileIconProvider::iconKeyForName(QStringView fileName, bool isDir) {
-    auto &reg = iconRegistry();
-    std::lock_guard<std::mutex> lock(reg.mutex);
-    ensureBuiltInsRegisteredLocked(reg);
+    std::vector<RegisteredIconEntry> allEntries;
+    {
+        auto &reg = iconRegistry();
+        std::lock_guard<std::mutex> lock(reg.mutex);
+        ensureBuiltInsRegisteredLocked(reg);
+        allEntries = reg.entries;
+    }
+    if (!isDir) {
+        uint64_t plugOrder = 1000000u;
+        for (const auto &spec : gridlock::core::plugins::PluginFileIconStore::instance().allIcons()) {
+            allEntries.push_back(RegisteredIconEntry{pluginIconToDescriptor(spec), plugOrder++});
+        }
+    }
 
     // Tier 1: Exact filename match (highest priority wins; later registration breaks ties).
     const RegisteredIconEntry *bestExact = nullptr;
-    for (const auto &entry : reg.entries) {
+    for (const auto &entry : allEntries) {
         const auto &d = entry.descriptor;
         if (d.isDir != isDir) continue;
         const Qt::CaseSensitivity cs = d.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
@@ -523,7 +587,7 @@ QString FileIconProvider::iconKeyForName(QStringView fileName, bool isDir) {
     if (isDir) {
         const RegisteredIconEntry *bestPrefix = nullptr;
         qsizetype bestPrefixLen = -1;
-        for (const auto &entry : reg.entries) {
+        for (const auto &entry : allEntries) {
             const auto &d = entry.descriptor;
             if (!d.isDir) continue;
             const Qt::CaseSensitivity cs = d.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
@@ -547,7 +611,7 @@ QString FileIconProvider::iconKeyForName(QStringView fileName, bool isDir) {
     // then highest priority, then latest registration.
     const RegisteredIconEntry *bestExt = nullptr;
     qsizetype bestExtLen = -1;
-    for (const auto &entry : reg.entries) {
+    for (const auto &entry : allEntries) {
         const auto &d = entry.descriptor;
         if (d.isDir) continue;
         const Qt::CaseSensitivity cs = d.caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive;
@@ -674,6 +738,18 @@ QIcon FileIconProvider::renderIconForKeyWithPolarity(const QString &key, bool co
                                       ? QColor(d.badgeFgHex)
                                       : QColor(Qt::white);
                 drawBuildVector(p, bg, fg);
+                break;
+            }
+            case FileIconKind::SvgVector: {
+#if defined(GRIDLOCK_HAS_QT_SVG) && GRIDLOCK_HAS_QT_SVG
+                QSvgRenderer renderer(d.svgBytes);
+                if (renderer.isValid()) {
+                    renderer.render(&p, QRectF(1.0, 1.0, 14.0, 14.0));
+                    break;
+                }
+#endif
+                drawBadgeVector(p, pickColor(d.darkHex, d.lightHex, monoBg), QColor(Qt::white),
+                                d.badgeLabel.isEmpty() ? QStringLiteral("SVG") : d.badgeLabel, 6);
                 break;
             }
             case FileIconKind::ThemeRole:

@@ -4,6 +4,7 @@
  */
 
 #include "RefactorRegistry.hpp"
+#include "languages/BuiltinRefactorProviders.hpp"
 
 #include <QFileInfo>
 
@@ -25,6 +26,15 @@ QString normalizeExtension(QStringView raw) {
 }
 
 }  // namespace
+
+RefactorRegistry& RefactorRegistry::sharedInstance() {
+  static RefactorRegistry s_instance = []() {
+    RefactorRegistry reg;
+    registerBuiltinRefactorProviders(reg);
+    return reg;
+  }();
+  return s_instance;
+}
 
 bool RefactorRegistry::registerProvider(std::unique_ptr<ILanguageRefactorProvider> provider) {
   if (!provider) return false;
@@ -61,6 +71,29 @@ bool RefactorRegistry::registerProvider(std::unique_ptr<ILanguageRefactorProvide
       m_byExtension.insert(extKey, rawPtr);
     }
   }
+  return true;
+}
+
+bool RefactorRegistry::unregisterProvider(QStringView languageId) {
+  const QString langKey = normalizeLanguageId(languageId);
+  if (langKey.isEmpty()) return false;
+  ILanguageRefactorProvider* existing = m_byLanguage.value(langKey, nullptr);
+  if (!existing) return false;
+  for (auto it = m_byExtension.begin(); it != m_byExtension.end();) {
+    if (it.value() == existing) {
+      it = m_byExtension.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  m_byLanguage.remove(langKey);
+  m_orderedLanguageIds.removeAll(langKey);
+  m_providers.erase(
+      std::remove_if(m_providers.begin(), m_providers.end(),
+                     [existing](const std::unique_ptr<ILanguageRefactorProvider>& p) {
+                       return p.get() == existing;
+                     }),
+      m_providers.end());
   return true;
 }
 

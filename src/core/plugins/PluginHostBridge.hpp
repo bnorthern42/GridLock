@@ -16,6 +16,7 @@
 #include "extras/MarksAndRegistersStore.hpp"
 #include "extras/PluginDiagnosticsStore.hpp"
 #include "gridlock/plugin_api.h"
+#include "ide/PluginIdeProviderRegistry.hpp"
 #include "keymaps/CommandRegistry.hpp"
 #include "keymaps/KeymapTrieEngine.hpp"
 #include "language/LanguageProviderRegistry.hpp"
@@ -125,6 +126,11 @@ class PluginHostBridge : public QObject {
   LanguageProviderRegistry* languageProviderRegistry() noexcept { return &m_langRegistry; }
   /// @brief Returns the language provider registry (const overload).
   const LanguageProviderRegistry* languageProviderRegistry() const noexcept { return &m_langRegistry; }
+
+  /// @brief Returns the ABI v2.2 IDE provider registry (build, refactor, LSP, formatter, icons; `host->ide`).
+  PluginIdeProviderRegistry* ideProviderRegistry() noexcept { return &m_ideRegistry; }
+  /// @brief Returns the IDE provider registry (const overload).
+  const PluginIdeProviderRegistry* ideProviderRegistry() const noexcept { return &m_ideRegistry; }
 
   /// @brief Broadcasts `onPluginLoaded` to every registered `IPluginSubsystem`.
   /// @param numericPluginId Host-assigned numeric plugin identifier.
@@ -315,6 +321,7 @@ class PluginHostBridge : public QObject {
   PluginDiagnosticsStore m_diagnosticsStore;
   gridlock::core::mcp::McpPluginBridge m_mcpBridge;
   LanguageProviderRegistry m_langRegistry;
+  PluginIdeProviderRegistry m_ideRegistry;
   std::vector<IPluginSubsystem*> m_subsystems;
 
   PluginBindingContext m_defaultContext = {};

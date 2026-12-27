@@ -256,6 +256,7 @@ def define_core_libs():
             "src/core/hpc/analysis/CaliperQueryRunner.cpp",
             "src/core/config/InitLuaLoader.cpp",
             "src/core/config/InitLuaSettings.cpp",
+            "src/core/plugins/PluginIdeBridgeStores.cpp",
             ":core_moc_srcs",
         ],
         hdrs = [
@@ -438,6 +439,7 @@ def define_core_libs():
         "src/core/plugins/extras/MarksAndRegistersStore.hpp",
         "src/core/plugins/extras/PluginDiagnosticsStore.hpp",
         "src/core/plugins/language/LanguageProviderRegistry.hpp",
+        "src/core/plugins/ide/PluginIdeProviderRegistry.hpp",
     ]
 
     qt_moc_group(
@@ -469,6 +471,8 @@ def define_core_libs():
         "src/core/plugins/extras/MarksAndRegistersStore.cpp",
         "src/core/plugins/extras/PluginDiagnosticsStore.cpp",
         "src/core/plugins/language/LanguageProviderRegistry.cpp",
+        "src/core/plugins/ide/PluginIdeBuildAndRefactorAdapters.cpp",
+        "src/core/plugins/ide/PluginIdeProviderRegistry.cpp",
     ]
 
     cc_library(

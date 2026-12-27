@@ -1305,6 +1305,25 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_plugin_abi_v22_ide_hooks_moc",
+        src = "tests/core/test_plugin_abi_v22_ide_hooks.cpp",
+    )
+
+    cc_test(
+        name = "test_plugin_abi_v22_ide_hooks",
+        srcs = [
+            "tests/core/test_plugin_abi_v22_ide_hooks.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        data = native.glob(["include/**"]),
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        local_defines = ['GRIDLOCK_TEST_INCLUDE_DIR=\\"include\\"'],
+        deps = [":gridlock_ui", ":test_plugin_abi_v22_ide_hooks_moc"],
+    )
+
+    qt_moc_cpp(
         name = "plugin_playground_tests_moc",
         src = "tests/ui/test_ui_plugin_playground.cpp",
     )

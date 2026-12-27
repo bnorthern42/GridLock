@@ -277,12 +277,7 @@ void triggerRenameWithPreview(SourceCodeView* view, QWidget* dialogParent) {
 }  // namespace
 
 const RefactorRegistry& EditorRefactorController::sharedRegistry() {
-  static const RefactorRegistry kRegistry = []() {
-    RefactorRegistry reg;
-    registerBuiltinRefactorProviders(reg);
-    return reg;
-  }();
-  return kRegistry;
+  return RefactorRegistry::sharedInstance();
 }
 
 RefactorContext EditorRefactorController::buildContext(const SourceCodeView* view,
