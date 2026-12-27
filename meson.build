@@ -1321,6 +1321,17 @@ gridlock_ui_helpers_and_dialogs_tests = executable('gridlock_ui_helpers_and_dial
 test('ui_helpers_and_dialogs_tests', gridlock_ui_helpers_and_dialogs_tests,
   env: ['QT_QPA_PLATFORM=offscreen'], is_parallel: false)
 
+gridlock_project_wizard_templates_and_lsp_log_tests = executable('gridlock_project_wizard_templates_and_lsp_log_tests',
+  ['tests/ui/test_project_wizard_templates_and_lsp_log.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_project_wizard_templates_and_lsp_log.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('project_wizard_templates_and_lsp_log_tests', gridlock_project_wizard_templates_and_lsp_log_tests,
+  env: ['QT_QPA_PLATFORM=offscreen'], is_parallel: false)
+
 gridlock_file_icon_registry_tests = executable('gridlock_file_icon_registry_tests',
   ['tests/ui/test_file_icon_registry.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_file_icon_registry.cpp', dependencies : qt6_dep),

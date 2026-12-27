@@ -318,8 +318,11 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
     const bool hasValidConfiguredRoot = !m_configuredWorkspaceRoot.isEmpty() && QDir(m_configuredWorkspaceRoot).exists();
     const QString cleanRoot = resolveEffectiveRootDir(rootDir);
     if (!ConfigManager::instance().isWorkspaceTrusted(cleanRoot)) {
-        glLogWarn("lsp", QStringLiteral("Skipped clangd launch in untrusted workspace"),
-                  QStringLiteral("root=%1").arg(cleanRoot));
+        if (!m_loggedUntrustedRoots.contains(cleanRoot)) {
+            m_loggedUntrustedRoots.insert(cleanRoot);
+            glLogWarn("lsp", QStringLiteral("Skipped clangd launch in untrusted workspace"),
+                      QStringLiteral("root=%1").arg(cleanRoot));
+        }
         if (m_warnedUntrustedRoot != cleanRoot) {
             m_warnedUntrustedRoot = cleanRoot;
             emit serverStatusWarning(
@@ -327,7 +330,10 @@ bool ClangdLspClient::ensureServerInitialized(const QString& rootDir) {
         }
         return false;
     }
-    m_warnedUntrustedRoot.clear();
+    m_loggedUntrustedRoots.remove(cleanRoot);
+    if (m_warnedUntrustedRoot == cleanRoot) {
+        m_warnedUntrustedRoot.clear();
+    }
 
     const QString ccDir = discoverCompileCommandsDir(cleanRoot, m_configuredCompileCommandsDir);
 

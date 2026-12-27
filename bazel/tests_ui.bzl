@@ -291,6 +291,23 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "project_wizard_templates_and_lsp_log_tests_moc",
+        src = "tests/ui/test_project_wizard_templates_and_lsp_log.cpp",
+    )
+
+    cc_test(
+        name = "project_wizard_templates_and_lsp_log_tests",
+        srcs = [
+            "tests/ui/test_project_wizard_templates_and_lsp_log.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":project_wizard_templates_and_lsp_log_tests_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_file_icon_registry_moc",
         src = "tests/ui/test_file_icon_registry.cpp",
     )

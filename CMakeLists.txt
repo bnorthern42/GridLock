@@ -1551,6 +1551,14 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   gridlock_register_offscreen_test(ui_helpers_and_dialogs_tests gridlock_ui_helpers_and_dialogs_tests)
   set_tests_properties(ui_helpers_and_dialogs_tests PROPERTIES RUN_SERIAL TRUE)
 
+  add_executable(gridlock_project_wizard_templates_and_lsp_log_tests
+    tests/ui/test_project_wizard_templates_and_lsp_log.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(gridlock_project_wizard_templates_and_lsp_log_tests PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(project_wizard_templates_and_lsp_log_tests gridlock_project_wizard_templates_and_lsp_log_tests)
+  set_tests_properties(project_wizard_templates_and_lsp_log_tests PROPERTIES RUN_SERIAL TRUE)
+
   add_executable(gridlock_file_icon_registry_tests
     tests/ui/test_file_icon_registry.cpp
     ${GRIDLOCK_QRC_FILES}

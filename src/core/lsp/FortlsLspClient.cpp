@@ -136,14 +136,19 @@ bool FortlsLspClient::isRunning() const {
 }
 
 bool FortlsLspClient::ensureServerInitialized(const QString& rootDir) {
-  const QString targetRoot = !m_workspaceRoot.isEmpty()
-                                 ? m_workspaceRoot
-                                 : (!rootDir.isEmpty() ? rootDir : QDir::currentPath());
+  const QString rawRoot = !m_workspaceRoot.isEmpty()
+                              ? m_workspaceRoot
+                              : (!rootDir.isEmpty() ? rootDir : QDir::currentPath());
+  const QString targetRoot = QDir::cleanPath(rawRoot);
   if (!ConfigManager::instance().isWorkspaceTrusted(targetRoot)) {
-    glLogWarn("lsp", QStringLiteral("Skipped fortls launch in untrusted workspace"),
-              QStringLiteral("root=%1").arg(targetRoot));
+    if (!m_loggedUntrustedRoots.contains(targetRoot)) {
+      m_loggedUntrustedRoots.insert(targetRoot);
+      glLogWarn("lsp", QStringLiteral("Skipped fortls launch in untrusted workspace"),
+                QStringLiteral("root=%1").arg(targetRoot));
+    }
     return false;
   }
+  m_loggedUntrustedRoots.remove(targetRoot);
   if (m_process && m_process->state() == QProcess::Running && m_activeRootDir == targetRoot) {
     return true;
   }

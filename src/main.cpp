@@ -180,6 +180,9 @@ int main(int argc, char* argv[]) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
   }
 
+  // Bind the Wayland/XDG desktop app ID before QApplication initializes platform portals.
+  QGuiApplication::setDesktopFileName(QStringLiteral("gridlock"));
+
   QApplication app(argc, argv);
 
   // Register relative ../plugins directory so AppDir/usr/bin/gridlock locates bundled Qt plugins.
@@ -210,8 +213,7 @@ int main(int argc, char* argv[]) {
     if (hasTestMode && !hasCliCfgDir) QStandardPaths::setTestModeEnabled(true);
   }
 
-  // Bind the Wayland xdg_toplevel app_id to the desktop entry name and load multi-resolution app icons.
-  QGuiApplication::setDesktopFileName("gridlock");
+  // Load multi-resolution application icons.
   QIcon appIcon;
   for (int sz : {16, 32, 48, 64, 128, 256, 512}) {
     const QString resPath = QStringLiteral(":/icons/hicolor/%1x%1/apps/gridlock.png").arg(sz);

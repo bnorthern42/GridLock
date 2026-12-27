@@ -14,6 +14,7 @@
 #include <QPoint>
 #include <QPointer>
 #include <QProcess>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -352,6 +353,7 @@ class FortlsLspClient : public ILspClient {
   QHash<QString, int> m_activeSigReqIdByFile;
   QHash<QString, quint64> m_latestSigGenByFile;
   QHash<int, QJsonObject> m_completedResponses;
+  QSet<QString> m_loggedUntrustedRoots;
 };
 
 }  // namespace gridlock::core

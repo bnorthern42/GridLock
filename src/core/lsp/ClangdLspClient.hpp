@@ -439,6 +439,7 @@ private:
     QTimer* m_healthyTimer = nullptr;
     QString m_lastRestartRootDir;
     QString m_warnedUntrustedRoot;
+    QSet<QString> m_loggedUntrustedRoots;
     int m_crashWindowMs = 60000;
     int m_maxCrashesInWindow = 3;
     int m_baseRestartBackoffMs = 500;
