@@ -1,44 +1,44 @@
 # DAP Backend Coordinator (`src/core/hpc/dap/`)
 
-Debug Adapter Protocol (DAP) coordinator implementing `IBackendCoordinator` for JSON-framed debug adapter sessions across single-rank, multi-rank, and remote targets.
+Debug Adapter Protocol (DAP) coordinator implementing `IBackendCoordinator` for `Content-Length` JSON-framed `lldb-dap` / `lldb-vscode` sessions across single-rank, multi-rank, and remote targets.
 
 ## Contents
 
-- `DapCoordinator.hpp` (`408` lines):
-  - Defines `SessionState` lifecycle enum (`Disconnected`, `Launching`, `Queued`, `Running`, `Paused`, `Terminating`).
-  - Declares `DapCoordinator` implementing `IBackendCoordinator`, managing DAP subprocess streams, monotonically increasing `seq` request IDs, breakpoint caches, and `variablesReference` handles.
-- `DapCoordinator.cpp` (`491` lines):
-  - Implements `QProcess` adapter lifecycle, `Content-Length` framed DAP JSON packet accumulation, header parsing, request serialization, and session teardown (`stopSession` / `terminateSession`).
-  - Dispatches incoming `response` (`initialize`, `stackTrace`, `threads`, `scopes`, `variables`, `readMemory`, `evaluate`, `dataBreakpointInfo`) and `event` (`initialized`, `stopped`, `output`, `process`, `terminated`) messages in `handleMessage`.
-- `DapCoordinatorRequests.cpp` (`460` lines):
-  - Implements outbound target `launch`/`attach` setup, environment validation, execution/stepping (`continue`, `next`, `stepIn`, `pause`), source breakpoints, and hardware data watchpoints (`setDataWatchpoint` / `syncDataBreakpoints`).
-  - Implements outbound `stackTrace`, `threads`, `scopes`, `variables`, `evaluate`, `NativeMemoryReader` (`process_vm_readv`) fast-path `readMemory` / heatmap queries, `MiSanitizer`-guarded REPL commands, and live variable/register writes.
+- `DapCoordinator.hpp`:
+  - Defines `SessionState` lifecycle enum (`Disconnected`, `Launching`, `Queued`, `Running`, `Paused`, `Terminating`) and declares `DapCoordinator` implementing `IBackendCoordinator`, managing DAP subprocess streams, monotonically increasing `seq` IDs, breakpoint caches, and `variablesReference` handles.
+- `DapCoordinator.cpp`:
+  - Implements `QProcess` adapter lifecycle, `JsonRpcFramer` `Content-Length` packet accumulation, request serialization, safe env-var newline parsing, and clean session teardown (`stopAll` / `stopSession` / `terminateSession`).
+- `DapCoordinatorEvents.cpp`:
+  - Dispatches incoming DAP `response` (`initialize`, `stackTrace`, `threads`, `scopes`, `variables`, `readMemory`, `evaluate`, `dataBreakpointInfo`, `setFunctionBreakpoints`) and `event` (`initialized`, `stopped` -> `IBackendCoordinator::rankStopped`, `output`, `process`, `terminated`) messages, maps Linux OS TIDs cleanly to rank `0` without UI allocation storms, and handles async heatmap reads.
+- `DapCoordinatorRequests.cpp`:
+  - Implements outbound target `launch`/`attach` setup, stepping (`continue`, `next`, `stepIn`, `stepOut`, `pause`), source/symbolic (`setFunctionBreakpoints`) breakpoints, hardware data watchpoints (`syncDataBreakpoints`), inspection queries, `NativeMemoryReader` fast-path reads, `MiSanitizer`-guarded REPL commands, and live variable/register writes.
+
+## Architecture
+
+Arrows below show outbound request encoding and inbound event/response routing through `DapCoordinator`.
+
+```mermaid
+flowchart LR
+  IBC["IBackendCoordinator Callers"] --> Req["DapCoordinatorRequests (launch / step / bps / inspect)"]
+  Req --> Core["DapCoordinator (QProcess + JsonRpcFramer)"]
+  Core <--> Adapter["lldb-dap Subprocess (JSON-RPC stdio)"]
+  Core --> Ev["DapCoordinatorEvents (rankStopped / frames / vars / heatmap)"]
+  Ev --> IBC
+```
 
 ## Expected Behavior & Invariants
 
 - **Exact `Content-Length` Framing**:
-  - Incoming byte buffers parse strictly by byte length, surviving partial socket/pipe chunks, split HTTP-style headers, and coalesced multi-packet reads (`tests/dap/test_dap_parser.cpp`).
-- **SessionState Lifecycle Discipline**:
-  - Execution (`continue`, `next`, `stepIn`, `stepOut`, `pause`), evaluation, and inspection requests honor `SessionState` transitions and do not fire before `initialized`/`configurationDone` completes (`tests/dap/test_dap_lifecycle.cpp`).
+  - Incoming byte streams parse strictly by byte length across arbitrary chunk splits (`tests/dap/test_dap_parser.cpp`).
+- **SessionState & Rank Mapping Discipline**:
+  - Execution and inspection requests honor `SessionState` transitions; Linux OS TIDs from `lldb-dap` map to logical rank `0` (never used directly as vector indices), and `ThreadEntry::osTid` stays `0` when unavailable rather than spoofing logical thread IDs.
 - **Native Memory Bridge Fallback**:
-  - When `process_vm_readv` lacks permissions or remote targets lack local PIDs, memory inspection falls back cleanly to standard DAP `readMemory` requests (`tests/dap/test_dap_native_bridge.cpp`).
-- **IBackendCoordinator Signal Parity**:
-  - Emitted stopped frames, variables, breakpoints, memory dumps, and console output conform to identical contracts as `GdbRankCoordinator`.
-  - Protocol errors emit structured console diagnostics instead of silently dropping pending request tokens.
-
-## Maintainer & Agent Notes
-
-- **Translation Unit Line Budget (`< 500`)**:
-  - Keep `DapCoordinator.cpp` (`491` lines) and `DapCoordinatorRequests.cpp` (`460` lines) strictly `< 500` lines; extract additional protocol helpers before expanding either file.
-- Synchronize both `DapCoordinator.cpp` and `DapCoordinatorRequests.cpp` across all 13 Meson targets (`src_files`, `test_src`, `ui_test_src`, `advanced_features_test_src`, and all 9 `dap_*_test_src` arrays) in `meson.build`.
-- Keep `DapCoordinator` completely free of `QtWidgets` includes so headless DAP tests remain lightweight and fast.
-- Guard all pending request sequence lookups against empty/cancelled responses during adapter shutdown or sudden EOF.
-- Preserve strict `const` correctness, `override` markers on `IBackendCoordinator` overrides, and Google C++ formatting, and update this `README.md` whenever splitting DAP files.
+  - When `process_vm_readv` lacks permissions or remote targets lack local PIDs, memory inspection falls back cleanly to DAP `readMemory`.
 
 ## Verification
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_dap_suite --test_output=errors`
-- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R ^test_dap_suite$`
-- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_dap_suite --print-errorlogs`
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_dap_suite //:test_dap_eventpoints_and_checkpoints --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_dap_suite|test_dap_eventpoints_and_checkpoints)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_dap_suite test_dap_eventpoints_and_checkpoints --print-errorlogs`

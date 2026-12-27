@@ -1,19 +1,42 @@
 # Editor Services (`src/services/editor/`)
 
-Background and utility services supporting source editing, navigation, formatting, and syntax analysis.
+Background and registry-driven services supporting asynchronous syntax highlighting, AST outline/fold extraction, code formatting, header/source switching, zero-copy file mapping, and inline MPI rank lenses.
 
 ## Contents
 
-- `CodeFormatterService.hpp`, `CodeFormatterService.cpp`: Runs external formatters (`clang-format`, `fprettify`) asynchronously with timeout guards.
-- `HeaderSourceSwitcher.hpp`, `HeaderSourceSwitcher.cpp`: Resolves companion header/source files across project layouts and LSP hints.
-- `InlineRankLensService.hpp`, `InlineRankLensService.cpp`: Supplies inline per-rank annotation data for source lines.
-- `MappedFileLoader.hpp`, `MappedFileLoader.cpp`: Memory-mapped file reader with safe empty/unreadable/missing path handling.
-- `TreeSitterService.hpp`, `TreeSitterService.cpp`, `TreeSitterLexer.cpp`: Asynchronous syntax highlighting worker service attached to `EditorViewport` (`TreeSitterService.cpp`) and cluster-safe lexical highlighters for C/C++, Fortran, Lua, Assembly, and Markdown (`TreeSitterLexer.cpp`).
+- `TreeSitterService.hpp`, `TreeSitterService.cpp`:
+  - Asynchronous background syntax highlighting worker (`EditorLanguage`, `TreeSitterService`) consuming immutable `PieceTable::Snapshot` views, supporting optional `GRIDLOCK_HAS_TREESITTER=1` runtime grammars with automatic cluster-safe lexical fallback and per-language `[treesitter]` config toggles.
+- `TreeSitterLexer.hpp`, `TreeSitterLexer.cpp`, `LexerLanguageRegistry.cpp`, `TreeSitterNasmLexer.cpp`:
+  - Thread-safe declarative lexer-language registry (`LexerLanguageSpec`, `LexerLanguageRegistry`, `LexerLineState`) and built-in lexical highlighters for C/C++, Fortran, Rust, Zig, Odin, Assembly, NASM (`.nasm` in `TreeSitterNasmLexer.cpp`), Org-mode, Lua, Python, Markdown, JSON, TOML, YAML, and shell/build files.
+- `LanguageAstOutlineProvider.hpp`, `LanguageAstOutlineProviders.cpp`:
+  - Polymorphic `ILanguageAstOutlineProvider` interface and built-in adapters bridging C/C++/Fortran, Rust, Zig, Odin, Assembly, and ABI v2.2 plugin outline/fold providers into `TreeSitterService` (`extractSymbols`, `ancestorsAtByteOffset`, `extractScopes`, `extractFoldSpans`).
+- `CodeFormatterService.hpp`, `CodeFormatterService.cpp`:
+  - Registry-driven, trust-gated synchronous/asynchronous code formatter (`ICodeFormatter`, `FormatOptions`, `FormatterLanguage`, `FormatterInputMode`) covering built-in formatters (`clang-format`, `fprettify`, `rustfmt`, `zig fmt`, `odinfmt`) plus ABI v2.2 `PluginFormatterStore` formatters via `IProcessRunner`.
+- `HeaderSourceSwitcher.hpp`, `HeaderSourceSwitcher.cpp`:
+  - Fast C/C++ companion header/source resolver combining `clangd` `textDocument/switchSourceHeader` with workspace filesystem heuristics.
+- `InlineRankLensService.hpp`, `InlineRankLensService.cpp`:
+  - Formats live multi-rank variable summaries (`RankVarSample`) and attaches them as `AnchorStore` virtual-text annotations on stopped source lines.
+- `MappedFileLoader.hpp`, `MappedFileLoader.cpp`:
+  - Zero-copy POSIX `::mmap` / `QFile::map` file loader returning a `PieceTable::MappedBuffer` with safe `QByteArray` fallback for empty or non-mappable files.
+
+## Architecture
+
+Arrows below show how editor services consume immutable snapshots and plug into language, outline, and formatter registries.
+
+```mermaid
+flowchart LR
+  Snap["PieceTable::Snapshot"] --> TSS["TreeSitterService"]
+  TSS --> LLR["LexerLanguageRegistry & TreeSitterLexer"]
+  TSS --> OLP["ILanguageAstOutlineProvider (C++/Rust/Zig/Odin/ASM/Plugins)"]
+  MFL["MappedFileLoader"] --> Snap
+  CFS["CodeFormatterService"] --> PR["IProcessRunner & PluginFormatterStore"]
+  IRLS["InlineRankLensService"] --> Anchor["AnchorStore Virtual Text"]
+```
 
 ## Verification
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_editor_services_suite --test_output=errors`
-- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R ^test_editor_services_suite$`
-- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_editor_services_suite --print-errorlogs`
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_editor_services_suite //:test_code_formatter //:test_lexer_registry_and_open_closed --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_editor_services_suite|test_code_formatter|test_lexer_registry_and_open_closed)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_editor_services_suite test_code_formatter test_lexer_registry_and_open_closed --print-errorlogs`

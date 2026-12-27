@@ -15,11 +15,15 @@ This directory contains developer automation, plugin scaffolding, packaging, UI 
 | [`build_local.sh`](build_local.sh) | `bash` | Configures, compiles, and installs GridLock locally on a developer workstation. |
 | [`uninstall_local.sh`](uninstall_local.sh) | `bash` | Removes files installed by `build_local.sh`. |
 | [`build_appimage.sh`](build_appimage.sh) | `bash` | Stages a self-contained `AppDir` + `AppRun` wrapper (with Wayland/XCB Qt6 plugins and `LD_LIBRARY_PATH`) from Bazel (`--bazel --bin-dir bazel-bin`) or Meson builds and packages `GridLock-<ver>-<arch>.AppImage` and `GridLock-<ver>-Tutorials-<arch>.AppImage` via `appimagetool`. |
+| [`build_deb.sh`](build_deb.sh) | `bash` | Stages and builds a Debian/Ubuntu `.deb` package from a Bazel (`--bazel`) or Meson build directory into `dist/`. |
 | [`build_toolpak.sh`](build_toolpak.sh) | `bash` | Builds auxiliary HPC toolchain/tutorial bundles. |
 | [`capture_ui.sh`](capture_ui.sh) | `bash` | Headless UI screenshot generator (`--docs`) driving `gridlock --snapshot`. |
+| [`run_caliper.mjs`](run_caliper.mjs) | Node.js | Local-only Caliper profiling and `.cali` verification runner (auto-skips when `CI` or `GITHUB_ACTIONS` is set). |
 | [`run_coverage.sh`](run_coverage.sh) | `bash` | Reconfigures with coverage instrumentation, runs Meson tests, and emits HTML line/branch reports. |
 | [`stress_soak.sh`](stress_soak.sh) | `bash` | Manual user-initiated ASan/UBSan + TSan multi-rank randomized soak-test runner (`builddir-asan`, `builddir-tsan`, `lsan_qt.supp`, `tsan_qt.supp`). |
 | [`sync_wiki.sh`](sync_wiki.sh) | `bash` | Mirrors `docs/*.md` into a GitHub Wiki checkout with rewritten wiki links and sidebar navigation. |
+| [`prepare_mkdocs_from_wiki.py`](prepare_mkdocs_from_wiki.py) | Python 3 | Stages GitHub Wiki pages, plugin docs, and screenshots into a clean MkDocs `docs_dir`. |
+| [`validate_docs.py`](validate_docs.py) | Python 3 | Zero-dependency validator for `docs/` (GFM table columns, case-exact internal links, screenshot paths, TOML blocks via `tomllib`, zero em-dashes). |
 | [`e2e_cli_suite.mjs`](e2e_cli_suite.mjs) | Node.js | Manual local developer CLI and live `mpicxx`/`mpicc` tutorial verification runner (`lib/` holds helper modules). |
 
 ---

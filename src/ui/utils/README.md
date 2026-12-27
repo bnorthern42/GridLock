@@ -1,11 +1,15 @@
 # UI Utilities (`src/ui/utils/`)
 
-Lightweight shared Qt Widgets helpers used across dialogs and `MainWindow`.
+Lightweight shared Qt Widgets helpers used across dialogs, docks, editor tabs, and `MainWindow`.
 
 ## Contents
 
 - `FileDialogHelper.hpp`:
-  - Platform-consistent file and directory picker wrappers honoring native dialog settings and offscreen test safety.
+  - Workspace-scoped file/directory picker wrappers honoring native dialog settings and offscreen test safety, plus dynamic ELF section ribbon helpers.
+- `DockPanelIcons.hpp`, `DockPanelIcons.cpp`:
+  - Theme-aware monochrome `@2x` HiDPI vector icon factory for docks, bottom panels, parallel runtime views, and `View -> Docks & Panels`.
+- `FileColorHighlightUi.hpp`, `FileColorHighlightUi.cpp`:
+  - Shared UI helpers for optional file/folder color highlighting: tinted editor tabs, `Highlight Color` context submenu, and color-rule management dialog.
 
 ## Verification
 

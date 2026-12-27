@@ -12,7 +12,7 @@ Multi-scope global Search Everywhere and fuzzy command palette overlay triggered
   - Constructs the Search Everywhere overlay UI (top-bar scope tabs, match counter, size preset cycler, `Preview` toggle, `ESC` keycap close pill, inline `Aa` / `W` / `.*` filter pills, results list, and preview splitter), manages background scan cancellation and keyboard/event filtering, and dispatches selection triggers.
 - `CommandPaletteCatalog.cpp`:
   - Implements power-prefix parsing (`>`, `@`, `#`, `/`, `theme:`), fuzzy scoring and result ranking (`refreshFilteredResults`), async workspace text search (`launchAsyncTextSearch`), and MainWindow catalog population across menus, actions, plugins, files, AST/ELF symbols, MPI ranks, and themes (`populateFromMainWindow`).
-- `CommandPaletteMatcher.{hpp,cpp}`:
+- `CommandPaletteMatcher.hpp`, `CommandPaletteMatcher.cpp`:
   - Compiles unified `SearchQueryMatcher` instances supporting Case Sensitive, Whole Word (`\b`), and Regex (`QRegularExpression`) modes with safe invalid-regex error reporting across all Search Everywhere scopes.
 - `CommandPaletteRender.cpp`:
   - Implements `CommandPaletteItemDelegate`, theme-aware QSS geometry (`reloadStyle` / `updateScopeTabHeights`), `showEvent` DPI polish, size preset layout, and live syntax-highlighted source preview rendering.

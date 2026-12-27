@@ -1,46 +1,30 @@
 # DAP Protocol & Coordinator Tests (`tests/dap/`)
 
-Standalone QTest suites exercising every stage of `DapCoordinator` and Debug Adapter Protocol wire communication across 9 Meson targets.
+Consolidated headless QTest suite (`test_dap_suite`) exercising `DapCoordinator` and Debug Adapter Protocol wire framing, session lifecycle, variable inspection, and Linux native memory bridge routing.
 
 ## Contents
 
-- `test_dap_parser.hpp`, `test_dap_parser.cpp` (`dap_parser_tests`):
-  - Verifies `Content-Length` wire framing, split TCP/pipe chunks, and coalesced multi-packet boundaries.
-- `test_dap_lifecycle.hpp`, `test_dap_lifecycle.cpp` (`dap_lifecycle_tests`):
-  - Verifies `SessionState` transitions across `initialize`, `launch`/`attach`, `configurationDone`, disconnect, and teardown.
-- `test_dap_commands.hpp`, `test_dap_commands.cpp` (`dap_commands_tests`):
-  - Exercises `continue`, `next`, `stepIn`, `stepOut`, `pause`, `terminate`, and `DebugCommands` parity.
-- `test_dap_breakpoints.hpp`, `test_dap_breakpoints.cpp` (`dap_breakpoints_tests`):
-  - Validates source, conditional, and hit-count `setBreakpoints` serialization and verified breakpoint ID mapping.
-- `test_dap_stacktrace.hpp`, `test_dap_stacktrace.cpp` (`dap_stacktrace_tests`):
-  - Verifies `threads` and `stackTrace` frame decoding and caller frame switching.
-- `test_dap_variables.hpp`, `test_dap_variables.cpp` (`dap_variables_tests`):
-  - Tests `scopes`, `variables`, `variablesReference` child expansion, and `VariableTreeModel` integration.
-- `test_dap_evaluate.hpp`, `test_dap_evaluate.cpp` (`dap_evaluate_tests`):
-  - Tests watch/hover `evaluate` request routing, expression results, and structured error replies.
-- `test_dap_memory.hpp`, `test_dap_memory.cpp` (`dap_memory_tests`):
-  - Verifies `readMemory` / `writeMemory` encoding, alignment, and failure diagnostics.
-- `test_dap_native_bridge.hpp`, `test_dap_native_bridge.cpp` (`dap_native_bridge_tests`):
-  - Verifies debuggee PID capture from DAP `process` events and fast native reads via `NativeMemoryReader` (`process_vm_readv`).
+- `test_dap_suite_main.cpp`: Shared `QCoreApplication` entry point executing `run_dap_parser`, `run_dap_variables`, `run_dap_lifecycle`, and `run_dap_native_bridge` inside the single `test_dap_suite` test binary.
+- `test_dap_parser.hpp`, `test_dap_parser.cpp`: Verifies `Content-Length` wire framing, split TCP/pipe chunks, and coalesced multi-packet JSON message boundaries.
+- `test_dap_lifecycle.hpp`, `test_dap_lifecycle.cpp`: Verifies `SessionState` transitions across `initialize`, `launch`/`attach`, `configurationDone`, output stream events, disconnect, and teardown.
+- `test_dap_variables.hpp`, `test_dap_variables.cpp`: Verifies `scopes`, `variables`, `variablesReference` child expansion, and `VariableTreeModel` hierarchy updates.
+- `test_dap_native_bridge.hpp`, `test_dap_native_bridge.cpp`: Verifies debuggee PID capture from DAP `process` events and fast native memory read routing via `NativeMemoryReader` (`process_vm_readv`).
 
 ## Expected Behavior & Invariants
 
-- **Hermetic Offline Execution**:
-  - All 9 targets execute deterministically under `QT_QPA_PLATFORM=offscreen` via mock byte streams without external LLDB/GDB servers.
-- **Minimal Dependency Surface**:
-  - Each executable links only `DapCoordinator`, `NativeMemoryReader`, `ConfigManager`, and minimal collaborators required by that vertical slice.
+- **Hermetic Offline Execution**: All test cases in `test_dap_suite` execute deterministically under `QT_QPA_PLATFORM=offscreen` via mock byte streams without spawning external `lldb-dap` or GDB servers.
+- **Companion EventPoint & Backend Coverage**: Additional DAP `rankStopped`, `osTid`, symbolic breakpoint, watchpoint deferral, and checkpoint regressions live in `tests/core/test_dap_eventpoints_and_checkpoints.cpp`.
 
 ## Maintainer & Agent Notes
 
-- Always run all 9 DAP suites after editing `DapCoordinator` or `IBackendCoordinator`.
-- If `src/core/hpc/dap/DapCoordinator.cpp` is split across multiple `.cpp` files, update every `dap_*_test_src` array in `meson.build`.
-- Keep `#include "../../src/..."` paths accurate and keep each test file focused and well under `< 950` lines.
-- Update this `README.md` whenever adding new DAP protocol test targets.
+- Run `test_dap_suite` and `tests/core/test_dap_eventpoints_and_checkpoints.cpp` after editing `src/core/hpc/dap/` or `src/core/hpc/IBackendCoordinator.hpp`.
+- Keep each test file focused and strictly under `< 950` lines.
+- Update this `README.md` whenever adding, splitting, or removing DAP test units.
 
 ## Verification
 
-Run the relevant headless test target(s) using any of the supported build systems:
+Run the consolidated DAP test suite using any supported build system:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_dap_suite --test_output=errors`
+- **Bazel:** `bazel test //:test_dap_suite --test_env=QT_QPA_PLATFORM=offscreen --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R ^test_dap_suite$`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_dap_suite --print-errorlogs`

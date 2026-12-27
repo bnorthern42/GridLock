@@ -4,9 +4,8 @@ High-speed Linux cross-process memory reader, byte-level rank differ, overflow-s
 
 ## Contents
 
-- `NativeMemoryReader.hpp` (`34` lines), `NativeMemoryReader.cpp`:
-  - Zero-copy Linux `process_vm_readv` reader extracting contiguous virtual address ranges from local MPI rank PIDs.
-  - Bypasses GDB/MI hex string serialization bottlenecks on large IEEE-754 arrays (`tests/hpc/test_hpc_memory.cpp`).
+- `NativeMemoryReader.hpp`, `NativeMemoryReader.cpp`:
+  - Zero-copy Linux `process_vm_readv` reader (`NativeReadResult`) extracting contiguous virtual address ranges from local MPI rank PIDs, bypassing GDB/MI hex serialization bottlenecks on large IEEE-754 arrays (tested via `test_hpc_core_suite`).
 - `MemoryDiffer.hpp` (`44` lines), `MemoryDiffer.cpp`:
   - Reads identical virtual address spans from baseline and target rank PIDs.
   - Produces `CompareResult` divergence masks and change metrics for `MemView` and `DifferentialGrid`.

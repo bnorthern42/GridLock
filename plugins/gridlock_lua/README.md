@@ -1,22 +1,44 @@
 # GridLock Lua / LuaJIT Plugin Host (`plugins/gridlock_lua/`)
 
 ## 1. Purpose & C99 ABI Boundary
-Optional Tier-2 plugin (`libgridlock_lua.so`, controlled via `-Dlua=auto|enabled|disabled` in `meson_options.txt`) that embeds LuaJIT (ABI `5.1`) or PUC Lua (`5.4`) and bridges idiomatic `gl.*` Lua APIs (`gl.api`, `gl.buf`, `gl.keymap`, `gl.autocmd`, `gl.dbg`/`gl.mpi`, `gl.ui`, `gl.marks`, `gl.regs`, `gl.diag`) strictly over GridLock's pure-C99 `v2.0` plugin ABI (`include/gridlock/plugin_api.h`). Core GridLock binaries never link `liblua`, preserving zero mandatory third-party scripting dependencies on minimal HPC clusters.
+Optional Tier-2 plugin (`libgridlock_lua.so`, controlled via `-Dlua=auto|enabled|disabled` in `meson_options.txt`, CMake `FindLuaJIT`, or Bazel `--//bazel:with_lua=true`) that embeds LuaJIT (ABI `5.1`) or PUC Lua (`5.4`) and bridges idiomatic `gl.*` Lua APIs strictly over GridLock's pure-C99 ABI v2.x (`include/gridlock/plugin_api.h`). Core GridLock binaries never link `liblua`, preserving zero mandatory scripting dependencies on minimal HPC clusters.
 
-## 2. Key Classes, Modules & Bindings
-- `LuaPluginMain.cpp`: Exports `gridlock_plugin_init` (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020000u`), constructs `LuaVmRuntime`, and tears down cleanly on `shutdown`.
-- `LuaVmRuntime.{hpp,cpp}`: Owns `lua_State*` via RAII, seeds offline LuaRocks `package.path` / `package.cpath` (`~/.config/gridlock/lua` and `~/.local/share/gridlock/luarocks/{share,lib}/lua/<abi>` plus `pcall(require, "luarocks.loader")`, zero networking), enforces a `1,000,000`-instruction `lua_sethook` timeout watchdog around every `lua_pcall`, sandboxes untrusted workspace `.gridlock/init.lua` scripts, and exposes `lua.reload_init` (`Reload Lua Configuration`) hot-reload.
-- `LuaBindingsCore.cpp`: Registers `gl.api` / `gl.core`, `gl.keymap`, and `gl.autocmd`, delegating buffer, marks, register, and diagnostics registration to `LuaBindingsBuffers.cpp`.
-- `LuaBindingsBuffers.cpp`: Registers `gl.buf`, `gl.marks` (delegated to `LuaBindingsMarks.cpp`), `gl.regs`, and `gl.diag`.
-- `LuaBindingsDbgUi.cpp`: Registers `gl.dbg` / `gl.mpi` rank inspection, async MI, register/memory reads, type visualizers, and rank badges, delegating `gl.ui` registration to `LuaBindingsUi.cpp`.
-- `LuaBindingsUi.cpp`: Registers `gl.ui` panels, popups, status segments, prompts, split panes, and menu items.
-- `LuaBindingsCanvas.cpp`: Registers retained-mode 2D canvas helpers (`gl.ui.create_canvas`, `gl.ui.canvas_draw`, `gl.ui.canvas_heatmap`, `gl.ui.canvas_blit`, `gl.ui.canvas_on_click`) supporting docked and `"popup"` / `"floating"` overlays.
+## 2. Contents
+- `meson.build`: Meson shared-module build definition for `libgridlock_lua.so`.
+- `LuaPluginMain.cpp`: Exports `gridlock_plugin_init`, constructs `LuaVmRuntime`, exposes `gridlock_lua_playground_eval`, and tears down cleanly on `shutdown`.
+- `LuaVmRuntime.hpp`, `LuaVmRuntime.cpp`: Owns `lua_State*` via RAII, seeds offline LuaRocks `package.path`/`package.cpath`, enforces the `1,000,000`-instruction `lua_sethook` watchdog around every `lua_pcall`, tracks callback handles, and exposes `lua.reload_init`.
+- `LuaSandbox.cpp`: Deny-by-default untrusted-workspace sandbox environment and read-only proxy tables restricting untrusted `.gridlock/init.lua` scripts to safe read-only `gl.*` subsets (blocking `gl.git.*`, `gl.dbg.send_mi_async`, `gl.mcp.register_tool`, and dangerous Lua stdlib primitives).
+- `LuaBindingHelpers.hpp`: Shared Lua table-field extraction and string-normalization helpers across binding modules.
+- `LuaBindingsCore.cpp`: Registers `gl.api` / `gl.core`, `gl.keymap`, and `gl.autocmd`.
+- `LuaBindingsBuffers.cpp`, `LuaBindingsMarks.cpp`: Registers `gl.buf`, `gl.marks` (including multi-line `virt_lines`), `gl.regs`, and `gl.diag`.
+- `LuaBindingsDbgUi.cpp`, `LuaBindingsDbgHelpers.cpp`: Registers `gl.dbg` / `gl.mpi` rank inspection, async MI, `eval`, `add_breakpoint`, register/memory reads, type visualizers, and rank badges.
+- `LuaBindingsUi.cpp`, `LuaBindingsCanvas.cpp`: Registers `gl.ui` panels, popups, status segments, prompts, split panes, menu items, and retained-mode 2D canvases (`create_canvas`, `canvas_draw`, `canvas_heatmap`, `canvas_blit`, `canvas_on_click`).
+- `LuaBindingsEditor.cpp`: Registers `gl.editor` mode controls (e.g. `gl.editor.vim_mode`).
+- `LuaBindingsLayout.cpp`: Registers `gl.layout.*` (and `gl.ui.panes.*` alias) pane querying, moving, popout, and layout helpers.
+- `LuaBindingsColors.cpp`: Registers `gl.colors.*` exposing `FileColorHighlightService` rules and change relays.
+- `LuaBindingsGitPatchEmail.cpp`: Registers `gl.git.*` bindings for `GitPatchEmailService` (`format_patch`, `apply_patch`, etc., trusted workspaces only).
+- `LuaBindingsMcp.cpp`: Registers `gl.mcp.*` bindings mirroring `host->mcp`.
 
-## 3. Thread-Affinity & Safety Guarantees
-All Lua script execution and callback invocations occur on the host GUI thread under a `lua_sethook(..., LUA_MASKCOUNT, 1000000)` watchdog that latches on timeout so runaway loops (`while true do end`) abort immediately without freezing GridLock. Untrusted workspace `.gridlock/init.lua` files (queried via `core->is_workspace_trusted`) run inside an isolated environment table with `os.execute`, `os.remove`, `os.rename`, `io.popen`, `package.loadlib`, `dofile`, and `loadfile` stripped.
+## 3. Architecture
 
-## 4. Integration Boundary
-Includes zero Qt headers; communicates exclusively with `PluginHostBridge` through `gridlock_host_api_t` function pointers. `PluginManager` loads native plugins with `QLibrary::ExportExternalSymbolsHint` (`RTLD_GLOBAL`) so locally installed native C `.so` LuaRocks modules resolve Lua C API symbols cleanly.
+Arrows below show initialization, sandbox gating, and binding dispatch into GridLock's C99 ABI.
+
+```mermaid
+flowchart TD
+  Main["LuaPluginMain (gridlock_plugin_init)"] --> Runtime["LuaVmRuntime (lua_State + Watchdog)"]
+  Runtime --> Sandbox["LuaSandbox (Deny-by-Default Proxy)"]
+  Runtime --> CoreB["LuaBindingsCore & Buffers & Marks & Editor"]
+  Runtime --> DbgB["LuaBindingsDbgUi & DbgHelpers"]
+  Runtime --> UiB["LuaBindingsUi & Canvas & Layout & Colors"]
+  Runtime --> ExtB["LuaBindingsMcp & GitPatchEmail"]
+  CoreB --> ABI["gridlock_host_api_t (C99 ABI)"]
+  DbgB --> ABI
+  UiB --> ABI
+  ExtB --> ABI
+```
+
+## 4. Thread-Affinity & Safety Guarantees
+All Lua script execution and callback invocations occur on the host GUI thread under a `lua_sethook(..., LUA_MASKCOUNT, 1000000)` watchdog that latches on timeout so runaway loops abort without freezing GridLock. Untrusted workspace `.gridlock/init.lua` scripts execute inside `LuaSandbox.cpp`'s deny-by-default allowlist with read-only proxy tables and stripped `os`/`io`/`package.loadlib`/`dofile`/`loadfile` primitives.
 
 ## Verification
 

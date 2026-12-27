@@ -1,25 +1,57 @@
 # Source Editor & CSV Preview Views (`src/ui/views/editor/`)
 
-Source code editor with two-lane breakpoint/Git gutter, syntax highlighting, `clangd` LSP integration, and virtualized large `.csv`/`.tsv` table preview.
+Full workstation source code editor (`SourceCodeView`) integrating `BufferEngine`/`EditorViewport`, two-lane breakpoint/Git gutter, multi-server LSP popups and hover cards, ABI v2.2 plugin highlighting and outlines, refactoring orchestration, and virtualized `.csv`/`.tsv` table preview.
 
 ## Contents
 
-- `SourceCodeTypes.hpp`: Auxiliary POD types and `LineNumberArea` declaration.
-- `SourceCodeView.hpp`, `SourceCodeView.cpp`: Breakpoint-gutter editor, fold-chevron lane (`▾`/`▸`), active-line stepper highlight, rainbow brackets, matching-bracket highlights, and inline plugin annotations.
-- `SourceCodeEditingHelpers.hpp`, `SourceCodeEditingHelpers.cpp`: Smart `Enter`/`Return` auto-indentation (C/C++ braces and Fortran blocks), bracket/quote auto-closing, delimiter skip-over, paired `Backspace`, and balanced matching-bracket `ExtraSelection` builder.
-- `EditorBreadcrumbBar.hpp`, `EditorBreadcrumbBar.cpp`: Interactive workspace-path and symbol-scope breadcrumb bar above `EditorTabManager` tabs with sibling-file and symbol quick-jump popup menus.
-- `SourceCodeViewGutter.cpp`, `SourceCodeViewGutterPaint.cpp`, `SourceCodeViewOverlays.cpp`, `SourceCodeViewBufferSync.cpp`: Out-of-line gutter hit-testing, breakpoint state mutators, and code folding (`SourceCodeViewGutter.cpp`, `SourceCodeViewGutterPaint.cpp`), diagnostic/overlay span computation, inline ghost values, and plugin annotations (`SourceCodeViewOverlays.cpp`), alongside plugin buffer-store sync, Git diff/blame gutter computation, file/language setup, and execution-line navigation (`SourceCodeViewBufferSync.cpp`).
-- `SourceCodeViewInteraction.cpp`: Context menus, breakpoint popovers, PC drag-and-drop, hover inspect, inline ghost values, folded `...` indicators, fold-lane click and `Ctrl+Shift+[` / `Ctrl+Shift+]` shortcuts, and `clangd` navigation/rename.
-- `SourceCodeViewHover.cpp`, `SourceCodeViewCompletion.cpp`: Diagnostic/snippet hover cards, LSP signature help, atomic file persistence, formatting, breadcrumbs, and symbol navigation (`SourceCodeViewHover.cpp`), alongside LSP completion popup triggering, cursor anchoring, item acceptance, and snippet expansion (`SourceCodeViewCompletion.cpp`).
-- `SourceCodeViewExCommands.cpp`, `SourceCodeViewEventPoints.cpp`: Vim `:ex` command execution, atomic substitution, and Emacs host callbacks (`SourceCodeViewExCommands.cpp`), alongside gutter event-point markers, timepoint/logpoint actions, and breakpoint context menus (`SourceCodeViewEventPoints.cpp`).
-- `EditorRefactorController.hpp`, `EditorRefactorController.cpp`, `EditorRefactorActions.cpp`: Dynamic Refactor/Generate menu wiring, Command Palette registration, LSP rename, and atomic plan apply (`EditorRefactorController.cpp`), alongside interactive C/C++ extract, constructor, special-member, comparison-operator, and header/source move workflows (`EditorRefactorActions.cpp`).
-- `EditorSyntaxHighlighter.hpp`, `EditorSyntaxHighlighter.cpp`, `EditorSyntaxRules.hpp`, `EditorSyntaxRules.cpp`: Theme-driven multi-language syntax highlighter (C/C++, Fortran free-form & fixed-form with `!$omp`/`!$acc` directives, Nix with multi-line `/* ... */` and `'' ... ''` strings + `${...}` interpolation, JSON/JSONC with distinct object keys vs. string values and `\uXXXX` escapes, TOML, YAML, Markdown, CSV/TSV) deriving all token colors from `ThemeManager::activePalette()` with WCAG-AA contrast enforcement and live `ThemeManager::themeModeChanged` updates (bypassed for files `>= 512 KB`).
+### Core `SourceCodeView` & Split Implementation Units
+- `SourceCodeTypes.hpp`: Lightweight value types, hook aliases, and gutter widget declarations for `SourceCodeView`.
+- `SourceCodeView.hpp`, `SourceCodeView.cpp`: Core `SourceCodeView` initialization, `BufferEngine`/`EditorViewport`/`EditorController` synchronization, cursor/viewport accessors, rainbow brackets, and active-line stepping state.
+- `SourceCodeViewBufferSync.cpp`: Plugin buffer-store sync, Git diff/blame gutter computation and hunk revert, file/language setup, and execution-line navigation.
+- `SourceCodeViewGutter.cpp`, `SourceCodeViewGutterPaint.cpp`: `AnchorStore`-backed breakpoint model, MPI rank pills, code folding (`Ctrl+Shift+[` / `Ctrl+Shift+]`), gutter hit-testing, and painting.
+- `SourceCodeViewOverlays.cpp`: Extra-selection computation, diagnostic anchoring, inline ghost values, and plugin annotations.
+- `SourceCodeViewInputEvents.cpp`, `SourceCodeViewInteraction.cpp`: Viewport event filtering, keyboard/mouse/zoom forwarding, Emacs/jump-history `ShortcutOverride` exemptions, context menus, PC drag-and-drop, and fold/navigation actions.
+- `SourceCodeViewHover.cpp`, `SourceCodeViewCompletion.cpp`: Debugger and LSP symbol/diagnostic/snippet hover cards, signature help, atomic file persistence, formatting, breadcrumbs, and completion popup triggering/acceptance.
+- `SourceCodeViewCodeActions.cpp`: LSP `textDocument/codeAction` dispatch, `[LSP]`+`[AST]` action merging, and gutter lightbulb synchronization.
+- `SourceCodeViewExCommands.cpp`, `SourceCodeViewEventPoints.cpp`: Vim `:ex` command parser, atomic `PieceTable` substitution, Emacs callbacks, gutter event-point markers, and timepoint/logpoint menus.
+- `SourceCodeViewGitMenu.cpp`: Context-aware right-click `Git` submenu and async single-line blame inspection.
+- `SourceCodeViewPluginLang.cpp`: ABI v2.2 plugin highlight, nested injection, fold, and outline provider integration for `SourceCodeView`.
+- `SourceCodeViewTheme.cpp`: Engine change sync, subwidget layout, multi-server LSP document sync, and `reloadStyle()` theme palette updates.
+
+### Editing Helpers, Refactoring, Outlines & Popups
+- `SourceCodeEditingHelpers.hpp`, `SourceCodeEditingHelpers.cpp`: Smart `Enter` auto-indentation, delimiter auto-closing/skip-over, paired `Backspace`, and `BracketMatchResult` matching.
+- `EditorRefactorController.hpp`, `EditorRefactorController.cpp`, `EditorRefactorActions.cpp`: Dynamic Refactor/Generate menu wiring, `ActionInputSpec` prompting, Command Palette registration, LSP rename, language-metadata comment-toggle fallback, atomic `WorkspaceEditTransaction` apply, and interactive C/C++ workflows.
+- `EditorBreadcrumbBar.hpp`, `EditorBreadcrumbBar.cpp`: Interactive clickable workspace-path and symbol-scope breadcrumb bar (`CustomOutlineSymbol`) above `EditorTabManager`.
+- `AstOutlineWidget.hpp`, `AstOutlineWidget.cpp`: Hierarchical AST and ABI v2.2 plugin outline tree model (`AstOutlineTreeModel`) and clickable navigation panel (`AstOutlinePanel`).
+- `PluginLanguageHighlighter.hpp`, `PluginLanguageHighlighter.cpp`: Theme-derived ABI v2.2 semantic token mapping and nested language-injection composition (`PluginLanguageHighlighter`).
+- `EventPointVisuals.hpp`, `EventPointVisuals.cpp`: Shared shape-by-event-type and color-by-rank renderer (`EventPointShape`, `EventPointColorStyle`, `GutterEventMarker`).
+- `GitGutterPopovers.hpp`, `GitGutterPopovers.cpp`: Floating popovers for Git Blame commit cards and Git Diff hunk revert.
+- `LspCodeActionPopup.hpp`, `LspCodeActionPopup.cpp`: Keyboard-navigable quick-fix and code-action menu grouped by kind.
+- `LspDiagnosticHoverCard.hpp`, `LspDiagnosticHoverCard.cpp`: Non-activating diagnostic hover card with clickable `Quick Fix...` and `Refactor...` actions.
+- `LspSignaturePopup.hpp`, `LspSignaturePopup.cpp`: Floating `textDocument/signatureHelp` overload and active-parameter popup.
+- `LspSymbolHoverCard.hpp`, `LspSymbolHoverCard.cpp`: Non-activating, theme-aware, AT-SPI2-accessible LSP symbol hover card with HTML-escaped Markdown rendering.
+- `SnippetHoverCard.hpp`, `SnippetHoverCard.cpp`, `SnippetSyntaxHighlighter.hpp`, `SnippetSyntaxHighlighter.cpp`: Floating snippet preview card and shared `QSyntaxHighlighter` for snippet previews.
 - `CsvTablePreviewWidget.hpp`, `CsvTablePreviewWidget.cpp`: Virtualized `QTableView` + newline offset indexer for `.csv`/`.tsv` files `>= 256 KB`.
+
+## Architecture
+
+Arrows below show how `SourceCodeView` coordinates the custom editor viewport with LSP, refactoring, Git gutter, and ABI v2.2 language plugins.
+
+```mermaid
+flowchart TD
+  SCV["SourceCodeView (Gutter / Overlays / Input / Theme)"] --> EVP["EditorViewport & BufferEngine"]
+  SCV --> LSP["LspClientRegistry & Popups (Hover / Completion / CodeAction / Sig)"]
+  SCV --> Ref["EditorRefactorController"]
+  SCV --> Plug["SourceCodeViewPluginLang & PluginLanguageHighlighter"]
+  SCV --> Git["GitGutterPopovers & SourceCodeViewGitMenu"]
+  SCV --> Outline["AstOutlineWidget & EditorBreadcrumbBar"]
+  SCV --> EP["EventPointVisuals & SourceCodeViewEventPoints"]
+```
 
 ## Verification
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_refactor_editor_integration //:test_refactor_e2e //:test_lsp_completion_popup //:test_split_and_jump_history //:test_editor_ui_suite //:test_source_code_view_cutover //:test_git_gutter --test_output=errors`
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_refactor_editor_integration //:test_refactor_e2e //:test_lsp_completion_popup //:test_lsp_symbol_hover //:test_split_and_jump_history //:test_editor_ui_suite //:test_source_code_view_cutover //:test_git_gutter --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_refactor_editor_integration|test_refactor_e2e|test_editor_ui_suite|test_source_code_view_cutover|test_git_gutter|test_split_and_jump_history)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_refactor_editor_integration test_refactor_e2e test_editor_ui_suite test_source_code_view_cutover test_git_gutter test_split_and_jump_history --print-errorlogs`

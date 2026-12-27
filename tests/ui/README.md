@@ -1,43 +1,98 @@
 # Headless UI & UX Test Suite (`tests/ui/`)
 
-Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / CMake & Meson targets `ui_tests_part1`..`4`, 52 substantive test slots) verifying multi-rank debugging, binary/CFG inspection, split views, build/launch workflows, find/replace, editor ergonomics, session persistence, and crash/security safety.
+Headless Qt Widgets integration and UX regression suites covering `MainWindow` lifecycle, lazy view contracts, modal editor engines, LSP and refactoring UI, Execution Control Center, Git dock and detachable panes, themes/accessibility, and `gridlock_ui_tests` (`ui_tests_part1`..`4`).
 
 ## Contents
 
-- `test_ui.hpp`:
-  - `TestMainWindowUI` QTest fixture declaring all private test slots alongside shared `gridlock::tests` `MainWindow` reuse and screenshot-gating helpers.
-- `test_ui_main.cpp`:
-  - Isolated `GRIDLOCK_TEST_CONFIG_DIR` / `QSettings` test-mode bootstrap (`main()`), shared `MainWindow` reuse (`acquireSharedMainWindow()`, `releaseSharedMainWindow()`), and `GRIDLOCK_UPDATE_SCREENSHOTS` helpers (`shouldUpdateTrackedScreenshots()`, `saveScreenshotOrVerifyInTemp()`).
-- `test_ui.cpp`:
-  - Core `MainWindow` bootstrapping, splitter/docking geometry, source gutter/bookmarks, CFG minimap, rank badges, and code-style checks.
-- `test_ui_aux.cpp`:
-  - Preferences, `ThemeManager`, unified `XDG_CONFIG_HOME` persistence, `ProjectExplorerWidget`, `TerminalDockWidget` clipboard shortcuts (`Ctrl+Shift+C`/`Ctrl+Shift+V`), and large CSV/file regression checks.
-- `test_ui_workflows.cpp`:
-  - Progressive disclosure across `Source`/`Debug`/`Binary`/`MPI` perspectives, unsaved buffer guards, async search/LSP cancellation, and dialog `Cancel` rollback vs `Apply` staging.
-- `test_ui_plugins.cpp`:
-  - `Preferences -> Plugins` dual `Global` / `Workspace` checkbox staging (`Cancel` vs `Apply`), workspace SHA-256 trust approval, hot-reload/restart flows, `Install from Git` diagnostics, and 5-surface context actions.
-- `test_ui_cohesion.cpp`:
-  - Two-tier console chrome consistency, F1 docset routing, toolbar/dock theme alignment, and Slurm File-menu opt-in toggles.
-- `test_ui_debugger.cpp`:
-  - Live DWARF target debugging, execution scope toggling, reverse recording, COW checkpoints, `/proc` safety checks, and remote `gdbserver` / `remote.toml` workflows.
-- `test_ui_viz_and_ux.cpp`:
-  - Search Everywhere (`Double-Shift`, `Ctrl+P`, `Tab` cycling, `Esc` dismissal), `KeySequenceRecorderWidget`, `ProgrammerCalculatorDialog`, `ArrayPlotDialog`, and `PointerGraphDialog` tests.
-- `test_ui_splits.cpp`:
-  - Independent secondary split `QTabWidget` lifecycle, tab-header Move/Split/Close context actions, and coordinator-switch dialog safety.
-- `test_ui_docks_dialogs.cpp`, `test_ui_dialog_chrome.cpp`:
-  - `StructLayoutDialog` + `MemView` typed overlays, STAT-style Merged Parallel Stack tree, `OpenMpInspectorWidget`, `ProjectWizard` onboarding, and MPI communicator filter / Cartesian overlay (`test_ui_docks_dialogs.cpp`), plus modal dialog chrome, autocomplete, live theme polarity, responsive `QScrollArea`, and `QDialogButtonBox` footer coverage across 14 dialogs (`test_ui_dialog_chrome.cpp`).
-- `test_ui_showcase.cpp`:
-  - `WorkstationProxyStyle` vector indicators, `--ui-showcase` (`UiShowcaseDialog`), `ProjectWizard` layout, Search Everywhere inline filter pills (`Aa`, `W`, `.*`), and `LspCompletionPopup` column widths.
-- `test_ui_terminal_tabs.cpp`, `test_ui_code_folding.cpp`, `test_ui_launch_configs.cpp`, `test_ui_build_diagnostics.cpp`:
-  - Focused coverage for multi-tab `TerminalSessionContainer`, C/C++/Fortran structural code folding, named `LaunchConfigDialog` profiles (`Ctrl+F5`), and `BuildDiagnosticsDockWidget` (`Reconfigure Build Directory`).
-- `test_ui_workstation_polish.cpp`:
-  - Simultaneous split Source + Disassembly view coexistence (`Ctrl+Alt+D`), orientation adaptation, and DWARF file-aware bidirectional synchronization across split panes.
-- `test_ui_find_replace.cpp`:
-  - `InlineFindBar` Whole Word (`W`), Regex (`.*`), and collapsible Replace row (`Ctrl+H`) with single-undo `Replace All`, plus `FindInFilesDockWidget` (`Ctrl+Shift+F` / `Ctrl+Shift+H`) glob filtering, checked-match replacement, and open-buffer synchronization.
-- `test_ui_editor_ergonomics.cpp`:
-  - Smart `Enter`/`Return` auto-indentation (C/C++ `{` and `{|}` expansion, Fortran `subroutine`/`if ... then` blocks), bracket/quote auto-closing, closing-delimiter skip-over, paired `Backspace`, matching-bracket `ExtraSelection` highlights, and interactive `EditorBreadcrumbBar` navigation.
-- `test_appearance_and_terminal_theme.cpp`, `test_light_themes_and_importer.cpp`:
-  - Deferred `PreferencesDialog` theme Apply/Reject, swatch overrides + Reset, `WorkstationProxyStyle` ComboBox/SpinBox arrow rendering, lazy theme sync, and live `TerminalDockWidget` theme synchronization (`test_appearance_and_terminal_theme.cpp`), plus WCAG contrast checks across all light palettes, `FindInFilesDockWidget` and `DisassemblyView` light-mode retheming, and Base16/Vim/Emacs `ThemeImporter` persistence (`test_light_themes_and_importer.cpp`).
+### Shared Harness & `gridlock_ui_tests` (`TestMainWindowUI`)
+
+- `ScopedEnvGuard.hpp`: RAII environment variable guard shared by `tests/ui/` offscreen test suites to restore `XDG_CONFIG_HOME` / `GRIDLOCK_TEST_CONFIG_DIR` cleanly.
+- `test_ui.hpp`: `TestMainWindowUI` QTest fixture declaring integration slots alongside shared `gridlock::tests` `MainWindow` reuse and screenshot-gating helpers.
+- `test_ui_main.cpp`: Isolated `GRIDLOCK_TEST_CONFIG_DIR` / `QSettings` test-mode bootstrap (`main()`), shared `MainWindow` reuse (`acquireSharedMainWindow()`, `releaseSharedMainWindow()`), and `GRIDLOCK_UPDATE_SCREENSHOTS` helpers (`shouldUpdateTrackedScreenshots()`, `saveScreenshotOrVerifyInTemp()`).
+- `test_ui.cpp`: Core `MainWindow` bootstrapping, breakpoint gutter, CFG/disassembly, hexdump/register sync, rank badges, and layout invariants.
+- `test_ui_aux.cpp`, `test_ui_aux_ext.cpp`: Navigation/bookmarks, CFG rank divergence, Preferences, `ThemeManager`, unified `XDG_CONFIG_HOME` persistence, `ProjectExplorerWidget`, `TerminalDockWidget` shortcuts, and large CSV/file regression checks.
+- `test_ui_workflows.cpp`: Build preflight, toolbar stepping, progressive disclosure across `Source`/`Debug`/`Binary`/`MPI` perspectives, unsaved buffer guards, and async search/LSP cancellation.
+- `test_ui_cohesion.cpp`, `test_ui_cohesion_ext.cpp`: End-to-end step debugging, Slurm batch parsing/attach, two-tier console chrome consistency, F1 docset routing, and toolbar/dock theme alignment.
+- `test_ui_debugger.cpp`: Live DWARF target debugging, stepping, execution scope toggling, reverse recording, CoW checkpoints, `/proc` safety checks, and remote `gdbserver` workflows.
+- `test_ui_viz_and_ux.cpp`, `test_ui_viz_and_ux_ext.cpp`: Scientific visualization, editor UX, Search Everywhere, Command Palette, `KeySequenceRecorderWidget`, `ProgrammerCalculatorDialog`, `ArrayPlotDialog`, and `PointerGraphDialog` tests.
+- `test_ui_splits.cpp`: Dual-`QTabWidget` split panes, active-pane focus highlights, tab-header Move/Split/Close actions, and coordinator-switch dialog safety.
+- `test_ui_docks_dialogs.cpp`, `test_ui_dialog_chrome.cpp`: `StructLayoutDialog` + `MemView` typed overlays, STAT-style Merged Parallel Stack tree, `OpenMpInspectorWidget`, `ProjectWizard`, and MPI communicator/Cartesian overlay (`test_ui_docks_dialogs.cpp`), plus modal dialog chrome, autocomplete, live theme polarity, responsive `QScrollArea`, and `QDialogButtonBox` footer coverage (`test_ui_dialog_chrome.cpp`).
+- `test_ui_showcase.cpp`: `WorkstationProxyStyle` vector indicators, `--ui-showcase` (`UiShowcaseDialog`), Search Everywhere inline filter pills, and `LspCompletionPopup` column widths.
+- `test_ui_terminal_tabs.cpp`, `test_ui_launch_configs.cpp`, `test_ui_build_diagnostics.cpp`: Multi-tab `TerminalSessionContainer` lifecycle/theming, `LaunchConfigDialog` named profiles (`Ctrl+F5`), and `BuildDiagnosticsDockWidget` jump-to-source and editor squiggles.
+- `test_ui_workstation_polish.cpp`: Simultaneous split Source + Disassembly view coexistence (`Ctrl+Alt+D`) and DWARF file-aware bidirectional synchronization.
+- `test_ui_find_replace.cpp`: `InlineFindBar` Replace + Whole Word/Regex toggles with single-undo `Replace All`, plus `FindInFilesDockWidget` glob filtering and open-buffer sync.
+- `test_ui_editor_ergonomics.cpp`: Smart auto-indent, bracket/quote auto-closing, paired `Backspace`, matching-bracket highlights, and `EditorBreadcrumbBar` navigation.
+- `test_ui_plugins.cpp`: Live UI integration tests for GridLock C99 plugins: virtual buffers (`gridlock://...`), `Preferences -> Plugins` Global/Workspace staging, SHA-256 trust approval, and 5-surface context actions.
+
+### MainWindow Chrome, Lazy Views, Models & Teardown
+
+- `test_ui_lazy_startup.cpp`: Offscreen regression tests for lazy dock interiors and lazy bottom-console tab materialization.
+- `test_lazy_view_binding_contracts.cpp`: Regression tests for `MainWindowLazy*` view binding, pre-materialization hydration, hidden-tab sync, and signal idempotency.
+- `test_ui_mainwindow_chrome_and_lifecycle.cpp` (`test_mainwindow_chrome_and_lifecycle`): Regression tests for `MainWindow` teardown safety and optional-feature chrome contracts.
+- `test_ui_models_and_teardown.cpp` (`test_models_and_teardown`): Regression tests for tree model invariants (`D-001`, `D-002`, `D-003`) and safe widget/model teardown.
+- `test_ui_bottom_dock_rail.cpp` (`test_ui_bottom_dock_rail`): Behavioral tests verifying bottom dock vertical rail group separation and visibility contracts.
+- `test_view_modes.cpp` (`test_view_modes`): State-machine tests for `MainWindow::EditorViewMode` (`SourceOnly`, split, and binary modes).
+- `test_perf_hud.cpp` (`perf_hud_tests`): Unit tests for `PerfHudOverlay` gating, auto-suppression, CLI flags, and rolling metrics.
+- `test_automation_harness.cpp` (`automation_harness_tests`): Hermetic unit and offscreen UI tests for `GridLockAutomationRunner` and `TestGenerator`.
+
+### Editor Viewport, Modal Input (Vim & Emacs) & Syntax/Icon Registries
+
+- `test_editor_ui_suite_main.cpp` (`test_editor_ui_suite`): Consolidated `QApplication` entry point running viewport, controller, gutter, box-selection, and virtual-line tests.
+- `test_editor_viewport.cpp`: Offscreen Qt6 tests for `TextLayoutCache` and `EditorViewport`.
+- `test_editor_controller.cpp`: Offscreen Qt6 tests for `EditorController` keyboard, mouse, multi-cursor, and clipboard operations.
+- `test_editor_gutter.cpp`: Offscreen Qt6 tests for `EditorGutter` breakpoints, `AnchorStore` shifts, and marker painting.
+- `test_anchor_virt_lines.cpp`: Unit, viewport/gutter, C99 ABI v2.0, and LuaJIT `gl.marks` tests for virtual lines (`virt_lines`).
+- `test_source_code_view_cutover.cpp` (`test_source_code_view_cutover`): Cutover tests verifying `SourceCodeView` runs on `BufferEngine` and `EditorViewport`.
+- `test_split_syntax_highlighting.cpp` (`test_split_syntax_highlighting`): Regression tests ensuring per-buffer syntax highlighting across split panes.
+- `test_lexer_registry_and_open_closed.cpp`: Tests verifying `LexerLanguageRegistry` parity (including `.nasm`, `.org`, and polyglot languages).
+- `test_file_icon_registry.cpp`: Tests for `FileIconProvider`'s declarative icon registry and compound/exact filename precedence.
+- `test_vim_suite_main.cpp` (`test_vim_suite`): Consolidated entry point for Vim modal suites (`test_vim_motions.cpp`, `test_vim_operators_textobjects.cpp`, `test_vim_repeat_macros_ex.cpp`).
+- `test_vim_motions.cpp`: Unit and offscreen UI tests for Vim modal editing modes and counted UTF-8 motions.
+- `test_vim_operators_textobjects.cpp`: Unit and offscreen UI tests for Vim composable operators (`[count1][op][count2][motion|textobj]`).
+- `test_vim_repeat_macros_ex.cpp`: Unit and offscreen UI tests for Vim `.` dot-repeat, `q`/`@`/`@@` macros, and Ex commands.
+- `test_editor_vim_correctness.cpp` (`editor_vim_correctness_tests`): Regression tests for multi-cursor `BufferEngine` delta ordering and `BufferExtensionStoreOps`.
+- `test_emacs_mode.cpp` (`test_emacs_mode`): Headless unit tests for Emacs editing mode: movement chords, mark/region, kill ring, and `Ctrl+*` shortcut routing.
+
+### LSP, Refactoring & Plugin UI Integration
+
+- `test_lsp_symbol_hover.cpp`: Tests for LSP symbol hover tooltips via `ILspClient` and `LspSymbolHoverCard`.
+- `test_lsp_find_references.cpp`: Behavioral UI tests for Find References discoverability, `ILspClient` dispatch, and `FindInFilesDockWidget` results.
+- `test_refactor_editor_integration.cpp` (`test_refactor_editor_integration`): Tests for `WorkspaceEditTransaction`, `RefactorPreviewDialog`, and editor refactor controller routing.
+- `test_refactor_dialogs.cpp` (`test_refactor_dialogs`): Offscreen UI smoke tests for `FieldMethodPickerDialog` and `ExtractDialog`.
+- `test_refactor_e2e.cpp` (`test_refactor_e2e`): End-to-end headless integration tests for the GridLock refactoring suite.
+- `test_plugin_buf_engine_bridge.cpp` (`test_plugin_buf_engine_bridge`): Tests verifying direct `BufferEngine` and `AnchorStore` binding for C99/Lua plugins.
+- `test_plugin_lang_providers.cpp`: Tests for ABI v2.2 (`0x00020002u`) plugin highlight, nested language injection, folding, and outline providers.
+- `test_plugin_settings_page.cpp`: Focused Qt Widgets tests for `PluginSettingsPage` install/update/cancel button state guards.
+- `test_ui_plugin_playground.cpp` (`plugin_playground_tests`): Live UI and integration tests for the opt-in `-Dplugin_playground=true` plugin playground.
+
+### Execution Control, Binary/Memory Views, MPI & Git Docks
+
+- `test_execution_control_ui_main.cpp` (`test_execution_control_ui`): Consolidated entry point for Execution Control Center UI suites.
+- `test_execution_control_dock.cpp`: Offscreen widget tests for `ExecutionControlDock` and gutter breakpoint actions.
+- `test_event_point_dialog.cpp`: Offscreen UI tests for `EventPointEditorDialog` dynamic type target fields and validation.
+- `test_event_point_actions_ui.cpp`: Offscreen tests for EventPoint action rules, live hit dispatch, and UI feedback.
+- `test_timepoints.cpp`: Unit and offscreen UI tests for Execution Control Center Timepoints.
+- `test_execution_control_integration.cpp`: Integration tests for checkpoint safety state (`Not Evaluated`) and ECC/coordinator synchronization.
+- `test_disasm_breakpoint_gutter.cpp` (`test_disasm_breakpoint_gutter`): Regression tests verifying assembly/disassembly gutter breakpoint toggling and painting.
+- `test_mem_reg_watch_hardening.cpp` (`mem_reg_watch_hardening_tests`): Offscreen hardening tests for `MemView` and `RegisterViewSimdTree`.
+- `test_pointer_graph_and_decompiler.cpp` (`pointer_graph_and_decompiler_tests`): Offscreen hardening tests for `PointerGraphEvaluator`/`Layout` and decompiler pseudo-C passes.
+- `test_mpi_diagnostics_timestamps.cpp` (`mpi_diagnostics_timestamp_tests`): Focused tests for MPI Diagnostics timestamps, lazy replay-mode wiring, and `ServerRackView` rank ordering.
+- `test_caliper_report_widget.cpp` (`caliper_report_tests`): Focused tests for `CaliperQueryParser`, `CaliperReportWidget`, and `.cali` Explorer context menu.
+- `test_git_dock_ui.cpp` (`test_git_dock_ui`): Offscreen UI tests for `GitDockWidget` tabs (Staging, Notes, Branches, Stashes, Worktrees) and `GitBlameCommitCard` note badges.
+- `test_git_diff_and_conflicts.cpp` (`test_git_diff_and_conflicts`): Unit and UI tests for `GitDiffHighlighter`, Open-in-Editor, and Merge Conflict Resolution.
+- `test_git_detachable_panes.cpp` (`test_git_detachable_panes`): Offscreen UI and Lua tests for `DetachablePaneHost` and `IDetachablePane`.
+
+### Dialogs, Docs, Security, Terminal & Themes
+
+- `test_ui_helpers_and_dialogs.cpp` (`ui_helpers_and_dialogs_tests`): Offscreen UI tests for `FileDialogHelper`, `FileIconProvider`, and shared dialog utilities.
+- `test_ui_docks_and_terminal.cpp` (`ui_docks_and_terminal_tests`): Offscreen UI tests for `SpackManager` and `TerminalDockWidget`.
+- `test_polyglot_build_dialog_security.cpp`: Headless UI security tests for `PolyglotBuildDialog` zero-click ACE prevention and workspace trust enforcement.
+- `test_html_doc_browser.cpp` (`html_doc_browser_tests`): Unit tests for native `QTextBrowser`-based `HtmlDocBrowser` and `ReferenceManualWidget`.
+- `test_appearance_and_terminal_theme.cpp` (`test_appearance_and_terminal_theme`): Tests for deferred Apply/OK theme application, interactive palette swatch overrides, `WorkstationProxyStyle` arrows, and live `TerminalDockWidget` theme sync.
+- `test_light_themes_and_importer.cpp` (`test_light_themes_and_importer`): WCAG contrast checks across built-in themes (including `QComboBox::item:selected`), light-mode retheming, and Base16/Vim/Emacs `ThemeImporter` persistence.
+- `test_theme_importer_and_prefs_rollback.cpp` (`test_theme_importer_and_prefs_rollback`): Hardening tests for `ThemeImporter` adversarial inputs and active-imported-theme deletion rollback.
+- `test_theme_icon_search_path.cpp` (`test_theme_icon_search_path`): Regression tests verifying `ThemeManager` registers the `"icon"` search path.
+- `test_qtawesome_icons.cpp` (`test_qtawesome_icons`): Tests verifying Font Awesome 7 resource loading and HiDPI pixmap rendering.
 
 ## UI Testing Scope Policy
 
@@ -48,31 +103,27 @@ Headless QtWidgets integration and UX regression suite (`gridlock_ui_tests` / CM
 ## Expected Behavior & Invariants
 
 - **Opt-In Screenshot Regeneration (`GRIDLOCK_UPDATE_SCREENSHOTS=1`)**:
-  - Routine `meson test` runs **never** write to tracked `docs/screenshots/*.png` files, keeping `git status` clean while still executing all offscreen rendering, pixel/contrast assertions, and fast `QTemporaryDir` serialization checks in memory.
+  - Routine test runs never write to tracked `docs/screenshots/*.png` files, keeping `git status` clean while still executing all offscreen rendering and contrast assertions in memory.
   - To regenerate tracked documentation screenshots intentionally, pass `GRIDLOCK_UPDATE_SCREENSHOTS=1`:
     ```bash
     QT_QPA_PLATFORM=offscreen GRIDLOCK_UPDATE_SCREENSHOTS=1 ./builddir/gridlock_ui_tests
     ```
-  - Optional ad-hoc diagnostic env vars (`GRIDLOCK_CAPTURE_SCREENSHOTS=1`, `GRIDLOCK_SAVE_TOOLBAR_SHOT=1`, `GRIDLOCK_VERIFY_TOOLBAR_PNG`, `GRIDLOCK_VERIFY_KEYBINDS_RECORDER_PNG`, `GRIDLOCK_VERIFY_PROJECT_TREE_PNG`, `GRIDLOCK_VERIFY_KEYBINDINGS_PNG`) also remain unset during normal test runs.
 - **Fast-Fixture & Event-Driven Wait Guidelines**:
-  - When testing an isolated dialog or widget (`PreferencesDialog`, `AppearanceSettingsPage`, `DebuggerSettingsPage`, `EditingSettingsPage`, `ProjectWizard`, `LaunchConfigDialog`, `ConditionalBreakpointDialog`, `CommandPaletteDialog`, `ArrayPlotDialog`, `PointerGraphDialog`, `ProgrammerCalculatorDialog`, `AttachProcessDialog`), instantiate that widget directly instead of booting a full `MainWindow`. For multi-dock, perspective, menu, toolbar, and live session integration tests, prefer `gridlock::tests::acquireSharedMainWindow(width, height)` over cold-constructing a new `MainWindow` unless testing constructor-time `State_v9` restoration.
+  - Instantiate isolated dialogs/widgets directly when possible; for multi-dock or perspective tests, prefer `gridlock::tests::acquireSharedMainWindow(width, height)` over cold-constructing `MainWindow`.
   - Never add blind `QTest::qWait(100..500)` sleeps; use `QCoreApplication::processEvents()`, `QSignalSpy`, or tight `QTRY_VERIFY_WITH_TIMEOUT(..., 1000)` predicates on observable state.
 - **Config Isolation Hygiene**:
-  - Any slot modifying `ConfigManager` or `ShortcutManager` must guard/restore `XDG_CONFIG_HOME` and `GRIDLOCK_TEST_CONFIG_DIR`.
+  - Any slot modifying `ConfigManager` or `ShortcutManager` must guard/restore `XDG_CONFIG_HOME` and `GRIDLOCK_TEST_CONFIG_DIR` via `ScopedEnvGuard.hpp`.
 
 ## Maintainer & Agent Notes
 
-- **Strict `< 800`-Line File Ceiling**:
-  - Every `.hpp` and `.cpp` file in `tests/ui/` must remain strictly `< 800` lines (`test_ui_aux.cpp`, `test_ui_debugger.cpp`, and `test_ui_workflows.cpp` are right near the ceiling). Add new UI tests to a focused `test_ui_*.cpp` translation unit registered in `meson.build`.
-- **Include & CWD Rules**:
-  - `#include` directives inside `tests/ui/` use `../../src/...` (or `src/` include root), whereas runtime `QFile` checks execute from the repository root (`meson test`) or `builddir/`.
-- **Artifact & Workspace Cleanup**:
-  - Remove any temporary tutorial executables compiled during manual runs before committing, and verify `git status --short` shows zero modified PNGs under `docs/screenshots/` after `meson test`.
+- Keep every `.hpp` and `.cpp` file in `tests/ui/` strictly under `< 950` lines (prefer `< 800` lines for shared `test_ui_*.cpp` units).
+- Register new UI test files across Bazel (`BUILD.bazel` / `bazel/tests_ui.bzl`), `CMakeLists.txt`, and `meson.build`.
+- Update this `README.md` whenever adding, splitting, or removing UI test files.
 
 ## Verification
 
-Run the relevant headless test target(s) using any of the supported build systems:
+Run the headless UI test suites using any supported build system:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_helpers_and_dialogs_tests //:ui_docks_and_terminal_tests //:caliper_report_tests //:html_doc_browser_tests //:automation_harness_tests //:pointer_graph_and_decompiler_tests //:mem_reg_watch_hardening_tests //:test_theme_importer_and_prefs_rollback //:test_appearance_and_terminal_theme //:test_light_themes_and_importer //:test_git_dock_ui //:test_git_diff_and_conflicts //:test_git_detachable_panes //:test_refactor_editor_integration //:test_refactor_dialogs //:test_refactor_e2e //:editor_vim_correctness_tests //:test_emacs_mode //:test_plugin_buf_engine_bridge //:mpi_diagnostics_timestamp_tests //:perf_hud_tests //:test_qtawesome_icons //:test_split_syntax_highlighting //:test_theme_icon_search_path //:test_source_code_view_cutover //:test_editor_ui_suite //:test_vim_suite //:test_execution_control_ui //:test_mainwindow_chrome_and_lifecycle //:test_models_and_teardown //:test_ui_bottom_dock_rail //:test_view_modes //:test_disasm_breakpoint_gutter //:plugin_playground_tests --test_output=errors` (`ui_tests_part1`..`4` are registered in CMake and Meson)
+- **Bazel:** `bazel test //... --test_env=QT_QPA_PLATFORM=offscreen --test_output=errors`
 - **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(ui_tests_part1|ui_tests_part2|ui_tests_part3|ui_tests_part4|ui_helpers_and_dialogs_tests|ui_docks_and_terminal_tests|test_appearance_and_terminal_theme|test_light_themes_and_importer)$'`
 - **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir ui_tests_part1 ui_tests_part2 ui_tests_part3 ui_tests_part4 ui_helpers_and_dialogs_tests ui_docks_and_terminal_tests test_appearance_and_terminal_theme test_light_themes_and_importer --print-errorlogs`

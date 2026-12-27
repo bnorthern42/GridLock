@@ -3,9 +3,11 @@
 ## 1. Purpose & C99 Sub-Table Mapping
 Implements `gridlock_marks_regs_api_t` and `gridlock_diag_api_t` (`include/gridlock/plugin_editor_extras_api.h`), providing Vim/Emacs-style cross-file marks (`a`-`z`, `A`-`Z`, `0`-`9`), named registers (`a`-`z`, `A`-`Z`, `0`-`9`, `"`, `+`, `*`, `_`, `/`, `-`), and namespaced custom plugin diagnostics (`set_diagnostics`, `clear_diagnostics`).
 
-## 2. Key Classes, Virtual Overrides & Containers
-- `MarksAndRegistersStore`: Inherits from `QObject` and `IPluginSubsystem` (`onPluginUnloading`, `clearAll`), storing `PluginMarkRecord` and `RegisterEntry` records keyed by character with automatic buffer URI lookup via `BufferExtensionStore`.
-- `PluginDiagnosticsStore`: Inherits from `QObject` and `IPluginSubsystem` (`onPluginUnloading`, `clearAll`), storing sanitized `PluginDiagnosticRecord` vectors in a `std::map<BucketKey, DiagnosticBucket>` keyed by `(bufferId, nsId)`.
+## 2. Contents & Key Classes
+- `MarksAndRegistersStore.hpp`, `MarksAndRegistersStore.cpp`:
+  - `MarksAndRegistersStore` (`QObject`, overrides `IPluginSubsystem::onPluginUnloading` and `clearAll`): Stores `PluginMarkRecord` (tracked via `AnchorStore` so coordinates survive edits) and named register entries keyed by character with automatic buffer URI lookup via `BufferExtensionStore`.
+- `PluginDiagnosticsStore.hpp`, `PluginDiagnosticsStore.cpp`:
+  - `PluginDiagnosticsStore` (`QObject`, overrides `IPluginSubsystem::onPluginUnloading` and `clearAll`): Stores sanitized `AnchorStore`-tracked `PluginDiagnosticRecord` / `PluginFileDiagnosticRecord` entries in buckets keyed by `(bufferId, nsId)`.
 
 ## 3. Thread-Affinity & Lifecycle Guarantees
 Both stores guard internal containers with `std::mutex`, validate C99 `struct_size` fields and UTF-8 lengths defensively, and purge all plugin-owned marks, registers, and diagnostic namespaces automatically during `onPluginUnloading()` so disabling or unloading a plugin leaves zero dangling markers or diagnostics.

@@ -1,28 +1,58 @@
 # MainWindow Shell (`src/ui/mainwindow/`)
 
-Modular `MainWindow` workstation shell split by domain concern, sharing internal declarations via `MainWindowInternal.hpp`.
+Modular `MainWindow` workstation shell split by domain concern, sharing internal state structs, forward declarations, and collaborator interfaces across focused translation units.
 
 ## Contents
 
-- `MainWindow.hpp`, `MainWindowInternal.hpp`, `MainWindow.cpp`:
-  - Core `QMainWindow` shell construction, menu bar setup, window controls, sanitized MI trace export, and stale HPC shared memory cleanup.
-- `MainWindowLifecycle.cpp`:
-  - Backend coordinator binding (`setCoordinator`), status telemetry, session/geometry save on `closeEvent()`, teardown, and global `eventFilter()`.
-- `MainWindowNavigation.cpp`, `MainWindowSessions.cpp`, `MainWindowBinaryNav.cpp`, `MainWindowAddressNavBar.cpp`:
-  - Source file I/O, dialog/search launchers, workspace snapshot capture, and tutorial launches (`MainWindowNavigation.cpp`), TOML session persistence, periodic auto-save, recent sessions, named snapshots, and CLI automation options (`MainWindowSessions.cpp`), address seek/history routing, CFG/decompiler sync, binary patches, and `F12` symbol jumps (`MainWindowBinaryNav.cpp`), plus the interactive `AddressSpaceNavBar` ribbon widget (`MainWindowAddressNavBar.cpp`).
-- `MainWindowWorkspace.cpp`, `MainWindowDocks.cpp`, `MainWindowStatusAndConsole.cpp`, `MainWindowDockHeaders.cpp`, `MainWindowEventPoints.cpp`, `MainWindowDocksPanelsMenu.cpp`, `MainWindowPanelVisibility.cpp`, `MainWindowPerspectives.cpp`:
-  - Dock/splitter layout choreography, float/redock behavior, status bar telemetry, bottom tool rail routing, Program Output console, custom collapsible dock headers and tab-bar context menus (`MainWindowDockHeaders.cpp`), Breakpoints Dock, Execution Control Center, and EventPoint/Timepoint registry sync (`MainWindowEventPoints.cpp`), `View -> Docks & Panels` grid menu registration (`MainWindowDocksPanelsMenu.cpp`), panel/bottom-tab visibility, layout persistence, and Zen Mode snapshot/restore (`MainWindowPanelVisibility.cpp`), Code/Debug/Binary perspectives, typography scaling, and theme propagation.
-- `MainWindowLazyViews.cpp`, `MainWindowLazyBinaryViews.cpp`:
-  - On-demand lazy view materialization plumbing, accessors, and HPC/console view factories (`MainWindowLazyViews.cpp`) alongside binary, disassembly, register, symbol, and hierarchy view factories (`MainWindowLazyBinaryViews.cpp`).
-- `MainWindowToolbar.cpp`, `MainWindowToolbarLayout.cpp`, `MainWindowViewMenu.cpp`, `MainWindowExecution.cpp`, `MainWindowRankSync.cpp`, `MainWindowDebugger.cpp`:
-  - `#MainToolbar` creation, HiDPI vector toolbar icons, Launch Options popover, dynamic toolbar layout rebuilding and metric sizing (`MainWindowToolbarLayout.cpp`), View-menu toolbar/split/dock registration and Vim/Emacs mode status sync (`MainWindowViewMenu.cpp`), launch validation, execution scope, and stepping workflows (`MainWindowExecution.cpp`), live rank state dispatch, master rank-focus sync, per-rank breakpoint metadata, and teardown (`MainWindowRankSync.cpp`), and debugger session control.
-- `MainWindowBuild.cpp`, `MainWindowInspection.cpp`, `MainWindowCohesion.cpp`, `MainWindowPlugins.cpp`, `MainWindowPluginLifecycle.cpp`, `MainWindowPluginMenuBuilder.cpp`, `MainWindowPluginSurfaces.cpp`, `MainWindowPluginPanels.cpp`:
-  - Pre-flight builds, process attach flows, inspection pivots, ELF loading, cohesion audits, native C99 plugin UI bridge wiring (`MainWindowPlugins.cpp`), restart banner, session notifications, Tools -> Plugins menu rebuild, and MCP SSE server lifecycle (`MainWindowPluginLifecycle.cpp`), plus declarative plugin menus, surface lifecycle/host sinks (`MainWindowPluginSurfaces.cpp`), and declarative panel/popup/prompt widget builders (`MainWindowPluginPanels.cpp`).
+### Core Shell, State, Chrome & Collaborators
+- `MainWindow.hpp`, `MainWindowFwd.hpp`, `MainWindowTypes.hpp`, `MainWindowState.hpp`, `MainWindowInternal.hpp`, `MainWindowChromeStyles.hpp`:
+  - Public `MainWindow` interface, canonical forward declarations (`MainWindowFwd.hpp`), standalone enums/value types (`MainWindowTypes.hpp`), private grouped state structs (`MainWindowState.hpp`), cross-TU helpers (`MainWindowInternal.hpp`), and `ThemeManager`-backed QSS builders (`MainWindowChromeStyles.hpp`).
+- `MainWindow.cpp`, `MainWindowActions.cpp`, `MainWindowLifecycle.cpp`, `MainWindowSessionRestore.cpp`:
+  - Core shell construction and menu bar setup (`MainWindow.cpp`), diagnostic trace export, IPC cleanup, and shortcut hook binding (`MainWindowActions.cpp`), coordinator binding, teardown, and telemetry (`MainWindowLifecycle.cpp`), plus screen-bounds clamping, global event filtering, and test-reuse reset (`MainWindowSessionRestore.cpp`).
+- `MainWindowZenController.hpp`, `MainWindowZenController.cpp`:
+  - Non-`QObject` collaborator managing Suckless ZEN Editing Mode layout snapshotting and restoration.
+
+### Lazy Materialization, Workspace Docks, Menus & Perspectives
+- `MainWindowLazyRegistry.hpp`, `MainWindowLazyRegistry.cpp`, `MainWindowLazyViews.cpp`, `MainWindowLazyBinaryViews.cpp`:
+  - Unified `MainWindowLazyRegistry` orchestrating on-demand materialization and one-shot signal/state hydration for inactive docks and bottom tabs (`materializeAndBindBottomTab()`), HPC/console factories (`MainWindowLazyViews.cpp`), and binary/disassembly/register/symbol/hierarchy factories (`MainWindowLazyBinaryViews.cpp`).
+- `MainWindowWorkspace.cpp`, `MainWindowDocks.cpp`, `MainWindowBottomTabs.cpp`, `MainWindowDockHeaders.cpp`, `MainWindowDocksPanelsMenu.cpp`, `MainWindowPanelVisibility.cpp`:
+  - Four-zone docking choreography (`MainWindowWorkspace.cpp`), right-sidebar dock stack (`MainWindowDocks.cpp`), detachable bottom-tab host coordination (`MainWindowBottomTabs.cpp`), custom collapsible dock headers (`MainWindowDockHeaders.cpp`), 3-column `View -> Docks & Panels` grid menu (`MainWindowDocksPanelsMenu.cpp`), and active-group bottom-tab/panel visibility (`MainWindowPanelVisibility.cpp`).
+- `MainWindowPerspectives.cpp`, `MainWindowPerspectiveLayout.cpp`, `MainWindowToolbar.cpp`, `MainWindowToolbarLayout.cpp`, `MainWindowViewMenu.cpp`, `MainWindowWindowMenus.cpp`, `MainWindowVcsMenu.cpp`:
+  - Code/Debug/Binary perspectives and theme propagation (`MainWindowPerspectives.cpp`, `MainWindowPerspectiveLayout.cpp`), `#MainToolbar` construction and dynamic layout rebuilding (`MainWindowToolbar.cpp`, `MainWindowToolbarLayout.cpp`), View/Refactor/Window menus (`MainWindowViewMenu.cpp`, `MainWindowWindowMenus.cpp`), and top-level VCS dropdown menu (`MainWindowVcsMenu.cpp`).
+
+### Navigation, Build, Debugger, Inspection & Sessions
+- `MainWindowNavigation.cpp`, `MainWindowSessions.cpp`, `MainWindowBinaryNav.cpp`, `MainWindowAddressNavBar.cpp`, `MainWindowStatusAndConsole.cpp`:
+  - File I/O and dialog launchers (`MainWindowNavigation.cpp`), TOML session persistence and CLI `--attach`/`--remote`/`--core` workflows (`MainWindowSessions.cpp`), binary seek/CFG/patch navigation (`MainWindowBinaryNav.cpp`), `AddressSpaceNavBar` ribbon (`MainWindowAddressNavBar.cpp`), and status bar, editor+binary back/forward history, bottom tool rail, and Program Output console (`MainWindowStatusAndConsole.cpp`).
+- `MainWindowBuild.cpp`, `MainWindowBuildLauncher.hpp`, `MainWindowBuildLauncher.cpp`, `MainWindowLaunch.cpp`:
+  - Workspace target discovery and attach flows (`MainWindowBuild.cpp`), shell-free argv `BuildCommandSpec` build/clean/rebuild/reconfigure collaborator (`MainWindowBuildLauncher.{hpp,cpp}`), and named Launch Configuration selector and non-debugger execution (`MainWindowLaunch.cpp`).
+- `MainWindowExecution.cpp`, `MainWindowDebugger.cpp`, `MainWindowRankSync.cpp`, `MainWindowEventPoints.cpp`, `MainWindowInspection.cpp`, `MainWindowCohesion.cpp`:
+  - Execution scope and stepping (`MainWindowExecution.cpp`), statement-to-instruction mapping and debug lifecycle (`MainWindowDebugger.cpp`), live MPI rank focus and breakpoint sync (`MainWindowRankSync.cpp`), Breakpoints/ECC/ActionPipeline sync (`MainWindowEventPoints.cpp`), cross-view inspection pivots (`MainWindowInspection.cpp`), and F1 documentation lookup / cohesion utilities (`MainWindowCohesion.cpp`).
+
+### Plugin Bridge & Offscreen Documentation Capture
+- `MainWindowPlugins.cpp`, `MainWindowPluginLifecycle.cpp`, `MainWindowPluginMenuBuilder.cpp`, `MainWindowPluginSurfaces.cpp`, `MainWindowPluginPanels.cpp`:
+  - Native plugin subsystem initialization, session/theme/MCP notifications, dynamic plugin menus, and ABI v2.x declarative panels, popups, status segments, and prompts.
+- `MainWindowDocCapture.cpp`, `MainWindowDocCaptureDialogs.hpp`, `MainWindowDocCaptureHelpers.hpp`, `MainWindowDocCapturePrefs.hpp`, `MainWindowDocCaptureV17.hpp`:
+  - Offscreen 2x HiDPI Light & Dark documentation screenshot capture helpers (`GRIDLOCK_UPDATE_SCREENSHOTS=1`).
+
+## Architecture
+
+Arrows below show how `MainWindow` delegates domain responsibilities to focused collaborators and lazy view factories.
+
+```mermaid
+flowchart TD
+  MW["MainWindow (MainWindowState)"] --> Lazy["MainWindowLazyRegistry (LazyViews & LazyBinaryViews)"]
+  MW --> Build["MainWindowBuildLauncher & MainWindowLaunch"]
+  MW --> Dbg["MainWindowExecution / Debugger / RankSync / EventPoints"]
+  MW --> Chrome["MainWindowToolbar / Perspectives / BottomTabs / ZenController"]
+  MW --> Plug["MainWindowPlugins / PluginLifecycle / PluginSurfaces / PluginPanels"]
+  MW --> Nav["MainWindowNavigation / BinaryNav / Sessions / VcsMenu"]
+  Dbg --> IBC["IBackendCoordinator (Zero Concrete Downcasts)"]
+```
 
 ## Verification
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_helpers_and_dialogs_tests //:ui_docks_and_terminal_tests //:test_git_detachable_panes //:test_mainwindow_chrome_and_lifecycle --test_output=errors` (`ui_tests_part1`..`4` are registered in CMake and Meson)
-- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_mainwindow_chrome_and_lifecycle|ui_tests_part1|ui_tests_part2|ui_tests_part3|ui_tests_part4)$'`
-- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_mainwindow_chrome_and_lifecycle ui_tests_part1 ui_tests_part2 ui_tests_part3 ui_tests_part4 --print-errorlogs`
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:ui_helpers_and_dialogs_tests //:ui_docks_and_terminal_tests //:test_lazy_view_binding_contracts //:test_ui_lazy_startup //:test_mainwindow_chrome_and_lifecycle --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_mainwindow_chrome_and_lifecycle|test_lazy_view_binding_contracts|test_ui_lazy_startup)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_mainwindow_chrome_and_lifecycle test_lazy_view_binding_contracts test_ui_lazy_startup --print-errorlogs`

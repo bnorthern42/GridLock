@@ -1,12 +1,21 @@
 # MPI Diagnostic & Telemetry Widgets (`src/ui/widgets/mpi/`)
 
-Rank comparison, deadlock diagnostics, and MPI P2P/collective trace widgets.
+Rank comparison, deadlock diagnostics, collective alignment, point-to-point message queues, RMA/persistent request auditing, and MPI network packet trace widgets.
 
 ## Contents
 
-- `DifferentialGrid.hpp`, `DifferentialGrid.cpp`: 2D table comparing MPI ranks (rows) against watched expressions (columns) with cross-rank outlier highlighting.
-- `MpiDiagnosticsWidget.hpp`, `MpiDiagnosticsWidget.cpp`: Automated MPI wait-for deadlock and collective mismatch alert dashboard.
-- `MpiNetworkLogWidget.hpp`, `MpiNetworkLogWidget.cpp`: 6-column P2P and collective MPI network trace table.
+- `DifferentialGrid.hpp`, `DifferentialGrid.cpp`:
+  - 2D table comparing MPI ranks (rows) against watched expressions (columns) with cross-rank outlier highlighting.
+- `MpiDiagnosticsWidget.hpp`, `MpiDiagnosticsWidget.cpp`:
+  - Automated MPI wait-for deadlock, collective mismatch, and deterministic replay control dashboard.
+- `MpiNetworkLogWidget.hpp`, `MpiNetworkLogWidget.cpp`:
+  - Structured 6-column P2P and collective MPI network packet trace and event logging view.
+- `CollectiveAlignmentWidget.hpp`, `CollectiveAlignmentWidget.cpp`:
+  - 4-column MPI Collective Alignment Matrix `(Caller Location, MPI Collective, Rank Set, Status)` with semantic validation banner.
+- `MpiMessageQueueWidget.hpp`, `MpiMessageQueueWidget.cpp`:
+  - Point-to-point MPI message queue and non-blocking `MPI_Request` inspector panel.
+- `MpiRmaAuditWidget.hpp`, `MpiRmaAuditWidget.cpp`:
+  - MPI-3/4 One-Sided RMA Window/Epoch and Persistent/Partitioned Request audit panel.
 
 ## Verification
 

@@ -29,7 +29,7 @@ Floating Programmer Calculator tool with multi-radix synchronization, 64-bit int
 - Logic Separation:
   - Place all new operators, IEEE-754 helpers, and numeric formatters in `CalculatorEngine.{hpp,cpp}` rather than embedding parsing logic inside UI slots in `ProgrammerCalculatorDialog.cpp`.
 - UI Selectors & Keyboard Ergonomics:
-  - Preserve stable widget `objectName()` attributes across radix fields, word-width toggles, and bit buttons so `tests/ui/test_ui_capture.cpp` and UX checks continue matching cleanly.
+  - Preserve stable widget `objectName()` attributes across radix fields, word-width toggles, and bit buttons so headless UI checks in `tests/ui/` continue matching cleanly.
   - Keep floating window focus, `Enter` evaluation, and `Esc` dismissal responsive without stealing main-window debugger shortcuts.
 - Visual & File Hygiene:
   - Keep `ThemeManager` palette styling consistent across Light and Dark themes without hardcoding conflicting colors.

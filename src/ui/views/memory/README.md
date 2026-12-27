@@ -5,8 +5,9 @@ Live hex/ASCII memory inspection, typed `(StructType*)0x...` overlays, heap/smap
 ## Contents
 
 - `MemView.hpp`, `MemView.cpp`, `MemViewRender.cpp`: Segmented hex dump and library memory map view, cross-rank diffing, CSV/`.bin` export, and HTML/text hex rendering.
-- `MemoryProfilerWidget.hpp`, `MemoryProfilerWidget.cpp`, `MemoryProfilerChart.cpp`: `/proc/<pid>/smaps` + `LD_PRELOAD` heap-caller treemap profiler and sortable breakdown table.
-- `RegisterView.hpp`, `RegisterView.cpp`: Per-rank/per-thread GP and SIMD register table with value-delta highlighting.
+- `MemoryRankDiffCoordinator.hpp`, `MemoryRankDiffCoordinator.cpp`: Asynchronous multi-rank and multi-thread memory diff coordinator (`MemoryCompareScope`, `MemoryDiffTargetEntry`, `MemoryDiffBatchResult`) backing `MemView` comparison sessions.
+- `MemoryProfilerWidget.hpp`, `MemoryProfilerWidget.cpp`, `MemoryProfilerChart.cpp`: `/proc/<pid>/smaps` + `LD_PRELOAD` heap-caller treemap profiler (`MemoryTreemapCanvas`) and sortable breakdown table.
+- `RegisterView.hpp`, `RegisterView.cpp`, `RegisterViewSimdTree.cpp`: Per-rank/per-thread GP and collapsible grouped SIMD vector register tree (`f32`/`f64`/`i32`/`i64`/`hex` lanes, FP trap toggles, and value-delta highlighting).
 
 ## Verification
 
