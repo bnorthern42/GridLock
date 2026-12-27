@@ -395,6 +395,37 @@ Start with `./scripts/install.sh --doctor` from the repository root. If the inst
 * **`mpicxx` / `mpirun` not found on Fedora:** Export `PATH="/usr/lib64/openmpi/bin:${PATH}"` (or run `module load mpi/openmpi-x86_64`).
 * **AppImage fails with `dlopen(): error loading libfuse.so.2`:** Run with `--appimage-extract-and-run` or `APPIMAGE_EXTRACT_AND_RUN=1`.
 
+### Host portal warning when running an uninstalled dev build
+
+When launching an uninstalled development binary on Linux/Wayland (for example directly from Bazel, CMake, or Meson), you may see:
+
+```text
+[WARNING] Failed to register with host portal QDBusError("org.freedesktop.portal.Error.Failed", "Could not register app ID: App info not found for 'gridlock'")
+```
+
+**Why it happens:** GridLock registers its desktop application ID as `gridlock`, and Qt's XDG Desktop Portal integration looks for a matching `gridlock.desktop` file under `$XDG_DATA_DIRS/applications` or `~/.local/share/applications/`. When running directly from a build directory without installing GridLock first, no desktop file exists yet, so Qt logs this warning; normal editor and debugging features typically still work.
+
+**How to silence it for a local dev checkout:** Run the following from the GridLock repository root to create a hidden user-local desktop entry:
+
+```bash
+mkdir -p ~/.local/share/applications
+cat > ~/.local/share/applications/gridlock.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=GridLock (Dev)
+Exec="$PWD/bazel-bin/gridlock" %F
+Terminal=false
+NoDisplay=true
+EOF
+update-desktop-database ~/.local/share/applications 2>/dev/null || true
+```
+
+If you build with CMake or Meson instead of Bazel, replace `bazel-bin/gridlock` with `build-cmake/gridlock` or `builddir/gridlock`, keeping `%F` unquoted as its own argument per the Desktop Entry Specification.
+
+* `NoDisplay=true` keeps the dev entry hidden from desktop application launchers while still registering the `gridlock` app ID.
+* `update-desktop-database` refreshes `mimeinfo.cache` for entries declaring a `MimeType` key, so it is optional and harmless here when you only need to register the app ID (and safe to keep with `|| true` if `desktop-file-utils` is not installed).
+* If you later move or delete the checkout, update or remove `~/.local/share/applications/gridlock.desktop`. Packaged or installed builds (`scripts/install.sh`, `.deb`, or `meson install`) already install `gridlock.desktop` automatically.
+
 ## Reference
 
 <details>
