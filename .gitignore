@@ -49,6 +49,7 @@ qrc_*.cpp
 *~
 .vscode/
 .idea/
+.qtcreator/
 compile_flags.txt
 
 # OS Specific
