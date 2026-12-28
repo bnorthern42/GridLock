@@ -505,6 +505,7 @@ void PreferencesDialog::apply() {
         cfg.setDataDocHighlightingEnabled(m_editingPage->dataDocHighlighting());
         cfg.setShowWhitespaceEnabled(m_editingPage->showWhitespace());
         cfg.setMinimapEnabled(m_editingPage->minimapEnabled());
+        cfg.setMinimapScrollbarMode(m_editingPage->minimapScrollbarMode());
         cfg.setInlineVariableValuesEnabled(m_editingPage->inlineVariableValues());
         cfg.setHideInlayHintsInZenMode(m_editingPage->hideInlayHintsInZenMode());
         cfg.setInlayHintBlockEnd(m_editingPage->inlayHintBlockEnd());

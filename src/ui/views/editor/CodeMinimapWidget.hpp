@@ -65,6 +65,15 @@ class CodeMinimapWidget : public QWidget {
   /** @brief Updates tab width used to approximate horizontal indentation in the overview strip. */
   void setTabWidth(int tabWidth);
 
+  /** @brief Enables or disables the scrollbar-replacement thumb cue along the right edge. */
+  void setScrollbarReplacementActive(bool active);
+
+  /** @brief Returns true when the minimap is actively replacing the native vertical scrollbar. */
+  [[nodiscard]] bool isScrollbarReplacementActive() const noexcept { return m_scrollbarReplacementActive; }
+
+  /** @brief Returns the minimum grabbable slider height in pixels (>= 18px, font-scaled). */
+  [[nodiscard]] qreal minSliderHeightPx() const;
+
   /** @brief Marks the cached rendered code strip dirty without repainting immediately when hidden. */
   void invalidateCodeCache();
 
@@ -114,6 +123,7 @@ class CodeMinimapWidget : public QWidget {
   bool m_dragging = false;
   bool m_draggingSlider = false;
   bool m_hovered = false;
+  bool m_scrollbarReplacementActive = false;
   qreal m_dragSliderOffsetY = 0.0;
 
   QPixmap m_codeCache;

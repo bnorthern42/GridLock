@@ -312,6 +312,13 @@ ConfigReloadResult ConfigManager::reloadGlobalConfigStaged(const QString& filePa
         ini.setValue(QStringLiteral("editor/minimap_visible"), *bv);
         iniChanged = true;
       }
+      if (const auto* mv = ed->get("minimap_scrollbar_mode")) {
+        const MinimapScrollbarMode parsed =
+            mv->is_string() ? parseMinimapScrollbarMode(QString::fromStdString(mv->as_string()->get()))
+                            : MinimapScrollbarMode::Both;
+        ini.setValue(QStringLiteral("editor/minimap_scrollbar_mode"), minimapScrollbarModeToString(parsed));
+        iniChanged = true;
+      }
       if (const auto* hl = (*ed)["highlighting"].as_table()) {
         if (auto bv = (*hl)["semantic"].value<bool>()) {
           ini.setValue(QStringLiteral("editor.semantic_highlighting"), *bv);

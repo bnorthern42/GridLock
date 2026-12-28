@@ -570,6 +570,22 @@ class ConfigManager {
   void setMinimapVisible(bool visible);
   /** @brief Registers a `QPointer`-guarded listener invoked whenever `minimapVisible()` changes. */
   void registerMinimapVisibleListener(QObject* context, std::function<void(bool)> callback);
+  /** @brief Coexistence policy between `CodeMinimapWidget` and the editor's native vertical `QScrollBar`. */
+  enum class MinimapScrollbarMode : int {
+    Both = 0,              ///< Show both the minimap and the standard vertical scrollbar (default).
+    ReplaceScrollbar = 1,  ///< Hide the vertical scrollbar while the minimap is actively visible.
+  };
+  /** @brief Serializes a `MinimapScrollbarMode` to its canonical TOML string (`"both"` or `"replace_scrollbar"`). */
+  static QString minimapScrollbarModeToString(MinimapScrollbarMode mode);
+  /** @brief Parses `"both"` / `"replace_scrollbar"` safely, falling back to `Both` for unknown/corrupt values. */
+  static MinimapScrollbarMode parseMinimapScrollbarMode(const QString& raw);
+  /** @brief Returns the configured `editor.minimap_scrollbar_mode` (default: `MinimapScrollbarMode::Both`). */
+  MinimapScrollbarMode minimapScrollbarMode() const;
+  /** @brief Sets and persists `editor.minimap_scrollbar_mode` and notifies live observers. */
+  void setMinimapScrollbarMode(MinimapScrollbarMode mode);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `minimapScrollbarMode()` changes. */
+  void registerMinimapScrollbarModeListener(QObject* context, std::function<void(MinimapScrollbarMode)> callback);
+
   /** @brief Returns the configured Vim `<leader>` key notation (`editor.leader_key`, default: `"Space"`). */
   QString leaderKeyNotation() const;
   /** @brief Sets and persists `editor.leader_key`. */
@@ -880,6 +896,7 @@ class ConfigManager {
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_gitBlameGutterListeners; ///< Live multi-pane Git Blame gutter visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_minimapEnabledListeners; ///< Live code minimap master-gate observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_minimapVisibleListeners; ///< Live code minimap visibility toggle observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(MinimapScrollbarMode)>>> m_minimapScrollbarModeListeners; ///< Live minimap/scrollbar coexistence mode observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(docs::DocsManualProvider)>>> m_docsManualProviderListeners; ///< Live man/tldr documentation source observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_relativeLineNumbersListeners; ///< Live hybrid relative line number observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_rainbowBracketsListeners; ///< Live Rainbow Brackets depth coloring observers.

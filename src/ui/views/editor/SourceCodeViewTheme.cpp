@@ -99,6 +99,10 @@ int SourceCodeView::minimapWidthPx() const noexcept {
     return m_minimap->width();
 }
 
+Qt::ScrollBarPolicy SourceCodeView::effectiveVerticalScrollBarPolicy() const noexcept {
+    return m_editorViewport ? m_editorViewport->verticalScrollBarPolicy() : Qt::ScrollBarAsNeeded;
+}
+
 void SourceCodeView::syncMinimapVisibility() {
     syncSubwidgetGeometry();
 }
@@ -109,9 +113,21 @@ void SourceCodeView::syncSubwidgetGeometry() {
     const auto& cfg = core::ConfigManager::instance();
     const bool wantMinimap = m_minimap && cfg.minimapEnabled() && cfg.minimapVisible();
     const bool fitsMinimap = (cr.width() <= 0) || (cr.width() >= CodeMinimapWidget::kMinEditorWidthForMinimapPx);
+    const bool minimapActive = wantMinimap && fitsMinimap;
+    const bool replaceScrollbar =
+        minimapActive &&
+        (cfg.minimapScrollbarMode() == core::ConfigManager::MinimapScrollbarMode::ReplaceScrollbar);
+    const Qt::ScrollBarPolicy desiredVPolicy =
+        replaceScrollbar ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded;
+    const bool policyChanged = (m_editorViewport->verticalScrollBarPolicy() != desiredVPolicy);
+    if (policyChanged) {
+        m_editorViewport->setVerticalScrollBarPolicy(desiredVPolicy);
+    }
+
     int minimapW = 0;
     if (m_minimap) {
-        if (wantMinimap && fitsMinimap) {
+        m_minimap->setScrollbarReplacementActive(replaceScrollbar);
+        if (minimapActive) {
             minimapW = (cr.width() > 0) ? CodeMinimapWidget::kDefaultWidthPx : 0;
             if (cr.width() > 0 && cr.height() > 0) {
                 const QRect mmRect(cr.right() - minimapW + 1, cr.top(), minimapW, cr.height());
@@ -126,6 +142,10 @@ void SourceCodeView::syncSubwidgetGeometry() {
     const QRect vpRect(cr.left(), cr.top(), (std::max)(0, cr.width() - minimapW), cr.height());
     if (m_editorViewport->geometry() != vpRect) {
         m_editorViewport->setGeometry(vpRect);
+    }
+    if (policyChanged) {
+        m_editorViewport->updateGeometry();
+        if (m_minimap && m_minimap->isVisible()) m_minimap->update();
     }
     const int gutterW = lineNumberAreaWidth();
     m_editorViewport->set_left_gutter_margin(gutterW);

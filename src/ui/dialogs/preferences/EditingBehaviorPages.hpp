@@ -9,6 +9,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
@@ -72,6 +73,8 @@ public:
     bool stickyScroll() const;
     /// @brief Returns true if the source code minimap preview feature is enabled.
     bool minimapEnabled() const;
+    /// @brief Returns the staged minimap/vertical-scrollbar coexistence mode.
+    core::ConfigManager::MinimapScrollbarMode minimapScrollbarMode() const;
     /// @brief Returns the active editing keymap mode (`"standard"`, `"vim"`, or `"emacs"`).
     QString editingMode() const;
     /// @brief Returns true if Vim modal editing is enabled.
@@ -117,6 +120,8 @@ private:
     QCheckBox* m_semanticHighlightingCheck = nullptr;
     QCheckBox* m_stickyScrollCheck = nullptr;
     QCheckBox* m_minimapEnabledCheck = nullptr;
+    QComboBox* m_minimapScrollbarModeCombo = nullptr;
+    QLabel* m_minimapScrollbarDisabledNote = nullptr;
     QComboBox* m_editingModeCombo = nullptr;
     QCheckBox* m_vimModeCheck = nullptr;
     QCheckBox* m_relativeLineNumbersCheck = nullptr;

@@ -417,6 +417,56 @@ void ConfigManager::registerMinimapVisibleListener(QObject* context, std::functi
   m_minimapVisibleListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
 }
 
+QString ConfigManager::minimapScrollbarModeToString(MinimapScrollbarMode mode) {
+  return (mode == MinimapScrollbarMode::ReplaceScrollbar) ? QStringLiteral("replace_scrollbar")
+                                                          : QStringLiteral("both");
+}
+
+ConfigManager::MinimapScrollbarMode ConfigManager::parseMinimapScrollbarMode(const QString& raw) {
+  const QString norm = raw.trimmed().toLower();
+  if (norm == QLatin1String("replace_scrollbar")) return MinimapScrollbarMode::ReplaceScrollbar;
+  return MinimapScrollbarMode::Both;
+}
+
+ConfigManager::MinimapScrollbarMode ConfigManager::minimapScrollbarMode() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor/minimap_scrollbar_mode"))) {
+    return parseMinimapScrollbarMode(
+        s.value(QStringLiteral("editor/minimap_scrollbar_mode"), QStringLiteral("both")).toString());
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("minimap_scrollbar_mode"); v && v->is_string()) {
+      return parseMinimapScrollbarMode(QString::fromStdString(v->as_string()->get()));
+    }
+  }
+  return MinimapScrollbarMode::Both;
+}
+
+void ConfigManager::setMinimapScrollbarMode(MinimapScrollbarMode mode) {
+  const QString serialized = minimapScrollbarModeToString(mode);
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  ed.insert_or_assign("minimap_scrollbar_mode", serialized.toStdString());
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor/minimap_scrollbar_mode"), serialized);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+  const auto snap = m_minimapScrollbarModeListeners;
+  for (const auto& [ctx, cb] : snap) {
+    if (ctx && cb) cb(mode);
+  }
+}
+
+void ConfigManager::registerMinimapScrollbarModeListener(
+    QObject* context, std::function<void(MinimapScrollbarMode)> callback) {
+  if (!context || !callback) return;
+  m_minimapScrollbarModeListeners.erase(
+      std::remove_if(m_minimapScrollbarModeListeners.begin(), m_minimapScrollbarModeListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_minimapScrollbarModeListeners.end());
+  m_minimapScrollbarModeListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
+}
+
 QString ConfigManager::leaderKeyNotation() const {
   const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("editor/leader_key"))) {

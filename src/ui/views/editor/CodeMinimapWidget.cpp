@@ -28,7 +28,7 @@ constexpr int kLeftPadPx = 5;
 constexpr int kRightMarkerStripPx = 6;
 constexpr int kMaxVisualCols = 96;
 constexpr int kMaxSampledRows = 512;
-constexpr qreal kMinSliderHeightPx = 16.0;
+constexpr qreal kMinSliderHeightPx = 18.0;
 
 QColor blendColors(const QColor& base, const QColor& overlay, qreal t) {
   const qreal clamped = std::clamp(t, 0.0, 1.0);
@@ -115,6 +115,16 @@ void CodeMinimapWidget::setTabWidth(int tabWidth) {
   invalidateCodeCache();
 }
 
+void CodeMinimapWidget::setScrollbarReplacementActive(bool active) {
+  if (m_scrollbarReplacementActive == active) return;
+  m_scrollbarReplacementActive = active;
+  if (isVisible()) update();
+}
+
+qreal CodeMinimapWidget::minSliderHeightPx() const {
+  return (std::max)(kMinSliderHeightPx, static_cast<qreal>(fontMetrics().height()) * 1.25);
+}
+
 void CodeMinimapWidget::invalidateCodeCache() {
   m_codeCacheDirty = true;
   if (isVisible()) update();
@@ -189,7 +199,7 @@ QRectF CodeMinimapWidget::viewportIndicatorRect() const {
   }
 
   const qreal rawH = spanFrac * mh;
-  const qreal sliderH = (std::min)(mh, (std::max)(kMinSliderHeightPx, rawH));
+  const qreal sliderH = (std::min)(mh, (std::max)(minSliderHeightPx(), rawH));
   const qreal maxTop = (std::max)(0.0, mh - sliderH);
   qreal sliderY = topFrac * mh;
   if (vsb && vsb->maximum() > vsb->minimum()) {
@@ -320,6 +330,12 @@ void CodeMinimapWidget::paintEvent(QPaintEvent* /*event*/) {
                QPointF(sliderRect.right(), sliderRect.top()));
     p.drawLine(QPointF(sliderRect.left(), sliderRect.bottom()),
                QPointF(sliderRect.right(), sliderRect.bottom()));
+    if (m_scrollbarReplacementActive && width() >= 12) {
+      QColor thumbCol = m_sliderBorderColor;
+      thumbCol.setAlpha((m_hovered || m_dragging) ? 210 : 145);
+      const qreal thumbH = (std::max)(4.0, sliderRect.height() - 2.0);
+      p.fillRect(QRectF(static_cast<qreal>(width() - 4), sliderRect.top() + 1.0, 3.0, thumbH), thumbCol);
+    }
   }
 
   // Current cursor line indicator.

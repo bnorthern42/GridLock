@@ -114,6 +114,7 @@ public:
     [[nodiscard]] class CodeMinimapWidget* minimapWidget() const noexcept { return m_minimap; }
     [[nodiscard]] bool isMinimapVisible() const noexcept;
     [[nodiscard]] int minimapWidthPx() const noexcept;
+    [[nodiscard]] Qt::ScrollBarPolicy effectiveVerticalScrollBarPolicy() const noexcept;
     void syncMinimapVisibility();
     [[nodiscard]] services::editor::TreeSitterService* treeSitterService() const noexcept { return m_treeSitter; }
     /// @}

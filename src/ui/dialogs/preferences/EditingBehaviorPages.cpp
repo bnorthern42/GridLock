@@ -20,6 +20,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QTableWidgetItem>
+#include <QVBoxLayout>
 
 namespace gridlock::ui {
 
@@ -236,6 +237,37 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
         tr("Enable the right-edge code minimap preview and its View and editor context menu toggles. "
            "Disabling this hides the minimap across all editors and removes the menu toggles."));
     form->addRow(QString(), m_minimapEnabledCheck);
+
+    // Minimap and vertical scrollbar coexistence selector + disabled explanatory note.
+    auto* minimapModeContainer = new QWidget(this);
+    auto* minimapModeLay = new QVBoxLayout(minimapModeContainer);
+    minimapModeLay->setContentsMargins(0, 0, 0, 0);
+    minimapModeLay->setSpacing(4);
+    m_minimapScrollbarModeCombo = new QComboBox(minimapModeContainer);
+    m_minimapScrollbarModeCombo->setObjectName(QStringLiteral("prefsMinimapScrollbarModeCombo"));
+    m_minimapScrollbarModeCombo->setAccessibleName(tr("Minimap Scrollbar Mode"));
+    m_minimapScrollbarModeCombo->addItem(tr("Show both minimap and scrollbar"), QStringLiteral("both"));
+    m_minimapScrollbarModeCombo->addItem(
+        tr("Replace vertical scrollbar with minimap"), QStringLiteral("replace_scrollbar"));
+    m_minimapScrollbarModeCombo->setToolTip(
+        tr("Choose whether to keep the standard vertical scrollbar alongside the minimap or let the "
+           "minimap replace it while visible. The standard scrollbar automatically returns whenever "
+           "the minimap is hidden or disabled."));
+    m_minimapScrollbarDisabledNote = new QLabel(
+        tr("Standard scrollbar is always shown when minimap is disabled."), minimapModeContainer);
+    m_minimapScrollbarDisabledNote->setObjectName(QStringLiteral("prefsMinimapScrollbarDisabledNote"));
+    m_minimapScrollbarDisabledNote->setProperty("role", QStringLiteral("formNote"));
+    m_minimapScrollbarDisabledNote->setWordWrap(true);
+    minimapModeLay->addWidget(m_minimapScrollbarModeCombo);
+    minimapModeLay->addWidget(m_minimapScrollbarDisabledNote);
+    form->addRow(tr("Minimap Scrollbar Mode:"), minimapModeContainer);
+
+    auto syncMinimapScrollbarUi = [this](bool enabled) {
+        if (m_minimapScrollbarModeCombo) m_minimapScrollbarModeCombo->setEnabled(enabled);
+        if (m_minimapScrollbarDisabledNote) m_minimapScrollbarDisabledNote->setVisible(!enabled);
+    };
+    connect(m_minimapEnabledCheck, &QCheckBox::toggled, this, syncMinimapScrollbarUi);
+    syncMinimapScrollbarUi(true);
 
     // Mutually exclusive Keymap / Editing Mode selector: Standard, Vim, or Emacs.
     m_editingModeCombo = new QComboBox(this);
@@ -480,6 +512,11 @@ bool EditingSettingsPage::stickyScroll() const { return m_stickyScrollCheck->isC
 bool EditingSettingsPage::minimapEnabled() const {
     return !m_minimapEnabledCheck || m_minimapEnabledCheck->isChecked();
 }
+core::ConfigManager::MinimapScrollbarMode EditingSettingsPage::minimapScrollbarMode() const {
+    if (!m_minimapScrollbarModeCombo) return core::ConfigManager::MinimapScrollbarMode::Both;
+    return core::ConfigManager::parseMinimapScrollbarMode(
+        m_minimapScrollbarModeCombo->currentData().toString());
+}
 QString EditingSettingsPage::editingMode() const {
     return m_editingModeCombo ? m_editingModeCombo->currentData().toString() : QStringLiteral("standard");
 }
@@ -572,7 +609,17 @@ void EditingSettingsPage::loadFromSettings() {
         m_completionPreviewModeCombo->setCurrentIndex(idx >= 0 ? idx : 0);
     }
     m_stickyScrollCheck->setChecked(s.value(QStringLiteral("editor.sticky_scroll"), true).toBool());
-    if (m_minimapEnabledCheck) m_minimapEnabledCheck->setChecked(cfg.minimapEnabled());
+    const bool minimapOn = cfg.minimapEnabled();
+    if (m_minimapEnabledCheck) m_minimapEnabledCheck->setChecked(minimapOn);
+    if (m_minimapScrollbarModeCombo) {
+        const QString modeStr = core::ConfigManager::minimapScrollbarModeToString(cfg.minimapScrollbarMode());
+        const int idx = m_minimapScrollbarModeCombo->findData(modeStr);
+        m_minimapScrollbarModeCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+        m_minimapScrollbarModeCombo->setEnabled(minimapOn);
+    }
+    if (m_minimapScrollbarDisabledNote) {
+        m_minimapScrollbarDisabledNote->setVisible(!minimapOn);
+    }
     const bool vimOn = cfg.vimModeEnabled();
     const bool emacsOn = !vimOn && cfg.emacsModeEnabled();
     const QString modeKey = vimOn ? QStringLiteral("vim")

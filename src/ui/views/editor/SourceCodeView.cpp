@@ -107,6 +107,8 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     core::ConfigManager::instance().registerMinimapVisibleListener(this, [this](bool) {
         syncMinimapVisibility();
     });
+    core::ConfigManager::instance().registerMinimapScrollbarModeListener(
+        this, [this](core::ConfigManager::MinimapScrollbarMode) { syncMinimapVisibility(); });
 
     setFocusPolicy(Qt::ClickFocus);
     setFocusProxy(m_editorViewport);

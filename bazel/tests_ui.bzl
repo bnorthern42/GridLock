@@ -2017,3 +2017,22 @@ def define_ui_tests():
         deps = [":gridlock_ui", ":test_input_vertical_alignment_moc"],
     )
 
+    qt_moc_cpp(
+        name = "test_minimap_scrollbar_modes_moc",
+        src = "tests/ui/test_minimap_scrollbar_modes.cpp",
+    )
+
+    cc_test(
+        name = "test_minimap_scrollbar_modes",
+        srcs = [
+            "tests/ui/test_minimap_scrollbar_modes.cpp",
+            "tests/ui/ScopedEnvGuard.hpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_minimap_scrollbar_modes_moc"],
+    )
+
