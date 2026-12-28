@@ -294,11 +294,13 @@ ConfigReloadResult ConfigManager::reloadGlobalConfigStaged(const QString& filePa
   {
     QSettings ini(debuggerSettingsPath(), QSettings::IniFormat);
     bool iniChanged = false;
+    bool syncedDelayFromEditor = false;
     if (const auto* ed = m_tomlState->config["editor"].as_table()) {
       if (auto iv = (*ed)["which_key_delay_ms"].value<int64_t>()) {
         ini.setValue(QStringLiteral("editor/what_key_delay_ms"),
                      std::clamp(static_cast<int>(*iv), 50, 3000));
         iniChanged = true;
+        syncedDelayFromEditor = true;
       }
       if (auto bv = (*ed)["show_whitespace"].value<bool>()) {
         ini.setValue(QStringLiteral("editing/show_whitespace"), *bv);
@@ -348,6 +350,15 @@ ConfigReloadResult ConfigManager::reloadGlobalConfigStaged(const QString& filePa
       if (const auto* gut = (*ed)["gutter"].as_table()) {
         if (auto bv = (*gut)["show_git_blame"].value<bool>()) {
           ini.setValue(QStringLiteral("editor/show_git_blame_gutter"), *bv);
+          iniChanged = true;
+        }
+      }
+    }
+    if (!syncedDelayFromEditor) {
+      if (const auto* wk = m_tomlState->config["which_key"].as_table()) {
+        if (auto iv = (*wk)["popup_delay_ms"].value<int64_t>()) {
+          ini.setValue(QStringLiteral("editor/what_key_delay_ms"),
+                       std::clamp(static_cast<int>(*iv), 50, 3000));
           iniChanged = true;
         }
       }

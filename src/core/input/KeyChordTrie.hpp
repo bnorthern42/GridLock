@@ -1,11 +1,12 @@
 /**
  * @file KeyChordTrie.hpp
- * @brief Canonical multi-stroke `KeyStroke` normalization and prefix trie (`KeyChordTrie`)
- *        powering Emacs/Neovim-style key chords, snippet chords, and `WhatKeyPopup`.
+ * @brief Compatibility facade unifying multi-stroke `KeyChordTrie` onto the single
+ *        authoritative arbitrary-depth `gridlock::core::keybindings::KeyBindingTrie`.
  */
 
 #pragma once
 
+#include "../keybindings/KeyBindingTrie.hpp"
 #include "../plugins/keymaps/KeymapTrieEngine.hpp"
 
 #include <QKeyEvent>
@@ -13,8 +14,6 @@
 #include <QVector>
 
 #include <cstdint>
-#include <map>
-#include <memory>
 
 namespace gridlock::core::input {
 
@@ -42,6 +41,12 @@ struct KeyStroke {
 
   /// @brief Formats a human-readable keycap token (`"SPC"`, `"Ctrl+K"`, `"d"`, `"F"`).
   [[nodiscard]] QString toDisplayToken() const;
+
+  /// @brief Converts this legacy input `KeyStroke` to the unified `keybindings::KeyStroke`.
+  [[nodiscard]] keybindings::KeyStroke toBindingKeyStroke() const noexcept;
+
+  /// @brief Converts a unified `keybindings::KeyStroke` back to `input::KeyStroke`.
+  [[nodiscard]] static KeyStroke fromBindingKeyStroke(const keybindings::KeyStroke& ks) noexcept;
 };
 
 enum class KeyChordDisposition : uint8_t {
@@ -91,6 +96,10 @@ class KeyChordTrie {
   void setLeaderNotation(const QString& leaderNotation);
   [[nodiscard]] const QVector<KeyStroke>& leaderStrokes() const noexcept { return m_leaderStrokes; }
 
+  /// @brief Direct access to the single authoritative underlying `KeyBindingTrie`.
+  [[nodiscard]] keybindings::KeyBindingTrie& bindingTrie() noexcept { return m_bindingTrie; }
+  [[nodiscard]] const keybindings::KeyBindingTrie& bindingTrie() const noexcept { return m_bindingTrie; }
+
   void registerGroup(const QString& prefixNotation,
                      const QString& groupLabel,
                      bool leaderScoped = false,
@@ -110,41 +119,34 @@ class KeyChordTrie {
                    const QString& title = QString(),
                    bool leaderScoped = true);
 
-  /// @brief Seeds GridLock's default `<leader>` (`+Debug`, `+MPI`, `+Code`, `+Snippets`, `+Window`),
-  ///        `Ctrl+K` chords, and user `snippets.toml` `chord = "..."` bindings.
+  /// @brief Seeds GridLock's unified default hierarchy via `KeyBindingManager::buildDefaultTrie()`.
   void populateDefaults(const QString& leaderNotation = QStringLiteral("Space"),
                         const QString& workspaceRoot = QString());
 
-  /// @brief Synchronizes C99 and Lua plugin multi-stroke chords & groups into this trie.
+  /// @brief Synchronizes C99 and Lua plugin multi-stroke chords & groups into the unified trie.
   void importPluginChords(const QVector<plugins::ExportedPluginChordEntry>& entries);
 
-  /// @brief Evaluates `seq` against the trie, enforcing `allowLeaderChords` and `allowEmacsChords` mode isolation.
+  /// @brief Evaluates `seq` against the unified trie, enforcing `allowLeaderChords` and `allowEmacsChords` mode isolation.
   [[nodiscard]] KeyChordEvalResult evaluate(const QVector<KeyStroke>& seq,
                                             bool allowLeaderChords,
                                             bool allowEmacsChords = false) const;
 
-  /// @brief Returns every bound leaf currently registered in the trie (deterministic key order).
+  /// @brief Returns every bound leaf currently registered in the unified trie (deterministic order).
   [[nodiscard]] QVector<KeyChordLeaf> allBoundLeaves() const;
 
   /// @brief Formats a breadcrumb string like `"SPC d -"` for `seq`.
   [[nodiscard]] static QString formatBreadcrumb(const QVector<KeyStroke>& seq);
 
  private:
-  struct Node {
-    std::map<KeyStroke, std::unique_ptr<Node>> children;
-    QString groupLabel;
-    bool groupLeaderScoped = false;
-    bool groupEmacsScoped = false;
-    KeyChordLeaf leaf;
-  };
-
-  [[nodiscard]] static bool subtreeHasAllowedLeaf(const Node& node,
+  [[nodiscard]] static bool nodeLeafAllowed(const keybindings::KeyBindingNode& node,
+                                            bool allowLeaderChords,
+                                            bool allowEmacsChords) noexcept;
+  [[nodiscard]] static bool subtreeHasAllowedLeaf(const keybindings::KeyBindingNode& node,
                                                   bool allowLeaderChords,
-                                                  bool allowEmacsChords);
-  Node* ensurePath(const QVector<KeyStroke>& seq);
-  [[nodiscard]] const Node* findPath(const QVector<KeyStroke>& seq) const;
+                                                  bool allowEmacsChords) noexcept;
+  [[nodiscard]] static KeyChordLeaf leafFromNode(const keybindings::KeyBindingNode& node);
 
-  Node m_root;
+  keybindings::KeyBindingTrie m_bindingTrie;
   QVector<KeyStroke> m_leaderStrokes;
 };
 

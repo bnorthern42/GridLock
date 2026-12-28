@@ -25,7 +25,9 @@ Non-GUI backend subsystems for debugger protocol coordination, native plugin loa
 - [hpc/](hpc/README.md):
   - Polymorphic debugger coordinators (`IBackendCoordinator`, `GdbRankCoordinator`, `DapCoordinator`), DWARF layout reading, Linux `process_vm_readv` memory readers/differs, MPI/MPIR/PMPI/OpenMP/OS-thread inspection, Slurm/remote launchers, and hardware topology.
 - [input/](input/README.md):
-  - Core multi-key chord trie (`KeyChordTrie`) shared by workstation modal/chord keybinding dispatch.
+  - Multi-key chord compatibility facade (`KeyChordTrie`) backed by `keybindings/KeyBindingTrie`.
+- [keybindings/](keybindings/README.md):
+  - Arbitrary-depth hierarchical keybinding core (`KeyStroke`, `KeyBindingNode`, `KeyBindingTrie`, `KeyBindingManager`, `KeyBindingSerializer`) with conflict detection, `[which_key]` preferences, and bounded JSON import/export.
 - [lsp/](lsp/README.md):
   - Polymorphic `ILspClient` + `LspClientRegistry` unifying `ClangdLspClient`, `FortlsLspClient`, and `PolyglotLspClient` (`rust-analyzer`, `zls`, `ols`, `autotools-language-server`, and ABI v2.2 plugin profiles), plus `WorkspaceEditApplier`.
 - [managers/](managers/README.md):

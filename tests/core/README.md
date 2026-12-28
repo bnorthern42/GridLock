@@ -49,6 +49,7 @@ Standalone unit and integration tests for GridLock's core libraries (`src/core/`
 - `test_snippets.cpp` (`test_snippets`): Behavioral tests for `SnippetEngine`, `SnippetSession`, and TOML `SnippetRegistry` placeholder expansion.
 - `test_split_and_jump_history.cpp` (`test_split_and_jump_history`): Behavioral tests for `CursorJumpHistory` (`Ctrl+O` / `Ctrl+I`) and shared-buffer split synchronization.
 - `test_what_key_and_previews.cpp` (`test_what_key_and_previews`): Behavioral tests for `KeyChordDispatcher`, `WhatKeyPopup`, and Vim `<leader>` chord routing.
+- `test_keybinding_trie_manager.cpp` (`test_keybinding_trie_manager`): Core tests for arbitrary-depth `KeyStroke`/`KeySequence`, `KeyBindingTrie` auto-categorization and cycle prevention, unified `KeyChordTrie` defaults, `KeyBindingManager` 5-case conflict detection and all 5 ambiguous-prefix policies, all 15 `[which_key]` preferences with legacy delay migration, bounded JSON import/export, and `CommandRegistry` integration.
 
 ### LSP Clients & Language Services
 

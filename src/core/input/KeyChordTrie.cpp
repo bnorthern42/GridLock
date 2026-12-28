@@ -1,14 +1,16 @@
 /**
  * @file KeyChordTrie.cpp
- * @brief Implementation of `KeyStroke` normalization and `KeyChordTrie` multi-stroke resolution.
+ * @brief Implementation of `KeyStroke` normalization and `KeyChordTrie` backed directly
+ *        by the single authoritative `gridlock::core::keybindings::KeyBindingTrie`.
  */
 
 #include "KeyChordTrie.hpp"
 
-#include "../editor/SnippetRegistry.hpp"
+#include "../keybindings/KeyBindingManager.hpp"
 
-#include <QSet>
 #include <QStringList>
+
+#include <algorithm>
 
 namespace gridlock::core::input {
 
@@ -91,9 +93,6 @@ bool parseSingleToken(QString tok, KeyStroke* out) {
     const char16_t ch = tok.at(0).unicode();
     if (QChar::isLetter(ch)) {
       if ((mods & (KeyStroke::kModCtrl | KeyStroke::kModAlt)) != 0u) {
-        if (QChar::isUpper(ch) && (mods & KeyStroke::kModShift) == 0u) {
-          // Canonicalize `Ctrl+K` to lowercase `'k'` + `kModCtrl` unless `Shift` was explicit.
-        }
         out->key = static_cast<int>(QChar::toLower(ch));
         out->modifiers = mods;
       } else if ((mods & KeyStroke::kModShift) != 0u) {
@@ -105,7 +104,6 @@ bool parseSingleToken(QString tok, KeyStroke* out) {
       }
       return true;
     }
-    // Strip redundant Shift on printable non-letter symbols (e.g. `+`, `:`, `?`) when no Ctrl/Alt.
     if ((mods & (KeyStroke::kModCtrl | KeyStroke::kModAlt)) == 0u) {
       mods &= ~KeyStroke::kModShift;
     }
@@ -116,7 +114,66 @@ bool parseSingleToken(QString tok, KeyStroke* out) {
   return false;
 }
 
+keybindings::KeySequence toBindingSeq(const QVector<KeyStroke>& seq) {
+  keybindings::KeySequence out;
+  out.reserve(static_cast<size_t>(seq.size()));
+  for (const auto& ks : seq) out.push_back(ks.toBindingKeyStroke());
+  return out;
+}
+
+QString scopeContext(bool leaderScoped, bool emacsScoped) {
+  if (emacsScoped) return QStringLiteral("Editor Emacs");
+  if (leaderScoped) return QStringLiteral("Editor Normal");
+  return QStringLiteral("Global");
+}
+
 }  // namespace
+
+keybindings::KeyStroke KeyStroke::toBindingKeyStroke() const noexcept {
+  keybindings::KeyStroke out;
+  out.isModifierOnly = false;
+  Qt::KeyboardModifiers m = Qt::NoModifier;
+  if (modifiers & kModCtrl) m |= Qt::ControlModifier;
+  if (modifiers & kModAlt) m |= Qt::AltModifier;
+  if (modifiers & kModShift) m |= Qt::ShiftModifier;
+
+  if (key >= 'a' && key <= 'z') {
+    out.key = Qt::Key_A + (key - 'a');
+    out.modifiers = m;
+  } else if (key >= 'A' && key <= 'Z') {
+    out.key = Qt::Key_A + (key - 'A');
+    if ((modifiers & (kModCtrl | kModAlt)) == 0u) m |= Qt::ShiftModifier;
+    out.modifiers = m;
+  } else {
+    out.key = key;
+    out.modifiers = m;
+  }
+  return out;
+}
+
+KeyStroke KeyStroke::fromBindingKeyStroke(const keybindings::KeyStroke& ks) noexcept {
+  KeyStroke out;
+  uint32_t mods = 0u;
+  if (ks.modifiers.testFlag(Qt::ControlModifier)) mods |= kModCtrl;
+  if (ks.modifiers.testFlag(Qt::AltModifier) || ks.modifiers.testFlag(Qt::MetaModifier)) mods |= kModAlt;
+  const bool shift = ks.modifiers.testFlag(Qt::ShiftModifier);
+
+  if (ks.key >= Qt::Key_A && ks.key <= Qt::Key_Z) {
+    if (mods == 0u) {
+      out.key = (shift ? 'A' : 'a') + (ks.key - Qt::Key_A);
+      out.modifiers = 0u;
+    } else {
+      if (shift) mods |= kModShift;
+      out.key = 'a' + (ks.key - Qt::Key_A);
+      out.modifiers = mods;
+    }
+    return out;
+  }
+  if (shift) mods |= kModShift;
+  out.key = ks.key;
+  out.modifiers = mods;
+  return out;
+}
 
 bool KeyStroke::fromQtKeyEvent(const QKeyEvent* event, KeyStroke* outStroke) {
   if (!event || !outStroke) return false;
@@ -132,7 +189,6 @@ bool KeyStroke::fromQtKeyEvent(const QKeyEvent* event, KeyStroke* outStroke) {
   if (rawMods & (Qt::AltModifier | Qt::MetaModifier)) mods |= kModAlt;
   const bool shiftHeld = (rawMods & Qt::ShiftModifier) != 0;
 
-  // Keep `Tab` / `Backtab` distinct from `Ctrl+I`.
   if (qtKey == Qt::Key_Tab || qtKey == Qt::Key_Backtab) {
     if (qtKey == Qt::Key_Backtab || shiftHeld) mods |= kModShift;
     *outStroke = KeyStroke{Qt::Key_Tab, mods};
@@ -223,7 +279,6 @@ QVector<KeyStroke> KeyStroke::parseSequence(const QString& notation,
       i = end;
       continue;
     }
-    // Fallback for concatenated Vim characters like `<leader>db`
     for (int k = 0; k < tok.size(); ++k) {
       KeyStroke charKs;
       if (parseSingleToken(tok.mid(k, 1), &charKs)) out.append(charKs);
@@ -256,9 +311,7 @@ QString KeyStroke::toDisplayToken() const {
 KeyChordTrie::KeyChordTrie() : m_leaderStrokes({KeyStroke{Qt::Key_Space, 0u}}) {}
 
 void KeyChordTrie::clear() {
-  m_root.children.clear();
-  m_root.groupLabel.clear();
-  m_root.leaf = {};
+  m_bindingTrie.clear();
 }
 
 void KeyChordTrie::setLeaderNotation(const QString& leaderNotation) {
@@ -267,40 +320,18 @@ void KeyChordTrie::setLeaderNotation(const QString& leaderNotation) {
   m_leaderStrokes = parsed.isEmpty() ? QVector<KeyStroke>{KeyStroke{Qt::Key_Space, 0u}} : parsed;
 }
 
-KeyChordTrie::Node* KeyChordTrie::ensurePath(const QVector<KeyStroke>& seq) {
-  if (seq.isEmpty()) return nullptr;
-  Node* cur = &m_root;
-  for (const KeyStroke& ks : seq) {
-    auto& next = cur->children[ks];
-    if (!next) next = std::make_unique<Node>();
-    cur = next.get();
-  }
-  return cur;
-}
-
-const KeyChordTrie::Node* KeyChordTrie::findPath(const QVector<KeyStroke>& seq) const {
-  if (seq.isEmpty()) return nullptr;
-  const Node* cur = &m_root;
-  for (const KeyStroke& ks : seq) {
-    const auto it = cur->children.find(ks);
-    if (it == cur->children.end()) return nullptr;
-    cur = it->second.get();
-  }
-  return cur;
-}
-
 void KeyChordTrie::registerGroup(const QString& prefixNotation,
                                  const QString& groupLabel,
                                  bool leaderScoped,
                                  bool emacsScoped) {
   const bool usesLeader =
       leaderScoped || prefixNotation.contains(QStringLiteral("<leader>"), Qt::CaseInsensitive);
-  const auto seq = KeyStroke::parseSequence(prefixNotation, m_leaderStrokes);
-  if (Node* n = ensurePath(seq)) {
-    n->groupLabel = groupLabel.trimmed();
-    n->groupLeaderScoped = usesLeader;
-    n->groupEmacsScoped = emacsScoped;
-  }
+  const auto seq = toBindingSeq(KeyStroke::parseSequence(prefixNotation, m_leaderStrokes));
+  if (seq.empty()) return;
+  const QString ctx = emacsScoped ? QStringLiteral("Global") : scopeContext(usesLeader, false);
+  m_bindingTrie.ensurePrefix(
+      seq, seq.size() == 1 ? keybindings::KeyBindingNodeType::Leader : keybindings::KeyBindingNodeType::Category,
+      groupLabel.trimmed(), ctx, true, true, false);
 }
 
 void KeyChordTrie::bindCommand(const QString& chordNotation,
@@ -313,19 +344,18 @@ void KeyChordTrie::bindCommand(const QString& chordNotation,
                                bool suppressInEmacs) {
   const bool usesLeader =
       leaderScoped || chordNotation.contains(QStringLiteral("<leader>"), Qt::CaseInsensitive);
-  const auto seq = KeyStroke::parseSequence(chordNotation, m_leaderStrokes);
-  if (Node* n = ensurePath(seq)) {
-    n->leaf.valid = true;
-    n->leaf.isSnippet = false;
-    n->leaf.leaderScoped = usesLeader;
-    n->leaf.emacsScoped = emacsScoped;
-    n->leaf.suppressInEmacs = suppressInEmacs;
-    n->leaf.commandId = commandId.trimmed();
-    n->leaf.args = args;
-    n->leaf.snippetPrefix.clear();
-    n->leaf.title = title.trimmed().isEmpty() ? commandId.trimmed() : title.trimmed();
-    n->leaf.category = category.trimmed();
-  }
+  const auto seq = toBindingSeq(KeyStroke::parseSequence(chordNotation, m_leaderStrokes));
+  if (seq.empty()) return;
+  keybindings::KeyBindingNode spec;
+  spec.type = keybindings::KeyBindingNodeType::Action;
+  spec.actionId = commandId.trimmed();
+  spec.actionArgs = args;
+  spec.displayName = title.trimmed().isEmpty() ? commandId.trimmed() : title.trimmed();
+  spec.description = category.trimmed();
+  spec.context = scopeContext(usesLeader, emacsScoped);
+  spec.suppressInEmacs = suppressInEmacs;
+  spec.enabled = true;
+  m_bindingTrie.insertSequence(seq, spec, true, true);
 }
 
 void KeyChordTrie::bindSnippet(const QString& chordNotation,
@@ -334,171 +364,24 @@ void KeyChordTrie::bindSnippet(const QString& chordNotation,
                                bool leaderScoped) {
   const bool usesLeader =
       leaderScoped || chordNotation.contains(QStringLiteral("<leader>"), Qt::CaseInsensitive);
-  const auto seq = KeyStroke::parseSequence(chordNotation, m_leaderStrokes);
-  if (Node* n = ensurePath(seq)) {
-    n->leaf.valid = true;
-    n->leaf.isSnippet = true;
-    n->leaf.leaderScoped = usesLeader;
-    n->leaf.commandId = QStringLiteral("editor.snippet.expand");
-    n->leaf.args = snippetPrefix.trimmed();
-    n->leaf.snippetPrefix = snippetPrefix.trimmed();
-    n->leaf.title = title.trimmed().isEmpty() ? snippetPrefix.trimmed() : title.trimmed();
-    n->leaf.category = QStringLiteral("+Snippets");
-  }
+  const auto seq = toBindingSeq(KeyStroke::parseSequence(chordNotation, m_leaderStrokes));
+  if (seq.empty()) return;
+  keybindings::KeyBindingNode spec;
+  spec.type = keybindings::KeyBindingNodeType::Action;
+  spec.isSnippet = true;
+  spec.actionId = QStringLiteral("editor.snippet.expand");
+  spec.actionArgs = snippetPrefix.trimmed();
+  spec.snippetPrefix = snippetPrefix.trimmed();
+  spec.displayName = title.trimmed().isEmpty() ? snippetPrefix.trimmed() : title.trimmed();
+  spec.description = QStringLiteral("+Snippets");
+  spec.context = scopeContext(usesLeader, false);
+  spec.enabled = true;
+  m_bindingTrie.insertSequence(seq, spec, true, true);
 }
 
 void KeyChordTrie::populateDefaults(const QString& leaderNotation, const QString& workspaceRoot) {
-  clear();
   setLeaderNotation(leaderNotation);
-
-  // <leader> d (+Debug)
-  registerGroup(QStringLiteral("<leader> d"), QStringLiteral("+Debug"), true);
-  bindCommand(QStringLiteral("<leader> d b"), QStringLiteral("debug.toggle_breakpoint"),
-              QStringLiteral("Toggle Breakpoint"), QStringLiteral("+Debug"), {}, true);
-  bindCommand(QStringLiteral("<leader> d c"), QStringLiteral("debug.continue"),
-              QStringLiteral("Continue"), QStringLiteral("+Debug"), {}, true);
-  bindCommand(QStringLiteral("<leader> d n"), QStringLiteral("debug.step_over"),
-              QStringLiteral("Step Over"), QStringLiteral("+Debug"), {}, true);
-  bindCommand(QStringLiteral("<leader> d s"), QStringLiteral("debug.step_into"),
-              QStringLiteral("Step Into"), QStringLiteral("+Debug"), {}, true);
-  bindCommand(QStringLiteral("<leader> d o"), QStringLiteral("debug.step_out"),
-              QStringLiteral("Step Out"), QStringLiteral("+Debug"), {}, true);
-  bindCommand(QStringLiteral("<leader> d r"), QStringLiteral("debug.run_restart"),
-              QStringLiteral("Run / Restart"), QStringLiteral("+Debug"), {}, true);
-
-  // <leader> m (+MPI)
-  registerGroup(QStringLiteral("<leader> m"), QStringLiteral("+MPI"), true);
-  bindCommand(QStringLiteral("<leader> m r"), QStringLiteral("mpi.rank_selector"),
-              QStringLiteral("Rank Selector"), QStringLiteral("+MPI"), {}, true);
-  bindCommand(QStringLiteral("<leader> m q"), QStringLiteral("mpi.collective_queue"),
-              QStringLiteral("Collective Queue"), QStringLiteral("+MPI"), {}, true);
-  bindCommand(QStringLiteral("<leader> m t"), QStringLiteral("mpi.topology_view"),
-              QStringLiteral("Topology View"), QStringLiteral("+MPI"), {}, true);
-  bindCommand(QStringLiteral("<leader> m s"), QStringLiteral("mpi.openmp_stragglers"),
-              QStringLiteral("OpenMP Stragglers"), QStringLiteral("+MPI"), {}, true);
-
-  // <leader> c (+Code)
-  registerGroup(QStringLiteral("<leader> c"), QStringLiteral("+Code"), true);
-  bindCommand(QStringLiteral("<leader> c a"), QStringLiteral("code.code_actions"),
-              QStringLiteral("Code Actions"), QStringLiteral("+Code"), {}, true);
-  bindCommand(QStringLiteral("<leader> c r"), QStringLiteral("code.refactor"),
-              QStringLiteral("Refactor"), QStringLiteral("+Code"), {}, true);
-  bindCommand(QStringLiteral("<leader> c f"), QStringLiteral("code.format_document"),
-              QStringLiteral("Format Document"), QStringLiteral("+Code"), {}, true);
-  bindCommand(QStringLiteral("<leader> c h"), QStringLiteral("code.switch_header_source"),
-              QStringLiteral("Switch Header / Source"), QStringLiteral("+Code"), {}, true);
-  bindCommand(QStringLiteral("<leader> c d"), QStringLiteral("code.goto_definition"),
-              QStringLiteral("Go to Definition"), QStringLiteral("+Code"), {}, true);
-
-  // <leader> s (+Snippets): clean labels (no "Expand " prefix) across all enabled snippets
-  registerGroup(QStringLiteral("<leader> s"), QStringLiteral("+Snippets"), true);
-  bindCommand(QStringLiteral("<leader> s i"), QStringLiteral("snippets.insert_picker"),
-              QStringLiteral("Insert Snippet Picker"), QStringLiteral("+Snippets"), {}, true);
-
-  auto cleanSnippetTitle = [](const editor::SnippetTemplate& sn) -> QString {
-    const QString lbl = sn.label.trimmed();
-    const QString pfx = sn.prefix.trimmed();
-    if (lbl.isEmpty() || lbl.compare(pfx, Qt::CaseInsensitive) == 0) return pfx;
-    return QStringLiteral("%1 (%2)").arg(lbl, pfx);
-  };
-
-  QSet<QChar> usedSnippetKeys{QLatin1Char('i')};
-  QSet<QString> boundPrefixes;
-  const auto resolvedSnippets = editor::SnippetRegistry::allResolvedSnippets(workspaceRoot, false);
-
-  // Pass 1: honor explicit `chord = "..."` bindings from snippets.toml
-  for (const auto& sn : resolvedSnippets) {
-    if (!sn.enabled || sn.prefix.trimmed().isEmpty()) continue;
-    const QString explicitChord = sn.chord.trimmed();
-    if (explicitChord.isEmpty()) continue;
-    bindSnippet(explicitChord, sn.prefix, cleanSnippetTitle(sn),
-                explicitChord.contains(QStringLiteral("<leader>"), Qt::CaseInsensitive));
-    boundPrefixes.insert(sn.prefix.trimmed());
-    const QStringList toks = explicitChord.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-    if (toks.size() == 3 && toks[0].compare(QStringLiteral("<leader>"), Qt::CaseInsensitive) == 0 &&
-        toks[1].compare(QStringLiteral("s"), Qt::CaseInsensitive) == 0 && toks[2].size() == 1) {
-      usedSnippetKeys.insert(toks[2].at(0).toLower());
-    }
-  }
-
-  // Pass 2: reserve ergonomic defaults for core starter prefixes when present & unassigned
-  static const std::pair<QLatin1StringView, QChar> kPreferredKeys[] = {
-      {QLatin1StringView("mpi_init"), QLatin1Char('m')},
-      {QLatin1StringView("omp_par"), QLatin1Char('o')},
-      {QLatin1StringView("class"), QLatin1Char('c')},
-      {QLatin1StringView("fori"), QLatin1Char('f')},
-  };
-  for (const auto& [prefPrefix, prefKey] : kPreferredKeys) {
-    if (usedSnippetKeys.contains(prefKey)) continue;
-    for (const auto& sn : resolvedSnippets) {
-      if (!sn.enabled || boundPrefixes.contains(sn.prefix.trimmed())) continue;
-      if (sn.prefix.trimmed() == prefPrefix) {
-        usedSnippetKeys.insert(prefKey);
-        boundPrefixes.insert(sn.prefix.trimmed());
-        bindSnippet(QStringLiteral("<leader> s %1").arg(prefKey), sn.prefix, cleanSnippetTitle(sn),
-                    true);
-        break;
-      }
-    }
-  }
-
-  // Pass 3: deterministic single-key assignment for every remaining enabled snippet
-  static const QString kFallbackKeys = QStringLiteral("0123456789abcdefghjklmnopqrstuvwxyz");
-  for (const auto& sn : resolvedSnippets) {
-    const QString pfx = sn.prefix.trimmed();
-    if (!sn.enabled || pfx.isEmpty() || boundPrefixes.contains(pfx)) continue;
-    QChar chosen;
-    for (const QChar ch : pfx.toLower()) {
-      if (ch.isLetterOrNumber() && !usedSnippetKeys.contains(ch)) {
-        chosen = ch;
-        break;
-      }
-    }
-    if (chosen.isNull()) {
-      for (const QChar ch : kFallbackKeys) {
-        if (!usedSnippetKeys.contains(ch)) {
-          chosen = ch;
-          break;
-        }
-      }
-    }
-    if (!chosen.isNull()) {
-      usedSnippetKeys.insert(chosen);
-      boundPrefixes.insert(pfx);
-      bindSnippet(QStringLiteral("<leader> s %1").arg(chosen), pfx, cleanSnippetTitle(sn), true);
-    }
-  }
-
-  // <leader> w (+Window)
-  registerGroup(QStringLiteral("<leader> w"), QStringLiteral("+Window"), true);
-  bindCommand(QStringLiteral("<leader> w v"), QStringLiteral("window.split_vertical"),
-              QStringLiteral("Vertical Split"), QStringLiteral("+Window"), {}, true);
-  bindCommand(QStringLiteral("<leader> w s"), QStringLiteral("window.split_horizontal"),
-              QStringLiteral("Horizontal Split"), QStringLiteral("+Window"), {}, true);
-  bindCommand(QStringLiteral("<leader> w c"), QStringLiteral("window.close_pane"),
-              QStringLiteral("Close Pane"), QStringLiteral("+Window"), {}, true);
-  bindCommand(QStringLiteral("<leader> w o"), QStringLiteral("window.only_current"),
-              QStringLiteral("Only Current Pane"), QStringLiteral("+Window"), {}, true);
-
-  // Global modifier chord: Ctrl+K ... (suppressed when Emacs mode is active so Ctrl+K runs kill-line)
-  registerGroup(QStringLiteral("Ctrl+K"), QStringLiteral("+Chord"), false);
-  bindCommand(QStringLiteral("Ctrl+K Ctrl+F"), QStringLiteral("code.format_selection"),
-              QStringLiteral("Format Selection"), QStringLiteral("+Chord"), {}, false, false, true);
-  bindCommand(QStringLiteral("Ctrl+K Ctrl+C"), QStringLiteral("code.comment_selection"),
-              QStringLiteral("Comment Selection"), QStringLiteral("+Chord"), {}, false, false, true);
-
-  // Emacs-mode prefix chords: Ctrl+X ... (active only when Emacs editing mode is enabled)
-  registerGroup(QStringLiteral("Ctrl+X"), QStringLiteral("+Emacs"), false, true);
-  bindCommand(QStringLiteral("Ctrl+X Ctrl+S"), QStringLiteral("emacs.save_buffer"),
-              QStringLiteral("Save Buffer"), QStringLiteral("+Emacs"), {}, false, true);
-  bindCommand(QStringLiteral("Ctrl+X Ctrl+F"), QStringLiteral("emacs.find_file"),
-              QStringLiteral("Find File"), QStringLiteral("+Emacs"), {}, false, true);
-  bindCommand(QStringLiteral("Ctrl+X b"), QStringLiteral("emacs.switch_buffer"),
-              QStringLiteral("Switch Buffer"), QStringLiteral("+Emacs"), {}, false, true);
-  bindCommand(QStringLiteral("Ctrl+X k"), QStringLiteral("emacs.kill_buffer"),
-              QStringLiteral("Kill Buffer"), QStringLiteral("+Emacs"), {}, false, true);
-  bindCommand(QStringLiteral("Ctrl+X h"), QStringLiteral("emacs.mark_whole_buffer"),
-              QStringLiteral("Select All"), QStringLiteral("+Emacs"), {}, false, true);
+  m_bindingTrie = keybindings::KeyBindingManager::buildDefaultTrie(leaderNotation, workspaceRoot);
 }
 
 void KeyChordTrie::importPluginChords(const QVector<plugins::ExportedPluginChordEntry>& entries) {
@@ -521,19 +404,46 @@ void KeyChordTrie::importPluginChords(const QVector<plugins::ExportedPluginChord
   }
 }
 
-bool KeyChordTrie::subtreeHasAllowedLeaf(const Node& node,
+bool KeyChordTrie::nodeLeafAllowed(const keybindings::KeyBindingNode& node,
+                                   bool allowLeaderChords,
+                                   bool allowEmacsChords) noexcept {
+  if (!node.enabled || !node.isExecutable()) return false;
+  if (allowEmacsChords && node.suppressInEmacs) return false;
+  const QString ctx = keybindings::KeyBindingTrie::normalizeContext(node.context);
+  if (ctx.compare(QStringLiteral("Editor Normal"), Qt::CaseInsensitive) == 0) {
+    return allowLeaderChords;
+  }
+  if (ctx.compare(QStringLiteral("Editor Emacs"), Qt::CaseInsensitive) == 0) {
+    return allowEmacsChords;
+  }
+  return true;
+}
+
+bool KeyChordTrie::subtreeHasAllowedLeaf(const keybindings::KeyBindingNode& node,
                                          bool allowLeaderChords,
-                                         bool allowEmacsChords) {
-  for (const auto& [ks, child] : node.children) {
-    (void)ks;
-    if (child->leaf.valid && (allowLeaderChords || !child->leaf.leaderScoped) &&
-        (allowEmacsChords || !child->leaf.emacsScoped) &&
-        (!allowEmacsChords || !child->leaf.suppressInEmacs)) {
-      return true;
-    }
-    if (subtreeHasAllowedLeaf(*child, allowLeaderChords, allowEmacsChords)) return true;
+                                         bool allowEmacsChords) noexcept {
+  for (const auto& ch : node.children) {
+    if (!ch || !ch->enabled) continue;
+    if (nodeLeafAllowed(*ch, allowLeaderChords, allowEmacsChords)) return true;
+    if (subtreeHasAllowedLeaf(*ch, allowLeaderChords, allowEmacsChords)) return true;
   }
   return false;
+}
+
+KeyChordLeaf KeyChordTrie::leafFromNode(const keybindings::KeyBindingNode& node) {
+  KeyChordLeaf leaf;
+  leaf.valid = node.isExecutable();
+  leaf.isSnippet = node.isSnippet;
+  const QString ctx = keybindings::KeyBindingTrie::normalizeContext(node.context);
+  leaf.leaderScoped = (ctx.compare(QStringLiteral("Editor Normal"), Qt::CaseInsensitive) == 0);
+  leaf.emacsScoped = (ctx.compare(QStringLiteral("Editor Emacs"), Qt::CaseInsensitive) == 0);
+  leaf.suppressInEmacs = node.suppressInEmacs;
+  leaf.commandId = node.actionId;
+  leaf.args = node.actionArgs;
+  leaf.snippetPrefix = node.snippetPrefix;
+  leaf.title = node.displayName;
+  leaf.category = node.description;
+  return leaf;
 }
 
 QString KeyChordTrie::formatBreadcrumb(const QVector<KeyStroke>& seq) {
@@ -547,80 +457,71 @@ KeyChordEvalResult KeyChordTrie::evaluate(const QVector<KeyStroke>& seq,
                                           bool allowLeaderChords,
                                           bool allowEmacsChords) const {
   KeyChordEvalResult res;
-  if (seq.isEmpty()) return res;
+  if (seq.isEmpty() || !m_bindingTrie.root()) return res;
 
-  // Reject `<leader>`-initiated sequences immediately when not in Normal/Visual mode.
-  if (!allowLeaderChords && !m_leaderStrokes.isEmpty() &&
-      seq.size() >= 1 && seq.first() == m_leaderStrokes.first()) {
-    bool matchesNonLeaderRoot = false;
-    if (const auto rootIt = m_root.children.find(seq.first()); rootIt != m_root.children.end()) {
-      if ((rootIt->second->leaf.valid && !rootIt->second->leaf.leaderScoped &&
-           (allowEmacsChords || !rootIt->second->leaf.emacsScoped) &&
-           (!allowEmacsChords || !rootIt->second->leaf.suppressInEmacs)) ||
-          subtreeHasAllowedLeaf(*rootIt->second, false, allowEmacsChords)) {
-        matchesNonLeaderRoot = true;
+  const keybindings::KeySequence bseq = toBindingSeq(seq);
+  const keybindings::KeyBindingNode* cur = m_bindingTrie.root();
+  for (const auto& ks : bseq) {
+    const keybindings::KeyBindingNode* matched = nullptr;
+    for (const auto& ch : cur->children) {
+      if (!ch || !ch->enabled || !ch->stroke.matches(ks, true)) continue;
+      if (nodeLeafAllowed(*ch, allowLeaderChords, allowEmacsChords) ||
+          subtreeHasAllowedLeaf(*ch, allowLeaderChords, allowEmacsChords)) {
+        matched = ch.get();
+        break;
       }
     }
-    if (!matchesNonLeaderRoot) return res;
+    if (!matched) return res;
+    cur = matched;
   }
 
-  const Node* node = findPath(seq);
-  if (!node) return res;
-
   res.breadcrumb = formatBreadcrumb(seq);
-  const bool leafAllowed = node->leaf.valid &&
-                           (allowLeaderChords || !node->leaf.leaderScoped) &&
-                           (allowEmacsChords || !node->leaf.emacsScoped) &&
-                           (!allowEmacsChords || !node->leaf.suppressInEmacs);
-  const bool hasChildren = subtreeHasAllowedLeaf(*node, allowLeaderChords, allowEmacsChords);
+  const bool leafAllowed = nodeLeafAllowed(*cur, allowLeaderChords, allowEmacsChords);
+  const bool hasChildren = subtreeHasAllowedLeaf(*cur, allowLeaderChords, allowEmacsChords);
 
   if (leafAllowed && !hasChildren) {
     res.disposition = KeyChordDisposition::MatchedLeaf;
-    res.leaf = node->leaf;
+    res.leaf = leafFromNode(*cur);
     return res;
   }
-
   if (!hasChildren) return res;
 
   res.disposition = KeyChordDisposition::PendingPrefix;
-  for (const auto& [ks, child] : node->children) {
-    const bool childLeafOk = child->leaf.valid &&
-                             (allowLeaderChords || !child->leaf.leaderScoped) &&
-                             (allowEmacsChords || !child->leaf.emacsScoped) &&
-                             (!allowEmacsChords || !child->leaf.suppressInEmacs);
-    const bool childSubtreeOk = subtreeHasAllowedLeaf(*child, allowLeaderChords, allowEmacsChords);
-    if (!childLeafOk && !childSubtreeOk) continue;
+  for (const auto& ch : cur->children) {
+    if (!ch || !ch->enabled) continue;
+    const bool childLeafOk = nodeLeafAllowed(*ch, allowLeaderChords, allowEmacsChords);
+    const bool childSubOk = subtreeHasAllowedLeaf(*ch, allowLeaderChords, allowEmacsChords);
+    if (!childLeafOk && !childSubOk) continue;
 
     KeyChordChildEntry entry;
-    entry.stroke = ks;
-    entry.keycap = ks.toDisplayToken();
-    if (childSubtreeOk) {
+    entry.stroke = KeyStroke::fromBindingKeyStroke(ch->stroke);
+    entry.keycap = entry.stroke.toDisplayToken();
+    if (childSubOk) {
       entry.isGroup = true;
-      entry.label = child->groupLabel.isEmpty() ? QStringLiteral("+Group") : child->groupLabel;
+      entry.label = ch->displayName.isEmpty() ? QStringLiteral("+Group") : ch->displayName;
       entry.category = entry.label;
     } else {
       entry.isGroup = false;
-      entry.isSnippet = child->leaf.isSnippet;
-      entry.label = child->leaf.title;
-      entry.category = child->leaf.category;
-      entry.commandId = child->leaf.commandId;
-      entry.snippetPrefix = child->leaf.snippetPrefix;
+      entry.isSnippet = ch->isSnippet;
+      entry.label = ch->displayName;
+      entry.category = ch->description;
+      entry.commandId = ch->actionId;
+      entry.snippetPrefix = ch->snippetPrefix;
     }
     res.children.append(std::move(entry));
   }
+  std::stable_sort(res.children.begin(), res.children.end(),
+                   [](const KeyChordChildEntry& a, const KeyChordChildEntry& b) {
+                     return a.stroke < b.stroke;
+                   });
   return res;
 }
 
 QVector<KeyChordLeaf> KeyChordTrie::allBoundLeaves() const {
   QVector<KeyChordLeaf> out;
-  auto walk = [&](auto&& self, const Node& node) -> void {
-    if (node.leaf.valid) out.append(node.leaf);
-    for (const auto& [ks, child] : node.children) {
-      (void)ks;
-      if (child) self(self, *child);
-    }
-  };
-  walk(walk, m_root);
+  for (const auto* node : m_bindingTrie.allActionNodes(false)) {
+    if (node) out.append(leafFromNode(*node));
+  }
   return out;
 }
 

@@ -519,6 +519,20 @@ def define_core_tests():
     )
 
     qt_moc_cpp(
+        name = "test_keybinding_trie_manager_moc",
+        src = "tests/core/test_keybinding_trie_manager.cpp",
+    )
+
+    cc_test(
+        name = "test_keybinding_trie_manager",
+        srcs = ["tests/core/test_keybinding_trie_manager.cpp"],
+        copts = HOST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_core", ":gridlock_plugins", ":test_keybinding_trie_manager_moc"],
+    )
+
+    qt_moc_cpp(
         name = "launch_config_tests_moc",
         src = "tests/core/test_launch_config.cpp",
     )

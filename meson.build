@@ -281,6 +281,10 @@ core_src_files = [
   'src/core/editor/SnippetPackImporter.cpp',
   'src/core/editor/SnippetPackTreeFetcher.cpp',
   'src/core/input/KeyChordTrie.cpp',
+  'src/core/keybindings/KeyStroke.cpp',
+  'src/core/keybindings/KeyBindingTrie.cpp',
+  'src/core/keybindings/KeyBindingSerializer.cpp',
+  'src/core/keybindings/KeyBindingManager.cpp',
   'src/core/git/GitCommandSafety.cpp',
   'src/core/process/TrustedProcessRunner.cpp',
   'src/core/git/GitGutterWorker.cpp',
@@ -472,6 +476,7 @@ core_moc_headers = [
   'src/core/editor/SnippetRegistry.hpp',
   'src/core/editor/SnippetPackImporter.hpp',
   'src/core/managers/ShortcutManager.hpp',
+  'src/core/keybindings/KeyBindingManager.hpp',
   'src/core/managers/ConfigAutoReloader.hpp',
   'src/core/managers/DocsetManager.hpp',
   'src/core/managers/SessionManager.hpp',
@@ -1787,6 +1792,11 @@ gridlock_project_scaffolder_tests = executable('gridlock_project_scaffolder_test
   qt6.compile_moc(sources : 'tests/core/test_project_scaffolder.cpp', dependencies : qt6_dep),
   dependencies : [gridlock_core_dep, qt6_test_dep], build_by_default : false)
 test('project_scaffolder_tests', gridlock_project_scaffolder_tests, env: ['QT_QPA_PLATFORM=offscreen'])
+
+test_keybinding_trie_manager = executable('test_keybinding_trie_manager', ['tests/core/test_keybinding_trie_manager.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_keybinding_trie_manager.cpp', dependencies : qt6_dep),
+  dependencies : [gridlock_core_dep, gridlock_plugins_dep, qt6_test_dep], build_by_default : false)
+test('test_keybinding_trie_manager', test_keybinding_trie_manager, env: ['QT_QPA_PLATFORM=offscreen'])
 
 gridlock_code_folding_tests = executable('gridlock_code_folding_tests', ['tests/core/test_code_folding.cpp'],
   qt6.compile_moc(sources : 'tests/core/test_code_folding.cpp', dependencies : qt6_dep),

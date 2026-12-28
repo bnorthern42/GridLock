@@ -474,6 +474,10 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/editor/SnippetPackImporter.cpp
   src/core/editor/SnippetPackTreeFetcher.cpp
   src/core/input/KeyChordTrie.cpp
+  src/core/keybindings/KeyStroke.cpp
+  src/core/keybindings/KeyBindingTrie.cpp
+  src/core/keybindings/KeyBindingSerializer.cpp
+  src/core/keybindings/KeyBindingManager.cpp
   src/core/git/GitCommandSafety.cpp
   src/core/process/TrustedProcessRunner.cpp
   src/core/git/GitGutterWorker.cpp
@@ -663,6 +667,7 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/editor/SnippetRegistry.hpp
   src/core/editor/SnippetPackImporter.hpp
   src/core/managers/ShortcutManager.hpp
+  src/core/keybindings/KeyBindingManager.hpp
   src/core/managers/ConfigAutoReloader.hpp
   src/core/managers/DocsetManager.hpp
   src/core/managers/SessionManager.hpp
@@ -1934,6 +1939,10 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(gridlock_project_scaffolder_tests tests/core/test_project_scaffolder.cpp)
   target_link_libraries(gridlock_project_scaffolder_tests PRIVATE gridlock_core Qt6::Test)
   gridlock_register_offscreen_test(project_scaffolder_tests gridlock_project_scaffolder_tests)
+
+  add_executable(test_keybinding_trie_manager tests/core/test_keybinding_trie_manager.cpp)
+  target_link_libraries(test_keybinding_trie_manager PRIVATE gridlock_core gridlock_plugins Qt6::Test)
+  gridlock_register_offscreen_test(test_keybinding_trie_manager test_keybinding_trie_manager)
 
   add_executable(gridlock_code_folding_tests tests/core/test_code_folding.cpp)
   target_link_libraries(gridlock_code_folding_tests PRIVATE gridlock_ui Qt6::Test)

@@ -4,7 +4,7 @@ UI-independent key-chord trie matching data structures shared by keyboard dispat
 
 ## Contents
 
-- `KeyChordTrie.hpp`, `KeyChordTrie.cpp`: Prefix trie for registering, resolving, and detecting conflicts in multi-stroke key sequences.
+- `KeyChordTrie.hpp`, `KeyChordTrie.cpp`: Compatibility facade delegating multi-stroke chord storage, defaults, and evaluation directly to `src/core/keybindings/KeyBindingTrie`.
 
 ## Verification
 
