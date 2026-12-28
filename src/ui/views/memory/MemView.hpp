@@ -131,10 +131,36 @@ public:
     int patchedByteCount() const { return m_patchedBytes.size(); }
     /// Reverts all actively applied live byte patches and restores baseline memory.
     void revertAllPatches();
+    /// Cached semantic colors resolved once per theme change from ThemeManager::activePalette().
+    struct ThemeColors {
+        QColor canvasBg;
+        QColor headerBg;
+        QColor headerFg;
+        QColor addressFg;
+        QColor hexByteFg;
+        QColor zeroByteFg;
+        QColor asciiFg;
+        QColor changedDiffFg;
+        QColor patchedFg;
+        QColor diffBadgeBg;
+        QColor diffBadgeFg;
+        QColor overlayBannerFg;
+        QColor overlayFieldFg;
+        QColor overlayTypeFg;
+        QColor overlayValueFg;
+        QColor overlayPaddingFg;
+        QColor placeholderFg;
+        QColor sourceLiveFg;
+        QColor sourceStaticFg;
+        QColor sourceIdleFg;
+    };
+
     /// Returns the active canvas background QColor resolved from ThemeManager.
     QColor activeCanvasBackgroundColor() const;
     /// Returns the active non-zero hex byte text QColor resolved from ThemeManager.
     QColor activeHexTextColor() const;
+    /// Returns all cached semantic ThemeManager colors resolved for MemView.
+    [[nodiscard]] const ThemeColors& resolvedThemeColors() const noexcept { return m_themeColors; }
     /// Reloads hex dump viewport and control header styles from ThemeManager.
     Q_INVOKABLE void reloadStyle();
 
@@ -191,6 +217,7 @@ private:
     void rerenderTabbedDiff();
     void ensureDiffEmptyStateTab();
     void setHexControlsVisible(bool visible);
+    void refreshThemeColorCache();
     DetachablePaneHost* ensureStandalonePaneHost();
     static uint64_t parseHexAddress(const QString& address, bool* okOut = nullptr);
 
@@ -227,8 +254,10 @@ private:
 
     QByteArray m_lastRawData;
     QByteArray m_previousRawData;
+    QByteArray m_lastDiffBaselineData;
     QByteArray m_unpatchedRawData;
     QHash<uint64_t, char> m_patchedBytes;
+    ThemeColors m_themeColors;
     uint64_t m_currentBaseAddress = 0ULL;
     uint64_t m_previousBaseAddress = 0ULL;
     int m_changedByteCount = 0;

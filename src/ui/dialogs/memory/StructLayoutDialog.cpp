@@ -131,8 +131,9 @@ StructLayoutDialog::StructLayoutDialog(QWidget* parent)
         if (!chosen.trimmed().isEmpty()) (void)inspectStruct(chosen.trimmed());
     });
 
-    connect(&gridlock::core::ThemeManager::instance(), &gridlock::core::ThemeManager::themeModeChanged,
-            this, [this](bool) { reloadStyle(); });
+    auto& tm = gridlock::core::ThemeManager::instance();
+    connect(&tm, &gridlock::core::ThemeManager::themeChanged, this, [this](const QString&) { reloadStyle(); });
+    connect(&tm, &gridlock::core::ThemeManager::themeModeChanged, this, [this](bool) { reloadStyle(); });
     reloadStyle();
 }
 
@@ -172,12 +173,26 @@ void StructLayoutDialog::displayReport(const gridlock::core::hpc::StructLayoutRe
 
     const auto& tm = gridlock::core::ThemeManager::instance();
     const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    auto ensureFg = [&pal](const QColor& fg, const QColor& bg) -> QColor {
+        using TP = gridlock::core::ThemeManager::ThemePalette;
+        if (TP::wcagContrastRatio(fg, bg) >= 4.5) return fg;
+        const QColor anchor = (bg.lightness() < 128) ? QColor(pal.contrastLightTextHex) : QColor(pal.contrastDarkTextHex);
+        for (int step = 1; step <= 16; ++step) {
+            const double t = static_cast<double>(step) / 16.0;
+            const QColor c = QColor::fromRgbF(fg.redF() * (1.0 - t) + anchor.redF() * t,
+                                              fg.greenF() * (1.0 - t) + anchor.greenF() * t,
+                                              fg.blueF() * (1.0 - t) + anchor.blueF() * t);
+            if (TP::wcagContrastRatio(c, bg) >= 4.5) return c;
+        }
+        return anchor;
+    };
+    const QColor canvasBg(pal.canvasHex);
     const QColor holeBg(pal.warningBgHex);
-    const QColor holeFg(pal.warningHex);
+    const QColor holeFg = ensureFg(QColor(pal.warningHex), holeBg);
     const QColor lineBg(pal.headerHex);
-    const QColor lineFg(pal.infoHex);
-    const QColor straddleFg(pal.errorHex);
-    const QColor normalFg(pal.textHex);
+    const QColor lineFg = ensureFg(QColor(pal.infoHex), lineBg);
+    const QColor straddleFg = ensureFg(QColor(pal.errorHex), canvasBg);
+    const QColor normalFg = ensureFg(QColor(pal.textHex), canvasBg);
 
     m_table->setRowCount(0);
     size_t currentLine = static_cast<size_t>(-1);

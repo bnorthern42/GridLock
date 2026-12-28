@@ -19,6 +19,7 @@
 
 #include "../../../core/hpc/analysis/ProcSmapsCollector.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
+#include "../../../core/managers/ThemeManager.hpp"
 #include <utility>
 
 namespace gridlock::ui {
@@ -159,6 +160,9 @@ MemoryProfilerWidget::MemoryProfilerWidget(QWidget* parent) : QWidget(parent) {
   });
   reloadStyle();
   syncRefreshButtonState();
+  auto& tm = gridlock::core::ThemeManager::instance();
+  connect(&tm, &gridlock::core::ThemeManager::themeChanged, this, [this](const QString&) { reloadStyle(); });
+  connect(&tm, &gridlock::core::ThemeManager::themeModeChanged, this, [this](bool) { reloadStyle(); });
 }
 
 void MemoryProfilerWidget::syncRefreshButtonState() {

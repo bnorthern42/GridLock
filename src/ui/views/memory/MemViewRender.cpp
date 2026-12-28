@@ -32,19 +32,83 @@
 
 namespace gridlock::ui {
 
+namespace {
+
+QColor blendColors(const QColor& fg, const QColor& bg, double towardBg) {
+    const double t = std::clamp(towardBg, 0.0, 1.0);
+    return QColor::fromRgbF(
+        fg.redF() * (1.0 - t) + bg.redF() * t,
+        fg.greenF() * (1.0 - t) + bg.greenF() * t,
+        fg.blueF() * (1.0 - t) + bg.blueF() * t);
+}
+
+QColor ensureMinContrast(const QColor& candidate, const QColor& bg, double minRatio,
+                         const QColor& contrastAnchor) {
+    using TP = gridlock::core::ThemeManager::ThemePalette;
+    if (!candidate.isValid() || !bg.isValid()) return candidate;
+    if (TP::wcagContrastRatio(candidate, bg) >= minRatio) return candidate;
+    QColor cur = candidate;
+    for (int step = 1; step <= 16; ++step) {
+        cur = blendColors(candidate, contrastAnchor, static_cast<double>(step) / 16.0);
+        if (TP::wcagContrastRatio(cur, bg) >= minRatio) return cur;
+    }
+    return contrastAnchor;
+}
+
+}  // namespace
+
+void MemView::refreshThemeColorCache() {
+    auto& tm = gridlock::core::ThemeManager::instance();
+    const auto pal = tm.paletteForTheme(tm.activeThemeId());
+    const QColor canvasBg(pal.canvasHex);
+    const QColor headerBg(pal.headerHex);
+    const bool isDark = pal.isDark;
+    const QColor canvasAnchor(isDark ? pal.contrastLightTextHex : pal.contrastDarkTextHex);
+    const QColor headerAnchor(headerBg.lightness() < 128 ? pal.contrastLightTextHex : pal.contrastDarkTextHex);
+
+    ThemeColors tc;
+    tc.canvasBg = canvasBg;
+    tc.headerBg = headerBg;
+    tc.headerFg = ensureMinContrast(QColor(pal.mutedTextHex), canvasBg, 4.5, canvasAnchor);
+    tc.addressFg = ensureMinContrast(QColor(isDark ? pal.successHex : pal.infoHex), canvasBg, 4.5, canvasAnchor);
+    tc.hexByteFg = ensureMinContrast(QColor(pal.textHex), canvasBg, 4.5, canvasAnchor);
+    // Keep zero bytes visually quieter than hexByteFg while guaranteeing readable >= 3.2:1 contrast.
+    const QColor subduedZero = blendColors(QColor(pal.mutedTextHex), canvasBg, isDark ? 0.28 : 0.25);
+    tc.zeroByteFg = ensureMinContrast(subduedZero, canvasBg, 3.2, canvasAnchor);
+    tc.asciiFg = ensureMinContrast(QColor(pal.successHex), canvasBg, 4.5, canvasAnchor);
+    tc.changedDiffFg = ensureMinContrast(QColor(pal.errorHex), canvasBg, 4.5, canvasAnchor);
+    tc.patchedFg = ensureMinContrast(QColor(pal.warningHex), canvasBg, 4.5, canvasAnchor);
+    tc.diffBadgeBg = QColor(pal.errorHex);
+    const QColor diffAnchor(tc.diffBadgeBg.lightness() < 128 ? pal.contrastLightTextHex : pal.contrastDarkTextHex);
+    tc.diffBadgeFg = ensureMinContrast(QColor(pal.contrastTextFor(pal.errorHex)), tc.diffBadgeBg, 4.5, diffAnchor);
+    tc.overlayBannerFg = ensureMinContrast(QColor(pal.infoHex), canvasBg, 4.5, canvasAnchor);
+    tc.overlayFieldFg = tc.overlayBannerFg;
+    tc.overlayTypeFg = ensureMinContrast(QColor(pal.mutedTextHex), canvasBg, 4.5, canvasAnchor);
+    tc.overlayValueFg = ensureMinContrast(QColor(pal.successHex), canvasBg, 4.5, canvasAnchor);
+    tc.overlayPaddingFg = ensureMinContrast(QColor(pal.warningHex), canvasBg, 4.5, canvasAnchor);
+    tc.placeholderFg = ensureMinContrast(QColor(pal.mutedTextHex), canvasBg, 4.5, canvasAnchor);
+    tc.sourceLiveFg = ensureMinContrast(QColor(pal.successHex), headerBg, 4.5, headerAnchor);
+    tc.sourceStaticFg = ensureMinContrast(QColor(pal.infoHex), headerBg, 4.5, headerAnchor);
+    tc.sourceIdleFg = ensureMinContrast(QColor(pal.textHex), headerBg, 4.5, headerAnchor);
+    m_themeColors = tc;
+}
+
 /** @brief Updates the toolbar source indicator badge (`IDLE (NO BINARY)`, `STATIC ELF`, `LIVE RANK`). */
 void MemView::setSourceModeLabel(const QString& label) {
     if (!m_sourceBadge) return;
     m_sourceBadge->setText(label);
+    if (!m_themeColors.canvasBg.isValid()) refreshThemeColorCache();
     const auto pal = gridlock::core::ThemeManager::activePalette();
     const bool isLive = label.startsWith(QStringLiteral("LIVE RANK"), Qt::CaseInsensitive);
     const bool isStatic = label.startsWith(QStringLiteral("STATIC ELF"), Qt::CaseInsensitive);
-    const QString fg = isLive ? pal.successHex : (isStatic ? pal.infoHex : pal.textHex);
+    const QString fg = (isLive ? m_themeColors.sourceLiveFg
+                               : (isStatic ? m_themeColors.sourceStaticFg : m_themeColors.sourceIdleFg))
+                           .name();
     const QFont codeF = gridlock::core::ThemeManager::codeFont();
     const double badgePt = (std::max)(8.0, (codeF.pointSizeF() > 0.0 ? codeF.pointSizeF() : 9.5) - 1.5);
     m_sourceBadge->setStyleSheet(QStringLiteral(
         "QLabel#memSourceBadge { color: %1; border: 1px solid %2; border-radius: 2px; "
-        "padding: 1px 6px; font-family: %3; font-size: %4pt; font-weight: 700; }")
+        "padding: 1px 6px; font-family: %3; font-size: %4pt; font-weight: 600; }")
         .arg(fg, pal.borderHex, gridlock::core::ThemeManager::codeFontCssStack(),
              QString::number(badgePt, 'f', 1)));
 }
@@ -69,6 +133,7 @@ void MemView::setMemoryData(qint64 beginAddress, const QString& hexContents) {
     m_currentBaseAddress = startAddr;
     m_previousBaseAddress = startAddr;
     m_previousRawData = currentData;
+    m_lastDiffBaselineData = prevForDiff;
     m_lastRawData = currentData;
     m_unpatchedRawData = currentData;
     m_hasDiffBaseline = true;
@@ -118,19 +183,24 @@ QString MemView::formatDiffTabHtml(const MemoryDiffTargetEntry& baseline,
                                    int* diffCountOut) const {
     if (diffCountOut) *diffCountOut = 0;
     const auto pal = gridlock::core::ThemeManager::activePalette();
+    const ThemeColors& tc = m_themeColors;
     const QFont codeF = gridlock::core::ThemeManager::codeFont();
     const double codePt = (std::max)(8.5, codeF.pointSizeF() > 0.0 ? codeF.pointSizeF() : 10.0);
     const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
-    const QString diffBg = pal.errorHex;
-    const QString diffFg = pal.contrastTextFor(diffBg);
-    const QString offsetHex = pal.isDark ? pal.successHex : pal.infoHex;
+    const QString diffBg = tc.diffBadgeBg.isValid() ? tc.diffBadgeBg.name() : pal.errorHex;
+    const QString diffFg = tc.diffBadgeFg.isValid() ? tc.diffBadgeFg.name() : pal.contrastTextFor(diffBg);
+    const QString offsetHex = tc.addressFg.isValid() ? tc.addressFg.name() : (pal.isDark ? pal.successHex : pal.infoHex);
+    const QString zeroHex = tc.zeroByteFg.isValid() ? tc.zeroByteFg.name() : pal.mutedTextHex;
+    const QString textHex = tc.hexByteFg.isValid() ? tc.hexByteFg.name() : pal.textHex;
+    const QString mutedHex = tc.headerFg.isValid() ? tc.headerFg.name() : pal.mutedTextHex;
+    const QString errHex = tc.changedDiffFg.isValid() ? tc.changedDiffFg.name() : pal.errorHex;
 
     if (!target.error.isEmpty()) {
         return QStringLiteral(
             "<div style=\"font-family: %1; font-size: %2pt; padding: 10px; color: %3; "
             "border: 1px solid %4; border-radius: 4px; background: %5;\">"
             "<b>%6</b>: %7</div>")
-            .arg(codeStack, QString::number(codePt, 'f', 1), pal.errorHex, pal.errorHex,
+            .arg(codeStack, QString::number(codePt, 'f', 1), errHex, errHex,
                  pal.surfaceHex, target.label.toHtmlEscaped(), target.error.toHtmlEscaped());
     }
 
@@ -179,7 +249,7 @@ QString MemView::formatDiffTabHtml(const MemoryDiffTargetEntry& baseline,
                 for (int j = 0; j < 16 && off + j < n; ++j) {
                     const uint8_t b = static_cast<uint8_t>(tgtBytes[off + j]);
                     html += QStringLiteral("<span style=\"color: %1;\">%2</span> ")
-                                .arg(b == 0 ? pal.disabledTextHex : pal.textHex)
+                                .arg(b == 0 ? zeroHex : textHex)
                                 .arg(b, 2, 16, QChar('0')).toUpper();
                 }
                 html += QLatin1Char('\n');
@@ -236,13 +306,13 @@ QString MemView::formatDiffTabHtml(const MemoryDiffTargetEntry& baseline,
                     const QString bHex = baseAvail ? QStringLiteral("%1").arg(bb, 2, 16, QChar('0')).toUpper() : QStringLiteral("--");
                     const QString tHex = QStringLiteral("%1").arg(tb, 2, 16, QChar('0')).toUpper();
                     basePart += QStringLiteral("<span style=\"color: %1;\">%2</span> ")
-                                    .arg(differs ? pal.textHex : pal.mutedTextHex, bHex);
+                                    .arg(differs ? textHex : mutedHex, bHex);
                     if (differs) {
                         tgtPart += QStringLiteral("<span style=\"background: %1; color: %2; font-weight: bold;\">%3</span> ")
                                        .arg(diffBg, diffFg, tHex);
                     } else {
                         tgtPart += QStringLiteral("<span style=\"color: %1;\">%2</span> ")
-                                       .arg(tb == 0 ? pal.disabledTextHex : pal.textHex, tHex);
+                                       .arg(tb == 0 ? zeroHex : textHex, tHex);
                     }
                 } else {
                     basePart += QStringLiteral("   ");
@@ -357,14 +427,20 @@ void MemView::ensureDiffEmptyStateTab() {
 
 /** @brief Generates HTML-formatted hex dump with offset headers, syntax colors, patches, and mutation diffs. */
 QString MemView::formatHexDumpHtml(uint64_t startAddress, const QByteArray& currentData, const QByteArray& prevData) {
-    const auto pal = gridlock::core::ThemeManager::activePalette();
-    const bool isDark = pal.isDark;
-    const QString headerColor = pal.mutedTextHex;
-    const QString offsetColor = isDark ? pal.successHex : pal.infoHex;
-    const QString zeroColor = pal.disabledTextHex;
-    const QString hexColor = pal.textHex;
-    const QString asciiColor = isDark ? pal.successHex : pal.textHex;
-    const QString patchColor = pal.warningHex;
+    if (!m_themeColors.canvasBg.isValid()) refreshThemeColorCache();
+    const bool isDark = gridlock::core::ThemeManager::instance().isDarkMode();
+    const QString headerColor = m_themeColors.headerFg.name();
+    const QString offsetColor = m_themeColors.addressFg.name();
+    const QString zeroColor = m_themeColors.zeroByteFg.name();
+    const QString hexColor = m_themeColors.hexByteFg.name();
+    const QString asciiColor = m_themeColors.asciiFg.name();
+    const QString patchColor = m_themeColors.patchedFg.name();
+    const QString mutatedColor = m_themeColors.changedDiffFg.name();
+    const QString overlayBannerColor = m_themeColors.overlayBannerFg.name();
+    const QString overlayFieldColor = m_themeColors.overlayFieldFg.name();
+    const QString overlayTypeColor = m_themeColors.overlayTypeFg.name();
+    const QString overlayValueColor = m_themeColors.overlayValueFg.name();
+    const QString overlayPaddingColor = m_themeColors.overlayPaddingFg.name();
 
     const QFont codeFont = gridlock::core::ThemeManager::codeFont();
     const QString codeStack = gridlock::core::ThemeManager::codeFontCssStack();
@@ -395,7 +471,7 @@ QString MemView::formatHexDumpHtml(uint64_t startAddress, const QByteArray& curr
                 const QString byteStr = QStringLiteral("%1").arg(b, 2, 16, QChar('0')).toUpper();
 
                 if (isPatched) html += QStringLiteral("<span style=\"color: %1; font-weight: bold;\">%2</span> ").arg(patchColor, byteStr);
-                else if (mutated) html += QStringLiteral("<span style=\"color: %1; font-weight: bold;\">%2</span> ").arg(pal.errorHex, byteStr);
+                else if (mutated) html += QStringLiteral("<span style=\"color: %1; font-weight: bold;\">%2</span> ").arg(mutatedColor, byteStr);
                 else if (b == 0x00) html += QStringLiteral("<span style=\"color: %1;\">%2</span> ").arg(zeroColor, byteStr);
                 else html += isDark ? QStringLiteral("<span style=\"color: %1;\">%2</span> ").arg(hexColor, byteStr)
                                     : QStringLiteral("<span style=\"color: %1; font-weight: 500;\">%2</span> ").arg(hexColor, byteStr);
@@ -404,7 +480,7 @@ QString MemView::formatHexDumpHtml(uint64_t startAddress, const QByteArray& curr
                 if (c >= 32 && c <= 126) {
                     const QString escaped = QString(QChar(c)).toHtmlEscaped();
                     if (isPatched) asciiPart += QStringLiteral("<span style=\"color: %1; font-weight: bold;\">%2</span>").arg(patchColor, escaped);
-                    else if (mutated) asciiPart += QStringLiteral("<span style=\"color: %1; font-weight: bold;\">%2</span>").arg(pal.errorHex, escaped);
+                    else if (mutated) asciiPart += QStringLiteral("<span style=\"color: %1; font-weight: bold;\">%2</span>").arg(mutatedColor, escaped);
                     else asciiPart += QStringLiteral("<span style=\"color: %1;\">%2</span>").arg(asciiColor, escaped);
                 } else {
                     asciiPart += QStringLiteral("<span style=\"color: %1;\">.</span>").arg(isPatched ? patchColor : zeroColor);
@@ -426,7 +502,7 @@ QString MemView::formatHexDumpHtml(uint64_t startAddress, const QByteArray& curr
                 if (fStart >= rowEnd || fEnd <= rowStart) continue;
                 if (entry.isPaddingHole) {
                     rowTags << QStringLiteral("<span style=\"color: %1;\">%2</span>")
-                                   .arg(pal.warningHex,
+                                   .arg(overlayPaddingColor,
                                         entry.name.toHtmlEscaped());
                 } else {
                     QString valStr;
@@ -445,11 +521,11 @@ QString MemView::formatHexDumpHtml(uint64_t startAddress, const QByteArray& curr
                     rowTags << QStringLiteral("<span style=\"color: %1; font-weight: 600;\">%2</span>"
                                               "<span style=\"color: %3;\">(%4)</span>="
                                               "<span style=\"color: %5;\">%6</span>")
-                                   .arg(pal.infoHex,
+                                   .arg(overlayFieldColor,
                                         entry.name.toHtmlEscaped(),
-                                        zeroColor,
+                                        overlayTypeColor,
                                         entry.typeName.toHtmlEscaped(),
-                                        pal.successHex,
+                                        overlayValueColor,
                                         valStr.toHtmlEscaped());
                 }
             }
@@ -463,7 +539,7 @@ QString MemView::formatHexDumpHtml(uint64_t startAddress, const QByteArray& curr
     if (m_hasTypedOverlay && m_typedOverlay.isValid()) {
         const QString banner = QStringLiteral(
             "<span style=\"color: %1; font-weight: bold;\">TYPED OVERLAY: (%2*)0x%3 | sizeof=%4 B | padding=%5 B (%6%)</span>\n")
-                                   .arg(pal.infoHex,
+                                   .arg(overlayBannerColor,
                                         m_typedOverlay.structName.toHtmlEscaped())
                                    .arg(m_typedOverlayBaseAddress, 0, 16)
                                    .arg(m_typedOverlay.totalSize)
@@ -482,7 +558,7 @@ void MemView::setTypedStructOverlay(const gridlock::core::hpc::StructLayoutRepor
     m_typedOverlayBaseAddress = baseAddress;
     m_hasTypedOverlay = layout.isValid();
     if (m_dumpEdit && !m_lastRawData.isEmpty()) {
-        m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, {}));
+        m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, m_lastDiffBaselineData));
     }
 }
 
@@ -490,7 +566,7 @@ void MemView::clearTypedStructOverlay() {
     m_hasTypedOverlay = false;
     m_typedOverlay = {};
     if (m_dumpEdit && !m_lastRawData.isEmpty()) {
-        m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, {}));
+        m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, m_lastDiffBaselineData));
     }
 }
 
@@ -552,7 +628,9 @@ QColor MemView::activeCanvasBackgroundColor() const {
 }
 
 QColor MemView::activeHexTextColor() const {
-    return QColor(gridlock::core::ThemeManager::activePalette().textHex);
+    return m_themeColors.hexByteFg.isValid()
+               ? m_themeColors.hexByteFg
+               : QColor(gridlock::core::ThemeManager::activePalette().textHex);
 }
 
 void MemView::showEvent(QShowEvent* event) {
@@ -566,26 +644,30 @@ void MemView::reloadStyle() {
     auto& tm = gridlock::core::ThemeManager::instance();
     m_lastStyledThemeId = tm.activeThemeId();
     const auto pal = tm.paletteForTheme(m_lastStyledThemeId);
+    refreshThemeColorCache();
     if (m_dumpEdit) {
         QPalette p = m_dumpEdit->palette();
-        p.setColor(QPalette::Base, QColor(pal.canvasHex));
-        p.setColor(QPalette::Window, QColor(pal.canvasHex));
-        p.setColor(QPalette::Text, activeHexTextColor());
+        p.setColor(QPalette::Base, m_themeColors.canvasBg);
+        p.setColor(QPalette::Window, m_themeColors.canvasBg);
+        p.setColor(QPalette::Text, m_themeColors.hexByteFg);
+        p.setColor(QPalette::PlaceholderText, m_themeColors.placeholderFg);
         m_dumpEdit->setPalette(p);
         m_dumpEdit->setFont(gridlock::core::ThemeManager::codeFont());
         m_dumpEdit->setStyleSheet(QStringLiteral(
             "QTextEdit#cutterHexDumpEdit { background-color: %1; color: %2; border: none; font-family: %3; }")
-            .arg(pal.canvasHex, activeHexTextColor().name(), gridlock::core::ThemeManager::codeFontCssStack()));
+            .arg(m_themeColors.canvasBg.name(), m_themeColors.hexByteFg.name(),
+                 gridlock::core::ThemeManager::codeFontCssStack()));
         if (m_dumpEdit->viewport()) {
             QPalette vp = m_dumpEdit->viewport()->palette();
-            vp.setColor(QPalette::Base, QColor(pal.canvasHex));
-            vp.setColor(QPalette::Window, QColor(pal.canvasHex));
-            vp.setColor(QPalette::Text, activeHexTextColor());
+            vp.setColor(QPalette::Base, m_themeColors.canvasBg);
+            vp.setColor(QPalette::Window, m_themeColors.canvasBg);
+            vp.setColor(QPalette::Text, m_themeColors.hexByteFg);
+            vp.setColor(QPalette::PlaceholderText, m_themeColors.placeholderFg);
             m_dumpEdit->viewport()->setPalette(vp);
             m_dumpEdit->viewport()->setAutoFillBackground(true);
         }
         if (!m_lastRawData.isEmpty()) {
-            m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, m_previousRawData));
+            m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, m_lastDiffBaselineData));
         }
     }
     if (m_dumpEdit) m_dumpEdit->setFont(gridlock::core::ThemeManager::codeFont());

@@ -44,7 +44,7 @@ class NumericMegabyteItem : public QTableWidgetItem {
 };
 
 QColor interpolatePalette(const QVector<QColor>& s, double t) {
-  if (s.isEmpty()) return QColor("#3b82f6");
+  if (s.isEmpty()) return QColor(gridlock::core::ThemeManager::activePalette().accentHex);
   const double c = std::clamp(t, 0.0, 1.0) * static_cast<double>(s.size() - 1);
   const int lo = static_cast<int>(std::floor(c)), hi = (std::min)(static_cast<int>(s.size()) - 1, lo + 1);
   const double f = c - static_cast<double>(lo);
@@ -87,6 +87,18 @@ MemoryTreemapCanvas::MemoryTreemapCanvas(QWidget* parent) : QWidget(parent) {
   setMouseTracking(true);
   setMinimumHeight(175);
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+  reloadTheme();
+}
+
+void MemoryTreemapCanvas::reloadTheme() {
+  const auto pal = gridlock::core::ThemeManager::activePalette();
+  m_canvasBg = QColor(pal.canvasHex);
+  m_mutedFg = QColor(pal.mutedTextHex);
+  m_accentFg = QColor(pal.accentHex);
+  m_borderFg = QColor(pal.borderHex);
+  m_contrastDarkFg = QColor(pal.contrastDarkTextHex);
+  m_contrastLightFg = QColor(pal.contrastLightTextHex);
+  update();
 }
 
 void MemoryTreemapCanvas::setEntries(const QVector<MemoryProfileEntry>& entries, uint64_t totalBytes) {
@@ -166,18 +178,17 @@ int MemoryTreemapCanvas::tileAtPosition(const QPointF& pos) const {
 /** @brief Renders the proportional stacked bar and 2D balanced treemap cards. */
 void MemoryTreemapCanvas::paintEvent(QPaintEvent* /*event*/) {
   QPainter p(this); p.setRenderHint(QPainter::Antialiasing, true);
-  auto& tm = gridlock::core::ThemeManager::instance();
-  const auto pal = tm.paletteForTheme(tm.activeThemeId());
-  p.fillRect(rect(), QColor(pal.canvasHex));
+  if (!m_canvasBg.isValid()) reloadTheme();
+  p.fillRect(rect(), m_canvasBg);
 
   if (m_entries.isEmpty() || m_totalBytes == 0) {
-    p.setPen(QColor(pal.mutedTextHex));
+    p.setPen(m_mutedFg);
     p.setFont(gridlock::core::ThemeManager::uiFont());
     p.drawText(rect().adjusted(16, 12, -16, -12), Qt::AlignCenter | Qt::TextWordWrap,
-               QStringLiteral("No live rank memory sampled yet — pause a rank or click 'Refresh Now' to inspect library & heap usage."));
+               QStringLiteral("No live rank memory sampled yet - pause a rank or click 'Refresh Now' to inspect library & heap usage."));
     if (hasFocus()) {
       p.setBrush(Qt::NoBrush);
-      p.setPen(QPen(QColor(pal.accentHex), 1.5));
+      p.setPen(QPen(m_accentFg, 1.5));
       p.drawRect(rect().adjusted(1, 1, -2, -2));
     }
     return;
@@ -188,7 +199,7 @@ void MemoryTreemapCanvas::paintEvent(QPaintEvent* /*event*/) {
     p.setBrush(Qt::NoBrush);
     const auto& e = m_entries[tile.entryIndex];
     p.fillRect(tile.rect, (tile.entryIndex == m_hoveredEntry) ? e.color.lighter(115) : e.color);
-    p.setPen(QPen(QColor(pal.canvasHex), 1.0)); p.drawRect(tile.rect);
+    p.setPen(QPen(m_canvasBg, 1.0)); p.drawRect(tile.rect);
   }
 
   const QFont baseUiFont = gridlock::core::ThemeManager::uiFont();
@@ -206,19 +217,22 @@ void MemoryTreemapCanvas::paintEvent(QPaintEvent* /*event*/) {
     const bool hovered = (tile.entryIndex == m_hoveredEntry), selected = (tile.entryIndex == m_selectedEntry);
 
     p.setBrush(hovered ? e.color.lighter(114) : e.color);
-    p.setPen(QPen(QColor(pal.borderHex), 1.0));
+    p.setPen(QPen(m_borderFg, 1.0));
     p.drawRoundedRect(tile.rect, 3.0, 3.0);
     if (selected) {
       p.setBrush(Qt::NoBrush);
-      p.setPen(QPen(QColor(pal.contrastDarkTextHex), 2.6));
+      p.setPen(QPen(m_contrastDarkFg, 2.6));
       p.drawRoundedRect(tile.rect.adjusted(0.5, 0.5, -0.5, -0.5), 3.0, 3.0);
-      p.setPen(QPen(QColor(pal.contrastLightTextHex), 1.4));
+      p.setPen(QPen(m_contrastLightFg, 1.4));
       p.drawRoundedRect(tile.rect.adjusted(1.5, 1.5, -1.5, -1.5), 2.5, 2.5);
     }
 
     if (tile.rect.width() >= 48.0 && tile.rect.height() >= 22.0) {
       const QRectF textBox = tile.rect.adjusted(5.0, 3.0, -5.0, -3.0);
-      const QColor fg(pal.contrastTextFor(e.color.name()));
+      const QColor fg = (gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(m_contrastDarkFg, e.color) >=
+                         gridlock::core::ThemeManager::ThemePalette::wcagContrastRatio(m_contrastLightFg, e.color))
+                            ? m_contrastDarkFg
+                            : m_contrastLightFg;
       QColor subFg = fg;
       subFg.setAlpha(220);
       p.setPen(fg); p.setFont(titleFont);
@@ -235,7 +249,7 @@ void MemoryTreemapCanvas::paintEvent(QPaintEvent* /*event*/) {
   }
   if (hasFocus()) {
     p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(QColor(pal.accentHex), 1.5));
+    p.setPen(QPen(m_accentFg, 1.5));
     p.drawRect(rect().adjusted(1, 1, -2, -2));
   }
 }
@@ -479,7 +493,7 @@ void MemoryProfilerWidget::reloadStyle() {
         .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, uiStack, uiPtStr));
   }
   reapplyColors();
-  if (m_canvas) m_canvas->update();
+  if (m_canvas) m_canvas->reloadTheme();
 }
 
 }  // namespace gridlock::ui

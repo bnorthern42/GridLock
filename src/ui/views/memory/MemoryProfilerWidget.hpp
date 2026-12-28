@@ -61,6 +61,9 @@ class MemoryTreemapCanvas : public QWidget {
   /// Returns the currently selected entry index (`-1` if none).
   int selectedEntryIndex() const noexcept { return m_selectedEntry; }
 
+  /// Refreshes cached ThemeManager palette colors and schedules a repaint.
+  void reloadTheme();
+
  signals:
   /// Emitted when the user single-clicks a tile to focus/filter the breakdown table.
   void entryClicked(const QString& entryName, uint64_t startAddress);
@@ -94,6 +97,12 @@ class MemoryTreemapCanvas : public QWidget {
   uint64_t m_totalBytes = 0;
   int m_hoveredEntry = -1;
   int m_selectedEntry = -1;
+  QColor m_canvasBg;
+  QColor m_mutedFg;
+  QColor m_accentFg;
+  QColor m_borderFg;
+  QColor m_contrastDarkFg;
+  QColor m_contrastLightFg;
 };
 
 /**

@@ -38,7 +38,6 @@
 #include <limits>
 #include <utility>
 #include <vector>
-#include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../widgets/DetachablePaneHost.hpp"
 #include "MemoryProfilerWidget.hpp"
@@ -260,9 +259,12 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
         if (menu) menu->deleteLater();
     });
 
+    const auto initPal = gridlock::core::ThemeManager::activePalette();
     QPalette p = m_dumpEdit->palette();
-    p.setColor(QPalette::Base, QColor(gridlock::core::ConfigManager::instance().sourceBackground()));
-    p.setColor(QPalette::Text, QColor(gridlock::core::ConfigManager::instance().sourceText()));
+    p.setColor(QPalette::Base, QColor(initPal.canvasHex));
+    p.setColor(QPalette::Window, QColor(initPal.canvasHex));
+    p.setColor(QPalette::Text, QColor(initPal.textHex));
+    p.setColor(QPalette::PlaceholderText, QColor(initPal.mutedTextHex));
     m_dumpEdit->setPalette(p);
 
     m_profilerPlaceholder = new QWidget(m_viewStack);
@@ -500,7 +502,7 @@ void MemView::clear() {
     m_currentBaseAddress = 0ULL; m_previousBaseAddress = 0ULL;
     m_changedByteCount = 0; m_hasDiffBaseline = false;
     m_hasUserPinnedWatch = false;
-    m_lastRawData.clear(); m_previousRawData.clear();
+    m_lastRawData.clear(); m_previousRawData.clear(); m_lastDiffBaselineData.clear();
     m_unpatchedRawData.clear(); m_patchedBytes.clear();
     if (m_addressEdit) m_addressEdit->clear();
     if (m_dumpEdit) m_dumpEdit->clear();
@@ -593,7 +595,7 @@ bool MemView::patchBytes(uint64_t address, const QByteArray& newBytes) {
         const qsizetype baseOffset = static_cast<qsizetype>(address - m_currentBaseAddress);
         const qsizetype copyLen = (std::min)(newBytes.size(), m_lastRawData.size() - baseOffset);
         for (qsizetype i = 0; i < copyLen; ++i) m_lastRawData[baseOffset + i] = newBytes.at(i);
-        if (m_dumpEdit) m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, m_previousRawData));
+        if (m_dumpEdit) m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, m_lastDiffBaselineData));
     }
     emit bytesPatched(address, newBytes);
     return true;
@@ -603,7 +605,7 @@ void MemView::revertAllPatches() {
     m_patchedBytes.clear();
     if (!m_unpatchedRawData.isEmpty()) {
         m_lastRawData = m_unpatchedRawData;
-        if (m_dumpEdit) m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, m_previousRawData));
+        if (m_dumpEdit) m_dumpEdit->setHtml(formatHexDumpHtml(m_currentBaseAddress, m_lastRawData, m_lastDiffBaselineData));
     }
 }
 
