@@ -617,6 +617,7 @@ void KeybindingsSettingsPage::applyStagedRebind(const QString& actionId,
 }
 
 void KeybindingsSettingsPage::openBindDialogForAction(const QString& actionId) {
+    stopWhatKeyCapture();
     const int idx = m_entryIndexById.value(actionId, -1);
     if (idx < 0 || idx >= m_entries.size()) return;
     const auto& entry = m_entries[idx];
@@ -762,6 +763,7 @@ void KeybindingsSettingsPage::resetSelectedCategory() {
 }
 
 void KeybindingsSettingsPage::resetAllShortcuts() {
+    stopWhatKeyCapture();
     const int modCount = countModifiedShortcuts();
     if (modCount <= 0) return;
     const QString prompt =

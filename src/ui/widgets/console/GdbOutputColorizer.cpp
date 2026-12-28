@@ -33,7 +33,7 @@ QTextCharFormat makeFmt(const QTextCharFormat& base, const QColor& fg, bool bold
 }
 
 bool isWholeLineError(QStringView trimmed) {
-  return trimmed.startsWith(u"[Rank ") && trimmed.contains(u" ERR]") ||
+  return (trimmed.startsWith(u"[Rank ") && trimmed.contains(u" ERR]")) ||
          trimmed.startsWith(u"Error:", Qt::CaseInsensitive) ||
          trimmed.startsWith(u"Fatal", Qt::CaseInsensitive) ||
          trimmed.startsWith(u"Cannot ", Qt::CaseInsensitive) ||
@@ -50,20 +50,67 @@ bool isWholeLineWarning(QStringView trimmed) {
          trimmed.startsWith(u"Warning:", Qt::CaseInsensitive);
 }
 
+struct CachedGdbSemanticColors {
+  bool initialized = false;
+  bool isDark = false;
+  QString canvasHex;
+  QString textHex;
+  QString errorHex;
+  QString warningHex;
+  QString accentHex;
+  QString infoHex;
+  QString successHex;
+  QColor textCol;
+  QColor errCol;
+  QColor warnCol;
+  QColor accCol;
+  QColor infoCol;
+  QColor okCol;
+  QColor fnCol;
+};
+
+const CachedGdbSemanticColors& resolveCachedGdbColors(
+    const core::managers::ThemeManager::ThemePalette& pal) {
+  thread_local CachedGdbSemanticColors cache;
+  if (!cache.initialized || cache.isDark != pal.isDark || cache.canvasHex != pal.canvasHex ||
+      cache.textHex != pal.textHex || cache.errorHex != pal.errorHex ||
+      cache.warningHex != pal.warningHex || cache.accentHex != pal.accentHex ||
+      cache.infoHex != pal.infoHex || cache.successHex != pal.successHex) {
+    cache.initialized = true;
+    cache.isDark = pal.isDark;
+    cache.canvasHex = pal.canvasHex;
+    cache.textHex = pal.textHex;
+    cache.errorHex = pal.errorHex;
+    cache.warningHex = pal.warningHex;
+    cache.accentHex = pal.accentHex;
+    cache.infoHex = pal.infoHex;
+    cache.successHex = pal.successHex;
+    const QColor bgRef(pal.canvasHex);
+    cache.textCol = QColor(pal.textHex);
+    cache.errCol = core::text::ensureContrastOnBackground(QColor(pal.errorHex), bgRef, pal.isDark, 4.5);
+    cache.warnCol = core::text::ensureContrastOnBackground(QColor(pal.warningHex), bgRef, pal.isDark, 4.5);
+    cache.accCol = core::text::ensureContrastOnBackground(QColor(pal.accentHex), bgRef, pal.isDark, 4.5);
+    cache.infoCol = core::text::ensureContrastOnBackground(QColor(pal.infoHex), bgRef, pal.isDark, 4.5);
+    cache.okCol = core::text::ensureContrastOnBackground(QColor(pal.successHex), bgRef, pal.isDark, 4.5);
+    const auto semPal = core::managers::ThemeManager::semanticTokenPaletteForPolarity(pal.isDark);
+    cache.fnCol = core::text::ensureContrastOnBackground(semPal.functionColor, bgRef, pal.isDark, 4.5);
+  }
+  return cache;
+}
+
 void appendSemanticGdbLine(QTextCursor& cursor,
                            QStringView line,
                            bool isErrorLine,
                            const core::managers::ThemeManager::ThemePalette& pal,
                            const QTextCharFormat& baseFormat) {
-  const QColor bgRef(pal.canvasHex);
-  const QColor textCol(pal.textHex);
-  const QColor errCol = core::text::ensureContrastOnBackground(QColor(pal.errorHex), bgRef, pal.isDark, 4.5);
-  const QColor warnCol = core::text::ensureContrastOnBackground(QColor(pal.warningHex), bgRef, pal.isDark, 4.5);
-  const QColor accCol = core::text::ensureContrastOnBackground(QColor(pal.accentHex), bgRef, pal.isDark, 4.5);
-  const QColor infoCol = core::text::ensureContrastOnBackground(QColor(pal.infoHex), bgRef, pal.isDark, 4.5);
-  const QColor okCol = core::text::ensureContrastOnBackground(QColor(pal.successHex), bgRef, pal.isDark, 4.5);
-  const auto semPal = core::managers::ThemeManager::semanticTokenPaletteForPolarity(pal.isDark);
-  const QColor fnCol = core::text::ensureContrastOnBackground(semPal.functionColor, bgRef, pal.isDark, 4.5);
+  const auto& c = resolveCachedGdbColors(pal);
+  const QColor& textCol = c.textCol;
+  const QColor& errCol = c.errCol;
+  const QColor& warnCol = c.warnCol;
+  const QColor& accCol = c.accCol;
+  const QColor& infoCol = c.infoCol;
+  const QColor& okCol = c.okCol;
+  const QColor& fnCol = c.fnCol;
 
   const QTextCharFormat plainFmt = makeFmt(baseFormat, textCol, false);
   const QStringView trimmed = line.trimmed();

@@ -287,7 +287,7 @@ class TestOutputColorization : public QObject {
       QVERIFY(allForegroundsEqual(console.consoleViewport(), QColor(pal.textHex)));
     }
 
-    // Quiet MI token 214 (`set style enabled`) never interrupts a running rank, sends cleanly when stopped,
+    // Quiet MI token 217 (`set style enabled`) never interrupts a running rank, sends cleanly when stopped,
     // and never emits sessionErrorOccurred or error console output on older GDBs.
     GdbRankCoordinator coord;
     coord.initializeMockSession(1, false);
@@ -303,10 +303,10 @@ class TestOutputColorization : public QObject {
     cmdSpy.clear();
     coord.setConsoleStyleEnabled(true);
     QVERIFY(cmdSpy.count() >= 1);
-    QVERIFY(cmdSpy.last().at(1).toString().contains(QStringLiteral("214-gdb-set style enabled on")));
+    QVERIFY(cmdSpy.last().at(1).toString().contains(QStringLiteral("217-gdb-set style enabled on")));
     coord.setConsoleStyleEnabled(false);
-    QVERIFY(cmdSpy.last().at(1).toString().contains(QStringLiteral("214-gdb-set style enabled off")));
-    coord.processGdbOutput(0, QStringLiteral("214^error,msg=\"Undefined set style command\"\n"));
+    QVERIFY(cmdSpy.last().at(1).toString().contains(QStringLiteral("217-gdb-set style enabled off")));
+    coord.processGdbOutput(0, QStringLiteral("217^error,msg=\"Undefined set style command\"\n"));
     QCOMPARE(errSpy.count(), 0);
     QCOMPARE(consoleErrSpy.count(), 0);
   }

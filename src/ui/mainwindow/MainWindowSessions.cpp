@@ -33,6 +33,7 @@
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/managers/BreakpointManager.hpp"
 #include "../../core/managers/ConfigManager.hpp"
+#include "../../core/project/ProjectBuildFileResolver.hpp"
 #include "../../core/managers/SessionManager.hpp"
 #include "../EditorTabManager.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
@@ -224,21 +225,13 @@ void MainWindow::rebuildRecentSessionsMenu() {
                 return;
             }
             bool openedInNewWindow = false;
-            if (fiPath.isDir()) {
-                if (!openWorkspaceWithWindowChoice(path, QString(), &openedInNewWindow) || openedInNewWindow) {
-                    return;
-                }
+            if (!openWorkspaceWithWindowChoice(path, QString(), &openedInNewWindow) || openedInNewWindow) {
+                return;
             }
             const QString toml = fiPath.isDir() ? QDir(path).filePath(QStringLiteral(".gridlock/workspace.toml")) : path;
             const auto opt = QFileInfo::exists(toml) ? gridlock::core::managers::SessionManager::instance().loadSession(toml) : std::nullopt;
             if (!opt.has_value()) {
-                if (!fiPath.isDir()) (void)openWorkspaceWithWindowChoice(path);
                 return;
-            }
-            if (!fiPath.isDir()) {
-                if (!openWorkspaceWithWindowChoice(path, QString(), &openedInNewWindow) || openedInNewWindow) {
-                    return;
-                }
             }
             if (m_state->chrome.differentialGrid) {
                 m_state->chrome.differentialGrid->clearWatches();
@@ -530,8 +523,10 @@ void MainWindow::setOpenProjectWindowPromptForTesting(
 
 bool MainWindow::openWorkspaceWithWindowChoice(const QString& dirPath,
                                                const QString& optionalOpenFile,
-                                               bool* openedInNewWindowOut) {
+                                               bool* openedInNewWindowOut,
+                                               bool* canceledOut) {
     if (openedInNewWindowOut) *openedInNewWindowOut = false;
+    if (canceledOut) *canceledOut = false;
     const QString trimmed = dirPath.trimmed();
     if (trimmed.isEmpty()) return false;
 
@@ -541,6 +536,12 @@ bool MainWindow::openWorkspaceWithWindowChoice(const QString& dirPath,
                    : (rawInfo.fileName().endsWith(QStringLiteral(".toml"), Qt::CaseInsensitive)
                           ? rawInfo.dir()
                           : QDir(rawInfo.absoluteFilePath()));
+    if (dir.dirName() == QStringLiteral("sessions")) {
+        QDir parent(dir);
+        if (parent.cdUp() && parent.dirName() == QStringLiteral(".gridlock")) {
+            dir = parent;
+        }
+    }
     if (dir.dirName() == QStringLiteral(".gridlock")) dir.cdUp();
     if (!dir.exists()) return false;
 
@@ -626,6 +627,7 @@ bool MainWindow::openWorkspaceWithWindowChoice(const QString& dirPath,
         }
         // Only persist "Do not ask again" when the user explicitly confirms This Window or New Window.
         if (choice == OpenProjectWindowDialog::Choice::Cancel) {
+            if (canceledOut) *canceledOut = true;
             return false;
         }
         if (dontAsk) {
@@ -643,8 +645,12 @@ bool MainWindow::openWorkspaceWithWindowChoice(const QString& dirPath,
     }
 
     if (choice == OpenProjectWindowDialog::Choice::NewWindow) {
-        // Never auto-trust workspaces opened in a new window.
-        const QString launchTarget = !optionalOpenFile.isEmpty() ? optionalOpenFile : targetCanon;
+        // Never auto-trust workspaces opened in a new window. Pass optionalOpenFile only when
+        // it is a known build file so child windows never root at a nested source directory (e.g. src/).
+        const bool passKnownBuildFile =
+            !optionalOpenFile.isEmpty() &&
+            gridlock::core::ProjectBuildFileResolver::isKnownBuildFileName(optionalOpenFile);
+        const QString launchTarget = passKnownBuildFile ? optionalOpenFile : targetCanon;
         bool launched = false;
         if (m_state->dialogs.newWindowLauncherForTesting) {
             launched = m_state->dialogs.newWindowLauncherForTesting(launchTarget);

@@ -418,10 +418,12 @@ QTextCharFormat buildTextCharFormat(const AnsiStyle& style,
   } else if (style.dim) {
     const QColor base = fg.isValid() ? fg : defaultFg;
     const QColor muted(pal.mutedTextHex);
+    const QColor effBg = bg.isValid() ? bg : defaultBg;
     fg = QColor((base.red() + muted.red()) / 2,
                 (base.green() + muted.green()) / 2,
                 (base.blue() + muted.blue()) / 2);
-    fg = ensureContrastOnBackground(fg, bg.isValid() ? bg : defaultBg, pal.isDark, 3.5);
+    fg = ensureContrastOnBackground(
+        fg, effBg, managers::ThemeManager::ThemePalette::wcagRelativeLuminance(effBg) <= 0.179, 3.5);
   } else if (fg.isValid() && bg.isValid()) {
     fg = ensureContrastOnBackground(fg, bg,
                                     managers::ThemeManager::ThemePalette::wcagRelativeLuminance(bg) <= 0.179,

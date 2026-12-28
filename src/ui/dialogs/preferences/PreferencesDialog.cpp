@@ -655,6 +655,7 @@ void PreferencesDialog::showEvent(QShowEvent* event) {
 }
 
 void PreferencesDialog::reject() {
+    if (m_keybindingsPage) m_keybindingsPage->stopWhatKeyCapture();
     if (m_appearancePage) m_appearancePage->revertThemePreview();
     if (m_toolbarPage) m_toolbarPage->revertExecutionToolbarPreview();
     if (m_docksPanelsPage) m_docksPanelsPage->revertChanges();

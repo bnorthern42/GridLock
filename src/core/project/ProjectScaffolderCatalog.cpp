@@ -18,6 +18,12 @@ namespace gridlock::core {
 namespace {
 
 QStringList defaultHpcSearchPaths() {
+  const QString envPath = qEnvironmentVariable("PATH");
+  thread_local QString cachedEnvPath;
+  thread_local QStringList cachedDirs;
+  if (!cachedDirs.isEmpty() && cachedEnvPath == envPath) {
+    return cachedDirs;
+  }
   QStringList dirs = {
       QStringLiteral("/usr/lib64/openmpi/bin"),
       QStringLiteral("/usr/lib/openmpi/bin"),
@@ -26,11 +32,12 @@ QStringList defaultHpcSearchPaths() {
       QStringLiteral("/usr/local/bin"),
       QStringLiteral("/usr/bin"),
   };
-  const QString envPath = qEnvironmentVariable("PATH");
   for (const QString& entry : envPath.split(QDir::listSeparator(), Qt::SkipEmptyParts)) {
     if (!dirs.contains(entry)) dirs.prepend(entry);
   }
-  return dirs;
+  cachedEnvPath = envPath;
+  cachedDirs = dirs;
+  return cachedDirs;
 }
 
 QString probeTool(const QString& configuredOverride,

@@ -2304,6 +2304,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   gridlock_register_offscreen_test(test_keybindings_ux_polish test_keybindings_ux_polish)
   set_tests_properties(test_keybindings_ux_polish PROPERTIES RUN_SERIAL TRUE)
 
+  add_executable(test_review_724_fixes
+    tests/ui/test_review_724_fixes.cpp
+    ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_review_724_fixes PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_review_724_fixes test_review_724_fixes)
+  set_tests_properties(test_review_724_fixes PROPERTIES RUN_SERIAL TRUE)
+
   add_executable(test_plugin_settings_page tests/ui/test_plugin_settings_page.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(test_plugin_settings_page PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_plugin_settings_page test_plugin_settings_page)

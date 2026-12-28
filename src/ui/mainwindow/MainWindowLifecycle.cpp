@@ -684,6 +684,11 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     }
     if (m_state->chrome.buildDiagnosticsDock) m_state->chrome.buildDiagnosticsDock->cancelBuild();
     for (auto* t : findChildren<QTimer*>()) if (t) t->stop();
+    const bool persistLayout = interactive || property("gl_persist_window_state").toBool() ||
+                               (qApp && qApp->property("gl_persist_window_state").toBool());
+    if (persistLayout) {
+        persistWindowLayoutState();
+    }
     if (m_state->chrome.memView && m_state->chrome.memView->isPoppedOut()) m_state->chrome.memView->setPoppedOut(false);
     if (m_state->chrome.dockOwnershipGuard) m_state->chrome.dockOwnershipGuard->closeOwnedFloatingPopouts();
     if (!m_state->debug.activeWorkspaceDir.isEmpty()) {
@@ -697,11 +702,6 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         gridlock::core::ConfigManager::instance().recordRecentSession(m_state->debug.loadedBinaryPath);
     }
     gridlock::core::ThemeManager::instance().savePersistedTheme();
-    const bool persistLayout = interactive || property("gl_persist_window_state").toBool() ||
-                               (qApp && qApp->property("gl_persist_window_state").toBool());
-    if (persistLayout) {
-        persistWindowLayoutState();
-    }
     if (interactive || QStandardPaths::isTestModeEnabled() || !m_state->debug.recoveryJournalOverrideDir.isEmpty()) {
         gridlock::core::utils::BufferRecoveryJournal journal(m_state->debug.recoveryJournalOverrideDir);
         journal.markCleanShutdown();

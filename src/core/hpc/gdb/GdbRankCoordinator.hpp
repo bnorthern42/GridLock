@@ -254,7 +254,7 @@ class GdbRankCoordinator : public IBackendCoordinator {
   void broadcastBreakpoint(const QString& file, int line, bool isSet, const QString& condition = QString()) override;
   /// @brief Sends raw MI command `cmd` to every active rank.
   void broadcastCommand(const QString& cmd);
-  /// @brief Safely toggles GDB CLI ANSI styling (`214-gdb-set style enabled on|off`) across active ranks.
+  /// @brief Safely toggles GDB CLI ANSI styling (`217-gdb-set style enabled on|off`) across active ranks.
   void setConsoleStyleEnabled(bool enabled) override;
   /// @brief Tears down all rank processes, FIFOs, and MPI launcher subprocesses.
   void terminateAllSessions();

@@ -246,8 +246,11 @@ QList<ScaffoldedFilePreview> ProjectScaffolder::generatedFilePreview(const Proje
 
     const QString chosenStd = spec.languageStandard.trimmed().toLower();
     const QString defaultStd = defaultLanguageStandardForTemplate(spec.templateId);
-    if (!chosenStd.isEmpty() && chosenStd != defaultStd &&
-        supportedLanguageStandardsForTemplate(spec.templateId).contains(chosenStd)) {
+    const bool applyStandard =
+        !chosenStd.isEmpty() &&
+        supportedLanguageStandardsForTemplate(spec.templateId).contains(chosenStd) &&
+        (chosenStd != defaultStd || chosenStd.startsWith(QLatin1Char('f')));
+    if (applyStandard) {
       for (auto& f : files) {
         if (f.relativePath.startsWith(QLatin1String("src/")) || f.relativePath.startsWith(QLatin1String("app/")) ||
             f.relativePath.startsWith(QLatin1String("test/")) || f.relativePath == QLatin1String(".gitignore")) {
@@ -256,11 +259,41 @@ QList<ScaffoldedFilePreview> ProjectScaffolder::generatedFilePreview(const Proje
         if (chosenStd.startsWith(QLatin1String("c++"))) {
           const QString num = chosenStd.mid(3);
           f.content.replace(QStringLiteral("CMAKE_CXX_STANDARD 23"), QStringLiteral("CMAKE_CXX_STANDARD ") + num);
-          f.content.replace(QStringLiteral("c++23"), chosenStd);
+          f.content.replace(QStringLiteral("cpp_std=c++23"), QStringLiteral("cpp_std=") + chosenStd);
+          f.content.replace(QStringLiteral("-std=c++23"), QStringLiteral("-std=") + chosenStd);
+          f.content.replace(QStringLiteral("set_languages(\"c++23\")"),
+                            QStringLiteral("set_languages(\"%1\")").arg(chosenStd));
         } else if (chosenStd.startsWith(QLatin1Char('c'))) {
           const QString num = chosenStd.mid(1);
           f.content.replace(QStringLiteral("CMAKE_C_STANDARD 17"), QStringLiteral("CMAKE_C_STANDARD ") + num);
-          f.content.replace(QStringLiteral("c17"), chosenStd);
+          f.content.replace(QStringLiteral("c_std=c17"), QStringLiteral("c_std=") + chosenStd);
+          f.content.replace(QStringLiteral("-std=c17"), QStringLiteral("-std=") + chosenStd);
+          f.content.replace(QStringLiteral("set_languages(\"c17\")"),
+                            QStringLiteral("set_languages(\"%1\")").arg(chosenStd));
+        } else if (chosenStd.startsWith(QLatin1Char('f'))) {
+          const QString stdFlag = QStringLiteral("-std=") + chosenStd;
+          if (f.relativePath == QLatin1String("CMakeLists.txt")) {
+            f.content.replace(QStringLiteral("PRIVATE -g -O0"),
+                              QStringLiteral("PRIVATE %1 -g -O0").arg(stdFlag));
+          } else if (f.relativePath == QLatin1String("Makefile")) {
+            f.content.replace(QStringLiteral("FFLAGS ?="),
+                              QStringLiteral("FFLAGS ?= %1").arg(stdFlag));
+          } else if (f.relativePath == QLatin1String("build.ninja")) {
+            f.content.replace(QStringLiteral("fflags = "),
+                              QStringLiteral("fflags = %1 ").arg(stdFlag));
+          } else if (f.relativePath == QLatin1String("Makefile.am")) {
+            f.content.replace(QStringLiteral("AM_FCFLAGS ="),
+                              QStringLiteral("AM_FCFLAGS = %1").arg(stdFlag));
+          } else if (f.relativePath == QLatin1String("meson.build")) {
+            const qsizetype execPos = f.content.indexOf(QStringLiteral("executable("));
+            const qsizetype closePos = (execPos >= 0) ? f.content.indexOf(QStringLiteral(")\n"), execPos) : -1;
+            if (closePos >= 0) {
+              f.content.insert(closePos, QStringLiteral(", fortran_args : ['%1']").arg(stdFlag));
+            }
+          } else if (f.relativePath == QLatin1String("build.sh")) {
+            f.content.replace(QStringLiteral("mpifort "), QStringLiteral("mpifort %1 ").arg(stdFlag));
+            f.content.replace(QStringLiteral("gfortran "), QStringLiteral("gfortran %1 ").arg(stdFlag));
+          }
         }
       }
     }

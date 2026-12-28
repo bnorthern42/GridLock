@@ -45,12 +45,14 @@ QString canonicalizeKeyPath(const QString& raw) {
   return !canon.isEmpty() ? canon : QDir::cleanPath(fi.absoluteFilePath());
 }
 
-QString canonicalTargetKey(const QString& originalPath, const QString& tempUntitledId) {
+QString canonicalTargetKey(const QString& workspaceRoot,
+                           const QString& originalPath,
+                           const QString& tempUntitledId) {
   if (!originalPath.trimmed().isEmpty()) {
     return canonicalizeKeyPath(originalPath);
   }
   if (!tempUntitledId.trimmed().isEmpty()) {
-    return QStringLiteral("untitled:") + tempUntitledId.trimmed();
+    return canonicalizeKeyPath(workspaceRoot) + QStringLiteral("|untitled:") + tempUntitledId.trimmed();
   }
   return {};
 }
@@ -253,7 +255,7 @@ bool BufferRecoveryJournal::clearSnapshot(const QString& workspaceRoot,
   const QString id = computeJournalId(workspaceRoot, originalPath, tempUntitledId);
   if (!clearSnapshotById(id)) allOk = false;
 
-  const QString targetKey = canonicalTargetKey(originalPath, tempUntitledId);
+  const QString targetKey = canonicalTargetKey(workspaceRoot, originalPath, tempUntitledId);
   if (targetKey.isEmpty()) return allOk;
 
   QDir dir(m_journalDir);
@@ -262,7 +264,8 @@ bool BufferRecoveryJournal::clearSnapshot(const QString& workspaceRoot,
   for (const QFileInfo& fi : files) {
     ParsedJournalFile parsed;
     if (!parseJournalFile(fi, &parsed)) continue;
-    if (canonicalTargetKey(parsed.entry.originalPath, parsed.entry.tempUntitledId) == targetKey) {
+    if (canonicalTargetKey(parsed.entry.workspaceRoot, parsed.entry.originalPath, parsed.entry.tempUntitledId) ==
+        targetKey) {
       if (!QFile::remove(fi.absoluteFilePath())) {
         qWarning().noquote()
             << QStringLiteral("[gridlock][recovery] Failed to remove matching recovery snapshot: %1")
@@ -294,7 +297,8 @@ int BufferRecoveryJournal::pruneVirtualAndDuplicateSnapshots() {
       }
       continue;
     }
-    const QString key = canonicalTargetKey(parsed.entry.originalPath, parsed.entry.tempUntitledId);
+    const QString key =
+        canonicalTargetKey(parsed.entry.workspaceRoot, parsed.entry.originalPath, parsed.entry.tempUntitledId);
     if (key.isEmpty()) continue;
     auto it = newestByKey.find(key);
     if (it == newestByKey.end()) {
@@ -323,7 +327,8 @@ QVector<BufferRecoveryEntry> BufferRecoveryJournal::pendingSnapshots(const QStri
     if (!parseJournalFile(fi, &parsed)) continue;
     if (isVirtualOrNonFileUri(parsed.entry.originalPath)) continue;
     if (!normFilter.isEmpty() && canonicalizeKeyPath(parsed.entry.workspaceRoot) != normFilter) continue;
-    const QString key = canonicalTargetKey(parsed.entry.originalPath, parsed.entry.tempUntitledId);
+    const QString key =
+        canonicalTargetKey(parsed.entry.workspaceRoot, parsed.entry.originalPath, parsed.entry.tempUntitledId);
     if (key.isEmpty()) continue;
     auto it = newestByKey.find(key);
     if (it == newestByKey.end()) {

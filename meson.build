@@ -2364,6 +2364,17 @@ test_keybindings_ux_polish = executable('test_keybindings_ux_polish',
 )
 test('test_keybindings_ux_polish', test_keybindings_ux_polish, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
 
+test_review_724_fixes = executable('test_review_724_fixes',
+  ['tests/ui/test_review_724_fixes.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_review_724_fixes.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_review_724_fixes', test_review_724_fixes, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
+
 test_plugin_settings_page = executable('test_plugin_settings_page',
   ['tests/ui/test_plugin_settings_page.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_plugin_settings_page.cpp', dependencies : qt6_dep),

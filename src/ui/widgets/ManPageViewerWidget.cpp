@@ -371,9 +371,11 @@ void ManPageViewerWidget::startTldrLookupInternal(const QString& rawQuery,
     }
 
     const QPointer<ManPageViewerWidget> guard(this);
-    m_activeAsyncHandle = core::docs::TldrProvider::lookupAsync(
+    auto settled = std::make_shared<bool>(false);
+    auto handle = core::docs::TldrProvider::lookupAsync(
         rawQuery, opts, m_processRunner,
-        [guard, seq, allowManFallback](core::docs::TldrLookupResult res) {
+        [guard, seq, allowManFallback, settled](core::docs::TldrLookupResult res) {
+            *settled = true;
             if (!guard || seq != guard->m_lookupSeq) return;
             guard->m_activeAsyncHandle.reset();
 
@@ -434,6 +436,9 @@ void ManPageViewerWidget::startTldrLookupInternal(const QString& rawQuery,
             guard->m_lastTldrNotFoundDetail = res.errorMessage;
             guard->renderCurrentDocument(false);
         });
+    if (!*settled && m_lookupSeq == seq) {
+        m_activeAsyncHandle = std::move(handle);
+    }
 }
 
 void ManPageViewerWidget::startManLookupInternal(const QString& topic,
@@ -497,8 +502,10 @@ void ManPageViewerWidget::startManProcess(FetchStage stage) {
         req.timeoutMs = 8000;
         const quint64 seq = m_lookupSeq;
         const QPointer<ManPageViewerWidget> guard(this);
-        m_activeAsyncHandle = m_processRunner->runAsync(
-            req, [guard, seq, stage](core::process::ProcessResult res) {
+        auto settled = std::make_shared<bool>(false);
+        auto handle = m_processRunner->runAsync(
+            req, [guard, seq, stage, settled](core::process::ProcessResult res) {
+                *settled = true;
                 if (!guard || seq != guard->m_lookupSeq) return;
                 guard->m_activeAsyncHandle.reset();
                 guard->handleManProcessOutput(stage, res.started, res.exitCode, res.exitStatus,
@@ -506,6 +513,9 @@ void ManPageViewerWidget::startManProcess(FetchStage stage) {
                                               QString::fromUtf8(res.stderrBytes),
                                               res.errorString);
             });
+        if (!*settled && m_lookupSeq == seq) {
+            m_activeAsyncHandle = std::move(handle);
+        }
         return;
     }
 

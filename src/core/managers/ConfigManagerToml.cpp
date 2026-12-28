@@ -402,31 +402,26 @@ ConfigReloadResult ConfigManager::reloadGlobalConfigStaged(const QString& filePa
   }
   m_cachedDebuggerIniMtimeMs = -2;
 
-  // Broadcast live hot-reload notifications to all active listeners.
-  const TreeSitterConfig tsCfg = treeSitterConfig();
-  for (const auto& [ctx, cb] : m_treeSitterConfigListeners) { if (ctx && cb) cb(tsCfg); }
-  const bool semOn = semanticHighlightingEnabled();
-  for (const auto& [ctx, cb] : m_semanticHighlightingListeners) { if (ctx && cb) cb(semOn); }
-  const bool ihOn = inlayHintsEnabled();
-  for (const auto& [ctx, cb] : m_inlayHintsListeners) { if (ctx && cb) cb(ihOn); }
-  const bool relOn = relativeLineNumbersEnabled();
-  for (const auto& [ctx, cb] : m_relativeLineNumbersListeners) { if (ctx && cb) cb(relOn); }
-  const bool rbOn = rainbowBracketsEnabled();
-  for (const auto& [ctx, cb] : m_rainbowBracketsListeners) { if (ctx && cb) cb(rbOn); }
-  const bool ddOn = dataDocHighlightingEnabled();
-  for (const auto& [ctx, cb] : m_dataDocHighlightingListeners) { if (ctx && cb) cb(ddOn); }
-  const bool wsOn = showWhitespaceEnabled();
-  for (const auto& [ctx, cb] : m_showWhitespaceListeners) { if (ctx && cb) cb(wsOn); }
-  const bool blameOn = showGitBlameGutter();
-  for (const auto& [ctx, cb] : m_gitBlameGutterListeners) { if (ctx && cb) cb(blameOn); }
-  const bool minimapEn = minimapEnabled();
-  for (const auto& [ctx, cb] : m_minimapEnabledListeners) { if (ctx && cb) cb(minimapEn); }
-  const bool minimapVis = minimapVisible();
-  for (const auto& [ctx, cb] : m_minimapVisibleListeners) { if (ctx && cb) cb(minimapVis); }
-  const auto manualProv = docsManualProvider();
-  for (const auto& [ctx, cb] : m_docsManualProviderListeners) { if (ctx && cb) cb(manualProv); }
-  const bool winCtrlOn = showMenuBarWindowControls();
-  for (const auto& [ctx, cb] : m_menuBarWindowControlsListeners) { if (ctx && cb) cb(winCtrlOn); }
+  // Broadcast live hot-reload notifications to snapshotted listener lists.
+  auto notifyAll = [](const auto& listeners, const auto& value) {
+    const auto snap = listeners;
+    for (const auto& [ctx, cb] : snap) {
+      if (ctx && cb) cb(value);
+    }
+  };
+  notifyAll(m_treeSitterConfigListeners, treeSitterConfig());
+  notifyAll(m_semanticHighlightingListeners, semanticHighlightingEnabled());
+  notifyAll(m_inlayHintsListeners, inlayHintsEnabled());
+  notifyAll(m_relativeLineNumbersListeners, relativeLineNumbersEnabled());
+  notifyAll(m_rainbowBracketsListeners, rainbowBracketsEnabled());
+  notifyAll(m_dataDocHighlightingListeners, dataDocHighlightingEnabled());
+  notifyAll(m_showWhitespaceListeners, showWhitespaceEnabled());
+  notifyAll(m_gitBlameGutterListeners, showGitBlameGutter());
+  notifyAll(m_minimapEnabledListeners, minimapEnabled());
+  notifyAll(m_minimapVisibleListeners, minimapVisible());
+  notifyAll(m_minimapScrollbarModeListeners, minimapScrollbarMode());
+  notifyAll(m_docsManualProviderListeners, docsManualProvider());
+  notifyAll(m_menuBarWindowControlsListeners, showMenuBarWindowControls());
   toolbarLayoutChanged();
 
   return res;
@@ -459,7 +454,8 @@ ConfigReloadResult ConfigManager::reloadWorkspaceConfigStaged(const QString& fil
   }
   m_cachedDebuggerIniMtimeMs = -2;
   const TreeSitterConfig tsCfg = treeSitterConfig();
-  for (const auto& [ctx, cb] : m_treeSitterConfigListeners) { if (ctx && cb) cb(tsCfg); }
+  const auto tsSnap = m_treeSitterConfigListeners;
+  for (const auto& [ctx, cb] : tsSnap) { if (ctx && cb) cb(tsCfg); }
   return res;
 }
 

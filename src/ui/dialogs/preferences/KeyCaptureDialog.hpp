@@ -18,6 +18,7 @@
 #include <QVector>
 
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace gridlock::ui {
@@ -74,12 +75,15 @@ class KeyCaptureDialog : public QDialog {
   bool event(QEvent* ev) override;
   bool eventFilter(QObject* watched, QEvent* event) override;
   void keyPressEvent(QKeyEvent* event) override;
+  void showEvent(QShowEvent* event) override;
+  void hideEvent(QHideEvent* event) override;
+  void done(int r) override;
 
  private:
   void refreshDisplayAndConflicts();
   void handleKeyPressInternal(QKeyEvent* event);
 
-  core::ShortcutManager::ScopedCaptureSuspend m_captureSuspend;
+  std::optional<core::ShortcutManager::ScopedCaptureSuspend> m_captureSuspend;
   QString m_actionLabel;
   QString m_actionScope;
   ConflictQueryFn m_conflictQuery;

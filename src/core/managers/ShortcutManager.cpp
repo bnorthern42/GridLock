@@ -162,11 +162,13 @@ QString ShortcutManager::classifyCategory(const QString& id,
 }
 
 bool ShortcutManager::scopesOverlap(const QString& scopeA, const QString& scopeB) noexcept {
-  const QString a = scopeA.trimmed().isEmpty() ? QStringLiteral("Global") : scopeA.trimmed();
-  const QString b = scopeB.trimmed().isEmpty() ? QStringLiteral("Global") : scopeB.trimmed();
+  QStringView a = QStringView(scopeA).trimmed();
+  if (a.isEmpty()) a = u"Global";
+  QStringView b = QStringView(scopeB).trimmed();
+  if (b.isEmpty()) b = u"Global";
   if (a.compare(b, Qt::CaseInsensitive) == 0) return true;
-  if (a.compare(QStringLiteral("Global"), Qt::CaseInsensitive) == 0) return true;
-  if (b.compare(QStringLiteral("Global"), Qt::CaseInsensitive) == 0) return true;
+  if (a.compare(u"Global", Qt::CaseInsensitive) == 0) return true;
+  if (b.compare(u"Global", Qt::CaseInsensitive) == 0) return true;
   return false;
 }
 

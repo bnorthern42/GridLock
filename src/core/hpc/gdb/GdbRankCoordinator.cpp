@@ -76,8 +76,8 @@ QStringList GdbRankCoordinator::buildGdbBaseArgs(bool loadUserGdbInit) {
 }
 
 void GdbRankCoordinator::setConsoleStyleEnabled(bool enabled) {
-  const QString cmd = enabled ? QStringLiteral("214-gdb-set style enabled on\n")
-                              : QStringLiteral("214-gdb-set style enabled off\n");
+  const QString cmd = enabled ? QStringLiteral("217-gdb-set style enabled on\n")
+                              : QStringLiteral("217-gdb-set style enabled off\n");
   for (int r = 0; r < static_cast<int>(m_processes.size()); ++r) {
     if (m_processes[r] && !m_processes[r]->state.isExited() && !m_processes[r]->state.isRunning()) {
       writeCmd(r, cmd);

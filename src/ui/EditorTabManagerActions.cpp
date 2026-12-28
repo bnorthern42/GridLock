@@ -157,24 +157,42 @@ void EditorTabManager::applyPersistedBreakpoints(SourceCodeView* view, const QSt
 
 bool EditorTabManager::closeTabInPane(QTabWidget* tabWidget, int tabIndex) {
     if (!tabWidget || tabIndex < 0 || tabIndex >= tabWidget->count()) return false;
-    auto* view = qobject_cast<SourceCodeView*>(tabWidget->widget(tabIndex));
-    if (isPaneTabModified(tabWidget, tabIndex) && !isVirtualOrPlaygroundTab(view)) {
+    QPointer<QTabWidget> tabGuard(tabWidget);
+    QPointer<SourceCodeView> viewGuard(qobject_cast<SourceCodeView*>(tabWidget->widget(tabIndex)));
+    if (isPaneTabModified(tabWidget, tabIndex) && !isVirtualOrPlaygroundTab(viewGuard)) {
         tabWidget->setCurrentIndex(tabIndex);
-        const QString filePath = (view && !view->property("absolutePath").toString().isEmpty())
-                                     ? view->property("absolutePath").toString()
-                                     : (view ? view->property("recoveredOriginalPath").toString() : QString());
+        const QString filePath = (viewGuard && !viewGuard->property("absolutePath").toString().isEmpty())
+                                     ? viewGuard->property("absolutePath").toString()
+                                     : (viewGuard ? viewGuard->property("recoveredOriginalPath").toString() : QString());
         const auto choice = promptUnsavedDecision(filePath);
+        if (!tabGuard) return false;
+        if (!viewGuard) return true;
+        const int liveIdx = tabGuard->indexOf(viewGuard);
+        if (liveIdx < 0) return true;
         if (choice == QMessageBox::Save) {
-            if (!savePaneTab(tabWidget, tabIndex)) return false;
+            if (!savePaneTab(tabGuard, liveIdx)) return false;
         } else if (choice == QMessageBox::Discard) {
-            clearRecoverySnapshotForView(view);
-            if (view) view->setModified(false);
+            const auto sharedBuf = viewGuard->sharedBufferEngine();
+            clearRecoverySnapshotForView(viewGuard);
+            viewGuard->setModified(false);
+            if (sharedBuf) {
+                for (SourceCodeView* sibling : openViews()) {
+                    if (sibling && sibling != viewGuard && sibling->sharedBufferEngine() == sharedBuf) {
+                        clearRecoverySnapshotForView(sibling);
+                        sibling->setModified(false);
+                    }
+                }
+            }
         } else {
             return false;
         }
-    } else if (view && isVirtualOrPlaygroundTab(view)) {
-        clearRecoverySnapshotForView(view);
-        view->setModified(false);
+        const int postIdx = tabGuard->indexOf(viewGuard);
+        if (postIdx >= 0) closePaneTabUnchecked(tabGuard, postIdx);
+        return true;
+    }
+    if (viewGuard && isVirtualOrPlaygroundTab(viewGuard)) {
+        clearRecoverySnapshotForView(viewGuard);
+        viewGuard->setModified(false);
     }
     closePaneTabUnchecked(tabWidget, tabIndex);
     return true;
@@ -574,7 +592,8 @@ int EditorTabManager::restoreRecoverySnapshots(const QString& workspaceRootFilte
 }
 
 bool EditorTabManager::confirmCloseAllModifiedTabs() {
-    QList<SourceCodeView*> discardedViews;
+    QList<QPointer<SourceCodeView>> candidateViews;
+    QSet<const void*> seenBuffers;
     for (QTabWidget* tabs : {m_primaryTabWidget, m_secondaryTabWidget}) {
         if (!tabs) continue;
         for (int i = 0; i < tabs->count(); ++i) {
@@ -584,21 +603,53 @@ bool EditorTabManager::confirmCloseAllModifiedTabs() {
                 clearRecoverySnapshotForView(view);
                 continue;
             }
-            tabs->setCurrentIndex(i);
-            const QString filePath = !view->property("absolutePath").toString().isEmpty()
-                                         ? view->property("absolutePath").toString()
-                                         : view->property("recoveredOriginalPath").toString();
-            const auto choice = promptUnsavedDecision(filePath);
-            if (choice == QMessageBox::Save) {
-                if (!savePaneTab(tabs, i)) return false;
-            } else if (choice == QMessageBox::Discard) {
-                discardedViews.append(view);
-            } else {
-                return false;
-            }
+            const void* bufKey = view->sharedBufferEngine()
+                                     ? static_cast<const void*>(view->sharedBufferEngine().get())
+                                     : static_cast<const void*>(view);
+            if (seenBuffers.contains(bufKey)) continue;
+            seenBuffers.insert(bufKey);
+            candidateViews.append(QPointer<SourceCodeView>(view));
         }
     }
-    for (SourceCodeView* v : discardedViews) {
+
+    auto findPaneAndIndex = [this](SourceCodeView* v) -> std::pair<QTabWidget*, int> {
+        if (!v) return {nullptr, -1};
+        for (QTabWidget* tabs : {m_primaryTabWidget, m_secondaryTabWidget}) {
+            if (!tabs) continue;
+            const int idx = tabs->indexOf(v);
+            if (idx >= 0) return {tabs, idx};
+        }
+        return {nullptr, -1};
+    };
+
+    QList<QPointer<SourceCodeView>> discardedViews;
+    for (const QPointer<SourceCodeView>& viewGuard : candidateViews) {
+        if (!viewGuard) continue;
+        auto [tabs, idx] = findPaneAndIndex(viewGuard);
+        if (!tabs || idx < 0 || !isPaneTabModified(tabs, idx)) continue;
+        tabs->setCurrentIndex(idx);
+        const QString filePath = !viewGuard->property("absolutePath").toString().isEmpty()
+                                     ? viewGuard->property("absolutePath").toString()
+                                     : viewGuard->property("recoveredOriginalPath").toString();
+        const auto choice = promptUnsavedDecision(filePath);
+        if (!viewGuard) continue;
+        if (choice == QMessageBox::Save) {
+            auto [liveTabs, liveIdx] = findPaneAndIndex(viewGuard);
+            if (liveTabs && liveIdx >= 0 && !savePaneTab(liveTabs, liveIdx)) return false;
+        } else if (choice == QMessageBox::Discard) {
+            discardedViews.append(viewGuard);
+            if (const auto sharedBuf = viewGuard->sharedBufferEngine()) {
+                for (SourceCodeView* sibling : openViews()) {
+                    if (sibling && sibling != viewGuard && sibling->sharedBufferEngine() == sharedBuf) {
+                        discardedViews.append(QPointer<SourceCodeView>(sibling));
+                    }
+                }
+            }
+        } else {
+            return false;
+        }
+    }
+    for (const QPointer<SourceCodeView>& v : discardedViews) {
         if (!v) continue;
         clearRecoverySnapshotForView(v);
         v->setModified(false);

@@ -192,6 +192,10 @@ void KeybindingsSettingsPage::updateWhatKeyMatchesDisplay(const QKeySequence& se
 
 bool KeybindingsSettingsPage::eventFilter(QObject* watched, QEvent* event) {
     if (m_whatKeyCapturing && event) {
+        QWidget* activeModal = QApplication::activeModalWidget();
+        if (activeModal && activeModal != window()) {
+            return QWidget::eventFilter(watched, event);
+        }
         if (event->type() == QEvent::ShortcutOverride) {
             event->accept();
             return true;

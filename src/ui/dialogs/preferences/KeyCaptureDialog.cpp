@@ -66,6 +66,7 @@ KeyCaptureDialog::KeyCaptureDialog(const QString& actionLabel,
                                    ConflictQueryFn conflictQuery,
                                    QWidget* parent)
     : QDialog(parent),
+      m_captureSuspend(std::in_place),
       m_actionLabel(actionLabel),
       m_actionScope(actionScope.trimmed().isEmpty() ? QStringLiteral("Global") : actionScope.trimmed()),
       m_conflictQuery(std::move(conflictQuery)),
@@ -232,6 +233,12 @@ void KeyCaptureDialog::processCapturedKeyEvent(QKeyEvent* event) {
 
 bool KeyCaptureDialog::event(QEvent* ev) {
   if (ev && ev->type() == QEvent::ShortcutOverride) {
+    auto* ke = static_cast<QKeyEvent*>(ev);
+    const int k = ke->key();
+    const auto nonShiftMods = ke->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    if ((k == Qt::Key_Tab || k == Qt::Key_Backtab) && nonShiftMods == Qt::NoModifier) {
+      return QDialog::event(ev);
+    }
     ev->accept();
     return true;
   }
@@ -240,6 +247,14 @@ bool KeyCaptureDialog::event(QEvent* ev) {
 
 bool KeyCaptureDialog::eventFilter(QObject* watched, QEvent* event) {
   if (watched == m_captureBox && event) {
+    if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
+      auto* ke = static_cast<QKeyEvent*>(event);
+      const int k = ke->key();
+      const auto nonShiftMods = ke->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+      if ((k == Qt::Key_Tab || k == Qt::Key_Backtab) && nonShiftMods == Qt::NoModifier) {
+        return false;
+      }
+    }
     if (event->type() == QEvent::ShortcutOverride) {
       event->accept();
       return true;
@@ -250,6 +265,23 @@ bool KeyCaptureDialog::eventFilter(QObject* watched, QEvent* event) {
     }
   }
   return QDialog::eventFilter(watched, event);
+}
+
+void KeyCaptureDialog::showEvent(QShowEvent* event) {
+  if (!m_captureSuspend.has_value()) {
+    m_captureSuspend.emplace();
+  }
+  QDialog::showEvent(event);
+}
+
+void KeyCaptureDialog::hideEvent(QHideEvent* event) {
+  m_captureSuspend.reset();
+  QDialog::hideEvent(event);
+}
+
+void KeyCaptureDialog::done(int r) {
+  m_captureSuspend.reset();
+  QDialog::done(r);
 }
 
 void KeyCaptureDialog::keyPressEvent(QKeyEvent* event) {

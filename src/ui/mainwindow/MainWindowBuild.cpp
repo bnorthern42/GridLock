@@ -418,7 +418,12 @@ bool MainWindow::openProjectFromBuildFile(const QString& buildFilePath, QString*
         return false;
     }
     bool openedInNewWindow = false;
-    if (!openWorkspaceWithWindowChoice(res.projectRoot, res.buildFilePath, &openedInNewWindow)) {
+    bool canceled = false;
+    if (!openWorkspaceWithWindowChoice(res.projectRoot, res.buildFilePath, &openedInNewWindow, &canceled)) {
+        if (canceled) {
+            if (errorOut) errorOut->clear();
+            return false;
+        }
         const QString err = tr("Unable to open workspace directory: %1").arg(res.projectRoot);
         if (errorOut) *errorOut = err;
         if (statusBar()) statusBar()->showMessage(err, 5000);
@@ -461,7 +466,7 @@ void MainWindow::openProjectFromBuildFileDialog() {
         gridlock::core::ProjectBuildFileResolver::buildProjectFileNameFilter());
     if (picked.isEmpty()) return;
     QString err;
-    if (!openProjectFromBuildFile(picked, &err) &&
+    if (!openProjectFromBuildFile(picked, &err) && !err.isEmpty() &&
         QGuiApplication::platformName() != QLatin1String("offscreen")) {
         QMessageBox::warning(this, tr("Open Project Failed"), err);
     }

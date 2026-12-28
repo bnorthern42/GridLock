@@ -567,14 +567,14 @@ void BuildDiagnosticsDockWidget::startNextQueuedStep() {
     if (!core::utils::WorkspaceSecurityGuard::validatePathWithinWorkspace(removePath, wsRoot, &validatedPath,
                                                                           &err, false)) {
       if (m_rawLogView) {
-        m_rawLogView->appendPlainText(QStringLiteral("[Clean Blocked] %1").arg(err));
+        appendRawLogChunk(QStringLiteral("[Clean Blocked] %1").arg(err));
       }
       m_pendingSteps.clear();
       QTimer::singleShot(0, this, [this, err]() { finishBuild(-1, QProcess::CrashExit, true, err); });
       return;
     }
     if (m_rawLogView) {
-      m_rawLogView->appendPlainText(
+      appendRawLogChunk(
           QStringLiteral("$ remove %1").arg(core::utils::WorkspaceSecurityGuard::shellQuotePosix(validatedPath)));
     }
     bool removedOk = true;
@@ -588,7 +588,7 @@ void BuildDiagnosticsDockWidget::startNextQueuedStep() {
       }
     }
     if (!removedOk) {
-      if (m_rawLogView) m_rawLogView->appendPlainText(QStringLiteral("[Clean Failed] %1").arg(removeErr));
+      if (m_rawLogView) appendRawLogChunk(QStringLiteral("[Clean Failed] %1").arg(removeErr));
       m_pendingSteps.clear();
       QTimer::singleShot(0, this, [this, removeErr]() { finishBuild(-1, QProcess::CrashExit, true, removeErr); });
       return;
@@ -599,7 +599,7 @@ void BuildDiagnosticsDockWidget::startNextQueuedStep() {
 
   if (m_activeSpec.program.isEmpty()) {
     const QString err = tr("Refused to execute build step with empty program (shell fallback disabled).");
-    if (m_rawLogView) m_rawLogView->appendPlainText(QStringLiteral("[Build Failed] %1").arg(err));
+    if (m_rawLogView) appendRawLogChunk(QStringLiteral("[Build Failed] %1").arg(err));
     m_pendingSteps.clear();
     QTimer::singleShot(0, this, [this, err]() { finishBuild(-1, QProcess::CrashExit, true, err); });
     return;
@@ -713,7 +713,7 @@ void BuildDiagnosticsDockWidget::finishBuild(int exitCode, QProcess::ExitStatus 
     m_allDiagnostics = m_parser.diagnostics();
   }
   if (failedToStart && !startErrorText.isEmpty() && m_rawLogView) {
-    m_rawLogView->appendPlainText(QStringLiteral("[Build Failed] %1").arg(startErrorText));
+    appendRawLogChunk(QStringLiteral("[Build Failed] %1").arg(startErrorText));
   }
   updateRunningUiState(false);
   updateSummaryCounts();
@@ -730,7 +730,7 @@ void BuildDiagnosticsDockWidget::finishBuild(int exitCode, QProcess::ExitStatus 
       const QString hintDir = !m_activeSpec.workingDirectory.isEmpty()
                                   ? m_activeSpec.workingDirectory
                                   : m_workspaceRoot;
-      m_rawLogView->appendPlainText(
+      appendRawLogChunk(
           tr("\n[GridLock Hint] Build directory write permission denied. "
              "If a previous install ran with sudo, fix ownership with:\n"
              "  sudo chown -R $USER:$USER \"%1/builddir\"\n"

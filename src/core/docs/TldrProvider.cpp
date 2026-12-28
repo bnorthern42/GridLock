@@ -118,7 +118,7 @@ bool readConfinedPageFile(const QString& rootDir,
 }
 
 QString extractValidHttpUrl(const QString& line) {
-  static const QRegularExpression kAngleUrlRx(QStringLiteral("<(https?://[^>\\s]+)>"));
+  static const QRegularExpression kAngleUrlRx(QStringLiteral("<(https?://[^>\\s\"']+)>"));
   if (const auto m = kAngleUrlRx.match(line); m.hasMatch()) {
     const QUrl u(m.captured(1));
     if (u.isValid() && (u.scheme() == QLatin1String("http") || u.scheme() == QLatin1String("https"))) {
@@ -135,17 +135,42 @@ QString extractValidHttpUrl(const QString& line) {
   return {};
 }
 
+QString sanitizeCssAttrValue(const QString& raw) {
+  QString out;
+  out.reserve(raw.size());
+  for (qsizetype i = 0; i < raw.size(); ++i) {
+    const QChar ch = raw.at(i);
+    if (ch == QLatin1Char('"')) {
+      out += QLatin1Char('\'');
+    } else if (ch == QLatin1Char('<') || ch == QLatin1Char('>') || ch == QLatin1Char('\r') ||
+               ch == QLatin1Char('\n')) {
+      continue;
+    } else if (ch == QLatin1Char('&')) {
+      out += QStringLiteral("&amp;");
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+QString escapeHtmlAttrValue(const QString& raw) {
+  QString out = raw.toHtmlEscaped();
+  out.replace(QLatin1Char('\''), QStringLiteral("&#39;"));
+  return out;
+}
+
 QString renderSegmentsHtml(const QVector<TldrCommandSegment>& segments, const TldrThemeColors& colors) {
   QString out;
   const QString phBg = colors.isDark ? QStringLiteral("rgba(245, 158, 11, 0.16)")
                                      : QStringLiteral("rgba(180, 83, 9, 0.12)");
-  const QString phFg = colors.isDark ? colors.warningHex : colors.accentHex;
+  const QString phFg = sanitizeCssAttrValue(colors.isDark ? colors.warningHex : colors.accentHex);
   for (const auto& seg : segments) {
     const QString escaped = seg.text.toHtmlEscaped();
     if (seg.isPlaceholder) {
       out += QStringLiteral(
-                 "<span class='tldr-placeholder' style='color:%1;background:%2;"
-                 "padding:0 3px;border-radius:3px;font-weight:600;'>%3</span>")
+                 "<span class=\"tldr-placeholder\" style=\"color:%1;background:%2;"
+                 "padding:0 3px;border-radius:3px;font-weight:600;\">%3</span>")
                  .arg(phFg, phBg, escaped);
     } else {
       out += escaped;
@@ -598,37 +623,46 @@ QString TldrProvider::renderTldrPageHtml(const TldrPage& page,
                                          bool showOpenManLink) {
   const QString titleEsc = page.title.toHtmlEscaped();
   const QString platEsc = page.platform.isEmpty() ? QStringLiteral("common") : page.platform.toHtmlEscaped();
-  const QString encodedCmd = QString::fromUtf8(QUrl::toPercentEncoding(page.title));
+  const QString encodedCmd = escapeHtmlAttrValue(QString::fromUtf8(QUrl::toPercentEncoding(page.title)));
+  const QString canvasHex = sanitizeCssAttrValue(colors.canvasHex);
+  const QString surfaceHex = sanitizeCssAttrValue(colors.surfaceHex);
+  const QString borderHex = sanitizeCssAttrValue(colors.borderHex);
+  const QString textHex = sanitizeCssAttrValue(colors.textHex);
+  const QString mutedTextHex = sanitizeCssAttrValue(colors.mutedTextHex);
+  const QString accentHex = sanitizeCssAttrValue(colors.accentHex);
+  const QString altRowHex = sanitizeCssAttrValue(colors.altRowHex);
+  const QString uiFontCss = sanitizeCssAttrValue(colors.uiFontCss);
+  const QString codeFontCss = sanitizeCssAttrValue(colors.codeFontCss);
 
   QString html;
-  html += QStringLiteral("<html><body style='margin:0;padding:12px 16px;background:%1;color:%2;font-family:%3;'>")
-              .arg(colors.canvasHex, colors.textHex, colors.uiFontCss);
+  html += QStringLiteral("<html><body style=\"margin:0;padding:12px 16px;background:%1;color:%2;font-family:%3;\">")
+              .arg(canvasHex, textHex, uiFontCss);
 
   // Header row with title, platform pill, and optional "Open full man page" action link.
   html += QStringLiteral(
-              "<table width='100%' cellspacing='0' cellpadding='0' style='border-bottom:1px solid %1;margin-bottom:10px;'>"
-              "<tr><td style='padding-bottom:8px;'>"
-              "<span style='font-size:16pt;font-weight:700;color:%2;'>%3</span>"
-              "&nbsp;&nbsp;<span style='font-size:8.5pt;font-weight:600;color:%4;background:%5;"
-              "border:1px solid %1;padding:1px 6px;border-radius:3px;'>tldr &middot; %6</span>"
+              "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-bottom:1px solid %1;margin-bottom:10px;\">"
+              "<tr><td style=\"padding-bottom:8px;\">"
+              "<span style=\"font-size:16pt;font-weight:700;color:%2;\">%3</span>"
+              "&nbsp;&nbsp;<span style=\"font-size:8.5pt;font-weight:600;color:%4;background:%5;"
+              "border:1px solid %1;padding:1px 6px;border-radius:3px;\">tldr &middot; %6</span>"
               "</td>")
-              .arg(colors.borderHex, colors.textHex, titleEsc, colors.accentHex, colors.surfaceHex, platEsc);
+              .arg(borderHex, textHex, titleEsc, accentHex, surfaceHex, platEsc);
 
   if (showOpenManLink && !page.title.isEmpty()) {
     html += QStringLiteral(
-                "<td align='right' style='padding-bottom:8px;white-space:nowrap;'>"
-                "<a href='tldr-open-man:%1' style='color:%2;text-decoration:none;font-size:9pt;font-weight:600;'>"
+                "<td align=\"right\" style=\"padding-bottom:8px;white-space:nowrap;\">"
+                "<a href=\"tldr-open-man:%1\" style=\"color:%2;text-decoration:none;font-size:9pt;font-weight:600;\">"
                 "Open full man page &rarr;</a></td>")
-                .arg(encodedCmd, colors.accentHex);
+                .arg(encodedCmd, accentHex);
   }
   html += QStringLiteral("</tr></table>");
 
   // Summary description lines.
   if (!page.descriptionLines.isEmpty()) {
-    html += QStringLiteral("<div style='margin-bottom:12px;color:%1;font-size:10pt;'>")
-                .arg(colors.mutedTextHex);
+    html += QStringLiteral("<div style=\"margin-bottom:12px;color:%1;font-size:10pt;\">")
+                .arg(mutedTextHex);
     for (const QString& desc : page.descriptionLines) {
-      html += QStringLiteral("<div style='margin:2px 0;'>%1</div>").arg(desc.toHtmlEscaped());
+      html += QStringLiteral("<div style=\"margin:2px 0;\">%1</div>").arg(desc.toHtmlEscaped());
     }
     html += QStringLiteral("</div>");
   }
@@ -642,37 +676,36 @@ QString TldrProvider::renderTldrPageHtml(const TldrPage& page,
                                   : ex.description.toHtmlEscaped();
       const QString cmdHtml = renderSegmentsHtml(ex.segments, colors);
       html += QStringLiteral(
-                  "<div style='margin-bottom:10px;padding:8px 10px;background:%1;"
-                  "border:1px solid %2;border-radius:4px;'>"
-                  "<table width='100%' cellspacing='0' cellpadding='0'><tr>"
-                  "<td style='color:%3;font-size:9.5pt;font-weight:600;padding-bottom:4px;'>%4</td>"
-                  "<td align='right' style='padding-bottom:4px;white-space:nowrap;'>"
-                  "<a href='tldr-copy:%5' style='color:%6;text-decoration:none;font-size:8.5pt;font-weight:600;'>"
+                  "<div style=\"margin-bottom:10px;padding:8px 10px;background:%1;"
+                  "border:1px solid %2;border-radius:4px;\">"
+                  "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\"><tr>"
+                  "<td style=\"color:%3;font-size:9.5pt;font-weight:600;padding-bottom:4px;\">%4</td>"
+                  "<td align=\"right\" style=\"padding-bottom:4px;white-space:nowrap;\">"
+                  "<a href=\"tldr-copy:%5\" style=\"color:%6;text-decoration:none;font-size:8.5pt;font-weight:600;\">"
                   "[Copy]</a></td></tr></table>"
-                  "<div style='background:%7;border:1px solid %2;border-radius:3px;padding:6px 8px;"
-                  "font-family:%8;font-size:9.5pt;color:%3;'><code>%9</code></div>"
+                  "<div style=\"background:%7;border:1px solid %2;border-radius:3px;padding:6px 8px;"
+                  "font-family:%8;font-size:9.5pt;color:%3;\"><code>%9</code></div>"
                   "</div>")
-                  .arg(colors.surfaceHex, colors.borderHex, colors.textHex, descEsc)
-                  .arg(i)
-                  .arg(colors.accentHex, colors.altRowHex, colors.codeFontCss, cmdHtml);
+                  .arg(surfaceHex, borderHex, textHex, descEsc, QString::number(i),
+                       accentHex, altRowHex, codeFontCss, cmdHtml);
     }
   } else if (!page.rawPlainText.isEmpty()) {
     html += QStringLiteral(
-                "<pre style='background:%1;border:1px solid %2;border-radius:4px;padding:10px;"
-                "font-family:%3;color:%4;white-space:pre-wrap;'>%5</pre>")
-                .arg(colors.surfaceHex, colors.borderHex, colors.codeFontCss,
-                     colors.textHex, page.rawPlainText.toHtmlEscaped());
+                "<pre style=\"background:%1;border:1px solid %2;border-radius:4px;padding:10px;"
+                "font-family:%3;color:%4;white-space:pre-wrap;\">%5</pre>")
+                .arg(surfaceHex, borderHex, codeFontCss,
+                     textHex, page.rawPlainText.toHtmlEscaped());
   }
 
   // Validated external "More information" links.
   if (!page.seeAlsoLinks.isEmpty()) {
-    html += QStringLiteral("<div style='margin-top:10px;padding-top:8px;border-top:1px solid %1;font-size:9pt;color:%2;'>"
+    html += QStringLiteral("<div style=\"margin-top:10px;padding-top:8px;border-top:1px solid %1;font-size:9pt;color:%2;\">"
                            "More information: ")
-                .arg(colors.borderHex, colors.mutedTextHex);
+                .arg(borderHex, mutedTextHex);
     for (int i = 0; i < page.seeAlsoLinks.size(); ++i) {
       if (i > 0) html += QStringLiteral(" &middot; ");
-      const QString safeUrl = page.seeAlsoLinks.at(i).toHtmlEscaped();
-      html += QStringLiteral("<a href='%1' style='color:%2;'>%1</a>").arg(safeUrl, colors.accentHex);
+      const QString safeUrl = escapeHtmlAttrValue(page.seeAlsoLinks.at(i));
+      html += QStringLiteral("<a href=\"%1\" style=\"color:%2;\">%1</a>").arg(safeUrl, accentHex);
     }
     html += QStringLiteral("</div>");
   }
@@ -686,36 +719,44 @@ QString TldrProvider::renderTldrNotFoundHtml(const QString& command,
                                              const TldrThemeColors& colors,
                                              bool showOpenManLink) {
   const QString cmdEsc = command.toHtmlEscaped();
-  const QString encodedCmd = QString::fromUtf8(QUrl::toPercentEncoding(command));
+  const QString encodedCmd = escapeHtmlAttrValue(QString::fromUtf8(QUrl::toPercentEncoding(command)));
+  const QString canvasHex = sanitizeCssAttrValue(colors.canvasHex);
+  const QString surfaceHex = sanitizeCssAttrValue(colors.surfaceHex);
+  const QString borderHex = sanitizeCssAttrValue(colors.borderHex);
+  const QString textHex = sanitizeCssAttrValue(colors.textHex);
+  const QString mutedTextHex = sanitizeCssAttrValue(colors.mutedTextHex);
+  const QString accentHex = sanitizeCssAttrValue(colors.accentHex);
+  const QString warningHex = sanitizeCssAttrValue(colors.warningHex);
+  const QString uiFontCss = sanitizeCssAttrValue(colors.uiFontCss);
 
   QString html;
   html += QStringLiteral(
-              "<html><body style='margin:0;padding:16px;background:%1;color:%2;font-family:%3;'>"
-              "<div style='background:%4;border:1px solid %5;border-radius:6px;padding:14px 16px;'>"
-              "<div style='font-size:12pt;font-weight:700;color:%6;margin-bottom:6px;'>"
+              "<html><body style=\"margin:0;padding:16px;background:%1;color:%2;font-family:%3;\">"
+              "<div style=\"background:%4;border:1px solid %5;border-radius:6px;padding:14px 16px;\">"
+              "<div style=\"font-size:12pt;font-weight:700;color:%6;margin-bottom:6px;\">"
               "Page not found in tldr cache</div>"
-              "<p style='margin:4px 0 8px 0;color:%2;'>No tldr command examples found for <code>%7</code>.</p>")
-              .arg(colors.canvasHex, colors.textHex, colors.uiFontCss,
-                   colors.surfaceHex, colors.borderHex, colors.warningHex, cmdEsc);
+              "<p style=\"margin:4px 0 8px 0;color:%2;\">No tldr command examples found for <code>%7</code>.</p>")
+              .arg(canvasHex, textHex, uiFontCss,
+                   surfaceHex, borderHex, warningHex, cmdEsc);
 
   if (!detail.trimmed().isEmpty()) {
-    html += QStringLiteral("<p style='margin:4px 0 8px 0;color:%1;font-size:9pt;'>%2</p>")
-                .arg(colors.mutedTextHex, detail.trimmed().toHtmlEscaped());
+    html += QStringLiteral("<p style=\"margin:4px 0 8px 0;color:%1;font-size:9pt;\">%2</p>")
+                .arg(mutedTextHex, detail.trimmed().toHtmlEscaped());
   }
 
   html += QStringLiteral(
-              "<ul style='margin:6px 0 10px 18px;color:%1;font-size:9.5pt;'>"
+              "<ul style=\"margin:6px 0 10px 18px;color:%1;font-size:9.5pt;\">"
               "<li>Run <code>tldr --update</code> in a terminal to populate or refresh your local cache.</li>"
               "<li>Or configure a custom local tldr pages folder under <b>Preferences &rarr; Docsets &amp; Manuals</b>.</li>"
               "</ul>")
-              .arg(colors.mutedTextHex);
+              .arg(mutedTextHex);
 
   if (showOpenManLink && !command.trimmed().isEmpty()) {
     html += QStringLiteral(
-                "<div style='margin-top:8px;'>"
-                "<a href='tldr-open-man:%1' style='color:%2;font-weight:600;text-decoration:none;'>"
+                "<div style=\"margin-top:8px;\">"
+                "<a href=\"tldr-open-man:%1\" style=\"color:%2;font-weight:600;text-decoration:none;\">"
                 "Open full man page for %3 &rarr;</a></div>")
-                .arg(encodedCmd, colors.accentHex, cmdEsc);
+                .arg(encodedCmd, accentHex, cmdEsc);
   }
 
   html += QStringLiteral("</div></body></html>");
@@ -727,11 +768,14 @@ QString TldrProvider::prependFallbackNoticeHtml(const QString& manHtml,
                                                 const TldrThemeColors& colors) {
   if (noticeText.trimmed().isEmpty()) return manHtml;
   const QString banner = QStringLiteral(
-                             "<div style='margin:0 0 10px 0;padding:6px 10px;background:%1;"
+                             "<div style=\"margin:0 0 10px 0;padding:6px 10px;background:%1;"
                              "border:1px solid %2;border-left:3px solid %3;border-radius:3px;"
-                             "color:%4;font-family:%5;font-size:9pt;'>%6</div>")
-                             .arg(colors.surfaceHex, colors.borderHex, colors.accentHex,
-                                  colors.mutedTextHex, colors.uiFontCss,
+                             "color:%4;font-family:%5;font-size:9pt;\">%6</div>")
+                             .arg(sanitizeCssAttrValue(colors.surfaceHex),
+                                  sanitizeCssAttrValue(colors.borderHex),
+                                  sanitizeCssAttrValue(colors.accentHex),
+                                  sanitizeCssAttrValue(colors.mutedTextHex),
+                                  sanitizeCssAttrValue(colors.uiFontCss),
                                   noticeText.toHtmlEscaped());
 
   static const QRegularExpression kBodyOpenRx(QStringLiteral("(<body\\b[^>]*>)"),

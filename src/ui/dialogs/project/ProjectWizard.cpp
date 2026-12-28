@@ -415,7 +415,6 @@ QWidget *ProjectWizard::createLocationCreatePage(QWidget *parent) {
 
 void ProjectWizard::showEvent(QShowEvent *event) {
   QDialog::showEvent(event);
-  reloadCustomTemplates();
   if (QGuiApplication::platformName() != QStringLiteral("offscreen")) {
     if (QScreen *scr = screen()) {
       const QRect avail = scr->availableGeometry();

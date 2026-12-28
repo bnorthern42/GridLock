@@ -523,7 +523,8 @@ public:
      */
     bool openWorkspaceWithWindowChoice(const QString& dirPath,
                                        const QString& optionalOpenFile = QString(),
-                                       bool* openedInNewWindowOut = nullptr);
+                                       bool* openedInNewWindowOut = nullptr,
+                                       bool* canceledOut = nullptr);
     /** @brief Injects a custom new-window launcher callback for hermetic unit tests. */
     void setNewWindowLauncherForTesting(std::function<bool(const QString& targetPath)> launcher);
     /** @brief Injects a custom prompt hook `(targetPath) -> {choiceInt, doNotAskAgain}` for hermetic unit tests. */

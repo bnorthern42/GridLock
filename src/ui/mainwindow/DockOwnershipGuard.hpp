@@ -99,6 +99,7 @@ class DockOwnershipGuard final : public QObject {
   bool m_registered = false;
   QVector<QPointer<QDockWidget>> m_ownedDocks;
   QVector<QPointer<QWidget>> m_ownedPopouts;
+  QVector<QPointer<QDockWidget>> m_pendingRejections;
 };
 
 }  // namespace gridlock::ui

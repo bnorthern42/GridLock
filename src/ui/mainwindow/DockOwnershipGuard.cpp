@@ -10,6 +10,7 @@
 #include <QDockWidget>
 #include <QEvent>
 #include <QMainWindow>
+#include <QSplitter>
 #include <QStatusBar>
 #include <QTimer>
 #include <QVariant>
@@ -24,6 +25,7 @@ namespace {
 constexpr const char* kGuardInstanceProp = "gl_dock_ownership_guard_ptr";
 constexpr const char* kDockWiredProp = "gl_dock_ownership_wired";
 constexpr const char* kRejectingForeignProp = "gl_rejecting_foreign_dock";
+constexpr const char* kRedockingOwnedProp = "gl_redocking_owned_dock";
 
 struct ActiveWindowEntry {
   uint64_t id = 0;
@@ -107,6 +109,13 @@ DockOwnershipGuard::DockOwnershipGuard(QMainWindow* ownerWindow)
 }
 
 DockOwnershipGuard::~DockOwnershipGuard() {
+  if (m_owner && m_owner->property(kGuardInstanceProp).value<QObject*>() == this) {
+    m_owner->setProperty(kGuardInstanceProp, QVariant());
+  }
+  for (const auto& pending : m_pendingRejections) {
+    if (pending) pending->setProperty(kRejectingForeignProp, false);
+  }
+  m_pendingRejections.clear();
   unregisterFromActiveWindows();
 }
 
@@ -194,13 +203,47 @@ void DockOwnershipGuard::registerDock(QDockWidget* dock) {
         syncDockFloatingTitle(guardedDock.data());
         return;
       }
-      // Ensure programmatic or double-click redock always lands back inside originating m_owner.
+      // If a foreign QMainWindow temporarily adopted this dock during drag, yield to its queued rejection.
+      if (auto* parentWin = qobject_cast<QMainWindow*>(guardedDock->parentWidget());
+          parentWin && parentWin != m_owner) {
+        return;
+      }
+      // Do not rip docks intentionally hosted inside an internal QSplitter belonging to m_owner.
+      QWidget* ancestor = guardedDock->parentWidget();
+      bool insideOwnSplitter = false;
+      while (ancestor && ancestor != m_owner) {
+        if (qobject_cast<QSplitter*>(ancestor)) insideOwnSplitter = true;
+        ancestor = ancestor->parentWidget();
+      }
+      if (insideOwnSplitter && ancestor == m_owner) {
+        syncDockFloatingTitle(guardedDock.data());
+        return;
+      }
+      // Defer redocking onto m_owner so we never mutate QMainWindowLayout synchronously inside topLevelChanged.
       if (guardedDock->parentWidget() != m_owner ||
           m_owner->dockWidgetArea(guardedDock.data()) == Qt::NoDockWidgetArea) {
-        const int savedAreaInt = guardedDock->property(kLastDockAreaProp).toInt();
-        const Qt::DockWidgetArea targetArea =
-            (savedAreaInt != 0) ? static_cast<Qt::DockWidgetArea>(savedAreaInt) : Qt::RightDockWidgetArea;
-        m_owner->addDockWidget(targetArea, guardedDock.data());
+        if (!guardedDock->property(kRedockingOwnedProp).toBool()) {
+          guardedDock->setProperty(kRedockingOwnedProp, true);
+          QPointer<DockOwnershipGuard> selfGuard(this);
+          QTimer::singleShot(0, this, [selfGuard, guardedDock]() {
+            if (guardedDock) guardedDock->setProperty(kRedockingOwnedProp, false);
+            if (!selfGuard || !guardedDock || !selfGuard->m_owner || selfGuard->m_closing) return;
+            if (isDockCurrentlyFloating(guardedDock.data())) return;
+            if (auto* curWin = qobject_cast<QMainWindow*>(guardedDock->parentWidget());
+                curWin && curWin != selfGuard->m_owner) {
+              return;
+            }
+            if (guardedDock->parentWidget() != selfGuard->m_owner ||
+                selfGuard->m_owner->dockWidgetArea(guardedDock.data()) == Qt::NoDockWidgetArea) {
+              const int savedAreaInt = guardedDock->property(kLastDockAreaProp).toInt();
+              const Qt::DockWidgetArea targetArea =
+                  (savedAreaInt != 0) ? static_cast<Qt::DockWidgetArea>(savedAreaInt) : Qt::RightDockWidgetArea;
+              selfGuard->m_owner->addDockWidget(targetArea, guardedDock.data());
+            }
+            selfGuard->syncDockFloatingTitle(guardedDock.data());
+          });
+        }
+        return;
       }
       syncDockFloatingTitle(guardedDock.data());
     });
@@ -281,8 +324,9 @@ void DockOwnershipGuard::closeOwnedFloatingPopouts() {
   }
   for (const auto& popPtr : m_ownedPopouts) {
     if (QWidget* pop = popPtr.data()) {
+      // Hide standalone popouts (e.g. DetachablePaneHost) without firing close-to-redock intercepts
+      // so persisted floating layout state is preserved during MainWindow teardown.
       pop->hide();
-      pop->close();
     }
   }
 }
@@ -332,10 +376,17 @@ bool DockOwnershipGuard::eventFilter(QObject* watched, QEvent* event) {
 void DockOwnershipGuard::scheduleRejectForeignDock(QDockWidget* foreignDock, uint64_t foreignOwnerId) {
   if (!foreignDock || foreignDock->property(kRejectingForeignProp).toBool()) return;
   foreignDock->setProperty(kRejectingForeignProp, true);
+  if (!m_pendingRejections.contains(foreignDock)) {
+    m_pendingRejections.append(foreignDock);
+  }
 
+  QPointer<DockOwnershipGuard> selfGuard(this);
   QPointer<QDockWidget> guardedDock(foreignDock);
   QPointer<QMainWindow> thisWin(m_owner);
-  QTimer::singleShot(0, this, [this, guardedDock, thisWin, foreignOwnerId]() {
+  QTimer::singleShot(0, this, [selfGuard, guardedDock, thisWin, foreignOwnerId]() {
+    if (selfGuard) {
+      selfGuard->m_pendingRejections.removeAll(guardedDock);
+    }
     if (!guardedDock) return;
     guardedDock->setProperty(kRejectingForeignProp, false);
 

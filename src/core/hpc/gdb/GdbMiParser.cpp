@@ -182,7 +182,7 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
     const int lineTok = tokOk ? parsedTok : -1;
     const QString restAfterCaret = (caretPos > 0) ? line.mid(caretPos + 1) : QString();
 
-    if (lineTok == 214) {
+    if (lineTok == 217) {
       // Quietly ignore optional `set style enabled on/off` probe results on older GDB versions.
       continue;
     }
