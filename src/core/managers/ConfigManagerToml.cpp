@@ -345,6 +345,21 @@ ConfigReloadResult ConfigManager::reloadGlobalConfigStaged(const QString& filePa
         }
       }
     }
+    if (const auto* docsTbl = m_tomlState->config["docs"].as_table()) {
+      if (auto sv = (*docsTbl)["manual_provider"].value<std::string>()) {
+        const auto parsed = docs::docsManualProviderFromString(QString::fromStdString(*sv));
+        ini.setValue(QStringLiteral("docs/manual_provider"), docs::docsManualProviderToString(parsed));
+        iniChanged = true;
+      }
+      if (auto sv = (*docsTbl)["tldr_executable"].value<std::string>()) {
+        ini.setValue(QStringLiteral("docs/tldr_executable"), QString::fromStdString(*sv).trimmed());
+        iniChanged = true;
+      }
+      if (auto sv = (*docsTbl)["tldr_cache_dir"].value<std::string>()) {
+        ini.setValue(QStringLiteral("docs/tldr_cache_dir"), QString::fromStdString(*sv).trimmed());
+        iniChanged = true;
+      }
+    }
     if (const auto* logTbl = m_tomlState->config["logging"].as_table()) {
       if (auto sv = (*logTbl)["terminal_log_level"].value<std::string>()) {
         const auto parsed = log::parseLogLevel(QString::fromStdString(*sv)).value_or(log::LogLevel::Warn);
@@ -378,6 +393,8 @@ ConfigReloadResult ConfigManager::reloadGlobalConfigStaged(const QString& filePa
   for (const auto& [ctx, cb] : m_minimapEnabledListeners) { if (ctx && cb) cb(minimapEn); }
   const bool minimapVis = minimapVisible();
   for (const auto& [ctx, cb] : m_minimapVisibleListeners) { if (ctx && cb) cb(minimapVis); }
+  const auto manualProv = docsManualProvider();
+  for (const auto& [ctx, cb] : m_docsManualProviderListeners) { if (ctx && cb) cb(manualProv); }
   const bool winCtrlOn = showMenuBarWindowControls();
   for (const auto& [ctx, cb] : m_menuBarWindowControlsListeners) { if (ctx && cb) cb(winCtrlOn); }
   toolbarLayoutChanged();

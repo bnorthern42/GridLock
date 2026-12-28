@@ -651,8 +651,36 @@ void HtmlDocBrowser::resetZoom() {
     updateNavigationControls();
 }
 
+void HtmlDocBrowser::showStatusMessage(const QString& text) {
+    if (m_statusLabel) {
+        m_statusLabel->setText(text);
+    }
+}
+
 void HtmlDocBrowser::handleAnchorClicked(const QUrl& url) {
     if (!url.isValid()) return;
+
+    const QString scheme = url.scheme().toLower();
+    if (scheme == QStringLiteral("tldr-copy")) {
+        QString rawIdx = url.toString(QUrl::None);
+        const int colonPos = rawIdx.indexOf(QLatin1Char(':'));
+        if (colonPos >= 0) rawIdx = rawIdx.mid(colonPos + 1);
+        while (rawIdx.startsWith(QLatin1Char('/'))) rawIdx.remove(0, 1);
+        rawIdx = rawIdx.trimmed();
+        bool ok = false;
+        const int idx = rawIdx.toInt(&ok);
+        if (ok && idx >= 0) emit tldrCopyRequested(idx);
+        return;
+    }
+    if (scheme == QStringLiteral("tldr-open-man")) {
+        QString rawCmd = url.toString(QUrl::None);
+        const int colonPos = rawCmd.indexOf(QLatin1Char(':'));
+        if (colonPos >= 0) rawCmd = rawCmd.mid(colonPos + 1);
+        while (rawCmd.startsWith(QLatin1Char('/'))) rawCmd.remove(0, 1);
+        const QString cmd = QUrl::fromPercentEncoding(rawCmd.toUtf8()).trimmed();
+        if (!cmd.isEmpty()) emit tldrOpenManRequested(cmd);
+        return;
+    }
 
     // 1. Man page cross-reference (man://printf/3).
     QString manTopic;
@@ -671,7 +699,6 @@ void HtmlDocBrowser::handleAnchorClicked(const QUrl& url) {
     }
 
     // 2. External HTTP(S) links open in system browser.
-    const QString scheme = url.scheme().toLower();
     if (scheme == QStringLiteral("http") || scheme == QStringLiteral("https")) {
         QDesktopServices::openUrl(url);
         return;

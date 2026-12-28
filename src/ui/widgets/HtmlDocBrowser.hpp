@@ -61,6 +61,9 @@ public:
     /** @brief Displays a clean theme-aware error or empty-state card. */
     void setErrorState(const QString& heading, const QString& detail);
 
+    /** @brief Updates the compact status label in the navigation bar (e.g. copy confirmation). */
+    void showStatusMessage(const QString& text);
+
     /** @brief Navigates backward in the lightweight document history stack. */
     bool navigateBack();
 
@@ -135,6 +138,12 @@ signals:
 
     /** @brief Emitted when a local docset HTML link is clicked (so host can apply path checks if desired). */
     void localDocLinkActivated(const QString& filePath, const QString& fragment);
+
+    /** @brief Emitted when the user clicks a `tldr-copy://<index>` button inside a rendered tldr page. */
+    void tldrCopyRequested(int exampleIndex);
+
+    /** @brief Emitted when the user clicks a `tldr-open-man://<command>` link inside a rendered tldr page. */
+    void tldrOpenManRequested(const QString& command);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

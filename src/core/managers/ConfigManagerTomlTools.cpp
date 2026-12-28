@@ -495,4 +495,91 @@ void ConfigManager::setGlobalOdinfmtPath(const QString& path) {
   saveGlobalConfig();
 }
 
+docs::DocsManualProvider ConfigManager::docsManualProvider() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("docs/manual_provider"))) {
+    return docs::docsManualProviderFromString(
+        s.value(QStringLiteral("docs/manual_provider"), QStringLiteral("man")).toString());
+  }
+  if (const auto* docsTbl = m_tomlState->config["docs"].as_table()) {
+    if (auto sv = (*docsTbl)["manual_provider"].value<std::string>()) {
+      return docs::docsManualProviderFromString(QString::fromStdString(*sv));
+    }
+  }
+  return docs::DocsManualProvider::Man;
+}
+
+void ConfigManager::setDocsManualProvider(docs::DocsManualProvider provider) {
+  const QString key = docs::docsManualProviderToString(provider);
+  ensureChildTable(m_tomlState->config, "docs")
+      .insert_or_assign("manual_provider", key.toStdString());
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("docs/manual_provider"), key);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+  const auto snap = m_docsManualProviderListeners;
+  for (const auto& [ctx, cb] : snap) {
+    if (ctx && cb) cb(provider);
+  }
+}
+
+void ConfigManager::registerDocsManualProviderListener(
+    QObject* context, std::function<void(docs::DocsManualProvider)> callback) {
+  if (!context || !callback) return;
+  m_docsManualProviderListeners.erase(
+      std::remove_if(m_docsManualProviderListeners.begin(), m_docsManualProviderListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_docsManualProviderListeners.end());
+  m_docsManualProviderListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
+}
+
+QString ConfigManager::tldrExecutablePath() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("docs/tldr_executable"))) {
+    return s.value(QStringLiteral("docs/tldr_executable")).toString().trimmed();
+  }
+  if (const auto* docsTbl = m_tomlState->config["docs"].as_table()) {
+    if (auto sv = (*docsTbl)["tldr_executable"].value<std::string>()) {
+      return QString::fromStdString(*sv).trimmed();
+    }
+  }
+  return {};
+}
+
+void ConfigManager::setTldrExecutablePath(const QString& path) {
+  const QString clean = path.trimmed();
+  ensureChildTable(m_tomlState->config, "docs")
+      .insert_or_assign("tldr_executable", clean.toStdString());
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("docs/tldr_executable"), clean);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
+QString ConfigManager::tldrCacheDirectory() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("docs/tldr_cache_dir"))) {
+    return s.value(QStringLiteral("docs/tldr_cache_dir")).toString().trimmed();
+  }
+  if (const auto* docsTbl = m_tomlState->config["docs"].as_table()) {
+    if (auto sv = (*docsTbl)["tldr_cache_dir"].value<std::string>()) {
+      return QString::fromStdString(*sv).trimmed();
+    }
+  }
+  return {};
+}
+
+void ConfigManager::setTldrCacheDirectory(const QString& path) {
+  const QString clean = path.trimmed();
+  ensureChildTable(m_tomlState->config, "docs")
+      .insert_or_assign("tldr_cache_dir", clean.toStdString());
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("docs/tldr_cache_dir"), clean);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
 }  // namespace gridlock::core

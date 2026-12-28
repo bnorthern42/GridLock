@@ -584,6 +584,7 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/managers/ShortcutManager.cpp
   src/core/managers/DocsetManager.cpp
   src/core/managers/DocsetManagerIndex.cpp
+  src/core/docs/TldrProvider.cpp
   src/core/utils/CliParser.cpp
   src/core/utils/SafeFileLoader.cpp
   src/core/utils/BufferRecoveryJournal.cpp
@@ -1662,6 +1663,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(test_code_minimap PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_code_minimap test_code_minimap)
+
+  add_executable(test_tldr_viewer
+    tests/ui/test_tldr_viewer.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_tldr_viewer PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_tldr_viewer test_tldr_viewer)
 
   add_executable(test_menu_bar_submenus
     tests/ui/test_menu_bar_submenus.cpp

@@ -4,9 +4,12 @@
  */
 
 #include "ReferenceManualWidget.hpp"
+#include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/DocsetManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 
+#include <QApplication>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -41,6 +44,24 @@ void syncDocsetThemePalette() {
     dpal.uiFontCss = gridlock::core::ThemeManager::uiFontCssStack();
     dpal.codeFontCss = gridlock::core::ThemeManager::codeFontCssStack();
     gridlock::core::DocsetManager::instance().setThemePalette(dpal);
+}
+
+core::docs::TldrThemeColors activeDocsetTldrColors() {
+    const auto pal = gridlock::core::ThemeManager::activePalette();
+    core::docs::TldrThemeColors c;
+    c.canvasHex = pal.canvasHex;
+    c.surfaceHex = pal.surfaceHex;
+    c.altRowHex = pal.altRowHex;
+    c.borderHex = pal.borderHex;
+    c.textHex = pal.textHex;
+    c.mutedTextHex = pal.mutedTextHex;
+    c.accentHex = pal.accentHex;
+    c.warningHex = pal.warningHex;
+    c.successHex = pal.successHex;
+    c.uiFontCss = gridlock::core::ThemeManager::uiFontCssStack();
+    c.codeFontCss = gridlock::core::ThemeManager::codeFontCssStack();
+    c.isDark = pal.isDark;
+    return c;
 }
 
 QString loadingPlaceholderHtml(const QString& message) {
@@ -313,6 +334,20 @@ DocsetViewerWidget::DocsetViewerWidget(QWidget* parent) : QWidget(parent) {
                 showSymbolDocumentation(fragment.isEmpty() ? refKey
                                                            : (refKey + QLatin1Char('#') + fragment));
             });
+    connect(m_docBrowser, &HtmlDocBrowser::tldrCopyRequested, this, [this](int exampleIndex) {
+        if (exampleIndex < 0 || exampleIndex >= m_lastTldrPage.examples.size()) return;
+        const QString cmd = m_lastTldrPage.examples.at(exampleIndex).commandPlain;
+        if (QClipboard* cb = QApplication::clipboard()) cb->setText(cmd);
+        if (m_docBrowser) m_docBrowser->showStatusMessage(tr("Copied: %1").arg(cmd));
+    });
+    connect(m_docBrowser, &HtmlDocBrowser::tldrOpenManRequested, this, [this](const QString& cmd) {
+        if (auto* ref = qobject_cast<ReferenceManualWidget*>(parentWidget() ? parentWidget()->parentWidget() : nullptr)) {
+            if (auto* manBtn = ref->findChild<QPushButton*>(QStringLiteral("refManPagesModeBtn"))) {
+                manBtn->click();
+            }
+            if (ref->manPageViewer()) ref->manPageViewer()->lookupManPage(cmd);
+        }
+    });
 
     m_searchDebounceTimer = new QTimer(this);
     m_searchDebounceTimer->setSingleShot(true);
@@ -444,6 +479,10 @@ void DocsetViewerWidget::rerenderLastDocument() {
     auto& mgr = gridlock::core::DocsetManager::instance();
     if (m_lastDocKind == LastDocKind::EntryPath && !m_lastEntryPath.isEmpty()) {
         loadDocsetEntryPath(m_lastEntryPath, m_lastSymbol, false);
+    } else if (m_lastDocKind == LastDocKind::TldrPage && m_lastTldrPage.isValid()) {
+        m_docBrowser->setDocumentHtml(
+            core::docs::TldrProvider::renderTldrPageHtml(m_lastTldrPage, activeDocsetTldrColors(), true),
+            QString(), QString(), m_lastTldrPage.title, {}, false);
     } else if (m_lastDocKind == LastDocKind::ManPlainText && !m_lastManPlainText.isEmpty()) {
         m_docBrowser->setDocumentHtml(
             HtmlDocBrowser::formatPlainManToHtml(m_lastManPlainText, m_lastSymbol),
@@ -610,6 +649,37 @@ bool DocsetViewerWidget::showSymbolDocumentation(const QString& rawSymbol) {
                 }
             }
             m_resultsList->blockSignals(false);
+            return true;
+        }
+    }
+
+    const auto manualProv = core::ConfigManager::instance().docsManualProvider();
+    if (manualProv != core::docs::DocsManualProvider::Man) {
+        core::docs::TldrLookupOptions tldrOpts;
+        tldrOpts.customCacheDir = core::ConfigManager::instance().tldrCacheDirectory();
+        tldrOpts.customExecutable = core::ConfigManager::instance().tldrExecutablePath();
+        const auto tldrRes = core::docs::TldrProvider::lookupCachedPage(normalized, tldrOpts);
+        if (tldrRes.found && tldrRes.page.isValid()) {
+            m_lastDocKind = LastDocKind::TldrPage;
+            m_lastSymbol = normalized;
+            m_lastTldrPage = tldrRes.page;
+            if (m_docBrowser) {
+                m_docBrowser->setDocumentHtml(
+                    core::docs::TldrProvider::renderTldrPageHtml(
+                        m_lastTldrPage, activeDocsetTldrColors(), /*showOpenManLink=*/true),
+                    QString(), QString(), m_lastTldrPage.title, {}, true);
+            }
+            return true;
+        }
+        if (manualProv == core::docs::DocsManualProvider::TldrOnly) {
+            m_lastDocKind = LastDocKind::Symbol;
+            m_lastSymbol = normalized;
+            if (m_docBrowser) {
+                m_docBrowser->setDocumentHtml(
+                    core::docs::TldrProvider::renderTldrNotFoundHtml(
+                        normalized, QString(), activeDocsetTldrColors(), /*showOpenManLink=*/true),
+                    QString(), QString(), normalized, {}, false);
+            }
             return true;
         }
     }

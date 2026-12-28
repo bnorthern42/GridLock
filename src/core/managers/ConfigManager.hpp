@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "LayoutProfile.hpp"
+#include "../docs/TldrProvider.hpp"
 #include "TreeSitterConfig.hpp"
 #include "../hpc/system/CaliperEnv.hpp"
 
@@ -222,6 +223,22 @@ class ConfigManager {
   QString docsetDirectory() const;
   /** @brief Persists the offline Zeal/Dash docset root directory path. */
   void setDocsetDirectory(const QString& path);
+
+  /** @brief Returns the preferred command-manual documentation source (`docs.manual_provider`, default: Man). */
+  docs::DocsManualProvider docsManualProvider() const;
+  /** @brief Sets and persists `docs.manual_provider` and notifies live observers. */
+  void setDocsManualProvider(docs::DocsManualProvider provider);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `docsManualProvider()` changes. */
+  void registerDocsManualProviderListener(QObject* context,
+                                          std::function<void(docs::DocsManualProvider)> callback);
+  /** @brief Returns the optional custom `tldr` CLI executable override (`docs.tldr_executable`, empty = auto-detect on PATH). */
+  QString tldrExecutablePath() const;
+  /** @brief Sets and persists `docs.tldr_executable`. */
+  void setTldrExecutablePath(const QString& path);
+  /** @brief Returns the optional custom local `tldr` cache directory (`docs.tldr_cache_dir`, empty = auto-detect). */
+  QString tldrCacheDirectory() const;
+  /** @brief Sets and persists `docs.tldr_cache_dir`. */
+  void setTldrCacheDirectory(const QString& path);
 
   /** @brief Reads the active MPI/GDB settings from QSettings (seeded from TOML). */
   DebuggerSettings debuggerSettings() const;
@@ -834,6 +851,7 @@ class ConfigManager {
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_gitBlameGutterListeners; ///< Live multi-pane Git Blame gutter visibility observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_minimapEnabledListeners; ///< Live code minimap master-gate observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_minimapVisibleListeners; ///< Live code minimap visibility toggle observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(docs::DocsManualProvider)>>> m_docsManualProviderListeners; ///< Live man/tldr documentation source observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_relativeLineNumbersListeners; ///< Live hybrid relative line number observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_rainbowBracketsListeners; ///< Live Rainbow Brackets depth coloring observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_dataDocHighlightingListeners; ///< Live TOML/YAML/Markdown/CSV highlighting observers.

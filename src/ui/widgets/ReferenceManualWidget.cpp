@@ -44,10 +44,10 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) 
     m_docsetsModeBtn->setChecked(true);
     headerLayout->addWidget(m_docsetsModeBtn);
 
-    m_manPagesModeBtn = new QPushButton(tr("MAN PAGES"), m_headerBar);
+    m_manPagesModeBtn = new QPushButton(tr("MAN / TLDR"), m_headerBar);
     m_manPagesModeBtn->setObjectName(QStringLiteral("refManPagesModeBtn"));
-    m_manPagesModeBtn->setAccessibleName(tr("Show system man pages"));
-    m_manPagesModeBtn->setToolTip(tr("Search local system man pages asynchronously"));
+    m_manPagesModeBtn->setAccessibleName(tr("Show system man pages and tldr command examples"));
+    m_manPagesModeBtn->setToolTip(tr("Search local system man pages or tldr command examples asynchronously"));
     m_manPagesModeBtn->setCheckable(true);
     m_manPagesModeBtn->setChecked(false);
     headerLayout->addWidget(m_manPagesModeBtn);
@@ -87,10 +87,25 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) 
         m_docsetViewer->searchEdit()->setParent(m_headerBar);
         headerLayout->addWidget(m_docsetViewer->searchEdit(), 1);
     }
+    if (m_manPageViewer->manSourceButton()) {
+        m_manPageViewer->manSourceButton()->setParent(m_headerBar);
+        m_manPageViewer->manSourceButton()->setVisible(false);
+        headerLayout->addWidget(m_manPageViewer->manSourceButton());
+    }
+    if (m_manPageViewer->tldrSourceButton()) {
+        m_manPageViewer->tldrSourceButton()->setParent(m_headerBar);
+        m_manPageViewer->tldrSourceButton()->setVisible(false);
+        headerLayout->addWidget(m_manPageViewer->tldrSourceButton());
+    }
     if (m_manPageViewer->sectionSelector()) {
         m_manPageViewer->sectionSelector()->setParent(m_headerBar);
         m_manPageViewer->sectionSelector()->setVisible(false);
         headerLayout->addWidget(m_manPageViewer->sectionSelector());
+    }
+    if (m_manPageViewer->platformSelector()) {
+        m_manPageViewer->platformSelector()->setParent(m_headerBar);
+        m_manPageViewer->platformSelector()->setVisible(false);
+        headerLayout->addWidget(m_manPageViewer->platformSelector());
     }
     if (m_manPageViewer->searchEdit()) {
         m_manPageViewer->searchEdit()->setParent(m_headerBar);
@@ -106,22 +121,47 @@ ReferenceManualWidget::ReferenceManualWidget(QWidget* parent) : QWidget(parent) 
     mainLayout->addWidget(m_headerBar);
     mainLayout->addWidget(m_stackedWidget, 1);
 
-    auto setModeIndex = [this](int index, bool persist) {
+    auto syncManualHeaderControls = [this]() {
+        const bool isManualTab = (m_stackedWidget && m_stackedWidget->currentIndex() == 1);
+        const bool isTldr =
+            m_manPageViewer && m_manPageViewer->activeSource() == ManPageViewerWidget::SourceKind::Tldr;
+        if (m_manPageViewer) {
+            if (m_manPageViewer->manSourceButton()) m_manPageViewer->manSourceButton()->setVisible(isManualTab);
+            if (m_manPageViewer->tldrSourceButton()) m_manPageViewer->tldrSourceButton()->setVisible(isManualTab);
+            if (m_manPageViewer->sectionSelector()) m_manPageViewer->sectionSelector()->setVisible(isManualTab && !isTldr);
+            if (m_manPageViewer->platformSelector()) m_manPageViewer->platformSelector()->setVisible(isManualTab && isTldr);
+            if (m_manPageViewer->searchEdit()) m_manPageViewer->searchEdit()->setVisible(isManualTab);
+            if (m_manPageViewer->searchButton()) m_manPageViewer->searchButton()->setVisible(isManualTab);
+        }
+    };
+
+    auto syncManualTabTitle = [this](gridlock::core::docs::DocsManualProvider prov) {
+        if (!m_manPagesModeBtn) return;
+        const bool preferTldr = (prov != gridlock::core::docs::DocsManualProvider::Man);
+        m_manPagesModeBtn->setText(preferTldr ? tr("TLDR / MAN") : tr("MAN / TLDR"));
+    };
+    syncManualTabTitle(gridlock::core::ConfigManager::instance().docsManualProvider());
+    gridlock::core::ConfigManager::instance().registerDocsManualProviderListener(
+        this, [syncManualTabTitle](gridlock::core::docs::DocsManualProvider prov) {
+            syncManualTabTitle(prov);
+        });
+
+    auto setModeIndex = [this, syncManualHeaderControls](int index, bool persist) {
         const bool isDocsets = (index == 0);
         m_docsetsModeBtn->setChecked(isDocsets);
         m_manPagesModeBtn->setChecked(!isDocsets);
         m_stackedWidget->setCurrentIndex(isDocsets ? 0 : 1);
         if (m_docsetViewer && m_docsetViewer->docsetSelector()) m_docsetViewer->docsetSelector()->setVisible(isDocsets);
         if (m_docsetViewer && m_docsetViewer->searchEdit()) m_docsetViewer->searchEdit()->setVisible(isDocsets);
-        if (m_manPageViewer && m_manPageViewer->sectionSelector()) m_manPageViewer->sectionSelector()->setVisible(!isDocsets);
-        if (m_manPageViewer && m_manPageViewer->searchEdit()) m_manPageViewer->searchEdit()->setVisible(!isDocsets);
-        if (m_manPageViewer && m_manPageViewer->searchButton()) m_manPageViewer->searchButton()->setVisible(!isDocsets);
+        syncManualHeaderControls();
         if (persist) {
             QSettings settings(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
             settings.setValue("ui/reference_manual_tab", isDocsets ? 0 : 1);
         }
     };
 
+    connect(m_manPageViewer, &ManPageViewerWidget::sourceModeChanged, this,
+            [syncManualHeaderControls](ManPageViewerWidget::SourceKind) { syncManualHeaderControls(); });
     connect(m_docsetsModeBtn, &QPushButton::clicked, this, [setModeIndex]() { setModeIndex(0, true); });
     connect(m_manPagesModeBtn, &QPushButton::clicked, this, [setModeIndex]() { setModeIndex(1, true); });
 
@@ -160,7 +200,10 @@ void ReferenceManualWidget::reloadStyle() {
         m_docsetViewer->reloadStyle();
     }
     if (m_manPageViewer) {
+        if (m_manPageViewer->manSourceButton()) m_manPageViewer->manSourceButton()->setMinimumHeight(ctrlH);
+        if (m_manPageViewer->tldrSourceButton()) m_manPageViewer->tldrSourceButton()->setMinimumHeight(ctrlH);
         if (m_manPageViewer->sectionSelector()) m_manPageViewer->sectionSelector()->setMinimumHeight(ctrlH);
+        if (m_manPageViewer->platformSelector()) m_manPageViewer->platformSelector()->setMinimumHeight(ctrlH);
         if (m_manPageViewer->searchEdit()) m_manPageViewer->searchEdit()->setMinimumHeight(ctrlH);
         if (m_manPageViewer->searchButton()) m_manPageViewer->searchButton()->setMinimumHeight(ctrlH);
         m_manPageViewer->reloadStyle();

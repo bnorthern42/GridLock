@@ -391,6 +391,7 @@ core_src_files = [
   'src/core/managers/ShortcutManager.cpp',
   'src/core/managers/DocsetManager.cpp',
   'src/core/managers/DocsetManagerIndex.cpp',
+  'src/core/docs/TldrProvider.cpp',
   'src/core/utils/CliParser.cpp',
   'src/core/utils/SafeFileLoader.cpp',
   'src/core/utils/BufferRecoveryJournal.cpp',
@@ -1379,6 +1380,17 @@ test_code_minimap = executable('test_code_minimap',
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false)
 test('test_code_minimap', test_code_minimap,
+  env: ['QT_QPA_PLATFORM=offscreen'])
+
+test_tldr_viewer = executable('test_tldr_viewer',
+  ['tests/ui/test_tldr_viewer.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_tldr_viewer.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_tldr_viewer', test_tldr_viewer,
   env: ['QT_QPA_PLATFORM=offscreen'])
 
 test_menu_bar_submenus = executable('test_menu_bar_submenus',

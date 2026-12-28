@@ -12,6 +12,8 @@
 
 #include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
 #include <QFrame>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
@@ -39,7 +41,7 @@ DocsetSettingsPage::DocsetSettingsPage(QWidget* parent)
     layout->setContentsMargins(20, 16, 20, 24);
     layout->setSpacing(14);
 
-    auto* heading = new QLabel(tr("<b>Offline Docsets</b>"), this);
+    auto* heading = new QLabel(tr("<b>Offline Docsets &amp; Command Manuals</b>"), this);
     heading->setObjectName(QStringLiteral("heading"));
     layout->addWidget(heading);
 
@@ -47,6 +49,95 @@ DocsetSettingsPage::DocsetSettingsPage(QWidget* parent)
     separator->setFixedHeight(1);
     separator->setObjectName(QStringLiteral("separator"));
     layout->addWidget(separator);
+
+    // Command Manuals (man / tldr) source preferences (always active even without SQL docsets).
+    auto* manualHeading = new QLabel(tr("<b>Command Manuals (man / tldr)</b>"), this);
+    manualHeading->setObjectName(QStringLiteral("docsManualHeading"));
+    layout->addWidget(manualHeading);
+
+    auto* manualForm = new QFormLayout();
+    manualForm->setContentsMargins(0, 0, 0, 0);
+    manualForm->setSpacing(8);
+
+    m_manualProviderCombo = new QComboBox(this);
+    m_manualProviderCombo->setObjectName(QStringLiteral("docsManualProviderCombo"));
+    m_manualProviderCombo->setAccessibleName(tr("Documentation Source"));
+    m_manualProviderCombo->addItem(tr("man (System Manual Pages)"), QStringLiteral("man"));
+    m_manualProviderCombo->addItem(tr("tldr (Fallback to man)"), QStringLiteral("tldr_fallback_man"));
+    m_manualProviderCombo->addItem(tr("tldr Only"), QStringLiteral("tldr"));
+    m_manualProviderCombo->setToolTip(
+        tr("Choose whether command-line manual lookups use system man pages, tldr examples with man fallback, or tldr only."));
+    manualForm->addRow(tr("Documentation Source:"), m_manualProviderCombo);
+
+    auto* tldrExeRow = new QHBoxLayout();
+    tldrExeRow->setContentsMargins(0, 0, 0, 0);
+    tldrExeRow->setSpacing(6);
+    m_tldrExecutableEdit = new QLineEdit(this);
+    m_tldrExecutableEdit->setObjectName(QStringLiteral("tldrExecutableEdit"));
+    m_tldrExecutableEdit->setAccessibleName(tr("tldr Executable"));
+    m_tldrExecutableEdit->setPlaceholderText(tr("Auto-detect 'tldr' on PATH"));
+    m_tldrExecutableEdit->setToolTip(
+        tr("Optional path to a local tldr client binary (tlrc, tealdeer, or tldr). Leave empty to auto-detect on PATH."));
+    tldrExeRow->addWidget(m_tldrExecutableEdit, 1);
+    auto* tldrExeBrowseBtn = new QPushButton(tr("Browse..."), this);
+    tldrExeBrowseBtn->setObjectName(QStringLiteral("tldrExecutableBrowseBtn"));
+    tldrExeBrowseBtn->setAccessibleName(tr("Browse for tldr Executable"));
+    tldrExeBrowseBtn->setMinimumWidth(92);
+    connect(tldrExeBrowseBtn, &QPushButton::clicked, this, [this]() {
+        const QString startDir = m_tldrExecutableEdit->text().trimmed().isEmpty()
+                                     ? QStringLiteral("/usr/bin")
+                                     : QFileInfo(m_tldrExecutableEdit->text().trimmed()).absolutePath();
+        QFileDialog dlg(this, tr("Select tldr Executable"), startDir);
+        dlg.setFileMode(QFileDialog::ExistingFile);
+        FileDialogHelper::configureFileDialog(&dlg, startDir);
+        if (dlg.exec() == QDialog::Accepted && !dlg.selectedFiles().isEmpty()) {
+            m_tldrExecutableEdit->setText(dlg.selectedFiles().first());
+        }
+    });
+    tldrExeRow->addWidget(tldrExeBrowseBtn);
+    manualForm->addRow(tr("tldr Executable:"), tldrExeRow);
+
+    auto* tldrCacheRow = new QHBoxLayout();
+    tldrCacheRow->setContentsMargins(0, 0, 0, 0);
+    tldrCacheRow->setSpacing(6);
+    m_tldrCacheDirEdit = new QLineEdit(this);
+    m_tldrCacheDirEdit->setObjectName(QStringLiteral("tldrCacheDirEdit"));
+    m_tldrCacheDirEdit->setAccessibleName(tr("tldr Cache Directory"));
+    m_tldrCacheDirEdit->setPlaceholderText(tr("Auto-detect standard tldr cache folders"));
+    m_tldrCacheDirEdit->setToolTip(
+        tr("Optional directory containing local tldr pages (e.g. pages/linux, pages/common). "
+           "GridLock never makes background network downloads."));
+    tldrCacheRow->addWidget(m_tldrCacheDirEdit, 1);
+    auto* tldrCacheBrowseBtn = new QPushButton(tr("Browse..."), this);
+    tldrCacheBrowseBtn->setObjectName(QStringLiteral("tldrCacheDirBrowseBtn"));
+    tldrCacheBrowseBtn->setAccessibleName(tr("Browse for tldr Cache Directory"));
+    tldrCacheBrowseBtn->setMinimumWidth(92);
+    connect(tldrCacheBrowseBtn, &QPushButton::clicked, this, [this]() {
+        const QString startDir = m_tldrCacheDirEdit->text().trimmed().isEmpty()
+                                     ? QDir::homePath()
+                                     : m_tldrCacheDirEdit->text().trimmed();
+        QFileDialog dlg(this, tr("Select tldr Pages Cache Directory"), startDir);
+        dlg.setFileMode(QFileDialog::Directory);
+        dlg.setOption(QFileDialog::ShowDirsOnly, true);
+        FileDialogHelper::configureFileDialog(&dlg, startDir);
+        if (dlg.exec() == QDialog::Accepted && !dlg.selectedFiles().isEmpty()) {
+            m_tldrCacheDirEdit->setText(dlg.selectedFiles().first());
+        }
+    });
+    tldrCacheRow->addWidget(tldrCacheBrowseBtn);
+    manualForm->addRow(tr("tldr Cache Directory:"), tldrCacheRow);
+
+    auto* tldrHint = new QLabel(
+        tr("Reads local cached tldr pages first, then invokes the local tldr CLI if needed (no automatic network fetches)."),
+        this);
+    tldrHint->setProperty("role", QStringLiteral("formNote"));
+    tldrHint->setWordWrap(true);
+    manualForm->addRow(QString(), tldrHint);
+    layout->addLayout(manualForm);
+
+    auto* docsetSubHeading = new QLabel(tr("<b>Offline API Docsets (Zeal / Dash)</b>"), this);
+    docsetSubHeading->setObjectName(QStringLiteral("docsetsSectionHeading"));
+    layout->addWidget(docsetSubHeading);
 
     // Directory selection row with Browse dialog and 1-click Zeal auto-detection.
     auto* dirLayout = new QHBoxLayout();
@@ -167,12 +258,34 @@ DocsetSettingsPage::DocsetSettingsPage(QWidget* parent)
 
 QString DocsetSettingsPage::docsetDirectory() const { return m_dirEdit->text(); }
 
+core::docs::DocsManualProvider DocsetSettingsPage::manualProvider() const {
+    if (!m_manualProviderCombo) return core::docs::DocsManualProvider::Man;
+    return core::docs::docsManualProviderFromString(m_manualProviderCombo->currentData().toString());
+}
+
+QString DocsetSettingsPage::tldrExecutablePath() const {
+    return m_tldrExecutableEdit ? m_tldrExecutableEdit->text().trimmed() : QString();
+}
+
+QString DocsetSettingsPage::tldrCacheDirectory() const {
+    return m_tldrCacheDirEdit ? m_tldrCacheDirEdit->text().trimmed() : QString();
+}
+
 /**
- * @brief Restores active docset directory path from settings or defaults to ~/.local/share/Zeal.
+ * @brief Restores active docset directory path and man/tldr preferences from settings.
  */
 void DocsetSettingsPage::loadFromSettings() {
     m_pendingAutoDetectZeal = false;
-    QString configuredDir = gridlock::core::ConfigManager::instance().docsetDirectory().trimmed();
+    const auto& cfg = gridlock::core::ConfigManager::instance();
+    if (m_manualProviderCombo) {
+        const QString key = core::docs::docsManualProviderToString(cfg.docsManualProvider());
+        const int idx = m_manualProviderCombo->findData(key);
+        m_manualProviderCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+    }
+    if (m_tldrExecutableEdit) m_tldrExecutableEdit->setText(cfg.tldrExecutablePath());
+    if (m_tldrCacheDirEdit) m_tldrCacheDirEdit->setText(cfg.tldrCacheDirectory());
+
+    QString configuredDir = cfg.docsetDirectory().trimmed();
     const QString zealDir = QDir::homePath() + QStringLiteral("/.local/share/Zeal/Zeal/docsets");
     if (configuredDir.isEmpty() || configuredDir == QStringLiteral("/")) {
         configuredDir = QDir(zealDir).exists() ? zealDir : QDir::homePath();
@@ -202,6 +315,11 @@ void DocsetSettingsPage::previewDirectory(const QString& dirPath) {
 }
 
 void DocsetSettingsPage::applySettings() {
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    cfg.setDocsManualProvider(manualProvider());
+    cfg.setTldrExecutablePath(tldrExecutablePath());
+    cfg.setTldrCacheDirectory(tldrCacheDirectory());
+
     if (!gridlock::core::DocsetManager::isSqlIndexingAvailable()) {
         refreshTable();
         return;

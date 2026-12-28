@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "../../../core/docs/TldrProvider.hpp"
+
 #include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
@@ -29,6 +31,12 @@ public:
 
     /// @brief Returns the configured offline docsets directory path.
     QString docsetDirectory() const;
+    /// @brief Returns the staged command-manual provider (`man`, `tldr_fallback_man`, or `tldr`).
+    core::docs::DocsManualProvider manualProvider() const;
+    /// @brief Returns the staged optional custom `tldr` executable override.
+    QString tldrExecutablePath() const;
+    /// @brief Returns the staged optional custom local `tldr` cache directory override.
+    QString tldrCacheDirectory() const;
     /// @brief Populates controls and docset table from `ConfigManager`.
     void loadFromSettings();
     /// @brief Rescans the configured docsets directory and refreshes the table.
@@ -46,6 +54,9 @@ private:
     QTableWidget* m_table = nullptr;
     QPushButton* m_autoDetectBtn = nullptr;
     QLabel* m_detectStatusLabel = nullptr;
+    QComboBox* m_manualProviderCombo = nullptr;
+    QLineEdit* m_tldrExecutableEdit = nullptr;
+    QLineEdit* m_tldrCacheDirEdit = nullptr;
     bool m_pendingAutoDetectZeal = false;
 };
 
