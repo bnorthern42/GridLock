@@ -13,6 +13,7 @@ compile_commands.json
 .mesonbuilder/
 .idea/
 .venv-docs/
+build-cmake/
 # Compiled Object Files & Libraries
 *.o
 *.obj

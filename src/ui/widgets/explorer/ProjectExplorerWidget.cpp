@@ -222,7 +222,17 @@ ProjectExplorerWidget::ProjectExplorerWidget(QWidget* parent)
   m_treeView->header()->setStretchLastSection(true);
   m_treeView->setContextMenuPolicy(Qt::CustomContextMenu);
 
-  m_rootPath = QDir::currentPath();
+  const QFileInfo cwdInfo(QDir::currentPath());
+  m_rootPath = cwdInfo.exists() && !cwdInfo.canonicalFilePath().isEmpty()
+                   ? QDir::cleanPath(cwdInfo.canonicalFilePath())
+                   : QDir::cleanPath(QDir::currentPath());
+  if (!m_rootPath.isEmpty() && m_rootPath != QStringLiteral("/") && QFileInfo(m_rootPath).isDir()) {
+    auto& hl = gridlock::core::FileColorHighlightService::instance();
+    const QString existingRoot = hl.projectRoot();
+    if (existingRoot.isEmpty() || !QFileInfo(existingRoot).isDir()) {
+      hl.setProjectRoot(m_rootPath);
+    }
+  }
   m_showHiddenFiles = gridlock::core::ConfigManager::instance().showHiddenFiles();
   auto* fsModel = new ExplorerFileSystemModel(this);
   m_fileSystemModel = fsModel;

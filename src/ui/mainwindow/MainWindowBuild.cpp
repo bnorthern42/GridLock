@@ -10,6 +10,7 @@
 #include "MainWindow.hpp"
 #include "MainWindowState.hpp"
 
+#include "../../core/FileColorHighlightService.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
 #include "../../core/hpc/gdb/GdbRankCoordinator.hpp"
 #include "../../core/hpc/system/LocalSlurmBackend.hpp"
@@ -353,6 +354,7 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     gridlock::core::LspClientRegistry::instance().setWorkspaceRootAll(resolvedDir);
     if (m_state->chrome.projectExplorerWidget && (m_state->chrome.projectExplorerWidget->rootPath() != resolvedDir || m_state->chrome.projectExplorerWidget->isSymbolsMode() || m_state->chrome.projectExplorerWidget->isStringsMode()))
         m_state->chrome.projectExplorerWidget->setRootPath(resolvedDir);
+    gridlock::core::FileColorHighlightService::instance().setProjectRoot(resolvedDir);
     auto& cfg = gridlock::core::ConfigManager::instance();
     cfg.setWorkspace(resolvedDir); cfg.setLastOpenDir(resolvedDir); loadBreakpointMetadataFromConfig();
     if (m_state->chrome.configAutoReloader) m_state->chrome.configAutoReloader->refreshWatchedPaths();

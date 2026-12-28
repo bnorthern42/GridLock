@@ -2190,6 +2190,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   gridlock_register_offscreen_test(test_disasm_header_arch_and_symbol test_disasm_header_arch_and_symbol)
   set_tests_properties(test_disasm_header_arch_and_symbol PROPERTIES RUN_SERIAL TRUE)
 
+  add_executable(test_explorer_build_reg_and_highlight_root
+    tests/ui/test_explorer_build_reg_and_highlight_root.cpp
+    ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_explorer_build_reg_and_highlight_root PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_explorer_build_reg_and_highlight_root test_explorer_build_reg_and_highlight_root)
+  set_tests_properties(test_explorer_build_reg_and_highlight_root PROPERTIES RUN_SERIAL TRUE)
+
   add_executable(test_plugin_settings_page tests/ui/test_plugin_settings_page.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(test_plugin_settings_page PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_plugin_settings_page test_plugin_settings_page)

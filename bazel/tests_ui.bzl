@@ -1805,3 +1805,22 @@ def define_ui_tests():
         deps = [":gridlock_ui", ":test_cuda_hip_syntax_highlighting_moc"],
     )
 
+    qt_moc_cpp(
+        name = "test_explorer_build_reg_and_highlight_root_moc",
+        src = "tests/ui/test_explorer_build_reg_and_highlight_root.cpp",
+    )
+
+    cc_test(
+        name = "test_explorer_build_reg_and_highlight_root",
+        srcs = [
+            "tests/ui/test_explorer_build_reg_and_highlight_root.cpp",
+            "tests/ui/ScopedEnvGuard.hpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_explorer_build_reg_and_highlight_root_moc"],
+    )
+
