@@ -476,6 +476,23 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_full_ui_visual_audit_moc",
+        src = "tests/ui/test_full_ui_visual_audit.cpp",
+    )
+
+    cc_test(
+        name = "test_full_ui_visual_audit",
+        srcs = [
+            "tests/ui/test_full_ui_visual_audit.cpp",
+            "tests/ui/ScopedEnvGuard.hpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_full_ui_visual_audit_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_menu_bar_submenus_moc",
         src = "tests/ui/test_menu_bar_submenus.cpp",
     )

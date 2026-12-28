@@ -144,6 +144,12 @@ inline QString workstationDialogStyleSheet() {
         "QDialog > QPushButton:disabled, QDialog > QDialogButtonBox QPushButton:disabled, QDialog > QGroupBox QPushButton:disabled, "
         "QDialog > QScrollArea QPushButton:disabled, QDialog QTabWidget QPushButton:disabled { "
         "background: %13; color: %14; border: 1px solid %4; }"
+        "QDialog > QToolButton, QDialog QToolButton#launchConfigTemplateMenuBtn { "
+        "background: %7; color: %2; border: 1px solid %4; border-radius: 2px; padding: 2px 22px 2px 10px; "
+        "min-height: %12px; font-family: %10; font-size: %11pt; text-transform: none; }"
+        "QDialog > QToolButton:hover, QDialog QToolButton#launchConfigTemplateMenuBtn:hover { background: %8; color: %2; border: 1px solid %9; }"
+        "QDialog > QToolButton:disabled, QDialog QToolButton#launchConfigTemplateMenuBtn:disabled { background: %13; color: %14; border: 1px solid %4; }"
+        "QDialog > QToolButton::menu-button { border-left: 1px solid %4; width: 18px; }"
         "QDialog QToolButton:focus, QDialog > QToolButton:focus { border: 1.5px solid %9; outline: none; }"
         "QDialog QTableWidget { border: 1px solid %4; border-radius: 2px; }"
         "QDialog QTableWidget:focus { border: 1.5px solid %9; }")

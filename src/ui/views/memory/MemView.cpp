@@ -84,6 +84,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     });
     headerBar->setMinimumHeight(ctrlH + 6);
     headerBar->setMaximumHeight(QWIDGETSIZE_MAX);
+    headerBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     auto* topLayout = new QHBoxLayout(headerBar);
     topLayout->setContentsMargins(6, 2, 6, 2);
     topLayout->setSpacing(6);
@@ -135,6 +136,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
 
     auto* hexBar = new QWidget(m_contentContainer);
     hexBar->setObjectName(QStringLiteral("cutterMemHexToolbar"));
+    hexBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     auto* hexVBox = new QVBoxLayout(hexBar);
     hexVBox->setContentsMargins(6, 3, 6, 3);
     hexVBox->setSpacing(3);
@@ -142,6 +144,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
 
     auto* row1 = new QWidget(hexBar);
     row1->setObjectName(QStringLiteral("cutterMemHexRow1"));
+    row1->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     auto* row1Layout = new QHBoxLayout(row1);
     row1Layout->setContentsMargins(0, 0, 0, 0);
     row1Layout->setSpacing(4);
@@ -182,6 +185,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
 
     auto* row2a = new QWidget(hexBar);
     row2a->setObjectName(QStringLiteral("cutterMemHexRow2"));
+    row2a->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     auto* row2aLayout = new QHBoxLayout(row2a);
     row2aLayout->setContentsMargins(0, 0, 0, 0);
     row2aLayout->setSpacing(4);
@@ -207,6 +211,7 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
 
     auto* row2b = new QWidget(hexBar);
     row2b->setObjectName(QStringLiteral("cutterMemHexRow2Targets"));
+    row2b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     auto* row2bLayout = new QHBoxLayout(row2b);
     row2bLayout->setContentsMargins(0, 0, 0, 0);
     row2bLayout->setSpacing(4);
@@ -233,8 +238,12 @@ MemView::MemView(QWidget* parent) : QWidget(parent) {
     containerLayout->addWidget(hexBar);
 
     m_viewStack = new QStackedWidget(m_contentContainer);
+    m_viewStack->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
+    m_viewStack->setMinimumHeight(44);
     m_dumpEdit = new QTextEdit(m_viewStack);
     m_dumpEdit->setObjectName("cutterHexDumpEdit");
+    m_dumpEdit->setMinimumHeight(44);
+    m_dumpEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
     m_dumpEdit->setReadOnly(true);
     m_dumpEdit->setFrameShape(QFrame::NoFrame);
     m_dumpEdit->setFont(gridlock::core::ThemeManager::codeFont());

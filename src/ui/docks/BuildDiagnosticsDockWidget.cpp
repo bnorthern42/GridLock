@@ -262,12 +262,24 @@ void BuildDiagnosticsDockWidget::showEvent(QShowEvent* event) {
   if (!m_userAdjustedSplitter) applyDynamicSplitterProportions();
 }
 
+void BuildDiagnosticsDockWidget::resizeEvent(QResizeEvent* event) {
+  QWidget::resizeEvent(event);
+  if (!m_userAdjustedSplitter) applyDynamicSplitterProportions();
+}
+
 void BuildDiagnosticsDockWidget::applyDynamicSplitterProportions(bool force) {
   if (!m_contentSplitter || (!force && m_userAdjustedSplitter)) return;
   if (m_rawLogToggleBtn && !m_rawLogToggleBtn->isChecked()) return;
   const int totalW = (std::max)(m_contentSplitter->width(), width() > 100 ? width() : 1000);
   const bool hasDiagnostics = !m_allDiagnostics.isEmpty();
-  const int leftW = hasDiagnostics ? (totalW * 55) / 100 : (totalW * 30) / 100;
+  const QFontMetrics hdrFm = m_table ? m_table->horizontalHeader()->fontMetrics() : fontMetrics();
+  const int fixedColsW =
+      m_table ? (m_table->columnWidth(0) + m_table->columnWidth(1) + m_table->columnWidth(2))
+              : (hdrFm.horizontalAdvance(tr("Severity")) + hdrFm.horizontalAdvance(tr("File")) +
+                 hdrFm.horizontalAdvance(tr("Line")) + 72);
+  const int minHeaderRowW = fixedColsW + hdrFm.horizontalAdvance(tr("Message")) + 28;
+  int leftW = hasDiagnostics ? (totalW * 55) / 100 : (totalW * 30) / 100;
+  leftW = (std::max)(leftW, (std::min)(minHeaderRowW, (totalW * 55) / 100));
   const int rightW = (std::max)(1, totalW - leftW);
   m_applyingDynamicSplit = true;
   if (m_rawLogView && m_rawLogView->isHidden()) m_rawLogView->setVisible(true);

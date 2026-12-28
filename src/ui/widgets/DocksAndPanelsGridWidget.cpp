@@ -98,7 +98,10 @@ void DocksAndPanelsGridWidget::addColumn(const QString& title,
     auto* btn = new QToolButton(colWidget);
     btn->setObjectName(QStringLiteral("DocksPanelToggleBtn"));
     btn->setProperty("actionObjectName", spec.actionObjectName);
-    btn->setText(spec.label);
+    QString escapedLabel = spec.label;
+    escapedLabel.replace(QLatin1Char('&'), QStringLiteral("&&"));
+    btn->setText(escapedLabel);
+    btn->setAccessibleName(spec.label);
     btn->setToolTip(spec.tooltip);
     btn->setCheckable(true);
     btn->setChecked(spec.action ? spec.action->isChecked() : false);

@@ -1472,6 +1472,17 @@ test_which_key_preferences_page = executable('test_which_key_preferences_page',
 test('test_which_key_preferences_page', test_which_key_preferences_page,
   env: ['QT_QPA_PLATFORM=offscreen'])
 
+test_full_ui_visual_audit = executable('test_full_ui_visual_audit',
+  ['tests/ui/test_full_ui_visual_audit.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_full_ui_visual_audit.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [qt6_dep, gridlock_ui_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_full_ui_visual_audit', test_full_ui_visual_audit,
+  env: ['QT_QPA_PLATFORM=offscreen'])
+
 test_menu_bar_submenus = executable('test_menu_bar_submenus',
   ['tests/ui/test_menu_bar_submenus.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_menu_bar_submenus.cpp', dependencies : qt6_dep),

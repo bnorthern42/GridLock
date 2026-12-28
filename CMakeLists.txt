@@ -1748,6 +1748,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_which_key_preferences_page PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_which_key_preferences_page test_which_key_preferences_page)
 
+  add_executable(test_full_ui_visual_audit
+    tests/ui/test_full_ui_visual_audit.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_full_ui_visual_audit PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_full_ui_visual_audit test_full_ui_visual_audit)
+
   add_executable(test_menu_bar_submenus
     tests/ui/test_menu_bar_submenus.cpp
     ${GRIDLOCK_QRC_FILES}

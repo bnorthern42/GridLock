@@ -308,10 +308,11 @@ void DisassemblyView::rebuildCfgScene() {
   m_activeCfgInstY = -1.0;
   if (m_basicBlocks.isEmpty()) {
     const auto emptyPal = gridlock::core::ThemeManager::activePalette();
-    auto* hintItem = m_cfgScene->addSimpleText(
+    auto* hintItem = m_cfgScene->addText(
         tr("No control-flow graph available. Load a binary or select a function."),
         gridlock::core::ThemeManager::uiFont());
-    hintItem->setBrush(QColor(emptyPal.mutedTextHex));
+    hintItem->setDefaultTextColor(QColor(emptyPal.mutedTextHex));
+    hintItem->setTextWidth(260.0);
     hintItem->setPos(24.0, 24.0);
     return;
   }

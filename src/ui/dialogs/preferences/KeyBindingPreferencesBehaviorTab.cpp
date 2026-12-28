@@ -57,12 +57,16 @@ void KeyBindingPreferencesPage::buildBehaviorTab(QWidget* tab) {
       timingGroup);
   timingForm->addRow(QString(), m_enableWhichKeyCheck);
 
+  const QFontMetrics fm(core::ThemeManager::uiFont());
+  const int spinMaxW = (std::max)(150, fm.horizontalAdvance(QStringLiteral("60000 ms")) + 64);
+
   m_popupDelaySpin = new QSpinBox(timingGroup);
   m_popupDelaySpin->setObjectName(QStringLiteral("whichKeyPopupDelaySpin"));
   m_popupDelaySpin->setAccessibleName(tr("Which-Key popup delay in milliseconds"));
   m_popupDelaySpin->setRange(0, 10000);
   m_popupDelaySpin->setSingleStep(50);
   m_popupDelaySpin->setSuffix(tr(" ms"));
+  m_popupDelaySpin->setMaximumWidth(spinMaxW);
   m_popupDelaySpin->setToolTip(
       tr("Delay before revealing the Which-Key popup after pressing a leader key (synced with Keybindings -> Advanced Key Options)."));
   timingForm->addRow(tr("Popup delay:"), m_popupDelaySpin);
@@ -73,6 +77,7 @@ void KeyBindingPreferencesPage::buildBehaviorTab(QWidget* tab) {
   m_sequenceTimeoutSpin->setRange(100, 60000);
   m_sequenceTimeoutSpin->setSingleStep(100);
   m_sequenceTimeoutSpin->setSuffix(tr(" ms"));
+  m_sequenceTimeoutSpin->setMaximumWidth(spinMaxW);
   m_sequenceTimeoutSpin->setToolTip(tr("Time before an unfinished multi-key sequence cancels automatically."));
   timingForm->addRow(tr("Sequence timeout:"), m_sequenceTimeoutSpin);
 
@@ -322,7 +327,11 @@ void KeyBindingPreferencesPage::reloadStyle() {
         "QTabWidget#whichKeyPrefsTabs QTabBar::tab { background-color: %3; color: %4; border: 1px solid %1; "
         "  border-bottom: none; padding: 6px 14px; margin-right: 2px; border-top-left-radius: 4px; border-top-right-radius: 4px; }"
         "QTabWidget#whichKeyPrefsTabs QTabBar::tab:selected { background-color: %2; color: %5; font-weight: 600; border-bottom: 2px solid %6; }"
-        "QTabWidget#whichKeyPrefsTabs QTabBar::tab:focus { border: 1.5px solid %6; }")
+        "QTabWidget#whichKeyPrefsTabs QTabBar::tab:focus { border: 1.5px solid %6; }"
+        "QTabWidget#whichKeyPrefsTabs QGroupBox { background-color: %3; border: 1px solid %1; border-radius: 4px; "
+        "  margin-top: 10px; padding-top: 12px; color: %5; font-weight: 600; }"
+        "QTabWidget#whichKeyPrefsTabs QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; "
+        "  left: 10px; padding: 0 6px; color: %5; font-weight: 600; }")
                               .arg(pal.borderHex, pal.canvasHex, pal.headerHex, pal.mutedTextHex,
                                    pal.textHex, pal.accentHex));
   }
