@@ -417,6 +417,7 @@ bool MainWindow::loadBinaryTarget(const QString& binaryPath) {
     if (auto* nt = findChild<QToolBar*>(QStringLiteral("AddressNavToolbar"))) nt->setVisible(showBinNav);
     if (auto* rf = DynamicAddressRibbonFilter::fromNavBar(m_state->chrome.addressNavBar)) rf->updateFromBinaryAndSession(m_state->debug.elfInspector.get(), m_state->debug.debugSessionActive);
     syncDisassemblyDecompilerVisibility(true);
+    updateStatusTelemetry();
     return true;
 }
 

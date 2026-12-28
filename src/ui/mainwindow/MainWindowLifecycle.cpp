@@ -582,6 +582,7 @@ void MainWindow::setCoordinator(IBackendCoordinator* coord) {
             }
             if (rankId == self->m_state->debug.focusedRank) {
                 if (self->m_state->chrome.registerView) self->m_state->chrome.registerView->updateRegisters(registers);
+                self->updateStatusTelemetry();
                 const QString pcToken = self->m_state->debug.latestStates[rankId].registers.value(16).section(QLatin1Char(' '), 0, 0);
                 bool ok = false;
                 const uint64_t pcVal = pcToken.mid(pcToken.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? 2 : 0).toULongLong(&ok, 16);

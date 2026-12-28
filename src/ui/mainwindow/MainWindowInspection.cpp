@@ -161,6 +161,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
             if (m_state->debug.coordinator && stIt != m_state->debug.latestStates.end() && stIt->second.isStopped()) {
                 m_state->debug.coordinator->selectStackFrame(m_state->debug.focusedRank, threadId, 0);
             }
+            updateStatusTelemetry();
         });
         connect(m_state->chrome.callStackDockWidget, &CallStackDockWidget::frameActivated, this,
                 [this](int threadId, int frameLevel, const QString& file, int line, quint64 address) {
@@ -175,6 +176,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                         }
                     }
                     if (m_state->chrome.disassemblyView && address != 0ULL) { m_state->chrome.disassemblyView->setCurrentAddress(address); m_state->chrome.disassemblyView->setActiveSteppingRank(m_state->debug.focusedRank, address); }
+                    updateStatusTelemetry(address != 0ULL ? QStringLiteral("0x%1").arg(address, 0, 16) : QString());
                     const auto stIt = m_state->debug.latestStates.find(m_state->debug.focusedRank);
                     if (m_state->debug.coordinator && stIt != m_state->debug.latestStates.end() && stIt->second.isStopped()) {
                         m_state->debug.coordinator->selectStackFrame(m_state->debug.focusedRank, threadId, frameLevel);
@@ -192,6 +194,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
                         m_state->chrome.disassemblyView->setCurrentAddress(address);
                         m_state->chrome.disassemblyView->setActiveSteppingRank(m_state->debug.focusedRank, address);
                     }
+                    updateStatusTelemetry(address != 0ULL ? QStringLiteral("0x%1").arg(address, 0, 16) : QString());
                 });
     }
     if (!m_state->debug.coordinator) return;
@@ -207,6 +210,7 @@ void MainWindow::bindCallStackCoordinatorRoutes() {
             m_state->chrome.callStackDockWidget->updateParallelRankStack(rank, frames);
             if (rank == m_state->debug.focusedRank) m_state->chrome.callStackDockWidget->setStackFrames(frames, m_state->debug.selectedFrameLevel.value(rank, 0));
         }
+        if (rank == m_state->debug.focusedRank) updateStatusTelemetry();
         if (rank == m_state->debug.focusedRank && m_state->chrome.memView && m_state->debug.coordinator && m_state->chrome.memView->isMemoryMapMode() && (m_state->chrome.memView->isVisible() || m_state->chrome.memView->isPoppedOut())) {
             m_state->chrome.memView->notifyRankStoppedOrSelected(rank, m_state->debug.coordinator->pidForRank(rank), (std::max)(1, m_state->debug.coordinator->processCount()));
         }

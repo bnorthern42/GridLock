@@ -216,9 +216,9 @@ void MainWindow::onRankStateChanged(int rankId, const RankState& state) {
                 m_state->chrome.disassemblyView->setActiveSteppingRank(rankId, pcVal);
             }
         }
+        if (m_state->chrome.registerView && !state.registers.isEmpty()) m_state->chrome.registerView->updateRegisters(state);
         updateStatusTelemetry(pcAddr, effectiveState.isUnknown() ? m_state->debug.currentTargetState : effectiveState.displayStateName());
         refreshStatusBarMemoryTelemetry();
-        if (m_state->chrome.registerView && !state.registers.isEmpty()) m_state->chrome.registerView->updateRegisters(state);
         if (effectiveState.isStopped() || effectiveState.isFinalizing()) {
             const bool isFinalizing = effectiveState.isFinalizing();
             const QString stopFile = (isFinalizing && !effectiveState.userAnchorFile.isEmpty()) ? effectiveState.userAnchorFile : effectiveState.currentFile;

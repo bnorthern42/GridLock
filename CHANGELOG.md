@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced placeholder function signatures and loop bounds in the disassembly decompiler with structured pseudo-C derived from the disassembly and control-flow graph.
 
 ### Fixed
+- Fixed the status bar disassembly telemetry banner showing hardcoded `x86_64` and `sym.main` labels instead of the live target or binary architecture and active paused frame or seek symbol.
 - Fixed custom layout profiles created or updated in Preferences not saving dock and window layout state to `state.toml`, so switching and restoring saved layouts now preserves window arrangement.
 - Stopped `clangd` from analyzing `.cu`, `.cuh`, and `.hip` files when no CUDA or ROCm/HIP SDK (or matching `compile_commands.json` / `.clangd` configuration) is available, preventing bogus missing-SDK diagnostics.
 - Fixed duplicate category icons in Preferences so Behavior and HPC Integration each display their own distinct icon.

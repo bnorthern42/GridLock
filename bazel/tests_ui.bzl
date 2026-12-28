@@ -759,6 +759,27 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_disasm_header_arch_and_symbol_moc",
+        src = "tests/ui/test_disasm_header_arch_and_symbol.cpp",
+    )
+
+    cc_test(
+        name = "test_disasm_header_arch_and_symbol",
+        srcs = [
+            "tests/ui/test_disasm_header_arch_and_symbol.cpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [
+            ":fake_backend_coordinator_support",
+            ":gridlock_ui",
+            ":test_disasm_header_arch_and_symbol_moc",
+        ],
+    )
+
+    qt_moc_cpp(
         name = "test_plugin_settings_page_moc",
         src = "tests/ui/test_plugin_settings_page.cpp",
     )

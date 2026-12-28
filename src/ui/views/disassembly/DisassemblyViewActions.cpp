@@ -476,7 +476,7 @@ int DisassemblyView::instructionByteLength(uint64_t address) const {
 
 void DisassemblyView::setActiveSteppingRank(int rank, uint64_t pc) {
   m_selectedRank = rank;
-  const QString sym = m_activeSymbol.isEmpty() ? QStringLiteral("sym.main") : m_activeSymbol;
+  const QString sym = m_activeSymbol.isEmpty() ? QStringLiteral("<unknown>") : m_activeSymbol;
   if (rank < 0) {
     if (m_functionBannerLabel) m_functionBannerLabel->setText(sym);
     return;

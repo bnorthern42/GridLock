@@ -9,6 +9,7 @@
 
 #include "MainWindow.hpp"
 #include "MainWindowState.hpp"
+#include "DisasmHeaderFormatter.hpp"
 #include "../../core/binary/ElfBinaryInspector.hpp"
 #include "../../core/utils/WorkspaceGitBranchProbe.hpp"
 
@@ -492,28 +493,112 @@ void MainWindow::applyTypographySettings(const QString& uiFamily, int uiSize,
   if (m_state->chrome.symbolsDockWidget) m_state->chrome.symbolsDockWidget->reloadStyle();
 }
 
-/** @brief Updates the status bar telemetry banner with active rank, PC, and status. */
+/** @brief Updates the status bar telemetry banner with active arch, rank, symbol, PC, and status. */
 void MainWindow::updateStatusTelemetry(const QString& pcOrSeek, const QString& targetState) {
   if (!pcOrSeek.isEmpty()) m_state->debug.currentSeekOrPc = pcOrSeek;
   if (!targetState.isEmpty()) m_state->debug.currentTargetState = targetState;
-  if (m_state->chrome.statusTelemetryLabel) {
-    QString fullText;
-    if (m_state->debug.debugSessionActive) {
-      const int rank = activeSteppingRank();
-      const QString role = (rank == 0) ? QStringLiteral("COORDINATOR") : QStringLiteral("WORKER");
-      fullText = QStringLiteral("ARCH: x86_64 | [STEPPING: RANK %1] | RANK %1 [%2] | sym.main @ %3 | STATUS: %4")
-                     .arg(rank).arg(role).arg(m_state->debug.currentSeekOrPc).arg(m_state->debug.currentTargetState);
-    } else {
-      fullText = QStringLiteral("ARCH: x86_64 | MPI RANK: %1 | PC/SEEK: %2 | STATUS: %3")
-                     .arg(m_state->debug.focusedRank).arg(m_state->debug.currentSeekOrPc).arg(m_state->debug.currentTargetState);
+  if (!m_state->chrome.statusTelemetryLabel) return;
+
+  const int rank = m_state->debug.debugSessionActive ? activeSteppingRank() : m_state->debug.focusedRank;
+
+  // Priority 1: live named target registers from active session; Priority 2: loaded ELF binary;
+  // Priority 3: RegisterView effective architecture (remote attach without local ELF); fallback: "--".
+  core::hpc::CpuArch arch = core::hpc::CpuArch::Unknown;
+  if (m_state->debug.debugSessionActive) {
+    if (m_state->debug.cachedRegisterSnapshots.contains(rank)) {
+      QStringList regNames;
+      for (const QJsonValue& v : m_state->debug.cachedRegisterSnapshots.value(rank)) {
+        const QString rn = v.toObject().value(QStringLiteral("name")).toString();
+        if (!rn.isEmpty()) regNames.append(rn);
+      }
+      arch = core::hpc::RegisterCatalog::detectArchitecture(regNames);
     }
-    m_state->chrome.statusTelemetryLabel->setText(fullText);
-    m_state->chrome.statusTelemetryLabel->setToolTip(fullText);
-    m_state->chrome.statusTelemetryLabel->setProperty(
-        "gl_elided_text",
-        m_state->chrome.statusTelemetryLabel->fontMetrics().elidedText(
-            fullText, Qt::ElideRight, (std::max)(0, m_state->chrome.statusTelemetryLabel->contentsRect().width())));
+    if (arch == core::hpc::CpuArch::Unknown) {
+      if (const auto ftzIt = m_state->debug.cachedFtzDazSamples.constFind(rank);
+          ftzIt != m_state->debug.cachedFtzDazSamples.constEnd() &&
+          ftzIt.value().second != core::hpc::CpuArch::Unknown) {
+        arch = ftzIt.value().second;
+      }
+    }
   }
+  if (arch == core::hpc::CpuArch::Unknown && m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+    arch = core::hpc::RegisterCatalog::architectureFromElfMachine(m_state->debug.elfInspector->elfMachine());
+  }
+  if (arch == core::hpc::CpuArch::Unknown && m_state->debug.debugSessionActive && m_state->chrome.registerView) {
+    arch = m_state->chrome.registerView->effectiveArchitecture();
+  }
+
+  // Parse active PC / seek address for static symbol resolution.
+  uint64_t seekAddr = 0ULL;
+  {
+    const QString pcTok = m_state->debug.currentSeekOrPc.section(QLatin1Char(' '), 0, 0).trimmed();
+    if (pcTok.startsWith(QLatin1String("0x"), Qt::CaseInsensitive)) {
+      bool ok = false;
+      const uint64_t parsed = pcTok.mid(2).toULongLong(&ok, 16);
+      if (ok) seekAddr = parsed;
+    }
+  }
+
+  // Priority 1: selected paused stack frame symbol (respecting explicit stripped frames);
+  // Priority 2: ELF symbol covering active address; Priority 3: DisassemblyView active symbol.
+  QString resolvedSymbol;
+  bool frameExplicitlySelected = false;
+  if (m_state->debug.debugSessionActive) {
+    const auto& frames = m_state->debug.cachedStackFrames.value(rank);
+    if (!frames.isEmpty()) {
+      const int selLvl = m_state->debug.selectedFrameLevel.value(rank, 0);
+      const StackFrameEntry* chosen = nullptr;
+      for (const auto& fr : frames) {
+        if (fr.level == selLvl) { chosen = &fr; break; }
+      }
+      if (!chosen && selLvl >= 0 && selLvl < frames.size()) chosen = &frames[selLvl];
+      if (!chosen) chosen = &frames.first();
+      if (chosen) {
+        frameExplicitlySelected = true;
+        resolvedSymbol = sanitizeDisasmSymbolName(chosen->function);
+      }
+    }
+    if (!frameExplicitlySelected && resolvedSymbol.isEmpty()) {
+      if (const auto stIt = m_state->debug.latestStates.find(rank); stIt != m_state->debug.latestStates.end()) {
+        resolvedSymbol = sanitizeDisasmSymbolName(stIt->second.currentFunction);
+      }
+    }
+  }
+  if (resolvedSymbol.isEmpty() && seekAddr != 0ULL && m_state->debug.elfInspector && m_state->debug.elfInspector->isValid()) {
+    QString exactMatch;
+    for (const auto& sym : m_state->debug.elfInspector->symbols()) {
+      if (sym.address == 0ULL || sym.name.isEmpty()) continue;
+      if (sym.isFunction &&
+          ((sym.size > 0ULL && seekAddr >= sym.address && seekAddr < (sym.address + sym.size)) ||
+           seekAddr == sym.address)) {
+        resolvedSymbol = sanitizeDisasmSymbolName(sym.name);
+        if (!resolvedSymbol.isEmpty()) break;
+      } else if (exactMatch.isEmpty() && sym.address == seekAddr) {
+        exactMatch = sanitizeDisasmSymbolName(sym.name);
+      }
+    }
+    if (resolvedSymbol.isEmpty()) resolvedSymbol = exactMatch;
+  }
+  if (resolvedSymbol.isEmpty() && seekAddr != 0ULL && m_state->chrome.disassemblyView &&
+      m_state->chrome.disassemblyView->lineForAddress(seekAddr) >= 0) {
+    resolvedSymbol = sanitizeDisasmSymbolName(m_state->chrome.disassemblyView->activeSymbol());
+  }
+
+  DisasmContextHeaderInputs inputs;
+  inputs.arch = arch;
+  inputs.debugSessionActive = m_state->debug.debugSessionActive;
+  inputs.rank = rank;
+  inputs.pcOrSeek = m_state->debug.currentSeekOrPc;
+  inputs.symbolName = resolvedSymbol;
+  inputs.targetState = m_state->debug.currentTargetState;
+
+  const QString fullText = formatDisasmContextHeader(inputs);
+  m_state->chrome.statusTelemetryLabel->setText(fullText);
+  m_state->chrome.statusTelemetryLabel->setToolTip(fullText);
+  m_state->chrome.statusTelemetryLabel->setProperty(
+      "gl_elided_text",
+      m_state->chrome.statusTelemetryLabel->fontMetrics().elidedText(
+          fullText, Qt::ElideRight, (std::max)(0, m_state->chrome.statusTelemetryLabel->contentsRect().width())));
 }
 
 void MainWindow::updateGitBranchStatusBadge(const QString& branchDisplay, bool inGitRepo) {

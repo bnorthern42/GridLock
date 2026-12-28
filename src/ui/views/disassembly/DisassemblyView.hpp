@@ -173,6 +173,8 @@ public:
     const QVector<BranchArc>& branchArcs() const { return m_branchArcs; }
     /// Returns partitioned basic blocks.
     const QVector<DisasmBasicBlock>& basicBlocks() const { return m_basicBlocks; }
+    /// Returns the active disassembly function symbol name (empty when none is loaded).
+    [[nodiscard]] QString activeSymbol() const { return m_activeSymbol; }
     /// Maps 64-bit instruction address to linear line number.
     int lineForAddress(uint64_t address) const {
         const auto it = m_addrToLine.find(address);
