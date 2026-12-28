@@ -9,9 +9,11 @@
 
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -29,12 +31,84 @@ constexpr int kJournalFormatVersion = 1;
 constexpr qint64 kMaxCompileCommandsBytes = 32LL * 1024 * 1024;
 constexpr qint64 kMaxJournalFileBytes = 32LL * 1024 * 1024;
 
+bool isVirtualUriString(const QString& raw) {
+  const QString trimmed = raw.trimmed();
+  return trimmed.contains(QStringLiteral("://"));
+}
+
 QString canonicalizeKeyPath(const QString& raw) {
   const QString trimmed = raw.trimmed();
   if (trimmed.isEmpty()) return {};
+  if (isVirtualUriString(trimmed)) return trimmed;
   const QFileInfo fi(trimmed);
   const QString canon = fi.canonicalFilePath();
   return !canon.isEmpty() ? canon : QDir::cleanPath(fi.absoluteFilePath());
+}
+
+QString canonicalTargetKey(const QString& originalPath, const QString& tempUntitledId) {
+  if (!originalPath.trimmed().isEmpty()) {
+    return canonicalizeKeyPath(originalPath);
+  }
+  if (!tempUntitledId.trimmed().isEmpty()) {
+    return QStringLiteral("untitled:") + tempUntitledId.trimmed();
+  }
+  return {};
+}
+
+struct ParsedJournalFile {
+  QString filePath;
+  qint64 mtimeMs = 0;
+  BufferRecoveryEntry entry;
+};
+
+bool parseJournalFile(const QFileInfo& fi, ParsedJournalFile* out) {
+  SafeFileLoadOptions opts;
+  opts.maxBytes = kMaxJournalFileBytes;
+  opts.allowBinary = false;
+  opts.allowInvalidUtf8 = false;
+  const auto loaded = SafeFileLoader::inspectAndRead(fi.absoluteFilePath(), opts);
+  if (!loaded.isOk()) return false;
+
+  QJsonParseError parseErr = {};
+  const QJsonDocument doc = QJsonDocument::fromJson(loaded.rawBytes, &parseErr);
+  if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) return false;
+
+  const QJsonObject obj = doc.object();
+  if (obj.value(QStringLiteral("version")).toInt(-1) != kJournalFormatVersion) return false;
+  BufferRecoveryEntry entry;
+  entry.journalId = obj.value(QStringLiteral("journalId")).toString().trimmed();
+  if (entry.journalId.isEmpty() || entry.journalId.size() > 128) return false;
+  for (qsizetype i = 0; i < entry.journalId.size(); ++i) {
+    const char16_t u = entry.journalId.at(i).unicode();
+    const bool ok = (u >= u'0' && u <= u'9') || (u >= u'a' && u <= u'z') || (u >= u'A' && u <= u'Z');
+    if (!ok) return false;
+  }
+  entry.workspaceRoot = obj.value(QStringLiteral("workspaceRoot")).toString();
+  entry.originalPath = obj.value(QStringLiteral("originalPath")).toString();
+  entry.tempUntitledId = obj.value(QStringLiteral("tempUntitledId")).toString();
+  entry.utf8Content = obj.value(QStringLiteral("utf8Content")).toString();
+  entry.cursorLine = (std::max)(1, obj.value(QStringLiteral("cursorLine")).toInt(1));
+  entry.cursorColumn = (std::max)(0, obj.value(QStringLiteral("cursorColumn")).toInt(0));
+  entry.utcTimestamp = obj.value(QStringLiteral("utcTimestamp")).toString();
+  if (entry.originalPath.isEmpty() && entry.tempUntitledId.isEmpty()) return false;
+
+  if (out) {
+    out->filePath = fi.absoluteFilePath();
+    out->mtimeMs = fi.lastModified().toMSecsSinceEpoch();
+    out->entry = std::move(entry);
+  }
+  return true;
+}
+
+bool isNewerParsed(const ParsedJournalFile& candidate, const ParsedJournalFile& current) {
+  if (!candidate.entry.utcTimestamp.isEmpty() && !current.entry.utcTimestamp.isEmpty() &&
+      candidate.entry.utcTimestamp != current.entry.utcTimestamp) {
+    return candidate.entry.utcTimestamp > current.entry.utcTimestamp;
+  }
+  if (candidate.mtimeMs != current.mtimeMs) {
+    return candidate.mtimeMs > current.mtimeMs;
+  }
+  return candidate.filePath > current.filePath;
 }
 
 void tightenOwnerOnlyPermissions(const QString& path) {
@@ -94,23 +168,30 @@ bool BufferRecoveryJournal::markSessionActive() {
   return true;
 }
 
+bool BufferRecoveryJournal::isVirtualOrNonFileUri(const QString& path) {
+  return isVirtualUriString(path);
+}
+
 void BufferRecoveryJournal::markCleanShutdown() {
   const QString marker = markerFilePath();
-  if (QFileInfo::exists(marker)) {
-    QFile::remove(marker);
+  if (QFileInfo::exists(marker) && !QFile::remove(marker)) {
+    qWarning().noquote() << QStringLiteral("[gridlock][recovery] Failed to remove session marker: %1").arg(marker);
   }
+  (void)pruneVirtualAndDuplicateSnapshots();
 }
 
 bool BufferRecoveryJournal::hasUncleanShutdownMarker() const {
   if (QFileInfo::exists(markerFilePath())) return true;
-  QDir dir(m_journalDir);
-  if (!dir.exists()) return false;
-  return !dir.entryList({QStringLiteral("*.journal.json")}, QDir::Files).isEmpty();
+  return !pendingSnapshots().isEmpty();
 }
 
 bool BufferRecoveryJournal::recordSnapshot(const BufferRecoveryEntry& entry, QString* errorOut) {
   if (entry.originalPath.trimmed().isEmpty() && entry.tempUntitledId.trimmed().isEmpty()) {
     if (errorOut) *errorOut = QStringLiteral("Recovery entry requires originalPath or tempUntitledId.");
+    return false;
+  }
+  if (isVirtualOrNonFileUri(entry.originalPath)) {
+    if (errorOut) *errorOut = QStringLiteral("Virtual/URI buffers are not eligible for crash recovery.");
     return false;
   }
   QDir dir(m_journalDir);
@@ -153,13 +234,79 @@ bool BufferRecoveryJournal::recordSnapshot(const BufferRecoveryEntry& entry, QSt
   return true;
 }
 
+bool BufferRecoveryJournal::clearSnapshotById(const QString& journalId) {
+  const QString trimmed = journalId.trimmed();
+  if (!isValidJournalId(trimmed)) return false;
+  const QString targetPath = snapshotFilePath(trimmed);
+  if (targetPath.isEmpty() || !QFileInfo::exists(targetPath)) return true;
+  if (!QFile::remove(targetPath)) {
+    qWarning().noquote() << QStringLiteral("[gridlock][recovery] Failed to remove recovery snapshot: %1").arg(targetPath);
+    return false;
+  }
+  return true;
+}
+
 bool BufferRecoveryJournal::clearSnapshot(const QString& workspaceRoot,
                                           const QString& originalPath,
                                           const QString& tempUntitledId) {
+  bool allOk = true;
   const QString id = computeJournalId(workspaceRoot, originalPath, tempUntitledId);
-  const QString targetPath = snapshotFilePath(id);
-  if (!QFileInfo::exists(targetPath)) return true;
-  return QFile::remove(targetPath);
+  if (!clearSnapshotById(id)) allOk = false;
+
+  const QString targetKey = canonicalTargetKey(originalPath, tempUntitledId);
+  if (targetKey.isEmpty()) return allOk;
+
+  QDir dir(m_journalDir);
+  if (!dir.exists()) return allOk;
+  const QFileInfoList files = dir.entryInfoList({QStringLiteral("*.journal.json")}, QDir::Files);
+  for (const QFileInfo& fi : files) {
+    ParsedJournalFile parsed;
+    if (!parseJournalFile(fi, &parsed)) continue;
+    if (canonicalTargetKey(parsed.entry.originalPath, parsed.entry.tempUntitledId) == targetKey) {
+      if (!QFile::remove(fi.absoluteFilePath())) {
+        qWarning().noquote()
+            << QStringLiteral("[gridlock][recovery] Failed to remove matching recovery snapshot: %1")
+                   .arg(fi.absoluteFilePath());
+        allOk = false;
+      }
+    }
+  }
+  return allOk;
+}
+
+int BufferRecoveryJournal::pruneVirtualAndDuplicateSnapshots() {
+  QDir dir(m_journalDir);
+  if (!dir.exists()) return 0;
+
+  int removed = 0;
+  QHash<QString, ParsedJournalFile> newestByKey;
+  const QFileInfoList files = dir.entryInfoList({QStringLiteral("*.journal.json")}, QDir::Files, QDir::Name);
+  for (const QFileInfo& fi : files) {
+    ParsedJournalFile parsed;
+    if (!parseJournalFile(fi, &parsed)) continue;
+    if (isVirtualOrNonFileUri(parsed.entry.originalPath)) {
+      if (QFile::remove(fi.absoluteFilePath())) {
+        ++removed;
+      } else {
+        qWarning().noquote()
+            << QStringLiteral("[gridlock][recovery] Failed to prune virtual recovery snapshot: %1")
+                   .arg(fi.absoluteFilePath());
+      }
+      continue;
+    }
+    const QString key = canonicalTargetKey(parsed.entry.originalPath, parsed.entry.tempUntitledId);
+    if (key.isEmpty()) continue;
+    auto it = newestByKey.find(key);
+    if (it == newestByKey.end()) {
+      newestByKey.insert(key, std::move(parsed));
+    } else if (isNewerParsed(parsed, it.value())) {
+      if (QFile::remove(it.value().filePath)) ++removed;
+      it.value() = std::move(parsed);
+    } else {
+      if (QFile::remove(parsed.filePath)) ++removed;
+    }
+  }
+  return removed;
 }
 
 QVector<BufferRecoveryEntry> BufferRecoveryJournal::pendingSnapshots(const QString& workspaceRootFilter) const {
@@ -169,33 +316,27 @@ QVector<BufferRecoveryEntry> BufferRecoveryJournal::pendingSnapshots(const QStri
 
   const QString normFilter = canonicalizeKeyPath(workspaceRootFilter);
   const QFileInfoList files = dir.entryInfoList({QStringLiteral("*.journal.json")}, QDir::Files, QDir::Name);
+  QHash<QString, ParsedJournalFile> newestByKey;
+  QStringList keyOrder;
   for (const QFileInfo& fi : files) {
-    SafeFileLoadOptions opts;
-    opts.maxBytes = kMaxJournalFileBytes;
-    opts.allowBinary = false;
-    opts.allowInvalidUtf8 = false;
-    const auto loaded = SafeFileLoader::inspectAndRead(fi.absoluteFilePath(), opts);
-    if (!loaded.isOk()) continue;
-
-    QJsonParseError parseErr = {};
-    const QJsonDocument doc = QJsonDocument::fromJson(loaded.rawBytes, &parseErr);
-    if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) continue;
-
-    const QJsonObject obj = doc.object();
-    if (obj.value(QStringLiteral("version")).toInt(-1) != kJournalFormatVersion) continue;
-    BufferRecoveryEntry entry;
-    entry.journalId = obj.value(QStringLiteral("journalId")).toString().trimmed();
-    if (!isValidJournalId(entry.journalId)) continue;
-    entry.workspaceRoot = obj.value(QStringLiteral("workspaceRoot")).toString();
-    entry.originalPath = obj.value(QStringLiteral("originalPath")).toString();
-    entry.tempUntitledId = obj.value(QStringLiteral("tempUntitledId")).toString();
-    entry.utf8Content = obj.value(QStringLiteral("utf8Content")).toString();
-    entry.cursorLine = (std::max)(1, obj.value(QStringLiteral("cursorLine")).toInt(1));
-    entry.cursorColumn = (std::max)(0, obj.value(QStringLiteral("cursorColumn")).toInt(0));
-    entry.utcTimestamp = obj.value(QStringLiteral("utcTimestamp")).toString();
-    if (entry.originalPath.isEmpty() && entry.tempUntitledId.isEmpty()) continue;
-    if (!normFilter.isEmpty() && canonicalizeKeyPath(entry.workspaceRoot) != normFilter) continue;
-    out.append(std::move(entry));
+    ParsedJournalFile parsed;
+    if (!parseJournalFile(fi, &parsed)) continue;
+    if (isVirtualOrNonFileUri(parsed.entry.originalPath)) continue;
+    if (!normFilter.isEmpty() && canonicalizeKeyPath(parsed.entry.workspaceRoot) != normFilter) continue;
+    const QString key = canonicalTargetKey(parsed.entry.originalPath, parsed.entry.tempUntitledId);
+    if (key.isEmpty()) continue;
+    auto it = newestByKey.find(key);
+    if (it == newestByKey.end()) {
+      keyOrder.append(key);
+      newestByKey.insert(key, std::move(parsed));
+    } else if (isNewerParsed(parsed, it.value())) {
+      it.value() = std::move(parsed);
+    }
+  }
+  out.reserve(keyOrder.size());
+  for (const QString& key : keyOrder) {
+    auto it = newestByKey.find(key);
+    if (it != newestByKey.end()) out.append(std::move(it.value().entry));
   }
   return out;
 }

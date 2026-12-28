@@ -649,20 +649,30 @@ bool MainWindow::confirmExitApplication() {
 /** @brief Handles application termination, cleans up sessions, and persists layout. */
 void MainWindow::closeEvent(QCloseEvent* event) {
     if (m_state->zen.zenModeActive) setZenMode(false);
+    // Stop debounced auto-snapshot timers before prompting so pending edits cannot race during exit dialogs.
+    if (m_state->chrome.editorTabManager) {
+        m_state->chrome.editorTabManager->stopAllRecoveryTimers();
+    }
     const bool hadModified = m_state->chrome.editorTabManager && m_state->chrome.editorTabManager->hasModifiedTabs();
     if (m_state->chrome.editorTabManager && !m_state->chrome.editorTabManager->confirmCloseAllModifiedTabs()) {
+        m_state->chrome.editorTabManager->setShuttingDown(false);
         if (event) event->ignore();
         return;
     }
     const bool interactive = QGuiApplication::platformName() != QStringLiteral("offscreen");
     const bool shouldConfirm = (interactive && isVisible()) || property("gl_force_exit_confirm").toBool();
     if (!hadModified && shouldConfirm && !confirmExitApplication()) {
+        if (m_state->chrome.editorTabManager) m_state->chrome.editorTabManager->setShuttingDown(false);
         if (event) event->ignore();
         return;
     }
     // Begin guarded teardown: set shutdown flags immediately, remove event filter, and stop all timers.
     m_state->debug.isShuttingDown = true;
     m_state->debug.isClosing = true;
+    if (m_state->chrome.editorTabManager) {
+        m_state->chrome.editorTabManager->setShuttingDown(true);
+        m_state->chrome.editorTabManager->clearAllOpenRecoverySnapshots();
+    }
     if (qApp) qApp->removeEventFilter(this);
     if (m_state->chrome.telemetryTimer) m_state->chrome.telemetryTimer->stop();
     if (m_state->debug.activeCompileLoop && m_state->debug.activeCompileLoop->isRunning()) m_state->debug.activeCompileLoop->quit();
@@ -690,8 +700,8 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     if (persistLayout) {
         persistWindowLayoutState();
     }
-    if (interactive || QStandardPaths::isTestModeEnabled()) {
-        gridlock::core::utils::BufferRecoveryJournal journal;
+    if (interactive || QStandardPaths::isTestModeEnabled() || !m_state->debug.recoveryJournalOverrideDir.isEmpty()) {
+        gridlock::core::utils::BufferRecoveryJournal journal(m_state->debug.recoveryJournalOverrideDir);
         journal.markCleanShutdown();
     }
     shutdownActiveSessionSync();
@@ -712,6 +722,7 @@ int MainWindow::runStartupCrashRecovery(const QString& journalOverrideDir) {
                                QStandardPaths::isTestModeEnabled();
     if (!allowRecovery) return 0;
 
+    m_state->debug.recoveryJournalOverrideDir = journalOverrideDir;
     gridlock::core::utils::BufferRecoveryJournal journal(journalOverrideDir);
     int restoredCount = 0;
     if (journal.hasUncleanShutdownMarker() && m_state->chrome.editorTabManager) {

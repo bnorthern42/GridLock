@@ -243,7 +243,7 @@ bool EditorTabManager::hasModifiedTabs() const {
     for (const QTabWidget* tabs : {m_primaryTabWidget, m_secondaryTabWidget}) {
         if (!tabs) continue;
         for (int i = 0; i < tabs->count(); ++i) {
-            if (isPaneTabModified(tabs, i)) return true;
+            if (isPaneTabModified(tabs, i) && !isVirtualOrPlaygroundTab(tabs->widget(i))) return true;
         }
     }
     return false;

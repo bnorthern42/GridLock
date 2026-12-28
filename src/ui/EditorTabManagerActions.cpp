@@ -157,18 +157,24 @@ void EditorTabManager::applyPersistedBreakpoints(SourceCodeView* view, const QSt
 
 bool EditorTabManager::closeTabInPane(QTabWidget* tabWidget, int tabIndex) {
     if (!tabWidget || tabIndex < 0 || tabIndex >= tabWidget->count()) return false;
-    if (isPaneTabModified(tabWidget, tabIndex)) {
+    auto* view = qobject_cast<SourceCodeView*>(tabWidget->widget(tabIndex));
+    if (isPaneTabModified(tabWidget, tabIndex) && !isVirtualOrPlaygroundTab(view)) {
         tabWidget->setCurrentIndex(tabIndex);
-        auto* view = qobject_cast<SourceCodeView*>(tabWidget->widget(tabIndex));
-        const QString filePath = view ? view->property("absolutePath").toString() : QString();
+        const QString filePath = (view && !view->property("absolutePath").toString().isEmpty())
+                                     ? view->property("absolutePath").toString()
+                                     : (view ? view->property("recoveredOriginalPath").toString() : QString());
         const auto choice = promptUnsavedDecision(filePath);
         if (choice == QMessageBox::Save) {
             if (!savePaneTab(tabWidget, tabIndex)) return false;
         } else if (choice == QMessageBox::Discard) {
             clearRecoverySnapshotForView(view);
+            if (view) view->setModified(false);
         } else {
             return false;
         }
+    } else if (view && isVirtualOrPlaygroundTab(view)) {
+        clearRecoverySnapshotForView(view);
+        view->setModified(false);
     }
     closePaneTabUnchecked(tabWidget, tabIndex);
     return true;
@@ -320,33 +326,86 @@ void EditorTabManager::syncFilesFromDisk(const QStringList& filePaths) {
     }
 }
 
+void EditorTabManager::stopAllRecoveryTimers() {
+    for (auto it = m_recoveryTimers.begin(); it != m_recoveryTimers.end(); ++it) {
+        if (it.value()) it.value()->stop();
+    }
+}
+
+void EditorTabManager::setShuttingDown(bool shuttingDown) {
+    m_shuttingDown = shuttingDown;
+    if (shuttingDown) {
+        stopAllRecoveryTimers();
+    } else {
+        for (SourceCodeView* v : openViews()) {
+            if (v && v->isModified() && !isVirtualOrPlaygroundTab(v) && !v->isReadOnly()) {
+                scheduleRecoverySnapshot(v);
+            }
+        }
+    }
+}
+
+void EditorTabManager::clearAllOpenRecoverySnapshots() {
+    stopAllRecoveryTimers();
+    for (SourceCodeView* v : openViews()) {
+        if (v) clearRecoverySnapshotForView(v);
+    }
+}
+
 void EditorTabManager::scheduleRecoverySnapshot(SourceCodeView* view) {
-    if (!view || !view->isModified() || m_restoringRecovery) return;
-    if (QGuiApplication::platformName() == QStringLiteral("offscreen") &&
+    if (!view || !view->isModified() || m_restoringRecovery || m_shuttingDown) return;
+    if (isVirtualOrPlaygroundTab(view) || view->isReadOnly()) return;
+    const QString overrideDir = view->property("recoveredJournalDir").toString();
+    if (overrideDir.isEmpty() &&
+        QGuiApplication::platformName() == QStringLiteral("offscreen") &&
         !QStandardPaths::isTestModeEnabled()) {
         return;
     }
-    const QString path = view->property("absolutePath").toString();
-    if (path.isEmpty()) return;
+    const QString path = !view->property("recoveredOriginalPath").toString().isEmpty()
+                             ? view->property("recoveredOriginalPath").toString()
+                             : view->property("absolutePath").toString();
+    const QString untitledId = view->property("recoveredUntitledId").toString();
+    if (path.isEmpty() && untitledId.isEmpty()) return;
+    if (core::utils::BufferRecoveryJournal::isVirtualOrNonFileUri(path)) return;
     QPointer<QTimer>& timerRef = m_recoveryTimers[view];
     if (!timerRef) {
         auto* timer = new QTimer(view);
         timer->setSingleShot(true);
         QPointer<SourceCodeView> guarded(view);
-        connect(timer, &QTimer::timeout, this, [guarded]() {
-            if (!guarded || !guarded->isModified()) return;
-            const QString curPath = guarded->property("absolutePath").toString();
-            if (curPath.isEmpty()) return;
+        const std::shared_ptr<bool> alive = m_alive;
+        connect(timer, &QTimer::timeout, this, [this, alive, guarded]() {
+            if (!alive || !*alive || m_shuttingDown || m_restoringRecovery) return;
+            if (!guarded || !guarded->isModified() || isVirtualOrPlaygroundTab(guarded) || guarded->isReadOnly()) {
+                return;
+            }
+            const QString curPath = !guarded->property("recoveredOriginalPath").toString().isEmpty()
+                                        ? guarded->property("recoveredOriginalPath").toString()
+                                        : guarded->property("absolutePath").toString();
+            const QString curUntitled = guarded->property("recoveredUntitledId").toString();
+            if (curPath.isEmpty() && curUntitled.isEmpty()) return;
+            if (core::utils::BufferRecoveryJournal::isVirtualOrNonFileUri(curPath)) return;
+
+            const QString curOverride = guarded->property("recoveredJournalDir").toString();
+            const QString wsRoot = guarded->property("recoveredWorkspaceRoot").isValid()
+                                       ? guarded->property("recoveredWorkspaceRoot").toString()
+                                       : core::ConfigManager::instance().workspacePath();
+            const QString storedId = guarded->property("recoveredJournalId").toString().trimmed();
+
             core::utils::BufferRecoveryEntry entry;
-            entry.workspaceRoot = core::ConfigManager::instance().workspacePath();
+            entry.journalId = storedId.isEmpty()
+                                  ? core::utils::BufferRecoveryJournal::computeJournalId(wsRoot, curPath, curUntitled)
+                                  : storedId;
+            entry.workspaceRoot = wsRoot;
             entry.originalPath = curPath;
+            entry.tempUntitledId = curUntitled;
             entry.utf8Content = guarded->toPlainText();
             entry.cursorLine = guarded->currentLineNumber();
             entry.cursorColumn = guarded->cursorColumnZeroBased();
-            core::utils::BufferRecoveryJournal journal;
-            (void)journal.recordSnapshot(entry);
+            core::utils::BufferRecoveryJournal journal(curOverride);
+            if (journal.recordSnapshot(entry)) {
+                guarded->setProperty("recoveredJournalId", entry.journalId);
+            }
         });
-        const std::shared_ptr<bool> alive = m_alive;
         connect(view, &QObject::destroyed, this, [this, alive, view]() {
             if (alive && *alive) {
                 m_recoveryTimers.remove(view);
@@ -368,22 +427,30 @@ void EditorTabManager::clearRecoverySnapshotForView(const SourceCodeView* view) 
         !QStandardPaths::isTestModeEnabled()) {
         return;
     }
+    const QString storedId = view->property("recoveredJournalId").toString().trimmed();
     const QString path = !view->property("recoveredOriginalPath").toString().isEmpty()
                              ? view->property("recoveredOriginalPath").toString()
                              : view->property("absolutePath").toString();
     const QString untitledId = view->property("recoveredUntitledId").toString();
-    if (path.isEmpty() && untitledId.isEmpty()) return;
+    if (storedId.isEmpty() && path.isEmpty() && untitledId.isEmpty()) return;
     const QString wsRoot = view->property("recoveredWorkspaceRoot").isValid()
                                ? view->property("recoveredWorkspaceRoot").toString()
                                : core::ConfigManager::instance().workspacePath();
     core::utils::BufferRecoveryJournal journal(overrideDir);
-    (void)journal.clearSnapshot(wsRoot, path, untitledId);
+    if (!storedId.isEmpty()) {
+        (void)journal.clearSnapshotById(storedId);
+    }
+    if (!path.isEmpty() || !untitledId.isEmpty()) {
+        (void)journal.clearSnapshot(wsRoot, path, untitledId);
+    }
+    const_cast<SourceCodeView*>(view)->setProperty("recoveredJournalId", QString());
 }
 
 int EditorTabManager::restoreRecoverySnapshots(const QString& workspaceRootFilter,
                                                const QString& journalOverrideDir,
                                                QStringList* restoredLabelsOut) {
     core::utils::BufferRecoveryJournal journal(journalOverrideDir);
+    (void)journal.pruneVirtualAndDuplicateSnapshots();
     if (!journal.hasUncleanShutdownMarker()) return 0;
 
     const auto allEntries = journal.pendingSnapshots();
@@ -410,6 +477,9 @@ int EditorTabManager::restoreRecoverySnapshots(const QString& workspaceRootFilte
             entry.originalPath.contains(QLatin1Char('\n'))) {
             continue;
         }
+        if (core::utils::BufferRecoveryJournal::isVirtualOrNonFileUri(entry.originalPath)) {
+            continue;
+        }
         if (!normFilter.isEmpty()) {
             const QString entryWs = canonicalize(entry.workspaceRoot);
             if (!entryWs.isEmpty()) {
@@ -419,6 +489,24 @@ int EditorTabManager::restoreRecoverySnapshots(const QString& workspaceRootFilte
                 if (!normOrig.startsWith(filterPrefix) && normOrig != normFilter) continue;
             }
         }
+
+        // Skip if an already-open tab represents this exact recovered journal ID or missing file path.
+        bool alreadyRestored = false;
+        const QString normOrigPath = canonicalize(entry.originalPath);
+        for (SourceCodeView* existing : openViews()) {
+            if (!existing) continue;
+            if (!entry.journalId.isEmpty() &&
+                existing->property("recoveredJournalId").toString() == entry.journalId) {
+                alreadyRestored = true;
+                break;
+            }
+            if (!normOrigPath.isEmpty() &&
+                canonicalize(existing->property("recoveredOriginalPath").toString()) == normOrigPath) {
+                alreadyRestored = true;
+                break;
+            }
+        }
+        if (alreadyRestored) continue;
 
         QString recoveredText = entry.utf8Content;
         recoveredText.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
@@ -434,6 +522,7 @@ int EditorTabManager::restoreRecoverySnapshots(const QString& workspaceRootFilte
             view->setModified(true);
             const int clampedLine = std::clamp(entry.cursorLine, 1, (std::max)(1, view->blockCount()));
             view->setCursorPosition(clampedLine, (std::max)(0, entry.cursorColumn));
+            view->setProperty("recoveredJournalId", entry.journalId);
             view->setProperty("recoveredWorkspaceRoot", entry.workspaceRoot);
             view->setProperty("recoveredOriginalPath", entry.originalPath);
             if (!journalOverrideDir.isEmpty()) {
@@ -443,10 +532,15 @@ int EditorTabManager::restoreRecoverySnapshots(const QString& workspaceRootFilte
             label = origInfo.fileName();
         } else {
             view = new SourceCodeView(m_primaryTabWidget);
-            const QString baseName = !entry.originalPath.isEmpty()
-                                         ? (origInfo.fileName() + QStringLiteral(" (Recovered)"))
+            QString cleanName = origInfo.fileName();
+            while (cleanName.endsWith(QStringLiteral(" (Recovered)"))) {
+                cleanName.chop(QStringLiteral(" (Recovered)").size());
+            }
+            const QString baseName = !cleanName.isEmpty()
+                                         ? (cleanName + QStringLiteral(" (Recovered)"))
                                          : QStringLiteral("Untitled (Recovered)");
             view->setProperty("tabBaseTitle", baseName);
+            view->setProperty("recoveredJournalId", entry.journalId);
             view->setProperty("recoveredWorkspaceRoot", entry.workspaceRoot);
             view->setProperty("recoveredOriginalPath", entry.originalPath);
             view->setProperty("recoveredUntitledId", entry.tempUntitledId);
@@ -480,22 +574,34 @@ int EditorTabManager::restoreRecoverySnapshots(const QString& workspaceRootFilte
 }
 
 bool EditorTabManager::confirmCloseAllModifiedTabs() {
+    QList<SourceCodeView*> discardedViews;
     for (QTabWidget* tabs : {m_primaryTabWidget, m_secondaryTabWidget}) {
         if (!tabs) continue;
         for (int i = 0; i < tabs->count(); ++i) {
-            if (!isPaneTabModified(tabs, i)) continue;
-            tabs->setCurrentIndex(i);
             auto* view = qobject_cast<SourceCodeView*>(tabs->widget(i));
-            const QString filePath = view ? view->property("absolutePath").toString() : QString();
+            if (!view || !isPaneTabModified(tabs, i)) continue;
+            if (isVirtualOrPlaygroundTab(view)) {
+                clearRecoverySnapshotForView(view);
+                continue;
+            }
+            tabs->setCurrentIndex(i);
+            const QString filePath = !view->property("absolutePath").toString().isEmpty()
+                                         ? view->property("absolutePath").toString()
+                                         : view->property("recoveredOriginalPath").toString();
             const auto choice = promptUnsavedDecision(filePath);
             if (choice == QMessageBox::Save) {
                 if (!savePaneTab(tabs, i)) return false;
             } else if (choice == QMessageBox::Discard) {
-                clearRecoverySnapshotForView(view);
+                discardedViews.append(view);
             } else {
                 return false;
             }
         }
+    }
+    for (SourceCodeView* v : discardedViews) {
+        if (!v) continue;
+        clearRecoverySnapshotForView(v);
+        v->setModified(false);
     }
     return true;
 }

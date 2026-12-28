@@ -83,6 +83,18 @@ class BufferRecoveryJournal {
                      const QString& originalPath,
                      const QString& tempUntitledId = QString());
 
+  /// @brief Removes the recovery snapshot file with exact journal key `journalId`.
+  /// @param journalId Valid alphanumeric SHA-256 journal identifier.
+  /// @returns True if the file was removed or absent; false on invalid ID or unlink failure.
+  bool clearSnapshotById(const QString& journalId);
+
+  /// @brief Deletes legacy virtual/URI snapshots and older duplicate snapshots for the same target key.
+  /// @returns Count of pruned snapshot files.
+  int pruneVirtualAndDuplicateSnapshots();
+
+  /// @brief Returns true when `path` is a virtual/plugin/playground URI (e.g. `gridlock://...`).
+  static bool isVirtualOrNonFileUri(const QString& path);
+
   /// @brief Lists all valid pending recovery snapshots, optionally filtered to `workspaceRootFilter`.
   /// @param workspaceRootFilter Optional workspace root path filter.
   /// @returns Pending recovery snapshots.

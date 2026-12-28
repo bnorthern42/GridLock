@@ -1793,6 +1793,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_testbed_e2e_regressions PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_testbed_e2e_regressions test_testbed_e2e_regressions)
 
+  add_executable(test_recovery_journal_discard_and_virtual
+    tests/ui/test_recovery_journal_discard_and_virtual.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_recovery_journal_discard_and_virtual PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_recovery_journal_discard_and_virtual test_recovery_journal_discard_and_virtual)
+
   add_executable(test_tutorial_breakpoint_injection
     tests/ui/test_tutorial_breakpoint_injection.cpp
     ${GRIDLOCK_QRC_FILES}

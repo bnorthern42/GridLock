@@ -251,6 +251,15 @@ public:
                                  const QString& journalOverrideDir = QString(),
                                  QStringList* restoredLabelsOut = nullptr);
 
+    /** @brief Stops all pending debounced crash-recovery auto-snapshot timers immediately. */
+    void stopAllRecoveryTimers();
+
+    /** @brief Toggles shutdown mode (suppressing recovery snapshot writes while shutting down; re-arms on cancel). */
+    void setShuttingDown(bool shuttingDown);
+
+    /** @brief Removes recovery journal snapshots for all currently open editor views. */
+    void clearAllOpenRecoverySnapshots();
+
     /** @brief Returns the interactive path/symbol breadcrumb bar mounted above the editor panes. */
     EditorBreadcrumbBar* breadcrumbBar() const noexcept { return m_breadcrumbBar; }
 
@@ -476,6 +485,7 @@ private:
     core::editor::CursorJumpHistory m_jumpHistory;
     bool m_isNavigatingJumpHistory = false;
     bool m_restoringRecovery = false;
+    bool m_shuttingDown = false;
 };
 
 }  // namespace gridlock::ui

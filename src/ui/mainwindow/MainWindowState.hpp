@@ -205,6 +205,7 @@ struct DebugSessionState {
     bool syncingFocusedRank = false;
     gridlock::core::mpi::MpiCommunicatorRegistry* commRegistry = nullptr;
     QString activeSessionFilePath;
+    QString recoveryJournalOverrideDir;
     bool isClosing = false;
     bool isShuttingDown = false;
     bool tutorialPickerActive = false;
