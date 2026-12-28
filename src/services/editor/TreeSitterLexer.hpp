@@ -32,6 +32,18 @@ enum class ShellQuoteMode : uint8_t {
   LocaleDouble = 4,
 };
 
+/** @brief Active multi-line block/drawer mode for Org-mode lexing. */
+enum class OrgBlockMode : uint8_t {
+  None = 0,
+  Src = 1,
+  Quote = 2,
+  Example = 3,
+  Comment = 4,
+  Drawer = 5,
+};
+
+struct LexerLanguageSpec;
+
 /** @brief Per-pass mutable multi-line lexer state carried across consecutive lines. */
 struct LexerLineState {
   bool inBlockComment = false;
@@ -49,6 +61,13 @@ struct LexerLineState {
   bool makeContinuation = false;
   bool makeContinuationRecipe = false;
   int cudaLaunchDepth = 0;
+  OrgBlockMode orgBlockMode = OrgBlockMode::None;
+  std::string orgBlockName;
+  std::shared_ptr<const LexerLanguageSpec> orgSrcSpec;
+  std::shared_ptr<LexerLineState> orgSrcState;
+  bool orgHasCustomTodo = false;
+  std::vector<std::string> orgTodoActive;
+  std::vector<std::string> orgTodoDone;
 };
 
 /** @brief Optional custom line-tokenizer hook for bespoke dialects (NASM, Markdown, TOML, YAML, CSV). */
@@ -198,6 +217,13 @@ void lex_makefile_line(std::string_view line,
                        LexerLineState& state,
                        std::vector<HighlightSpan>& out);
 void lex_markdown_line(std::string_view line, LexerLineState& state, std::vector<HighlightSpan>& out);
+void prepare_org_lexer_state(const core::editor::PieceTable::Snapshot& snapshot,
+                             size_t targetFirstLine,
+                             LexerLineState& state);
+void lex_org_line(std::string_view line,
+                  size_t line_idx,
+                  LexerLineState& state,
+                  std::vector<HighlightSpan>& out);
 void lex_toml_line(std::string_view line, std::vector<HighlightSpan>& out);
 void lex_yaml_line(std::string_view line, std::vector<HighlightSpan>& out);
 void lex_csv_line(std::string_view line, size_t line_idx, std::vector<HighlightSpan>& out);

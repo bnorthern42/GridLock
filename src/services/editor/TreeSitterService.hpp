@@ -63,6 +63,7 @@ enum class EditorLanguage : uint8_t {
   Makefile = 17,
   Cuda = 18,
   Hip = 19,
+  Org = 20,
 };
 
 /** @brief Semantic/lexical highlight token categories. */
@@ -267,10 +268,11 @@ class TreeSitterService : public QObject {
   /** @brief Returns a human-readable display name for `lang` (e.g., `"C++"`, `"Odin"`, `"Zig"`, `"Rust"`). */
   [[nodiscard]] static std::string_view language_display_name(EditorLanguage lang) noexcept;
 
-  /** @brief Returns true for config/doc formats gated by `editor.highlighting.data_doc` (TOML, YAML, Markdown, CSV/TSV). */
+  /** @brief Returns true for config/doc formats gated by `editor.highlighting.data_doc` (TOML, YAML, Markdown, Org, CSV/TSV). */
   [[nodiscard]] static constexpr bool is_data_doc_language(EditorLanguage lang) noexcept {
-    return lang == EditorLanguage::Markdown || lang == EditorLanguage::Toml ||
-           lang == EditorLanguage::Yaml || lang == EditorLanguage::Csv;
+    return lang == EditorLanguage::Markdown || lang == EditorLanguage::Org ||
+           lang == EditorLanguage::Toml || lang == EditorLanguage::Yaml ||
+           lang == EditorLanguage::Csv;
   }
 
   /** @brief Returns true when this binary was compiled with `<tree_sitter/api.h>` (`GRIDLOCK_HAS_TREESITTER=1`). */

@@ -102,8 +102,8 @@ QVector<SourceFilterGroup> SourceFileDialogFilters::buildFilterGroups() {
         QStringLiteral("csh.login")}},
       {QStringLiteral("Scripts & Documentation"),
        {QStringLiteral("*.py"), QStringLiteral("*.lua"), QStringLiteral("*.md"),
-        QStringLiteral("*.org"), QStringLiteral("*.txt"), QStringLiteral("*.patch"),
-        QStringLiteral("*.diff")}},
+        QStringLiteral("*.org"), QStringLiteral("*.org_archive"), QStringLiteral("*.txt"),
+        QStringLiteral("*.patch"), QStringLiteral("*.diff")}},
   };
 
   auto pluginLanguages =

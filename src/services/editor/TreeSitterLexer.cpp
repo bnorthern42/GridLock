@@ -821,6 +821,9 @@ void lex_snapshot_range(const core::editor::PieceTable::Snapshot& snapshot,
   const auto spec = LexerLanguageRegistry::instance().findByEditorLanguage(language);
   if (!spec) return;
   LexerLineState state;
+  if (language == EditorLanguage::Org && first_ln > 0) {
+    prepare_org_lexer_state(snapshot, first_ln, state);
+  }
   for (size_t i = 0; i < span_cnt; ++i) {
     const size_t ln = first_ln + i;
     lex_line_with_spec(snapshot.line_text(ln), ln, *spec, state, line_spans[i]);

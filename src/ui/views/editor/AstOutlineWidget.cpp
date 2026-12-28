@@ -6,6 +6,7 @@
 #include "AstOutlineWidget.hpp"
 #include "SourceCodeView.hpp"
 
+#include "core/org/OrgDocumentParser.hpp"
 #include "services/editor/TreeSitterService.hpp"
 
 #include <QHeaderView>
@@ -264,6 +265,31 @@ void AstOutlinePanel::syncFromAttachedView() {
     return;
   }
   const auto lang = m_view->languageMode();
+  if (lang == services::editor::EditorLanguage::Org) {
+    const std::string utf8 = m_view->bufferEngine().piece_table().text();
+    const auto orgDoc = core::org::parseOrgDocument(utf8);
+    if (!orgDoc.headings.empty()) {
+      std::vector<core::plugins::PluginOutlineEntry> entries;
+      entries.reserve(orgDoc.headings.size());
+      for (const auto& h : orgDoc.headings) {
+        core::plugins::PluginOutlineEntry e;
+        e.parentIndex = h.parentIndex;
+        e.level = static_cast<uint16_t>((h.level > 0) ? (h.level - 1) : 0);
+        e.kind = GRIDLOCK_OUTLINE_HEADING;
+        e.startLine = static_cast<uint32_t>(h.startLine);
+        e.endLine = static_cast<uint32_t>(h.endLine);
+        e.selectionLine = static_cast<uint32_t>(h.startLine);
+        e.label = QString::fromStdString(h.formattedOutlineLabel());
+        e.detail = QString::fromStdString(h.formattedTags());
+        entries.push_back(std::move(e));
+      }
+      m_model.setPluginEntries(path, rev, entries);
+      if (m_treeView) m_treeView->expandAll();
+      return;
+    }
+    m_model.clear();
+    return;
+  }
   const std::string pathUtf8 = path.toStdString();
   const auto syms = services::editor::TreeSitterService::extractSymbols(
       m_view->bufferEngine().piece_table(), lang, pathUtf8);

@@ -530,6 +530,7 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/refactor/zig/ZigIdiomsAndGenerators.cpp
   src/core/refactor/zig/ZigRefactorProvider.cpp
   src/core/refactor/makefile/MakefileParser.cpp
+  src/core/org/OrgDocumentParser.cpp
   src/core/refactor/makefile/MakefileCoreRefactors.cpp
   src/core/refactor/makefile/MakefileStructuralRefactors.cpp
   src/core/refactor/makefile/MakefileRefactorProvider.cpp
@@ -900,11 +901,13 @@ add_library(gridlock_editor_services ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/services/editor/TreeSitterService.cpp
   src/services/editor/LanguageAstOutlineProviders.cpp
   src/services/editor/MakefileAstOutlineProvider.cpp
+  src/services/editor/OrgAstOutlineProvider.cpp
   src/services/editor/TreeSitterLexer.cpp
   src/services/editor/LexerLanguageRegistry.cpp
   src/services/editor/TreeSitterNasmLexer.cpp
   src/services/editor/TreeSitterShellLexer.cpp
   src/services/editor/TreeSitterMakefileLexer.cpp
+  src/services/editor/TreeSitterOrgLexer.cpp
   src/services/editor/CudaHipSyntaxOverlay.cpp
   src/services/editor/InlineRankLensService.cpp
   src/services/editor/MappedFileLoader.cpp
@@ -2695,6 +2698,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   add_executable(test_makefile_syntax_highlighting tests/core/test_makefile_syntax_highlighting.cpp)
   target_link_libraries(test_makefile_syntax_highlighting PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_makefile_syntax_highlighting test_makefile_syntax_highlighting)
+
+  add_executable(test_org_mode_core
+    tests/core/test_org_mode_core.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_org_mode_core PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_org_mode_core test_org_mode_core)
 
   add_executable(test_makefile_refactor_engine tests/core/test_makefile_refactor_engine.cpp)
   target_link_libraries(test_makefile_refactor_engine PRIVATE gridlock_editor_services Qt6::Test)

@@ -258,6 +258,24 @@ void normalizeWordTable(std::vector<std::string>& words, bool caseInsensitive) {
     specs.push_back(std::move(s));
   }
 
+  // 7b. Org-mode (headings, TODO/tags, planning/timestamps, drawers, blocks & src-block injection)
+  {
+    LexerLanguageSpec s;
+    s.languageId = QStringLiteral("org");
+    s.displayName = QStringLiteral("Org");
+    s.aliases = {QStringLiteral("org"), QStringLiteral("org-mode"), QStringLiteral("orgmode"),
+                 QStringLiteral("org_archive")};
+    s.extensions = {QStringLiteral(".org"), QStringLiteral(".org_archive")};
+    s.editorLanguage = EditorLanguage::Org;
+    s.isDataDoc = true;
+    s.lineCommentPrefixes = {QStringLiteral("#")};
+    s.customLineTokenizer = [](std::string_view line, size_t lineIdx, LexerLineState& state,
+                               std::vector<HighlightSpan>& out) {
+      detail::lex_org_line(line, lineIdx, state, out);
+    };
+    specs.push_back(std::move(s));
+  }
+
   // 8. Odin
   {
     LexerLanguageSpec s;
@@ -525,6 +543,21 @@ void normalizeWordTable(std::vector<std::string>& words, bool caseInsensitive) {
         "elseif", "endforeach", "endif", "find_package", "foreach", "if", "include", "option",
         "project", "set", "target_link_libraries",
     };
+    specs.push_back(std::move(s));
+  }
+  {
+    LexerLanguageSpec s;
+    s.languageId = QStringLiteral("meson");
+    s.displayName = QStringLiteral("Meson");
+    s.aliases = {QStringLiteral("meson")};
+    s.exactFileNames = {QStringLiteral("meson.build"), QStringLiteral("meson_options.txt")};
+    s.lineCommentPrefixes = {QStringLiteral("#")};
+    s.operatorChars.clear();
+    s.keywords = {"and", "elif", "else", "endforeach", "endif", "false", "foreach", "if", "in",
+                  "not", "or", "true"};
+    s.functions = {"dependency", "executable", "files", "include_directories", "library",
+                   "message", "option", "project", "shared_library", "static_library", "subdir",
+                   "test"};
     specs.push_back(std::move(s));
   }
 

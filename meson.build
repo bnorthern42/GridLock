@@ -337,6 +337,7 @@ core_src_files = [
   'src/core/refactor/zig/ZigIdiomsAndGenerators.cpp',
   'src/core/refactor/zig/ZigRefactorProvider.cpp',
   'src/core/refactor/makefile/MakefileParser.cpp',
+  'src/core/org/OrgDocumentParser.cpp',
   'src/core/refactor/makefile/MakefileCoreRefactors.cpp',
   'src/core/refactor/makefile/MakefileStructuralRefactors.cpp',
   'src/core/refactor/makefile/MakefileRefactorProvider.cpp',
@@ -777,7 +778,7 @@ editor_services_moc_files = qt6.compile_moc(
 )
 
 gridlock_editor_services_lib = static_library('gridlock_editor_services',
-  ['src/services/editor/TreeSitterService.cpp', 'src/services/editor/LanguageAstOutlineProviders.cpp', 'src/services/editor/MakefileAstOutlineProvider.cpp', 'src/services/editor/TreeSitterLexer.cpp', 'src/services/editor/LexerLanguageRegistry.cpp', 'src/services/editor/TreeSitterNasmLexer.cpp', 'src/services/editor/TreeSitterShellLexer.cpp', 'src/services/editor/TreeSitterMakefileLexer.cpp', 'src/services/editor/CudaHipSyntaxOverlay.cpp', 'src/services/editor/InlineRankLensService.cpp', 'src/services/editor/MappedFileLoader.cpp', 'src/services/editor/CodeFormatterService.cpp', 'src/services/editor/HeaderSourceSwitcher.cpp'],
+  ['src/services/editor/TreeSitterService.cpp', 'src/services/editor/LanguageAstOutlineProviders.cpp', 'src/services/editor/MakefileAstOutlineProvider.cpp', 'src/services/editor/OrgAstOutlineProvider.cpp', 'src/services/editor/TreeSitterLexer.cpp', 'src/services/editor/LexerLanguageRegistry.cpp', 'src/services/editor/TreeSitterNasmLexer.cpp', 'src/services/editor/TreeSitterShellLexer.cpp', 'src/services/editor/TreeSitterMakefileLexer.cpp', 'src/services/editor/TreeSitterOrgLexer.cpp', 'src/services/editor/CudaHipSyntaxOverlay.cpp', 'src/services/editor/InlineRankLensService.cpp', 'src/services/editor/MappedFileLoader.cpp', 'src/services/editor/CodeFormatterService.cpp', 'src/services/editor/HeaderSourceSwitcher.cpp'],
   editor_services_moc_files,
   include_directories : inc,
   dependencies : [gridlock_core_dep, gridlock_editor_ui_dep] + treesitter_deps,
@@ -2580,6 +2581,16 @@ test_makefile_syntax_highlighting = executable('test_makefile_syntax_highlightin
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false)
 test('test_makefile_syntax_highlighting', test_makefile_syntax_highlighting, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_org_mode_core = executable('test_org_mode_core',
+  ['tests/core/test_org_mode_core.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_org_mode_core.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_org_mode_core', test_org_mode_core, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_makefile_refactor_engine = executable('test_makefile_refactor_engine',
   ['tests/core/test_makefile_refactor_engine.cpp'],

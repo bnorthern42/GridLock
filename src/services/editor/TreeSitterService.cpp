@@ -272,6 +272,7 @@ std::string_view TreeSitterService::language_id(EditorLanguage lang) noexcept {
     case EditorLanguage::Cuda: return "cuda";
     case EditorLanguage::Hip: return "hip";
     case EditorLanguage::Markdown: return "markdown";
+    case EditorLanguage::Org: return "org";
     case EditorLanguage::Odin: return "odin";
     case EditorLanguage::Zig: return "zig";
     case EditorLanguage::Rust: return "rust";
@@ -347,6 +348,7 @@ std::string_view TreeSitterService::language_display_name(EditorLanguage lang) n
     case EditorLanguage::Cuda: return "CUDA";
     case EditorLanguage::Hip: return "HIP";
     case EditorLanguage::Markdown: return "Markdown";
+    case EditorLanguage::Org: return "Org";
     case EditorLanguage::Odin: return "Odin";
     case EditorLanguage::Zig: return "Zig";
     case EditorLanguage::Rust: return "Rust";
