@@ -333,7 +333,7 @@ const StructLayoutDialog* MainWindow::structLayoutDialog() const noexcept { retu
 PluginReportDockWidget* MainWindow::pluginReportDockWidget() noexcept { return m_state->chrome.pluginReportDock; }
 const PluginReportDockWidget* MainWindow::pluginReportDockWidget() const noexcept { return m_state->chrome.pluginReportDock; }
 const gridlock::core::plugins::PluginManager* MainWindow::pluginManager() const noexcept { return m_state->debug.pluginManager; }
-KeyChordDispatcher* MainWindow::keyChordDispatcher() noexcept { return m_state->chrome.keyChordDispatcher; }
+KeySequenceDispatcher* MainWindow::keySequenceDispatcher() noexcept { return m_state->chrome.keyChordDispatcher; }
 bool MainWindow::isPluginSubsystemInitialized() const noexcept { return m_state->debug.pluginManager != nullptr; }
 IBackendCoordinator* MainWindow::coordinator() noexcept { return m_state->debug.coordinator; }
 const IBackendCoordinator* MainWindow::coordinator() const noexcept { return m_state->debug.coordinator; }

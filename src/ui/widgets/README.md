@@ -15,8 +15,8 @@ Reusable docked, detachable, lazy-host, documentation, overlay, and domain-group
   - Multi-column checkable icon-button grid hosted inside `View -> Docks & Panels` via `QWidgetAction`.
 - `EmptyStateItemView.hpp`:
   - Header-only `QAbstractItemView` wrapper painting centered muted empty-state guidance.
-- `WhatKeyPopup.hpp`, `WhatKeyPopup.cpp`:
-  - Non-activating theme-aware multi-column `what-key` chord overlay anchored inside `MainWindow`.
+- `WhichKeyPopup.hpp`, `WhichKeyPopup.cpp` (with `WhatKeyPopup.hpp` compatibility alias):
+  - Non-activating theme-aware multi-column Which-Key overlay anchored inside `MainWindow`, rendering sequence badges, breadcrumbs, category indicators, and optional action descriptions straight from `WhichKeyPreferences`.
 - `PerfHudOverlay.hpp`, `PerfHudOverlay.cpp`:
   - Developer frame-time and render-stats overlay HUD widget.
 

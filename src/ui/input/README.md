@@ -4,7 +4,7 @@ Qt widget-layer multi-stroke key chord dispatcher connecting keyboard events to 
 
 ## Contents
 
-- `KeyChordDispatcher.hpp`, `KeyChordDispatcher.cpp`: Intercepts key sequences, handles mode isolation and timeouts, and triggers WhatKey hints or mapped commands.
+- `KeySequenceDispatcher.hpp`, `KeySequenceDispatcher.cpp` (with `KeyChordDispatcher.hpp` compatibility alias): Unified arbitrary-depth key-sequence state machine powered by `KeyBindingManager` and `WhichKeyPopup`, supporting modifier-only leaders on clean release, Emacs `Ctrl+K`/`Ctrl+A`/`Ctrl+Y` exemptions, text-input/Vim Insert safety, `Esc`/`Backspace`/`Enter` navigation, fast-typist suppression, timeouts, and focus-loss cancellation.
 
 ## Verification
 

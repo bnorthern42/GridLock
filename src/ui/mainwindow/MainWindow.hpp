@@ -115,7 +115,8 @@ public:
     const PluginReportDockWidget* pluginReportDockWidget() const noexcept;
     gridlock::core::plugins::PluginManager* pluginManager();
     const gridlock::core::plugins::PluginManager* pluginManager() const noexcept;
-    KeyChordDispatcher* keyChordDispatcher() noexcept;
+    KeySequenceDispatcher* keySequenceDispatcher() noexcept;
+    KeyChordDispatcher* keyChordDispatcher() noexcept { return keySequenceDispatcher(); }
     [[nodiscard]] bool isPluginSubsystemInitialized() const noexcept;
     IBackendCoordinator* coordinator() noexcept;
     const IBackendCoordinator* coordinator() const noexcept;

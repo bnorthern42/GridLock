@@ -982,9 +982,9 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/editor/SourceCodeViewGitMenu.cpp
   src/ui/views/editor/SnippetHoverCard.cpp
   src/ui/views/editor/SnippetSyntaxHighlighter.cpp
-  src/ui/widgets/WhatKeyPopup.cpp
+  src/ui/widgets/WhichKeyPopup.cpp
   src/ui/widgets/PerfHudOverlay.cpp
-  src/ui/input/KeyChordDispatcher.cpp
+  src/ui/input/KeySequenceDispatcher.cpp
   src/ui/views/editor/EventPointVisuals.cpp
   src/ui/views/editor/SourceCodeViewGutter.cpp
   src/ui/views/editor/SourceCodeViewGutterPaint.cpp
@@ -1193,10 +1193,10 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/editor/GitGutterPopovers.hpp
   src/ui/views/editor/SnippetHoverCard.hpp
   src/ui/views/editor/SnippetSyntaxHighlighter.hpp
-  src/ui/widgets/WhatKeyPopup.hpp
+  src/ui/widgets/WhichKeyPopup.hpp
   src/ui/widgets/PerfHudOverlay.hpp
   src/ui/mainwindow/DockOwnershipGuard.hpp
-  src/ui/input/KeyChordDispatcher.hpp
+  src/ui/input/KeySequenceDispatcher.hpp
   src/ui/views/editor/CsvTablePreviewWidget.hpp
   src/ui/views/editor/EditorBreadcrumbBar.hpp
   src/ui/views/editor/AstOutlineWidget.hpp
@@ -1719,6 +1719,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(test_new_project_wizard_ux PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_new_project_wizard_ux test_new_project_wizard_ux)
+
+  add_executable(test_which_key_dispatcher
+    tests/ui/test_which_key_dispatcher.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_which_key_dispatcher PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_which_key_dispatcher test_which_key_dispatcher)
 
   add_executable(test_menu_bar_submenus
     tests/ui/test_menu_bar_submenus.cpp

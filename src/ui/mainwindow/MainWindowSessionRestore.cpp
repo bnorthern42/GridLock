@@ -4,6 +4,7 @@
  */
 
 #include "MainWindow.hpp"
+#include "../input/KeySequenceDispatcher.hpp"
 #include "MainWindowState.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/ExecutionControlDock.hpp"
@@ -180,6 +181,9 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
                            obj->property("gridlock_key_capture").toBool());
         };
         if (isRecorder(watched) || isRecorder(watchedWidget->parent())) return false;
+        if (m_state->chrome.keyChordDispatcher && m_state->chrome.keyChordDispatcher->hasPendingPrefix()) {
+            if (m_state->chrome.keyChordDispatcher->processKeyEvent(ke, watchedWidget)) return true;
+        }
         const QKeySequence pressed(ke->key() | mods);
         auto matchesAct = [this, &pressed](const QString& objName, const QKeySequence& fallback) {
             if (pressed.isEmpty()) return false;
