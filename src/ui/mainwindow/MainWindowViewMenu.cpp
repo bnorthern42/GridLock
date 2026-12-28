@@ -10,6 +10,7 @@
 #include "MainWindowState.hpp"
 
 #include <algorithm>
+#include <memory>
 
 #include <QAction>
 #include <QActionGroup>
@@ -182,6 +183,45 @@ void MainWindow::registerViewMenuToolbarAndDockActions() {
       }
       syncViewGitBlameLabel();
     });
+
+    auto minimapActHolder = std::make_shared<QPointer<QAction>>();
+    const QPointer<QMenu> overlaysMenuGuard(overlaysMenu);
+    auto syncViewMinimapAction = [overlaysMenuGuard, minimapActHolder]() {
+      if (!overlaysMenuGuard) return;
+      auto& cfg = gridlock::core::ConfigManager::instance();
+      const bool enabled = cfg.minimapEnabled();
+      if (!enabled) {
+        if (QAction* existing = minimapActHolder->data()) {
+          overlaysMenuGuard->removeAction(existing);
+          existing->setParent(nullptr);
+          existing->deleteLater();
+          minimapActHolder->clear();
+        }
+        return;
+      }
+      QAction* act = minimapActHolder->data();
+      if (!act) {
+        act = overlaysMenuGuard->addAction(tr("Show Code &Minimap"));
+        act->setObjectName(QStringLiteral("actionViewToggleMinimap"));
+        act->setCheckable(true);
+        act->setToolTip(tr("Show or hide the right-edge source code minimap preview"));
+        connect(act, &QAction::toggled, overlaysMenuGuard.data(), [](bool on) {
+          gridlock::core::ConfigManager::instance().setMinimapVisible(on);
+        });
+        *minimapActHolder = act;
+      }
+      const bool visible = cfg.minimapVisible();
+      if (act->isChecked() != visible) {
+        const QSignalBlocker b(act);
+        act->setChecked(visible);
+      }
+    };
+    syncViewMinimapAction();
+    connect(overlaysMenu, &QMenu::aboutToShow, overlaysMenu, syncViewMinimapAction);
+    gridlock::core::ConfigManager::instance().registerMinimapEnabledListener(
+        overlaysMenu, [syncViewMinimapAction](bool) { syncViewMinimapAction(); });
+    gridlock::core::ConfigManager::instance().registerMinimapVisibleListener(
+        overlaysMenu, [syncViewMinimapAction](bool) { syncViewMinimapAction(); });
 
     viewMenu->addSeparator();
     QMenu* toolbarsMenu = viewMenu->addMenu(tr("&Toolbars"));

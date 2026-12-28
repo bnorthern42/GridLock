@@ -960,6 +960,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/mpi/MpiCartesianGridWidget.cpp
   src/ui/views/editor/SourceCodeView.cpp
   src/ui/views/editor/SourceCodeViewTheme.cpp
+  src/ui/views/editor/CodeMinimapWidget.cpp
   src/ui/views/editor/SourceCodeViewPluginLang.cpp
   src/ui/views/editor/PluginLanguageHighlighter.cpp
   src/ui/views/editor/AstOutlineWidget.cpp
@@ -1166,6 +1167,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/mpi/ServerRackView.hpp
   src/ui/views/mpi/MpiCartesianGridWidget.hpp
   src/ui/views/editor/SourceCodeView.hpp
+  src/ui/views/editor/CodeMinimapWidget.hpp
   src/ui/views/editor/LspCodeActionPopup.hpp
   src/ui/views/editor/LspDiagnosticHoverCard.hpp
   src/ui/views/editor/LspSymbolHoverCard.hpp
@@ -1653,6 +1655,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(test_context_menu_submenus PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_context_menu_submenus test_context_menu_submenus)
+
+  add_executable(test_code_minimap
+    tests/ui/test_code_minimap.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_code_minimap PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_code_minimap test_code_minimap)
 
   add_executable(test_menu_bar_submenus
     tests/ui/test_menu_bar_submenus.cpp

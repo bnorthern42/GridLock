@@ -510,6 +510,20 @@ class ConfigManager {
   void setShowGitBlameGutter(bool enabled);
   /** @brief Registers a `QPointer`-guarded listener invoked whenever `showGitBlameGutter()` changes. */
   void registerGitBlameGutterListener(QObject* context, std::function<void(bool)> callback);
+
+  /** @brief Returns whether the code minimap feature master gate (`editor.minimap_enabled`) is enabled (default: true). */
+  bool minimapEnabled() const;
+  /** @brief Sets and persists `editor.minimap_enabled` without modifying `editor.minimap_visible`, and notifies live observers. */
+  void setMinimapEnabled(bool enabled);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `minimapEnabled()` changes. */
+  void registerMinimapEnabledListener(QObject* context, std::function<void(bool)> callback);
+
+  /** @brief Returns whether the code minimap strip is shown when `minimapEnabled()` is true (`editor.minimap_visible`, default: true). */
+  bool minimapVisible() const;
+  /** @brief Sets and persists `editor.minimap_visible` and notifies registered live observers. */
+  void setMinimapVisible(bool visible);
+  /** @brief Registers a `QPointer`-guarded listener invoked whenever `minimapVisible()` changes. */
+  void registerMinimapVisibleListener(QObject* context, std::function<void(bool)> callback);
   /** @brief Returns the configured Vim `<leader>` key notation (`editor.leader_key`, default: `"Space"`). */
   QString leaderKeyNotation() const;
   /** @brief Sets and persists `editor.leader_key`. */
@@ -818,6 +832,8 @@ class ConfigManager {
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_semanticHighlightingListeners; ///< Live LSP semantic-highlighting & inactive-dimming observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(const TreeSitterConfig&)>>> m_treeSitterConfigListeners; ///< Live `[treesitter]` configuration observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_gitBlameGutterListeners; ///< Live multi-pane Git Blame gutter visibility observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_minimapEnabledListeners; ///< Live code minimap master-gate observers.
+  std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_minimapVisibleListeners; ///< Live code minimap visibility toggle observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_relativeLineNumbersListeners; ///< Live hybrid relative line number observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_rainbowBracketsListeners; ///< Live Rainbow Brackets depth coloring observers.
   std::vector<std::pair<QPointer<QObject>, std::function<void(bool)>>> m_dataDocHighlightingListeners; ///< Live TOML/YAML/Markdown/CSV highlighting observers.

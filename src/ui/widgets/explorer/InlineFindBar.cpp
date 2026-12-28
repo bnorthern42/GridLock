@@ -424,8 +424,9 @@ void InlineFindBar::updatePositionAndStyle() {
     QScrollBar* vsb = m_sourceView ? m_sourceView->verticalScrollBar() : (m_editor ? m_editor->verticalScrollBar() : nullptr);
     QWidget* vp = m_sourceView ? m_sourceView->viewport() : (m_editor ? m_editor->viewport() : nullptr);
     const int sbW = (vsb && vsb->isVisible()) ? vsb->width() : 14;
+    const int minimapW = m_sourceView ? m_sourceView->minimapWidthPx() : 0;
     const int leftInset = vp ? vp->geometry().left() : 0;
-    const int availW = (std::max)(220, hw->width() - leftInset - sbW - 12);
+    const int availW = (std::max)(220, hw->width() - leftInset - sbW - minimapW - 12);
 
     setOptionsWrapped(false);
     const int singleRowW = sizeHint().width();
@@ -435,7 +436,7 @@ void InlineFindBar::updatePositionAndStyle() {
 
     const int barW = std::clamp(sizeHint().width(), 220, (std::min)(520, availW));
     const int barH = (std::max)(32, sizeHint().height());
-    const int x = (std::max)(leftInset + 4, hw->width() - sbW - barW - 8);
+    const int x = (std::max)(leftInset + 4, hw->width() - sbW - minimapW - barW - 8);
     const int y = hw->contentsRect().top() + 6;
     setGeometry(x, y, barW, barH);
 }

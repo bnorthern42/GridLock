@@ -111,6 +111,10 @@ public:
     [[nodiscard]] editor::EditorViewport* editorViewport() const noexcept { return m_editorViewport; }
     [[nodiscard]] editor::EditorController* editorController() const noexcept { return m_editorController; }
     [[nodiscard]] LineNumberArea* editorGutter() const noexcept { return m_lineNumberArea; }
+    [[nodiscard]] class CodeMinimapWidget* minimapWidget() const noexcept { return m_minimap; }
+    [[nodiscard]] bool isMinimapVisible() const noexcept;
+    [[nodiscard]] int minimapWidthPx() const noexcept;
+    void syncMinimapVisibility();
     [[nodiscard]] services::editor::TreeSitterService* treeSitterService() const noexcept { return m_treeSitter; }
     /// @}
 
@@ -725,6 +729,7 @@ private:
     editor::EditorViewport* m_editorViewport = nullptr;
     editor::EditorController* m_editorController = nullptr;
     LineNumberArea* m_lineNumberArea = nullptr;
+    class CodeMinimapWidget* m_minimap = nullptr;
     services::editor::TreeSitterService* m_treeSitter = nullptr;
 
     std::vector<AnchoredBreakpoint> m_anchoredBreakpoints;

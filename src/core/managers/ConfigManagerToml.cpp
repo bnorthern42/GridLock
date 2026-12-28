@@ -304,6 +304,14 @@ ConfigReloadResult ConfigManager::reloadGlobalConfigStaged(const QString& filePa
         ini.setValue(QStringLiteral("editing/show_whitespace"), *bv);
         iniChanged = true;
       }
+      if (auto bv = (*ed)["minimap_enabled"].value<bool>()) {
+        ini.setValue(QStringLiteral("editor/minimap_enabled"), *bv);
+        iniChanged = true;
+      }
+      if (auto bv = (*ed)["minimap_visible"].value<bool>()) {
+        ini.setValue(QStringLiteral("editor/minimap_visible"), *bv);
+        iniChanged = true;
+      }
       if (const auto* hl = (*ed)["highlighting"].as_table()) {
         if (auto bv = (*hl)["semantic"].value<bool>()) {
           ini.setValue(QStringLiteral("editor.semantic_highlighting"), *bv);
@@ -366,6 +374,10 @@ ConfigReloadResult ConfigManager::reloadGlobalConfigStaged(const QString& filePa
   for (const auto& [ctx, cb] : m_showWhitespaceListeners) { if (ctx && cb) cb(wsOn); }
   const bool blameOn = showGitBlameGutter();
   for (const auto& [ctx, cb] : m_gitBlameGutterListeners) { if (ctx && cb) cb(blameOn); }
+  const bool minimapEn = minimapEnabled();
+  for (const auto& [ctx, cb] : m_minimapEnabledListeners) { if (ctx && cb) cb(minimapEn); }
+  const bool minimapVis = minimapVisible();
+  for (const auto& [ctx, cb] : m_minimapVisibleListeners) { if (ctx && cb) cb(minimapVis); }
   const bool winCtrlOn = showMenuBarWindowControls();
   for (const auto& [ctx, cb] : m_menuBarWindowControlsListeners) { if (ctx && cb) cb(winCtrlOn); }
   toolbarLayoutChanged();

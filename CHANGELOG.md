@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Global plugins are now verified against their recorded SHA-256 checksums in `plugins-lock.toml` before loading, and freshly compiled plugins are no longer auto-trusted without confirmation.
 
 ### Added
+- Added a source code minimap preview with toggles in the View menu, editor context menu, and Preferences (disabling it in Preferences removes the menu toggles).
 - Added **Register in Build File** in the **Project Explorer** right-click menu and an optional post-creation prompt when adding new source files so C, C++, Fortran, CUDA/HIP, and Assembly files can be added directly to `CMakeLists.txt` or `meson.build` without duplicates or overwriting unsaved build-file tabs.
 - Added CUDA and HIP syntax highlighting (`.cu`, `.cuh`, `.hip`) built on top of the C/C++ highlighter, including GPU qualifiers, built-in thread/grid variables, `<<<` / `>>>` launch delimiters, and HIP launch macros.
 - Added offline Makefile / GNU Make refactoring actions (rename variables, targets, and `define` macros; extract variables, `define` functions with `$(call ...)`, and `.PHONY` helper targets; inline variables and `define` calls; convert `=` and `:=` assignments; invert `ifeq`/`ifneq`/`ifdef`/`ifndef` conditionals; sync `.PHONY`; convert explicit rules to pattern rules with `$@`/`$<`; and organize `.PHONY` and `include` blocks) plus outline, breadcrumbs, sticky scopes, and code folding.

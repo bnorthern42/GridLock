@@ -7,6 +7,7 @@ Full workstation source code editor (`SourceCodeView`) integrating `BufferEngine
 ### Core `SourceCodeView` & Split Implementation Units
 - `SourceCodeTypes.hpp`: Lightweight value types, hook aliases, and gutter widget declarations for `SourceCodeView`.
 - `SourceCodeView.hpp`, `SourceCodeView.cpp`: Core `SourceCodeView` initialization, `BufferEngine`/`EditorViewport`/`EditorController` synchronization, cursor/viewport accessors, rainbow brackets, and active-line stepping state.
+- `CodeMinimapWidget.hpp`, `CodeMinimapWidget.cpp`: Cached, theme-aware right-edge source code minimap preview strip with syntax-colored token bars, viewport slider, marker ticks (breakpoints, diagnostics, search matches), and click/drag scroll navigation.
 - `SourceCodeViewBufferSync.cpp`: Plugin buffer-store sync, Git diff/blame gutter computation and hunk revert, file/language setup, and execution-line navigation.
 - `SourceCodeViewGutter.cpp`, `SourceCodeViewGutterPaint.cpp`: `AnchorStore`-backed breakpoint model, MPI rank pills, code folding (`Ctrl+Shift+[` / `Ctrl+Shift+]`), gutter hit-testing, and painting.
 - `SourceCodeViewOverlays.cpp`: Extra-selection computation, diagnostic anchoring, inline ghost values, and plugin annotations.

@@ -218,6 +218,16 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
     });
     delAct->setEnabled(!m_readOnly && hasSel);
     editSub->addAction(tr("Select &All"), this, &SourceCodeView::selectAll);
+    if (core::ConfigManager::instance().minimapEnabled()) {
+        editSub->addSeparator();
+        QAction* minimapAct = editSub->addAction(tr("Show Code Minimap"));
+        minimapAct->setObjectName(QStringLiteral("editorContextToggleMinimap"));
+        minimapAct->setCheckable(true);
+        minimapAct->setChecked(core::ConfigManager::instance().minimapVisible());
+        connect(minimapAct, &QAction::toggled, this, [](bool visible) {
+            core::ConfigManager::instance().setMinimapVisible(visible);
+        });
+    }
 
     QVector<core::utils::LspDiagnostic> spanDiags;
     int spanMinCol = -1;

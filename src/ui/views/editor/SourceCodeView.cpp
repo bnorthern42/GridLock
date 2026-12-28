@@ -5,6 +5,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "CodeMinimapWidget.hpp"
 #include "LspCodeActionPopup.hpp"
 #include "LspDiagnosticHoverCard.hpp"
 #include "LspSignaturePopup.hpp"
@@ -66,6 +67,46 @@ SourceCodeView::SourceCodeView(std::shared_ptr<core::editor::BufferEngine> share
     });
     m_treeSitter = new services::editor::TreeSitterService(this);
     m_treeSitter->attach(&m_engine, m_editorViewport);
+
+    m_minimap = new CodeMinimapWidget(this);
+    m_minimap->attach(&m_engine, m_editorViewport);
+    m_minimap->setOverlayProviders(
+        [this]() { return currentLineNumber(); },
+        [this]() {
+            QVector<MinimapMarker> out;
+            for (const auto& bp : m_anchoredBreakpoints) {
+                const int ln = resolvedBreakpointLine(bp);
+                if (ln >= 1) out.append(MinimapMarker{ln, MinimapMarker::Kind::Breakpoint});
+            }
+            for (const auto& diag : diagnostics()) {
+                if (diag.line < 1) continue;
+                const auto kind = (diag.severity == 1) ? MinimapMarker::Kind::Error
+                                                       : MinimapMarker::Kind::Warning;
+                out.append(MinimapMarker{diag.line, kind});
+            }
+            if (m_findBar && m_findBar->isVisible()) {
+                const auto& matches = m_findBar->matchByteRanges();
+                const size_t docBytes = m_engine.byte_length();
+                const size_t cap = (std::min)(matches.size(), size_t{256});
+                for (size_t i = 0; i < cap; ++i) {
+                    const size_t start = matches[i].first;
+                    if (start >= docBytes) continue;
+                    const auto pt = m_engine.offset_to_point(start);
+                    out.append(MinimapMarker{static_cast<int>(pt.line) + 1, MinimapMarker::Kind::SearchMatch});
+                }
+            }
+            return out;
+        });
+    connect(m_treeSitter, &services::editor::TreeSitterService::highlightBatchApplied, this,
+            [this](uint64_t, size_t, size_t) {
+                if (m_minimap) m_minimap->invalidateCodeCache();
+            });
+    core::ConfigManager::instance().registerMinimapEnabledListener(this, [this](bool) {
+        syncMinimapVisibility();
+    });
+    core::ConfigManager::instance().registerMinimapVisibleListener(this, [this](bool) {
+        syncMinimapVisibility();
+    });
 
     setFocusPolicy(Qt::ClickFocus);
     setFocusProxy(m_editorViewport);
@@ -705,6 +746,7 @@ void SourceCodeView::loadFullBufferText(const QString& text, bool markClean) {
     m_updatingFromLoad = false;
 
     syncSubwidgetGeometry();
+    if (m_minimap) m_minimap->invalidateCodeCache();
     refreshPluginLanguageProvidersNow();
     if (!m_largeFileMode && m_foldRefreshTimer) m_foldRefreshTimer->start(150);
     if (!m_currentFilePath.isEmpty()) {

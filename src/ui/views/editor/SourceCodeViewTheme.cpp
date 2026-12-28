@@ -5,6 +5,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "CodeMinimapWidget.hpp"
 #include "../../../core/lsp/LspClientRegistry.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeImporter.hpp"
@@ -58,6 +59,7 @@ void SourceCodeView::handleEngineChange(const core::editor::BufferChangeEvent& e
     updateModifiedFlag(curDepth != m_cleanUndoDepth);
 
     syncSubwidgetGeometry();
+    if (m_minimap) m_minimap->invalidateCodeCache();
     schedulePluginLanguageRefresh();
     if (!m_largeFileMode && m_foldRefreshTimer) m_foldRefreshTimer->start(150);
     if (!m_currentFilePath.isEmpty()) {
@@ -88,11 +90,42 @@ void SourceCodeView::checkCursorAndSelectionSignals() {
     if (curMoved) emit cursorPositionChanged();
 }
 
+bool SourceCodeView::isMinimapVisible() const noexcept {
+    return m_minimap && m_minimap->isVisible();
+}
+
+int SourceCodeView::minimapWidthPx() const noexcept {
+    if (!m_minimap || !m_minimap->isVisible()) return 0;
+    return m_minimap->width();
+}
+
+void SourceCodeView::syncMinimapVisibility() {
+    syncSubwidgetGeometry();
+}
+
 void SourceCodeView::syncSubwidgetGeometry() {
     if (!m_editorViewport) return;
     const QRect cr = contentsRect();
-    if (m_editorViewport->geometry() != cr) {
-        m_editorViewport->setGeometry(cr);
+    const auto& cfg = core::ConfigManager::instance();
+    const bool wantMinimap = m_minimap && cfg.minimapEnabled() && cfg.minimapVisible();
+    const bool fitsMinimap = (cr.width() <= 0) || (cr.width() >= CodeMinimapWidget::kMinEditorWidthForMinimapPx);
+    int minimapW = 0;
+    if (m_minimap) {
+        if (wantMinimap && fitsMinimap) {
+            minimapW = (cr.width() > 0) ? CodeMinimapWidget::kDefaultWidthPx : 0;
+            if (cr.width() > 0 && cr.height() > 0) {
+                const QRect mmRect(cr.right() - minimapW + 1, cr.top(), minimapW, cr.height());
+                if (m_minimap->geometry() != mmRect) m_minimap->setGeometry(mmRect);
+            }
+            if (m_minimap->isHidden()) m_minimap->show();
+            m_minimap->raise();
+        } else {
+            if (!m_minimap->isHidden()) m_minimap->hide();
+        }
+    }
+    const QRect vpRect(cr.left(), cr.top(), (std::max)(0, cr.width() - minimapW), cr.height());
+    if (m_editorViewport->geometry() != vpRect) {
+        m_editorViewport->setGeometry(vpRect);
     }
     const int gutterW = lineNumberAreaWidth();
     m_editorViewport->set_left_gutter_margin(gutterW);
@@ -217,6 +250,10 @@ void SourceCodeView::reloadStyle() {
         core::managers::ThemeImporter::applyGlobalSyntaxOverrides(
             activeId, syn, isDark, canvasCol, textCol);
         m_treeSitter->set_syntax_palette(syn);
+    }
+    if (m_minimap) {
+        m_minimap->setTabWidth(m_tabWidth);
+        m_minimap->reloadStyle();
     }
     reapplyPluginLanguageTheme();
     updateTabStopDistance();

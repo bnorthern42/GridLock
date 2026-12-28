@@ -345,6 +345,78 @@ void ConfigManager::setShowGitBlameGutter(bool enabled) {
   }
 }
 
+bool ConfigManager::minimapEnabled() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor/minimap_enabled"))) {
+    return s.value(QStringLiteral("editor/minimap_enabled"), true).toBool();
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("minimap_enabled"); v && v->is_boolean()) {
+      return v->as_boolean()->get();
+    }
+  }
+  return true;
+}
+
+void ConfigManager::setMinimapEnabled(bool enabled) {
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  ed.insert_or_assign("minimap_enabled", enabled);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor/minimap_enabled"), enabled);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+  const auto snap = m_minimapEnabledListeners;
+  for (const auto& [ctx, cb] : snap) {
+    if (ctx && cb) cb(enabled);
+  }
+}
+
+void ConfigManager::registerMinimapEnabledListener(QObject* context, std::function<void(bool)> callback) {
+  if (!context || !callback) return;
+  m_minimapEnabledListeners.erase(
+      std::remove_if(m_minimapEnabledListeners.begin(), m_minimapEnabledListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_minimapEnabledListeners.end());
+  m_minimapEnabledListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
+}
+
+bool ConfigManager::minimapVisible() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("editor/minimap_visible"))) {
+    return s.value(QStringLiteral("editor/minimap_visible"), true).toBool();
+  }
+  if (const auto* ed = m_tomlState->config["editor"].as_table()) {
+    if (const auto* v = ed->get("minimap_visible"); v && v->is_boolean()) {
+      return v->as_boolean()->get();
+    }
+  }
+  return true;
+}
+
+void ConfigManager::setMinimapVisible(bool visible) {
+  auto& ed = detail::ensureChildTable(m_tomlState->config, "editor");
+  ed.insert_or_assign("minimap_visible", visible);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("editor/minimap_visible"), visible);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+  const auto snap = m_minimapVisibleListeners;
+  for (const auto& [ctx, cb] : snap) {
+    if (ctx && cb) cb(visible);
+  }
+}
+
+void ConfigManager::registerMinimapVisibleListener(QObject* context, std::function<void(bool)> callback) {
+  if (!context || !callback) return;
+  m_minimapVisibleListeners.erase(
+      std::remove_if(m_minimapVisibleListeners.begin(), m_minimapVisibleListeners.end(),
+                     [](const auto& entry) { return entry.first.isNull(); }),
+      m_minimapVisibleListeners.end());
+  m_minimapVisibleListeners.emplace_back(QPointer<QObject>(context), std::move(callback));
+}
+
 QString ConfigManager::leaderKeyNotation() const {
   const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
   if (s.contains(QStringLiteral("editor/leader_key"))) {

@@ -5,6 +5,7 @@
  */
 
 #include "SourceCodeView.hpp"
+#include "CodeMinimapWidget.hpp"
 #include "SourceCodeEditingHelpers.hpp"
 
 #include <algorithm>
@@ -209,6 +210,7 @@ void SourceCodeView::highlightCurrentLine() {
     }
     m_overlaySpans = std::move(spans);
     if (viewport()) viewport()->update();
+    if (m_minimap && m_minimap->isVisible()) m_minimap->update();
 }
 
 void SourceCodeView::setDiagnostics(const QVector<core::utils::LspDiagnostic>& diagnostics) {

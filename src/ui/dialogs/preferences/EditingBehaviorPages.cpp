@@ -227,6 +227,16 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
         tr("Pin enclosing namespace, class/struct, function, and loop headers while scrolling."));
     form->addRow(QString(), m_stickyScrollCheck);
 
+    // Master switch for the right-edge source code minimap preview and its menu toggles.
+    m_minimapEnabledCheck = new QCheckBox(
+        tr("Enable Code Minimap"), this);
+    m_minimapEnabledCheck->setObjectName(QStringLiteral("editorMinimapEnabledCheck"));
+    m_minimapEnabledCheck->setAccessibleName(tr("Enable Code Minimap"));
+    m_minimapEnabledCheck->setToolTip(
+        tr("Enable the right-edge code minimap preview and its View and editor context menu toggles. "
+           "Disabling this hides the minimap across all editors and removes the menu toggles."));
+    form->addRow(QString(), m_minimapEnabledCheck);
+
     // Mutually exclusive Keymap / Editing Mode selector: Standard, Vim, or Emacs.
     m_editingModeCombo = new QComboBox(this);
     m_editingModeCombo->setObjectName(QStringLiteral("editingModeCombo"));
@@ -467,6 +477,9 @@ int EditingSettingsPage::inlayHintTypeNameLimit() const {
     return m_inlayTypeNameLimitBox ? m_inlayTypeNameLimitBox->value() : 24;
 }
 bool EditingSettingsPage::stickyScroll() const { return m_stickyScrollCheck->isChecked(); }
+bool EditingSettingsPage::minimapEnabled() const {
+    return !m_minimapEnabledCheck || m_minimapEnabledCheck->isChecked();
+}
 QString EditingSettingsPage::editingMode() const {
     return m_editingModeCombo ? m_editingModeCombo->currentData().toString() : QStringLiteral("standard");
 }
@@ -559,6 +572,7 @@ void EditingSettingsPage::loadFromSettings() {
         m_completionPreviewModeCombo->setCurrentIndex(idx >= 0 ? idx : 0);
     }
     m_stickyScrollCheck->setChecked(s.value(QStringLiteral("editor.sticky_scroll"), true).toBool());
+    if (m_minimapEnabledCheck) m_minimapEnabledCheck->setChecked(cfg.minimapEnabled());
     const bool vimOn = cfg.vimModeEnabled();
     const bool emacsOn = !vimOn && cfg.emacsModeEnabled();
     const QString modeKey = vimOn ? QStringLiteral("vim")
