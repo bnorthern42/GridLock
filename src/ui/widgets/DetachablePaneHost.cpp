@@ -7,6 +7,7 @@
 #include "DetachablePaneHost.hpp"
 
 #include "../../core/managers/ThemeManager.hpp"
+#include "../mainwindow/DockOwnershipGuard.hpp"
 
 #include <QCloseEvent>
 #include <QDockWidget>
@@ -532,12 +533,18 @@ void DetachablePaneHost::ensureExternalDock(QMainWindow* mw) {
   });
 
   m_externalDock = dock;
+  if (auto* guard = DockOwnershipGuard::forWindow(mw)) {
+    guard->registerDock(dock);
+  }
   reloadStyle();
 }
 
 void DetachablePaneHost::ensureStandaloneFloatingWindow() {
   if (m_standaloneWin) {
     applyResizableBounds(m_standaloneWin.data());
+    if (auto* guard = DockOwnershipGuard::forWindow(resolveMainWindow())) {
+      guard->registerFloatingPopout(m_standaloneWin.data(), m_title);
+    }
     return;
   }
   auto* win = new CloseInterceptFloatingWindow();
@@ -696,6 +703,9 @@ bool DetachablePaneHost::moveToArea(PaneDockArea area, bool persist) {
       if (lay->indexOf(m_content) < 0) lay->addWidget(m_content, 1);
     }
     applyResizableBounds(m_standaloneWin.data());
+    if (auto* guard = DockOwnershipGuard::forWindow(mw)) {
+      guard->registerFloatingPopout(m_standaloneWin.data(), m_title);
+    }
     applySavedFloatingGeometry(m_standaloneWin.data());
     m_standaloneWin->show();
     m_standaloneWin->raise();

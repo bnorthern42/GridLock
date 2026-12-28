@@ -792,7 +792,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowNavigation.cpp', 'src/ui/mainwindow/MainWindowSessions.cpp', 'src/ui/mainwindow/MainWindowBinaryNav.cpp', 'src/ui/mainwindow/MainWindowAddressNavBar.cpp',
   'src/ui/mainwindow/MainWindowCohesion.cpp', 'src/ui/mainwindow/MainWindowPerspectives.cpp', 'src/ui/mainwindow/MainWindowPerspectiveLayout.cpp',
   'src/ui/mainwindow/MainWindowDocCapture.cpp',
-  'src/ui/mainwindow/MainWindowDocks.cpp', 'src/ui/mainwindow/MainWindowStatusAndConsole.cpp', 'src/ui/mainwindow/MainWindowDockHeaders.cpp', 'src/ui/mainwindow/MainWindowEventPoints.cpp', 'src/ui/mainwindow/MainWindowDocksPanelsMenu.cpp', 'src/ui/mainwindow/MainWindowPanelVisibility.cpp', 'src/ui/mainwindow/MainWindowDebugger.cpp', 'src/ui/mainwindow/MainWindowVcsMenu.cpp', 'src/ui/mainwindow/MainWindowWindowMenus.cpp',
+  'src/ui/mainwindow/DockOwnershipGuard.cpp', 'src/ui/mainwindow/MainWindowDocks.cpp', 'src/ui/mainwindow/MainWindowStatusAndConsole.cpp', 'src/ui/mainwindow/MainWindowDockHeaders.cpp', 'src/ui/mainwindow/MainWindowEventPoints.cpp', 'src/ui/mainwindow/MainWindowDocksPanelsMenu.cpp', 'src/ui/mainwindow/MainWindowPanelVisibility.cpp', 'src/ui/mainwindow/MainWindowDebugger.cpp', 'src/ui/mainwindow/MainWindowVcsMenu.cpp', 'src/ui/mainwindow/MainWindowWindowMenus.cpp',
   'src/ui/utils/DockPanelIcons.cpp',
   'src/ui/widgets/DocksAndPanelsGridWidget.cpp',
   'src/ui/mainwindow/MainWindowExecution.cpp', 'src/ui/mainwindow/MainWindowRankSync.cpp', 'src/ui/mainwindow/MainWindowLaunch.cpp', 'src/ui/mainwindow/MainWindowInspection.cpp',
@@ -892,7 +892,7 @@ ui_src_files = [
 
 ui_moc_headers = [
   'src/ui/mainwindow/MainWindow.hpp', 'src/ui/views/mpi/ServerRackView.hpp', 'src/ui/views/mpi/MpiCartesianGridWidget.hpp',
-  'src/ui/views/editor/SourceCodeView.hpp', 'src/ui/views/editor/CodeMinimapWidget.hpp', 'src/ui/views/editor/LspCodeActionPopup.hpp', 'src/ui/views/editor/LspDiagnosticHoverCard.hpp', 'src/ui/views/editor/LspSymbolHoverCard.hpp', 'src/ui/views/editor/LspSignaturePopup.hpp', 'src/ui/views/editor/GitGutterPopovers.hpp', 'src/ui/views/editor/SnippetHoverCard.hpp', 'src/ui/views/editor/SnippetSyntaxHighlighter.hpp', 'src/ui/widgets/WhatKeyPopup.hpp', 'src/ui/widgets/PerfHudOverlay.hpp', 'src/ui/input/KeyChordDispatcher.hpp',
+  'src/ui/views/editor/SourceCodeView.hpp', 'src/ui/views/editor/CodeMinimapWidget.hpp', 'src/ui/views/editor/LspCodeActionPopup.hpp', 'src/ui/views/editor/LspDiagnosticHoverCard.hpp', 'src/ui/views/editor/LspSymbolHoverCard.hpp', 'src/ui/views/editor/LspSignaturePopup.hpp', 'src/ui/views/editor/GitGutterPopovers.hpp', 'src/ui/views/editor/SnippetHoverCard.hpp', 'src/ui/views/editor/SnippetSyntaxHighlighter.hpp', 'src/ui/widgets/WhatKeyPopup.hpp', 'src/ui/widgets/PerfHudOverlay.hpp', 'src/ui/mainwindow/DockOwnershipGuard.hpp', 'src/ui/input/KeyChordDispatcher.hpp',
   'src/ui/views/editor/CsvTablePreviewWidget.hpp', 'src/ui/views/editor/EditorBreadcrumbBar.hpp', 'src/ui/views/editor/AstOutlineWidget.hpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.hpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.hpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.hpp',
   'src/ui/dialogs/plotter/TimingPlotCanvasWidget.hpp', 'src/ui/dialogs/plotter/TimingPlotterDialog.hpp',
@@ -1581,6 +1581,17 @@ test_recovery_journal_discard_and_virtual = executable('test_recovery_journal_di
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false)
 test('test_recovery_journal_discard_and_virtual', test_recovery_journal_discard_and_virtual,
+  env: ['QT_QPA_PLATFORM=offscreen'])
+
+test_multiwindow_popout_ownership = executable('test_multiwindow_popout_ownership',
+  ['tests/ui/test_multiwindow_popout_ownership.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_multiwindow_popout_ownership.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_multiwindow_popout_ownership', test_multiwindow_popout_ownership,
   env: ['QT_QPA_PLATFORM=offscreen'])
 
 test_tutorial_breakpoint_injection = executable('test_tutorial_breakpoint_injection',

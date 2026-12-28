@@ -5,6 +5,7 @@
 
 #include "MainWindow.hpp"
 #include "MainWindowState.hpp"
+#include "DockOwnershipGuard.hpp"
 #include "../../core/utils/BufferRecoveryJournal.hpp"
 
 #include <QAction>
@@ -133,6 +134,7 @@ const SourceCodeView* MainWindow::getSourceCodeView() const { return sourceCodeV
  * @param parent Optional parent widget context.
  */
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), m_state(std::make_unique<MainWindowState>()) {
+    m_state->chrome.dockOwnershipGuard = new DockOwnershipGuard(this);
     m_state->lazyRegistry = std::make_unique<MainWindowLazyRegistry>(*this, *m_state);
     m_state->zenController = std::make_unique<MainWindowZenController>(*this, *m_state);
     m_state->buildLauncher = std::make_unique<MainWindowBuildLauncher>(*this, *m_state);

@@ -5,6 +5,7 @@
 
 #include "MainWindow.hpp"
 #include "MainWindowState.hpp"
+#include "DockOwnershipGuard.hpp"
 
 #include "../../core/managers/ThemeManager.hpp"
 #include "../EditorTabManager.hpp"
@@ -243,6 +244,8 @@ bool MainWindow::isDockFloating(const QDockWidget* dock) const {
 /** @brief Toggles a dock widget between floating top-level state and docked workspace slot. */
 void MainWindow::toggleDockFloating(QDockWidget* dock) {
   if (!dock) return;
+  if (m_state->chrome.dockOwnershipGuard && m_state->chrome.dockOwnershipGuard->isForeignDock(dock)) return;
+  if (m_state->chrome.dockOwnershipGuard) m_state->chrome.dockOwnershipGuard->registerDock(dock);
   if (isDockFloating(dock)) { redockWidget(dock); return; }
   if (!m_state->zen.dockHomeSlots.contains(dock)) {
     DockHomeSlot slot;
@@ -262,8 +265,11 @@ void MainWindow::toggleDockFloating(QDockWidget* dock) {
   dock->resize((std::max)(280, dock->width()), (std::max)(220, dock->height()));
   dock->move(mapToGlobal(rect().center()) - QPoint(dock->width() / 2, dock->height() / 2));
   dock->show(); dock->raise();
+  if (m_state->chrome.dockOwnershipGuard) {
+    m_state->chrome.dockOwnershipGuard->syncDockFloatingTitle(dock);
+  }
   if (auto* floatBtn = dock->findChild<QToolButton*>(QStringLiteral("dockFloatBtn"))) {
-    DetachablePaneHost::syncPopOutButtonVisuals(floatBtn, true, dock->windowTitle());
+    DetachablePaneHost::syncPopOutButtonVisuals(floatBtn, true, DockOwnershipGuard::baseTitleForWidget(dock));
   }
   if (auto* host = qobject_cast<DetachablePaneHost*>(
           dock->property("gl_detachable_pane_host").value<QObject*>())) {
@@ -275,6 +281,7 @@ void MainWindow::toggleDockFloating(QDockWidget* dock) {
 /** @brief Re-docks a floating dock widget into its recorded home splitter or dock area. */
 void MainWindow::redockWidget(QDockWidget* dock) {
   if (!dock) return;
+  if (m_state->chrome.dockOwnershipGuard && m_state->chrome.dockOwnershipGuard->isForeignDock(dock)) return;
   if (dock->objectName() == QLatin1String("ExecutionControlDock")) dock->setMinimumSize(320, 260);
   if (m_state->zen.dockHomeSlots.contains(dock)) {
     const auto slot = m_state->zen.dockHomeSlots.value(dock);
@@ -349,8 +356,11 @@ void MainWindow::redockWidget(QDockWidget* dock) {
     dock->setWindowFlags(Qt::Widget); addDockWidget(Qt::RightDockWidgetArea, dock);
     dock->setFloating(false); dock->show();
   }
+  if (m_state->chrome.dockOwnershipGuard) {
+    m_state->chrome.dockOwnershipGuard->syncDockFloatingTitle(dock);
+  }
   if (auto* floatBtn = dock->findChild<QToolButton*>(QStringLiteral("dockFloatBtn"))) {
-    DetachablePaneHost::syncPopOutButtonVisuals(floatBtn, false, dock->windowTitle());
+    DetachablePaneHost::syncPopOutButtonVisuals(floatBtn, false, DockOwnershipGuard::baseTitleForWidget(dock));
   }
   if (auto* host = qobject_cast<DetachablePaneHost*>(
           dock->property("gl_detachable_pane_host").value<QObject*>())) {
@@ -383,6 +393,7 @@ QRect MainWindow::dockHomeGlobalRect(const QDockWidget* dock) const {
  */
 bool MainWindow::handleDockDragRelease(QDockWidget* dock, const QPoint& globalReleasePos) {
   if (!dock) return false;
+  if (m_state->chrome.dockOwnershipGuard && m_state->chrome.dockOwnershipGuard->isForeignDock(dock)) return false;
   const QRect homeRect = dockHomeGlobalRect(dock).adjusted(-60, -60, 60, 60);
   const QRect mainRect = QRect(mapToGlobal(QPoint(0, 0)), size()).adjusted(-40, -40, 40, 40);
   if (homeRect.contains(globalReleasePos) || mainRect.contains(globalReleasePos)) {
@@ -397,10 +408,16 @@ bool MainWindow::handleDockDragRelease(QDockWidget* dock, const QPoint& globalRe
  */
 void MainWindow::redockAllFloatingPanels() {
   for (auto* dock : m_state->zen.dockHomeSlots.keys()) {
-    if (dock && !dock->isHidden() && isDockFloating(dock)) redockWidget(dock);
+    if (dock && !dock->isHidden() && isDockFloating(dock) &&
+        (!m_state->chrome.dockOwnershipGuard || m_state->chrome.dockOwnershipGuard->canAdoptDock(dock))) {
+      redockWidget(dock);
+    }
   }
   for (auto* dock : findChildren<QDockWidget*>()) {
-    if (dock && !dock->isHidden() && isDockFloating(dock)) redockWidget(dock);
+    if (dock && !dock->isHidden() && isDockFloating(dock) &&
+        (!m_state->chrome.dockOwnershipGuard || m_state->chrome.dockOwnershipGuard->canAdoptDock(dock))) {
+      redockWidget(dock);
+    }
   }
   if (m_state->chrome.gitPaneLayoutController) m_state->chrome.gitPaneLayoutController->redockAllFloatingPanes();
 }

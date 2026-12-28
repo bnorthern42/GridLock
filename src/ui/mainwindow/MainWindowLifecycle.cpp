@@ -9,6 +9,7 @@
 
 #include "MainWindow.hpp"
 #include "MainWindowState.hpp"
+#include "DockOwnershipGuard.hpp"
 #include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/ExecutionControlDock.hpp"
 #include "../views/memory/MemoryRankDiffCoordinator.hpp"
@@ -684,6 +685,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     if (m_state->chrome.buildDiagnosticsDock) m_state->chrome.buildDiagnosticsDock->cancelBuild();
     for (auto* t : findChildren<QTimer*>()) if (t) t->stop();
     if (m_state->chrome.memView && m_state->chrome.memView->isPoppedOut()) m_state->chrome.memView->setPoppedOut(false);
+    if (m_state->chrome.dockOwnershipGuard) m_state->chrome.dockOwnershipGuard->closeOwnedFloatingPopouts();
     if (!m_state->debug.activeWorkspaceDir.isEmpty()) {
         saveSession(false);
         if (m_state->chrome.differentialGrid) {

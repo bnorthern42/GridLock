@@ -9,6 +9,7 @@
 
 #include "MainWindow.hpp"
 #include "MainWindowState.hpp"
+#include "DockOwnershipGuard.hpp"
 
 #include "../../core/FileColorHighlightService.hpp"
 #include "../../core/hpc/dap/DapCoordinator.hpp"
@@ -367,7 +368,11 @@ bool MainWindow::switchWorkspaceDirectory(const QString& dirPath) {
     for (const auto& w : loadedPs.watchExpressions) if (m_state->chrome.differentialGrid) m_state->chrome.differentialGrid->addVariableColumn(QString::fromStdString(w));
     if (m_state->chrome.terminalDock) { const QString psWd = QString::fromStdString(loadedPs.workingDirectory); m_state->chrome.terminalDock->setWorkingDirectory((!psWd.isEmpty() && QDir(psWd).exists()) ? psWd : resolvedDir); }
     const QString folderName = QFileInfo(resolvedDir).fileName();
-    setWindowTitle(tr("GridLock - %1").arg(folderName.isEmpty() ? resolvedDir : folderName));
+    const QString wsLabel = folderName.isEmpty() ? resolvedDir : folderName;
+    setWindowTitle(tr("GridLock - %1").arg(wsLabel));
+    if (m_state->chrome.dockOwnershipGuard) {
+        m_state->chrome.dockOwnershipGuard->setOwnerProjectLabel(wsLabel);
+    }
     QStringList elfTargets, mainSources; discoverWorkspaceTargets(resolvedDir, &elfTargets, &mainSources);
     if (m_state->chrome.targetSelector) {
         m_state->chrome.targetSelector->blockSignals(true); m_state->chrome.targetSelector->clear();

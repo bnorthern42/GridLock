@@ -28,6 +28,8 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include "DockOwnershipGuard.hpp"
+
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
 #include "../../core/plugins/ui_surfaces/PluginCanvasWidget.hpp"
@@ -196,6 +198,11 @@ QDialog* createFloatingPanelDialog(QWidget* owner,
       owner, Qt::Window | Qt::Tool | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
   dlg->setObjectName(QStringLiteral("pluginFloatingPanel_") + panelKey);
   dlg->setWindowTitle(tabTitle);
+  if (auto* ownerMw = qobject_cast<QMainWindow*>(owner)) {
+    if (auto* guard = gridlock::ui::DockOwnershipGuard::forWindow(ownerMw)) {
+      guard->registerFloatingPopout(dlg, tabTitle);
+    }
+  }
   dlg->setModal(false);
   dlg->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
   const auto pal = gridlock::core::ThemeManager::activePalette();

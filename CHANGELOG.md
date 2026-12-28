@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced placeholder function signatures and loop bounds in the disassembly decompiler with structured pseudo-C derived from the disassembly and control-flow graph.
 
 ### Fixed
+- Prevented detached docks and popouts belonging to one window from being redocked into a different open window, and labeled floating popouts with their owning project when multiple windows are open.
 - Fixed Memory View text, zero-byte, placeholder, struct-overlay, and cross-rank diff colors to use cached `ThemeManager` palette tokens with readable dark and light contrast, live theme-switch updates (including preserving mutated-byte highlights and refreshing standalone **Library Memory Map** and **Struct Layout** views), and zero hardcoded fallback hex colors.
 - Fixed overly bold typography on the `SOURCE` / `DEBUG` / `BINARY` perspective buttons, `Raw Log`, and bottom-panel tabs and buttons across dark and light themes by normalizing inactive controls to regular weight (`400`) and active toggles/tabs to semibold (`600`) with clear accent indicators.
 - Fixed file and folder highlight colors not persisting to `.gridlock/highlighted_files.json` or appearing with relative paths in **Manage Highlight Colors** when launching directly from a workspace directory without reopening the folder.

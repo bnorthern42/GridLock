@@ -663,6 +663,23 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_multiwindow_popout_ownership_moc",
+        src = "tests/ui/test_multiwindow_popout_ownership.cpp",
+    )
+
+    cc_test(
+        name = "test_multiwindow_popout_ownership",
+        srcs = [
+            "tests/ui/test_multiwindow_popout_ownership.cpp",
+            "tests/ui/ScopedEnvGuard.hpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_multiwindow_popout_ownership_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_tutorial_breakpoint_injection_moc",
         src = "tests/ui/test_tutorial_breakpoint_injection.cpp",
     )

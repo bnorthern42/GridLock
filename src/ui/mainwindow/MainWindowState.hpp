@@ -193,6 +193,7 @@ struct ChromeControls {
     QToolButton* windowCloseBtn = nullptr;
     bool menuBarWindowControlsVisible = false;
     QPointer<QMenu> toolsPluginsMenu;
+    QPointer<class DockOwnershipGuard> dockOwnershipGuard;
     QPointer<QAction> toggleMcpServerAction;
     QVector<ViewMenuCheckBinding> viewMenuCheckBindings;
     KeyChordDispatcher* keyChordDispatcher = nullptr;

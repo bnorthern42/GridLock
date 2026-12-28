@@ -936,6 +936,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/mainwindow/MainWindowPerspectives.cpp
   src/ui/mainwindow/MainWindowPerspectiveLayout.cpp
   src/ui/mainwindow/MainWindowDocCapture.cpp
+  src/ui/mainwindow/DockOwnershipGuard.cpp
   src/ui/mainwindow/MainWindowDocks.cpp
   src/ui/mainwindow/MainWindowStatusAndConsole.cpp
   src/ui/mainwindow/MainWindowDockHeaders.cpp
@@ -1186,6 +1187,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/editor/SnippetSyntaxHighlighter.hpp
   src/ui/widgets/WhatKeyPopup.hpp
   src/ui/widgets/PerfHudOverlay.hpp
+  src/ui/mainwindow/DockOwnershipGuard.hpp
   src/ui/input/KeyChordDispatcher.hpp
   src/ui/views/editor/CsvTablePreviewWidget.hpp
   src/ui/views/editor/EditorBreadcrumbBar.hpp
@@ -1799,6 +1801,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(test_recovery_journal_discard_and_virtual PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_recovery_journal_discard_and_virtual test_recovery_journal_discard_and_virtual)
+
+  add_executable(test_multiwindow_popout_ownership
+    tests/ui/test_multiwindow_popout_ownership.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_multiwindow_popout_ownership PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_multiwindow_popout_ownership test_multiwindow_popout_ownership)
 
   add_executable(test_tutorial_breakpoint_injection
     tests/ui/test_tutorial_breakpoint_injection.cpp
