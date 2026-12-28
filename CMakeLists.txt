@@ -585,6 +585,7 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/managers/DocsetManager.cpp
   src/core/managers/DocsetManagerIndex.cpp
   src/core/docs/TldrProvider.cpp
+  src/core/text/AnsiColorParser.cpp
   src/core/utils/CliParser.cpp
   src/core/utils/SafeFileLoader.cpp
   src/core/utils/BufferRecoveryJournal.cpp
@@ -1110,6 +1111,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/openmp/OpenMpTaskWidget.cpp
   src/ui/widgets/openmp/OpenMpTaskGraphView.cpp
   src/ui/docks/BuildDiagnosticsDockWidget.cpp
+  src/ui/docks/BuildDiagnosticsStyling.cpp
   src/ui/views/CodeDiagnosticsPanel.cpp
   src/ui/docks/BreakpointsDockWidget.cpp
   src/ui/docks/ExecutionControlDock.cpp
@@ -1129,6 +1131,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/docks/SymbolsDockWidget.cpp
   src/ui/docks/VariablesDockWidget.cpp
   src/ui/widgets/console/GdbConsoleWidget.cpp
+  src/ui/widgets/console/GdbOutputColorizer.cpp
   src/ui/views/memory/MemView.cpp
   src/ui/views/memory/MemViewRender.cpp
   src/ui/views/memory/MemoryRankDiffCoordinator.cpp
@@ -1688,6 +1691,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(test_open_project_window_choice PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_open_project_window_choice test_open_project_window_choice)
+
+  add_executable(test_output_colorization
+    tests/ui/test_output_colorization.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_output_colorization PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_output_colorization test_output_colorization)
 
   add_executable(test_menu_bar_submenus
     tests/ui/test_menu_bar_submenus.cpp

@@ -463,6 +463,8 @@ void PreferencesDialog::apply() {
         }
         cfg.setMemoryMapColorScheme(m_appearancePage->memoryMapColorScheme());
         cfg.setReducedMotion(m_appearancePage->reducedMotion());
+        cfg.setColorizeBuildRawLog(m_appearancePage->colorizeBuildRawLog());
+        cfg.setColorizeBuildDiagnosticsTable(m_appearancePage->colorizeBuildDiagnosticsTable());
         auto& tm = gridlock::core::managers::ThemeManager::instance();
         const bool appearanceDirtyBeforeCommit = m_appearancePage->hasAppearanceOrFontChanges();
         m_appearancePage->commitStagedPaletteOverrides();
@@ -555,6 +557,7 @@ void PreferencesDialog::apply() {
         ds.mcpSsePort = m_debuggerPage->mcpSsePort();
         ds.mcpAllowWriteTools = m_debuggerPage->mcpAllowWriteTools();
         cfg.saveDebuggerSettings(ds);
+        cfg.setColorizeGdbOutput(m_debuggerPage->colorizeGdbOutput());
         ps.customGdbPath = m_debuggerPage->gdbPath().toStdString();
         cfg.saveProjectSettings(ps);
     }

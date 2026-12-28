@@ -17,8 +17,8 @@ Dockable debugger, build, search, LSP navigation, execution-control, Git, and te
   - Right-side inspection widget hosting sortable ELF Symbols and Strings tables.
 
 ### Build, Search, LSP, Terminal & Plugin Docks
-- `BuildDiagnosticsDockWidget.hpp`, `BuildDiagnosticsDockWidget.cpp`:
-  - Non-blocking argv-only build queue runner (`BuildCommandSpec` chains) mounted in `BottomConsoleTabs` with Build Profile selector, `CompilerDiagnosticParser` table (including diagnostic `[code]` filtering and click-to-jump), and raw build output view.
+- `BuildDiagnosticsDockWidget.hpp`, `BuildDiagnosticsDockWidget.cpp`, `BuildDiagnosticsStyling.hpp`, `BuildDiagnosticsStyling.cpp`:
+  - Non-blocking argv-only build queue runner (`BuildCommandSpec` chains) mounted in `BottomConsoleTabs` with Build Profile selector, `CompilerDiagnosticParser` table (including diagnostic `[code]` filtering, theme-aware severity icons/tints, and click-to-jump), trust-gated build color env injection, and ANSI-colorized raw build output view.
 - `FindInFilesDockWidget.hpp`, `FindInFilesDockWidget.cpp`:
   - Workspace Find & Replace dock (`Ctrl+Shift+F` / `Ctrl+Shift+H`) backed by `WorkspaceReplaceEngine` with glob filters, tri-state match tree, and atomic commits.
 - `HierarchyExplorerWidget.hpp`, `HierarchyExplorerWidget.cpp`:

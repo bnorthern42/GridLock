@@ -46,6 +46,8 @@ public:
     bool trapFpe() const;
     /// @brief Returns true if GDB should load `~/.gdbinit`.
     bool loadUserGdbInit() const;
+    /// @brief Returns true if GDB console ANSI and semantic output colorization is enabled.
+    bool colorizeGdbOutput() const;
     /// @brief Returns true if the localhost (127.0.0.1) MCP SSE server is opted in.
     bool mcpSseEnabled() const;
     /// @brief Returns the localhost TCP port for the MCP SSE server (`1024..65535`).
@@ -68,6 +70,7 @@ private:
     QSpinBox* m_rankBox = nullptr;
     QCheckBox* m_trapFpeCheck = nullptr;
     QCheckBox* m_loadUserGdbInitCheck = nullptr;
+    QCheckBox* m_colorizeGdbOutputCheck = nullptr;
     QCheckBox* m_mcpSseEnabledCheck = nullptr;
     QSpinBox* m_mcpSsePortSpin = nullptr;
     QCheckBox* m_mcpAllowWriteCheck = nullptr;

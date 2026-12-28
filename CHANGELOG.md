@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Global plugins are now verified against their recorded SHA-256 checksums in `plugins-lock.toml` before loading, and freshly compiled plugins are no longer auto-trusted without confirmation.
 
 ### Added
+- Added Preferences options to colorize Build raw log output (with ANSI color support), Build diagnostics table severity indicators, and GDB output using theme-aware colors.
 - Added a choice to open projects and workspaces in the current window or a new window, with a "Do not ask again" option and matching Preferences setting (`Ask`, `This Window`, `New Window`).
 - Added a `tldr` command-examples viewer and a Preferences setting to use `tldr` instead of `man` (or `tldr` with fallback to `man`).
 - Added a source code minimap preview with toggles in the View menu, editor context menu, and Preferences (disabling it in Preferences removes the menu toggles).

@@ -324,6 +324,9 @@ bool GdbRankCoordinator::attachToPids(const QList<qint64>& pids) {
     const uint64_t sessionGen = m_sessionGeneration;
     attachRankProcessCrashHandlers(r, sessionGen);
     writeCmd(r, "-gdb-set pagination off\n"); writeCmd(r, "-gdb-set confirm off\n");
+    writeCmd(r, core::ConfigManager::instance().colorizeGdbOutput()
+                    ? QStringLiteral("214-gdb-set style enabled on\n")
+                    : QStringLiteral("214-gdb-set style enabled off\n"));
     writeCmd(r, QStringLiteral("-target-attach %1\n").arg(pid)); writeCmd(r, "-list-thread-groups\n");
     if (!isRankValidForGen(r, sessionGen)) return false;
     emit rankStateChanged(r, m_processes[r]->state);
@@ -358,6 +361,9 @@ bool GdbRankCoordinator::attachToRemoteTargets(const QList<RemoteTargetSpec>& ta
     const uint64_t sessionGen = m_sessionGeneration;
     attachRankProcessCrashHandlers(r, sessionGen);
     writeCmd(r, "-gdb-set pagination off\n"); writeCmd(r, "-gdb-set confirm off\n");
+    writeCmd(r, core::ConfigManager::instance().colorizeGdbOutput()
+                    ? QStringLiteral("214-gdb-set style enabled on\n")
+                    : QStringLiteral("214-gdb-set style enabled off\n"));
     for (const auto& [fromPrefix, toPrefix] : t.pathSubstitutions) {
       if (!fromPrefix.trimmed().isEmpty() && !toPrefix.trimmed().isEmpty()) {
         writeCmd(r, QStringLiteral("-gdb-set substitute-path %1 %2\n")
@@ -460,6 +466,9 @@ bool GdbRankCoordinator::loadCoreDump(const QString& coreFilePath,
   attachRankProcessCrashHandlers(0, sessionGen);
   writeCmd(0, "-gdb-set pagination off\n");
   writeCmd(0, "-gdb-set confirm off\n");
+  writeCmd(0, core::ConfigManager::instance().colorizeGdbOutput()
+                  ? QStringLiteral("214-gdb-set style enabled on\n")
+                  : QStringLiteral("214-gdb-set style enabled off\n"));
   writeCmd(0, QStringLiteral("-target-select core %1\n").arg(detail::escapeGdbMiString(coreFi.absoluteFilePath())));
   writeCmd(0, QStringLiteral("202-stack-list-frames 0 63\n"));
   writeCmd(0, QStringLiteral("203-thread-info\n"));
@@ -620,6 +629,9 @@ void GdbRankCoordinator::launchParallelSession(const QString& executable, int ex
   const uint64_t sessionGen = m_sessionGeneration;
   const auto bootstrapRankGdb = [this, sessionGen, effectiveExecArgs, workDir, pmpiSo, pthreadSo, pluginLdPreload, userEnvMiCmds](int id) {
     writeCmd(id, "-gdb-set pagination off\n"); writeCmd(id, "-gdb-set confirm off\n");
+    writeCmd(id, core::ConfigManager::instance().colorizeGdbOutput()
+                     ? QStringLiteral("214-gdb-set style enabled on\n")
+                     : QStringLiteral("214-gdb-set style enabled off\n"));
     writeCmd(id, "-gdb-set non-stop off\n"); writeCmd(id, "-gdb-set breakpoint pending on\n");
     for (const char* sig : {"SIGPIPE", "SIGUSR1", "SIGUSR2", "SIG32", "SIG33", "SIG34"})
       writeCmd(id, QString("-interpreter-exec console \"handle %1 nostop noprint pass\"\n").arg(sig));

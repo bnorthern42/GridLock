@@ -630,4 +630,70 @@ void ConfigManager::setOpenProjectWindowMode(OpenProjectWindowMode mode) {
   m_cachedDebuggerIniMtimeMs = -2;
 }
 
+bool ConfigManager::colorizeBuildRawLog() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("build/colorize_raw_log"))) {
+    return s.value(QStringLiteral("build/colorize_raw_log"), true).toBool();
+  }
+  if (const auto* bTbl = m_tomlState->config["build"].as_table()) {
+    if (auto bv = (*bTbl)["colorize_raw_log"].value<bool>()) {
+      return *bv;
+    }
+  }
+  return true;
+}
+
+void ConfigManager::setColorizeBuildRawLog(bool enabled) {
+  ensureChildTable(m_tomlState->config, "build").insert_or_assign("colorize_raw_log", enabled);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("build/colorize_raw_log"), enabled);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
+bool ConfigManager::colorizeBuildDiagnosticsTable() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("build/colorize_diagnostics_table"))) {
+    return s.value(QStringLiteral("build/colorize_diagnostics_table"), true).toBool();
+  }
+  if (const auto* bTbl = m_tomlState->config["build"].as_table()) {
+    if (auto bv = (*bTbl)["colorize_diagnostics_table"].value<bool>()) {
+      return *bv;
+    }
+  }
+  return true;
+}
+
+void ConfigManager::setColorizeBuildDiagnosticsTable(bool enabled) {
+  ensureChildTable(m_tomlState->config, "build").insert_or_assign("colorize_diagnostics_table", enabled);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("build/colorize_diagnostics_table"), enabled);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
+bool ConfigManager::colorizeGdbOutput() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("debug/colorize_gdb_output"))) {
+    return s.value(QStringLiteral("debug/colorize_gdb_output"), true).toBool();
+  }
+  if (const auto* dTbl = m_tomlState->config["debug"].as_table()) {
+    if (auto bv = (*dTbl)["colorize_gdb_output"].value<bool>()) {
+      return *bv;
+    }
+  }
+  return true;
+}
+
+void ConfigManager::setColorizeGdbOutput(bool enabled) {
+  ensureChildTable(m_tomlState->config, "debug").insert_or_assign("colorize_gdb_output", enabled);
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("debug/colorize_gdb_output"), enabled);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
 }  // namespace gridlock::core

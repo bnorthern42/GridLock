@@ -352,6 +352,22 @@ ConfigReloadResult ConfigManager::reloadGlobalConfigStaged(const QString& filePa
         iniChanged = true;
       }
     }
+    if (const auto* buildTbl = m_tomlState->config["build"].as_table()) {
+      if (auto bv = (*buildTbl)["colorize_raw_log"].value<bool>()) {
+        ini.setValue(QStringLiteral("build/colorize_raw_log"), *bv);
+        iniChanged = true;
+      }
+      if (auto bv = (*buildTbl)["colorize_diagnostics_table"].value<bool>()) {
+        ini.setValue(QStringLiteral("build/colorize_diagnostics_table"), *bv);
+        iniChanged = true;
+      }
+    }
+    if (const auto* dbgTbl = m_tomlState->config["debug"].as_table()) {
+      if (auto bv = (*dbgTbl)["colorize_gdb_output"].value<bool>()) {
+        ini.setValue(QStringLiteral("debug/colorize_gdb_output"), *bv);
+        iniChanged = true;
+      }
+    }
     if (const auto* docsTbl = m_tomlState->config["docs"].as_table()) {
       if (auto sv = (*docsTbl)["manual_provider"].value<std::string>()) {
         const auto parsed = docs::docsManualProviderFromString(QString::fromStdString(*sv));

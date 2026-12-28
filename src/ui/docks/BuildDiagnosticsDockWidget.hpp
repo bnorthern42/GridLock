@@ -11,6 +11,9 @@
 #include <QWidget>
 
 #include "../../core/project/BuildProfileManager.hpp"
+#include "../../core/text/AnsiColorParser.hpp"
+
+class QProcessEnvironment;
 
 class QComboBox;
 class QLabel;
@@ -50,6 +53,28 @@ class BuildDiagnosticsDockWidget : public QWidget {
   void setPluginDiagnostics(const QVector<core::CompilerDiagnostic>& diagnostics);
   /// @brief Returns the captured raw build stdout/stderr log.
   QString rawLogText() const;
+  /// @brief Returns the raw log text edit widget.
+  QPlainTextEdit* rawLogView() const { return m_rawLogView; }
+  /// @brief Returns the diagnostics table widget.
+  QTableWidget* diagnosticsTable() const { return m_table; }
+  /// @brief Enables or disables live ANSI color rendering in the Build Raw Log pane.
+  void setColorizeRawLog(bool enabled);
+  /// @brief Returns true when Build Raw Log ANSI color rendering is enabled.
+  bool isColorizeRawLogEnabled() const { return m_colorizeRawLog; }
+  /// @brief Enables or disables semantic severity tinting in the Build Diagnostics table.
+  void setColorizeDiagnosticsTable(bool enabled);
+  /// @brief Returns true when Build Diagnostics table severity tinting is enabled.
+  bool isColorizeDiagnosticsTableEnabled() const { return m_colorizeDiagnosticsTable; }
+  /// @brief Synchronizes raw-log and diagnostics-table colorization flags from `ConfigManager` and refreshes live.
+  void refreshColorizationSettings();
+  /// @brief Feeds a build stdout/stderr chunk through the ANSI renderer and ANSI-stripped diagnostic parser.
+  void feedBuildOutput(const QString& chunk) { handleProcessOutput(chunk); }
+  /// @brief Injects safe, trust-gated color env vars/flags into build subprocesses (honoring `NO_COLOR`).
+  static void applyBuildColorEnvironment(QProcessEnvironment& env,
+                                         QStringList& args,
+                                         const QString& program,
+                                         bool colorizeEnabled,
+                                         bool workspaceTrusted);
   /// @brief Returns the splitter separating the diagnostics table and raw log.
   QSplitter* contentSplitter() const { return m_contentSplitter; }
   /// @brief Returns true if the user has manually dragged the content splitter.
@@ -117,6 +142,8 @@ class BuildDiagnosticsDockWidget : public QWidget {
 
   void setupUi();
   void applyDynamicSplitterProportions(bool force = false);
+  void appendRawLogChunk(const QString& rawChunk, bool appendNewline = true);
+  void rerenderRawLog();
   void handleProcessOutput(const QString& chunk);
   void startNextQueuedStep();
   void finishBuild(int exitCode, QProcess::ExitStatus exitStatus, bool failedToStart,
@@ -159,6 +186,10 @@ class BuildDiagnosticsDockWidget : public QWidget {
   bool m_buildSettled = false;
   QString m_workspaceRoot;
   QString m_configuredBuildDir;
+  QStringList m_rawLogChunks;
+  bool m_colorizeRawLog = true;
+  bool m_colorizeDiagnosticsTable = true;
+  core::text::AnsiStyle m_rawLogAnsiState;
 };
 
 }  // namespace gridlock::ui

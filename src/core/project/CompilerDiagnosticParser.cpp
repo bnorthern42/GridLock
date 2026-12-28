@@ -6,6 +6,7 @@
 #include "BuildProfileManager.hpp"
 #include "ToolchainProjectDetector.hpp"
 #include "../plugins/PluginLanguagePackStores.hpp"
+#include "../text/AnsiColorParser.hpp"
 
 #include <QDir>
 #include <QFileInfo>
@@ -121,11 +122,7 @@ void CompilerDiagnosticParser::appendDiagnostic(const CompilerDiagnostic& diag) 
 }
 
 void CompilerDiagnosticParser::feedLine(const QString& rawLine) {
-  static const QRegularExpression kAnsiEscape(QStringLiteral("\x1B\\[[0-9;?]*[ -/]*[@-~]"));
-  QString cleaned = rawLine;
-  if (cleaned.contains(QLatin1Char('\x1B'))) {
-    cleaned.remove(kAnsiEscape);
-  }
+  const QString cleaned = text::stripAnsi(rawLine);
   const QString line = cleaned.trimmed();
   if (line.isEmpty()) return;
 

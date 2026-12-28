@@ -41,8 +41,10 @@
 #include "../dialogs/project/UiShowcaseDialog.hpp"
 #include "../dialogs/search/CommandPaletteDialog.hpp"
 #include "../dialogs/tutorial/TutorialDialog.hpp"
+#include "../docks/BuildDiagnosticsDockWidget.hpp"
 #include "../docks/FindInFilesDockWidget.hpp"
 #include "../docks/SymbolsDockWidget.hpp"
+#include "../widgets/console/GdbConsoleWidget.hpp"
 #include "../docks/TerminalDockWidget.hpp"
 #include "../views/disassembly/DisassemblyView.hpp"
 #include "../views/editor/SourceCodeView.hpp"
@@ -275,6 +277,12 @@ void MainWindow::applyHotReloadedConfigUi() {
     }
     if (m_state->chrome.registerView) m_state->chrome.registerView->update();
     if (m_state->chrome.disassemblyView) m_state->chrome.disassemblyView->reloadStyle();
+    if (m_state->chrome.buildDiagnosticsDock) m_state->chrome.buildDiagnosticsDock->refreshColorizationSettings();
+    if (m_state->chrome.gdbConsoleWidget) m_state->chrome.gdbConsoleWidget->refreshColorizationSettings();
+    if (m_state->debug.coordinator && m_state->debug.debugSessionActive) {
+        m_state->debug.coordinator->setConsoleStyleEnabled(
+            gridlock::core::ConfigManager::instance().colorizeGdbOutput());
+    }
     syncMcpServerFromSettings();
     syncVcsStatusConfig();
 }

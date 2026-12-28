@@ -130,6 +130,15 @@ DebuggerSettingsPage::DebuggerSettingsPage(QWidget* parent)
            "Enable to load your ~/.gdbinit and custom Python pretty-printers."));
     form->addRow(QString(), m_loadUserGdbInitCheck);
 
+    // Toggle for theme-aware GDB console ANSI and semantic output colorization.
+    m_colorizeGdbOutputCheck = new QCheckBox(tr("Colorize GDB Console Output (ANSI and semantic highlights)"), this);
+    m_colorizeGdbOutputCheck->setObjectName(QStringLiteral("prefsColorizeGdbOutputCheck"));
+    m_colorizeGdbOutputCheck->setAccessibleName(tr("Colorize GDB Console Output"));
+    m_colorizeGdbOutputCheck->setToolTip(
+        tr("Colorize GDB console prompts, hex addresses, frame headers, breakpoints, errors, and ANSI styling "
+           "using contrast-safe active theme colors. When unchecked, ANSI escapes are stripped cleanly."));
+    form->addRow(QString(), m_colorizeGdbOutputCheck);
+
     // Toggle for displaying the Pseudo-C (Heuristic) pane when the C++ Source Editor is also open.
     auto* showDecompCheck = new QCheckBox(tr("Show Pseudo-C (Heuristic) pane when Source Editor is visible"), this);
     showDecompCheck->setObjectName(QStringLiteral("showDecompilerWithSourceCheck"));
@@ -244,6 +253,9 @@ QString DebuggerSettingsPage::mpiArgs() const { return m_mpiArgsEdit->text(); }
 int DebuggerSettingsPage::defaultRanks() const { return m_rankBox->value(); }
 bool DebuggerSettingsPage::trapFpe() const { return m_trapFpeCheck->isChecked(); }
 bool DebuggerSettingsPage::loadUserGdbInit() const { return m_loadUserGdbInitCheck && m_loadUserGdbInitCheck->isChecked(); }
+bool DebuggerSettingsPage::colorizeGdbOutput() const {
+    return m_colorizeGdbOutputCheck ? m_colorizeGdbOutputCheck->isChecked() : true;
+}
 bool DebuggerSettingsPage::mcpSseEnabled() const { return m_mcpSseEnabledCheck && m_mcpSseEnabledCheck->isChecked(); }
 int DebuggerSettingsPage::mcpSsePort() const { return m_mcpSsePortSpin ? m_mcpSsePortSpin->value() : 7331; }
 bool DebuggerSettingsPage::mcpAllowWriteTools() const { return m_mcpAllowWriteCheck && m_mcpAllowWriteCheck->isChecked(); }
@@ -297,6 +309,7 @@ void DebuggerSettingsPage::loadFromSettings() {
     m_rankBox->setValue(ds.defaultRanks);
     m_trapFpeCheck->setChecked(ds.trapFpe);
     if (m_loadUserGdbInitCheck) m_loadUserGdbInitCheck->setChecked(ds.loadUserGdbInit);
+    if (m_colorizeGdbOutputCheck) m_colorizeGdbOutputCheck->setChecked(cfg.colorizeGdbOutput());
     if (m_mcpSseEnabledCheck) m_mcpSseEnabledCheck->setChecked(ds.mcpSseEnabled);
     if (m_mcpSsePortSpin) m_mcpSsePortSpin->setValue(ds.mcpSsePort);
     if (m_mcpAllowWriteCheck) m_mcpAllowWriteCheck->setChecked(ds.mcpAllowWriteTools);

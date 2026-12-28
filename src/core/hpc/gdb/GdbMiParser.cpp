@@ -182,6 +182,10 @@ void GdbRankCoordinator::processGdbOutput(int rankId, const QString& output) {
     const int lineTok = tokOk ? parsedTok : -1;
     const QString restAfterCaret = (caretPos > 0) ? line.mid(caretPos + 1) : QString();
 
+    if (lineTok == 214) {
+      // Quietly ignore optional `set style enabled on/off` probe results on older GDB versions.
+      continue;
+    }
     if (handleCatchpointMiTokenRecord(rankId, lineTok, line)) continue;
     if (lineTok > 0 && m_pendingPluginEvals.remove(lineTok)) {
       if (restAfterCaret.startsWith(QLatin1String("done"))) {

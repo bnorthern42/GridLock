@@ -75,6 +75,16 @@ QStringList GdbRankCoordinator::buildGdbBaseArgs(bool loadUserGdbInit) {
   return args;
 }
 
+void GdbRankCoordinator::setConsoleStyleEnabled(bool enabled) {
+  const QString cmd = enabled ? QStringLiteral("214-gdb-set style enabled on\n")
+                              : QStringLiteral("214-gdb-set style enabled off\n");
+  for (int r = 0; r < static_cast<int>(m_processes.size()); ++r) {
+    if (m_processes[r] && !m_processes[r]->state.isExited() && !m_processes[r]->state.isRunning()) {
+      writeCmd(r, cmd);
+    }
+  }
+}
+
 void GdbRankCoordinator::queueOrWriteCmd(int rankId, const QString& cmd) {
   if (rankId < 0 || rankId >= static_cast<int>(m_processes.size()) || !m_processes[rankId]) return;
   auto& rp = m_processes[rankId];

@@ -7,6 +7,7 @@
  */
 
 #include "GdbConsoleWidget.hpp"
+#include "GdbOutputColorizer.hpp"
 
 #include <algorithm>
 #include <QApplication>
@@ -27,6 +28,7 @@
 
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../../core/text/AnsiColorParser.hpp"
 #include "../explorer/InlineFindBar.hpp"
 
 namespace gridlock::ui {
@@ -66,9 +68,11 @@ QString GdbConsoleWidget::formatLogEntry(int rank, const QString& text,
         if (content.startsWith("\"") && content.endsWith("\"")) {
             content = content.mid(1, content.size() - 2);
         }
-        return content.replace("\\n", "\n")
-            .replace("\\t", "\t")
-            .replace("\\\"", "\"")
+        return content.replace(QStringLiteral("\\033"), QString(QChar(0x1Bu)))
+            .replace(QStringLiteral("\\e"), QString(QChar(0x1Bu)))
+            .replace(QStringLiteral("\\n"), QStringLiteral("\n"))
+            .replace(QStringLiteral("\\t"), QStringLiteral("\t"))
+            .replace(QStringLiteral("\\\""), QStringLiteral("\""))
             .trimmed();
     }
 
@@ -181,6 +185,7 @@ GdbConsoleWidget::GdbConsoleWidget(QWidget* parent)
     layout->addWidget(m_reverseSearchLabel);
     layout->addWidget(m_promptBar);
 
+    m_colorizeOutput = gridlock::core::ConfigManager::instance().colorizeGdbOutput();
     loadCommandHistory();
 
     connect(m_clearButton, &QPushButton::clicked, this, &GdbConsoleWidget::onClearClicked);
@@ -246,6 +251,19 @@ void GdbConsoleWidget::reloadStyle() {
             "color: %1; font-family: %2; font-size: %3pt; font-weight: 600;")
                                          .arg(pal.accentHex, codeStack, codePt));
     }
+    if (!m_logs.empty()) {
+        applyFilter();
+    }
+}
+
+void GdbConsoleWidget::setColorizeOutput(bool enabled) {
+    if (m_colorizeOutput == enabled) return;
+    m_colorizeOutput = enabled;
+    applyFilter();
+}
+
+void GdbConsoleWidget::refreshColorizationSettings() {
+    setColorizeOutput(gridlock::core::ConfigManager::instance().colorizeGdbOutput());
 }
 
 /**
@@ -343,8 +361,9 @@ void GdbConsoleWidget::appendGdbOutput(int rank, const QString& output) {
     if (displayStr.isEmpty()) return;
 
     const QString filterText = m_filterEdit->text();
-    if (filterText.isEmpty() || displayStr.contains(filterText, Qt::CaseInsensitive)) {
-        m_pendingBatch.append(displayStr);
+    const QString matchTarget = filterText.isEmpty() ? QString() : core::text::stripAnsi(displayStr);
+    if (filterText.isEmpty() || matchTarget.contains(filterText, Qt::CaseInsensitive)) {
+        m_pendingBatch.append({displayStr, false});
         if (m_flushTimer && !m_flushTimer->isActive()) m_flushTimer->start();
     }
 }
@@ -364,8 +383,9 @@ void GdbConsoleWidget::appendGdbInput(int rank, const QString& input) {
     if (displayStr.isEmpty()) return;
 
     const QString filterText = m_filterEdit->text();
-    if (filterText.isEmpty() || displayStr.contains(filterText, Qt::CaseInsensitive)) {
-        m_pendingBatch.append(displayStr);
+    const QString matchTarget = filterText.isEmpty() ? QString() : core::text::stripAnsi(displayStr);
+    if (filterText.isEmpty() || matchTarget.contains(filterText, Qt::CaseInsensitive)) {
+        m_pendingBatch.append({displayStr, false});
         if (m_flushTimer && !m_flushTimer->isActive()) m_flushTimer->start();
     }
 }
@@ -392,8 +412,9 @@ void GdbConsoleWidget::appendDebuggerConsoleOutput(int rank, const QString& outp
     if (selectedRank != -1 && rank >= 0 && selectedRank != rank) return;
 
     const QString filterText = m_filterEdit->text();
-    if (filterText.isEmpty() || retained.contains(filterText, Qt::CaseInsensitive)) {
-        m_pendingBatch.append(retained);
+    const QString matchTarget = filterText.isEmpty() ? QString() : core::text::stripAnsi(retained);
+    if (filterText.isEmpty() || matchTarget.contains(filterText, Qt::CaseInsensitive)) {
+        m_pendingBatch.append({retained, isError});
         if (m_flushTimer && !m_flushTimer->isActive()) m_flushTimer->start();
     }
 }
@@ -408,13 +429,22 @@ void GdbConsoleWidget::flushConsoleBatch() {
     QScrollBar* sb = m_consoleEdit->verticalScrollBar();
     const int prevVal = sb ? sb->value() : 0;
     const bool stickToBottom = sb && (prevVal >= sb->maximum() - 8);
-    const QString batch = m_pendingBatch.join(QLatin1Char('\n'));
+    const QVector<PendingLine> batch = std::move(m_pendingBatch);
     m_pendingBatch.clear();
+
+    const auto pal = core::ThemeManager::activePalette();
+    QTextCharFormat baseFmt;
+    baseFmt.setForeground(QColor(pal.textHex));
 
     m_consoleEdit->setUpdatesEnabled(false);
     QTextCursor cur(m_consoleEdit->document());
     cur.movePosition(QTextCursor::End);
-    cur.insertText(m_consoleEdit->document()->isEmpty() ? batch : (QLatin1Char('\n') + batch));
+    bool docEmpty = m_consoleEdit->document()->isEmpty();
+    for (const PendingLine& entry : batch) {
+        if (!docEmpty) cur.insertText(QStringLiteral("\n"), baseFmt);
+        appendColorizedGdbText(cur, entry.text, m_colorizeOutput, entry.isError, pal, baseFmt);
+        docEmpty = false;
+    }
     if (sb) sb->setValue(stickToBottom ? sb->maximum() : prevVal);
     m_consoleEdit->setUpdatesEnabled(true);
 }
@@ -776,7 +806,7 @@ void GdbConsoleWidget::applyFilter() {
     const QString filterText = m_filterEdit->text();
     const bool showRaw = m_rawMiCheckbox->isChecked();
 
-    QStringList matching;
+    QVector<PendingLine> matching;
     matching.reserve((std::min)(static_cast<int>(m_logs.size()), kMaxRenderedFilterLines));
     for (auto it = m_logs.rbegin(); it != m_logs.rend() && matching.size() < kMaxRenderedFilterLines; ++it) {
         const auto& log = *it;
@@ -785,13 +815,22 @@ void GdbConsoleWidget::applyFilter() {
         const QString displayStr =
             log.isRepl ? log.text : formatLogEntry(log.rank, log.text, log.isInput, showRaw);
         if (displayStr.isEmpty()) continue;
-        if (filterText.isEmpty() || displayStr.contains(filterText, Qt::CaseInsensitive)) {
-            matching.append(displayStr);
+        const QString matchTarget = filterText.isEmpty() ? QString() : core::text::stripAnsi(displayStr);
+        if (filterText.isEmpty() || matchTarget.contains(filterText, Qt::CaseInsensitive)) {
+            matching.append({displayStr, log.isError});
         }
     }
     std::reverse(matching.begin(), matching.end());
+    const auto pal = core::ThemeManager::activePalette();
+    QTextCharFormat baseFmt;
+    baseFmt.setForeground(QColor(pal.textHex));
     m_consoleEdit->setUpdatesEnabled(false);
-    m_consoleEdit->setPlainText(matching.join(QLatin1Char('\n')));
+    m_consoleEdit->clear();
+    QTextCursor cur(m_consoleEdit->document());
+    for (int i = 0; i < matching.size(); ++i) {
+        if (i > 0) cur.insertText(QStringLiteral("\n"), baseFmt);
+        appendColorizedGdbText(cur, matching.at(i).text, m_colorizeOutput, matching.at(i).isError, pal, baseFmt);
+    }
     if (QScrollBar* sb = m_consoleEdit->verticalScrollBar()) sb->setValue(sb->maximum());
     m_consoleEdit->setUpdatesEnabled(true);
 }

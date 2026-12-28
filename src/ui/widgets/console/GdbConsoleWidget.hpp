@@ -124,6 +124,17 @@ public:
     /** @brief Re-applies active ThemeManager colors to header, console viewport, popups, and prompt bar. */
     Q_INVOKABLE void reloadStyle();
 
+    /** @brief Enables or disables live ANSI + semantic colorization of GDB console output. */
+    void setColorizeOutput(bool enabled);
+    /** @brief Returns true when GDB console output colorization is enabled. */
+    bool isColorizeOutputEnabled() const noexcept { return m_colorizeOutput; }
+    /** @brief Refreshes `debug.colorize_gdb_output` from `ConfigManager` and re-renders live. */
+    void refreshColorizationSettings();
+    /** @brief Returns the console output viewport widget (`#gdbConsoleViewport`). */
+    QPlainTextEdit* consoleViewport() const noexcept { return m_consoleEdit; }
+    /** @brief Immediately flushes any pending batched console lines to the viewport. */
+    void flushPendingOutputNow() { flushConsoleBatch(); }
+
     /** @brief Returns the number of retained log entries in the bounded ring buffer. */
     int retainedLogCount() const { return static_cast<int>(m_logs.size()); }
 
@@ -217,7 +228,12 @@ private:
     class QTimer* m_filterTimer = nullptr;
     class QTimer* m_completionFallbackTimer = nullptr;
     QString m_pendingCompletionPrefix;
-    QStringList m_pendingBatch;
+    struct PendingLine {
+        QString text;
+        bool isError = false;
+    };
+    QVector<PendingLine> m_pendingBatch;
+    bool m_colorizeOutput = true;
 
     QStringList m_history;
     int m_historyIndex = 0;

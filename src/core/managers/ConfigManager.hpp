@@ -238,6 +238,21 @@ class ConfigManager {
   /** @brief Persists `workspace.open_project_mode` to global `config.toml` and `QSettings`. */
   void setOpenProjectWindowMode(OpenProjectWindowMode mode);
 
+  /** @brief Returns true when Build Raw Log ANSI colorization is enabled (`build.colorize_raw_log`, default true). */
+  bool colorizeBuildRawLog() const;
+  /** @brief Persists `build.colorize_raw_log` to global `config.toml` and `QSettings`. */
+  void setColorizeBuildRawLog(bool enabled);
+
+  /** @brief Returns true when Build Diagnostics Table severity tinting is enabled (`build.colorize_diagnostics_table`, default true). */
+  bool colorizeBuildDiagnosticsTable() const;
+  /** @brief Persists `build.colorize_diagnostics_table` to global `config.toml` and `QSettings`. */
+  void setColorizeBuildDiagnosticsTable(bool enabled);
+
+  /** @brief Returns true when GDB Console ANSI and semantic colorization is enabled (`debug.colorize_gdb_output`, default true). */
+  bool colorizeGdbOutput() const;
+  /** @brief Persists `debug.colorize_gdb_output` to global `config.toml` and `QSettings`. */
+  void setColorizeGdbOutput(bool enabled);
+
   /** @brief Returns the preferred command-manual documentation source (`docs.manual_provider`, default: Man). */
   docs::DocsManualProvider docsManualProvider() const;
   /** @brief Sets and persists `docs.manual_provider` and notifies live observers. */

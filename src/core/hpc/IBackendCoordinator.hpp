@@ -408,6 +408,8 @@ class IBackendCoordinator : public QObject {
   virtual void removeCatchpoint(int gdbId) { Q_UNUSED(gdbId); }
   [[nodiscard]] virtual QVector<CatchpointSpec> activeCatchpoints() const { return {}; }
   virtual void requestConsoleCompletions(const QString& prefix) { Q_UNUSED(prefix); }
+  /// @brief Requests toggling debugger-side CLI styling (e.g. GDB `set style enabled on/off`) without raising errors if unsupported.
+  virtual void setConsoleStyleEnabled(bool enabled) { Q_UNUSED(enabled); }
   virtual void createCheckpoint(int rank, const QString& note = QString()) { Q_UNUSED(rank); Q_UNUSED(note); }
   virtual void restoreCheckpoint(int rank, int checkpointId) { Q_UNUSED(rank); Q_UNUSED(checkpointId); }
   virtual void deleteCheckpoint(int rank, int checkpointId) { Q_UNUSED(rank); Q_UNUSED(checkpointId); }

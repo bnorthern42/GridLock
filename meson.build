@@ -392,6 +392,7 @@ core_src_files = [
   'src/core/managers/DocsetManager.cpp',
   'src/core/managers/DocsetManagerIndex.cpp',
   'src/core/docs/TldrProvider.cpp',
+  'src/core/text/AnsiColorParser.cpp',
   'src/core/utils/CliParser.cpp',
   'src/core/utils/SafeFileLoader.cpp',
   'src/core/utils/BufferRecoveryJournal.cpp',
@@ -859,9 +860,11 @@ ui_src_files = [
   'src/ui/widgets/openmp/OpenMpInspectorTabs.cpp',
   'src/ui/widgets/openmp/OpenMpTaskWidget.cpp',
   'src/ui/widgets/openmp/OpenMpTaskGraphView.cpp',
-  'src/ui/docks/BuildDiagnosticsDockWidget.cpp', 'src/ui/views/CodeDiagnosticsPanel.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/ExecutionControlDock.cpp', 'src/ui/docks/ExecutionControlDockPages.cpp', 'src/ui/docks/ExecutionControlDockPresets.cpp', 'src/ui/docks/ExecutionControlDockMenus.cpp', 'src/ui/docks/ExecutionControlDockCaliperPage.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalThemeBridge.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp', 'src/ui/docks/CallStackDockModel.cpp',
+  'src/ui/docks/BuildDiagnosticsDockWidget.cpp',
+  'src/ui/docks/BuildDiagnosticsStyling.cpp', 'src/ui/views/CodeDiagnosticsPanel.cpp', 'src/ui/docks/BreakpointsDockWidget.cpp', 'src/ui/docks/ExecutionControlDock.cpp', 'src/ui/docks/ExecutionControlDockPages.cpp', 'src/ui/docks/ExecutionControlDockPresets.cpp', 'src/ui/docks/ExecutionControlDockMenus.cpp', 'src/ui/docks/ExecutionControlDockCaliperPage.cpp', 'src/ui/docks/FindInFilesDockWidget.cpp', 'src/ui/docks/TerminalDockWidget.cpp', 'src/ui/docks/TerminalThemeBridge.cpp', 'src/ui/docks/TerminalSessionContainer.cpp', 'src/ui/docks/CallStackDockWidget.cpp', 'src/ui/docks/CallStackDockModel.cpp',
   'src/ui/docks/PluginReportDockWidget.cpp', 'src/ui/docks/HierarchyExplorerWidget.cpp', 'src/ui/docks/ReferencesResultsWidget.cpp', 'src/ui/docks/SymbolsDockWidget.cpp', 'src/ui/docks/VariablesDockWidget.cpp',
   'src/ui/widgets/console/GdbConsoleWidget.cpp',
+  'src/ui/widgets/console/GdbOutputColorizer.cpp',
   'src/ui/views/memory/MemView.cpp', 'src/ui/views/memory/MemViewRender.cpp', 'src/ui/views/memory/MemoryRankDiffCoordinator.cpp',
   'src/ui/views/memory/MemoryProfilerWidget.cpp', 'src/ui/views/memory/MemoryProfilerChart.cpp', 'src/ui/views/memory/RegisterView.cpp', 'src/ui/views/memory/RegisterViewLayout.cpp', 'src/ui/views/memory/RegisterViewSimdTree.cpp',
   'src/ui/dialogs/preferences/PreferencesDialog.cpp', 'src/ui/dialogs/preferences/PreferencesDialogChrome.cpp',
@@ -1413,6 +1416,17 @@ test_open_project_window_choice = executable('test_open_project_window_choice',
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false)
 test('test_open_project_window_choice', test_open_project_window_choice,
+  env: ['QT_QPA_PLATFORM=offscreen'])
+
+test_output_colorization = executable('test_output_colorization',
+  ['tests/ui/test_output_colorization.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_output_colorization.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [qt6_dep, gridlock_ui_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_output_colorization', test_output_colorization,
   env: ['QT_QPA_PLATFORM=offscreen'])
 
 test_menu_bar_submenus = executable('test_menu_bar_submenus',

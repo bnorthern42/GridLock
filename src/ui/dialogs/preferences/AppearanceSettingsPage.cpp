@@ -167,6 +167,22 @@ AppearanceSettingsPage::AppearanceSettingsPage(QWidget* parent)
         tr("Allow per-project color tinting for files and folders in the Project Explorer and editor tabs."));
     form->addRow(QString(), m_fileColorHighlightCheck);
 
+    m_colorizeBuildRawCheck = new QCheckBox(tr("Colorize Build Raw Log (ANSI colors)"), this);
+    m_colorizeBuildRawCheck->setObjectName(QStringLiteral("prefsColorizeBuildRawCheck"));
+    m_colorizeBuildRawCheck->setAccessibleName(tr("Colorize Build Raw Log"));
+    m_colorizeBuildRawCheck->setToolTip(
+        tr("Render compiler ANSI SGR escape sequences using contrast-safe theme colors in the Build Raw Log pane. "
+           "When unchecked, ANSI escape sequences are stripped and plain text is shown."));
+    form->addRow(tr("Build Output Colors:"), m_colorizeBuildRawCheck);
+
+    m_colorizeBuildTableCheck = new QCheckBox(tr("Colorize Build Diagnostics Table (severity indicators)"), this);
+    m_colorizeBuildTableCheck->setObjectName(QStringLiteral("prefsColorizeBuildTableCheck"));
+    m_colorizeBuildTableCheck->setAccessibleName(tr("Colorize Build Diagnostics Table"));
+    m_colorizeBuildTableCheck->setToolTip(
+        tr("Tint Error, Warning, and Note severity badges in the Build Diagnostics table using active theme colors. "
+           "Severity icons and text labels remain visible even when unchecked."));
+    form->addRow(QString(), m_colorizeBuildTableCheck);
+
     m_uiFontFamilyCombo = new QComboBox(this);
     m_uiFontFamilyCombo->setObjectName(QStringLiteral("uiFontFamilyCombo"));
     m_uiFontFamilyCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -534,6 +550,12 @@ bool AppearanceSettingsPage::colorizeIcons() const { return m_colorizeIconsCheck
 bool AppearanceSettingsPage::fileColorHighlightEnabled() const {
     return m_fileColorHighlightCheck && m_fileColorHighlightCheck->isChecked();
 }
+bool AppearanceSettingsPage::colorizeBuildRawLog() const {
+    return m_colorizeBuildRawCheck ? m_colorizeBuildRawCheck->isChecked() : true;
+}
+bool AppearanceSettingsPage::colorizeBuildDiagnosticsTable() const {
+    return m_colorizeBuildTableCheck ? m_colorizeBuildTableCheck->isChecked() : true;
+}
 QString AppearanceSettingsPage::uiFontFamily() const { return m_uiFontFamilyCombo->currentText(); }
 int AppearanceSettingsPage::uiFontSize() const { return m_uiFontSizeBox->value(); }
 QString AppearanceSettingsPage::codeFontFamily() const { return m_codeFontFamilyCombo->currentText(); }
@@ -554,7 +576,8 @@ void AppearanceSettingsPage::loadFromSettings() {
                               ? activeId
                               : s.value(QStringLiteral("appearance/theme"), QStringLiteral("gridlock_slate")).toString();
     const QVector<QWidget*> ctrls = {m_darkModeCheck, m_themeCombo, m_fileTreeStyleCombo, m_colorizeIconsCheck,
-                                     m_fileColorHighlightCheck, m_uiFontFamilyCombo, m_uiFontSizeBox,
+                                     m_fileColorHighlightCheck, m_colorizeBuildRawCheck, m_colorizeBuildTableCheck,
+                                     m_uiFontFamilyCombo, m_uiFontSizeBox,
                                      m_codeFontFamilyCombo, m_codeFontSizeBox, m_memoryMapColorSchemeCombo,
                                      m_reducedMotionCheck};
     for (QWidget* w : ctrls) if (w) w->blockSignals(true);
@@ -580,6 +603,14 @@ void AppearanceSettingsPage::loadFromSettings() {
     if (m_fileColorHighlightCheck) {
         m_fileColorHighlightCheck->setChecked(
             s.value(QStringLiteral("appearance/file_color_highlight"), false).toBool());
+    }
+    if (m_colorizeBuildRawCheck) {
+        m_colorizeBuildRawCheck->setChecked(
+            gridlock::core::ConfigManager::instance().colorizeBuildRawLog());
+    }
+    if (m_colorizeBuildTableCheck) {
+        m_colorizeBuildTableCheck->setChecked(
+            gridlock::core::ConfigManager::instance().colorizeBuildDiagnosticsTable());
     }
 
     const QString savedUiFam =

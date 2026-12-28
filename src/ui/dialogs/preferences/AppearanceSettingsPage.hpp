@@ -42,6 +42,10 @@ public:
     bool colorizeIcons() const;
     /// @brief Returns true if optional file and editor tab color highlighting is enabled.
     bool fileColorHighlightEnabled() const;
+    /// @brief Returns true if ANSI color rendering is enabled for Build Raw Log output.
+    bool colorizeBuildRawLog() const;
+    /// @brief Returns true if semantic severity tinting is enabled in the Build Diagnostics table.
+    bool colorizeBuildDiagnosticsTable() const;
     /// @brief Returns the selected UI font family name.
     QString uiFontFamily() const;
     /// @brief Returns the selected UI font point size.
@@ -121,6 +125,8 @@ private:
     QComboBox* m_fileTreeStyleCombo = nullptr;
     QCheckBox* m_colorizeIconsCheck = nullptr;
     QCheckBox* m_fileColorHighlightCheck = nullptr;
+    QCheckBox* m_colorizeBuildRawCheck = nullptr;
+    QCheckBox* m_colorizeBuildTableCheck = nullptr;
     QComboBox* m_uiFontFamilyCombo = nullptr;
     QSpinBox* m_uiFontSizeBox = nullptr;
     QComboBox* m_codeFontFamilyCombo = nullptr;

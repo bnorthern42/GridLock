@@ -4,6 +4,7 @@
  */
 
 #include "BuildDiagnosticsDockWidget.hpp"
+#include "BuildDiagnosticsStyling.hpp"
 
 #include <QAbstractItemView>
 #include <QComboBox>
@@ -22,9 +23,11 @@
 #include <QSplitter>
 #include <QTableWidget>
 #include <QTableWidgetItem>
+#include <QTextCursor>
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include "../../core/managers/ConfigManager.hpp"
 #include "../../core/managers/ThemeManager.hpp"
 #include "../../core/project/ToolchainProjectDetector.hpp"
 #include "../../core/project/providers/BuildSystemRegistry.hpp"
@@ -36,6 +39,9 @@ namespace gridlock::ui {
 
 BuildDiagnosticsDockWidget::BuildDiagnosticsDockWidget(QWidget* parent) : QWidget(parent) {
   setObjectName(QStringLiteral("BuildDiagnosticsDock"));
+  const auto& cfg = core::ConfigManager::instance();
+  m_colorizeRawLog = cfg.colorizeBuildRawLog();
+  m_colorizeDiagnosticsTable = cfg.colorizeBuildDiagnosticsTable();
   setupUi();
   reloadStyle();
 }
@@ -273,6 +279,79 @@ QString BuildDiagnosticsDockWidget::rawLogText() const {
   return m_rawLogView ? m_rawLogView->toPlainText() : QString();
 }
 
+void BuildDiagnosticsDockWidget::setColorizeRawLog(bool enabled) {
+  if (m_colorizeRawLog == enabled) return;
+  m_colorizeRawLog = enabled;
+  rerenderRawLog();
+}
+
+void BuildDiagnosticsDockWidget::setColorizeDiagnosticsTable(bool enabled) {
+  if (m_colorizeDiagnosticsTable == enabled) return;
+  m_colorizeDiagnosticsTable = enabled;
+  applyFilter();
+}
+
+void BuildDiagnosticsDockWidget::refreshColorizationSettings() {
+  const auto& cfg = core::ConfigManager::instance();
+  const bool nextRaw = cfg.colorizeBuildRawLog();
+  const bool nextTable = cfg.colorizeBuildDiagnosticsTable();
+  const bool rawChanged = (m_colorizeRawLog != nextRaw);
+  const bool tableChanged = (m_colorizeDiagnosticsTable != nextTable);
+  m_colorizeRawLog = nextRaw;
+  m_colorizeDiagnosticsTable = nextTable;
+  if (rawChanged) rerenderRawLog();
+  if (tableChanged) applyFilter();
+}
+
+void BuildDiagnosticsDockWidget::applyBuildColorEnvironment(QProcessEnvironment& env,
+                                                            QStringList& args,
+                                                            const QString& program,
+                                                            bool colorizeEnabled,
+                                                            bool workspaceTrusted) {
+  applyBuildSubprocessColorEnv(env, args, program, colorizeEnabled, workspaceTrusted);
+}
+
+void BuildDiagnosticsDockWidget::appendRawLogChunk(const QString& rawChunk, bool appendNewline) {
+  if (rawChunk.isEmpty()) return;
+  const QString safeSgr = core::text::sanitizePreservingAnsiSgr(rawChunk);
+  if (safeSgr.isEmpty()) return;
+  m_rawLogChunks.append(appendNewline ? (safeSgr + QLatin1Char('\n')) : safeSgr);
+  while (m_rawLogChunks.size() > 10000) m_rawLogChunks.removeFirst();
+  if (!m_rawLogView) return;
+  const auto pal = core::ThemeManager::activePalette();
+  const bool effectiveColor = m_colorizeRawLog && !core::text::isNoColorEnvironmentSet();
+  QTextCursor cur(m_rawLogView->document());
+  cur.movePosition(QTextCursor::End);
+  QTextCharFormat baseFmt;
+  baseFmt.setForeground(QColor(pal.textHex));
+  if (!m_rawLogView->document()->isEmpty() && appendNewline) {
+    cur.insertText(QStringLiteral("\n"), baseFmt);
+  }
+  core::text::appendAnsiFormattedText(cur, safeSgr, effectiveColor, pal, baseFmt, &m_rawLogAnsiState);
+}
+
+void BuildDiagnosticsDockWidget::rerenderRawLog() {
+  if (!m_rawLogView) return;
+  const auto pal = core::ThemeManager::activePalette();
+  const bool effectiveColor = m_colorizeRawLog && !core::text::isNoColorEnvironmentSet();
+  m_rawLogAnsiState.reset();
+  m_rawLogView->setUpdatesEnabled(false);
+  m_rawLogView->clear();
+  QTextCursor cur(m_rawLogView->document());
+  QTextCharFormat baseFmt;
+  baseFmt.setForeground(QColor(pal.textHex));
+  bool first = true;
+  for (const QString& entry : m_rawLogChunks) {
+    QString trimmedEntry = entry;
+    const bool hadNl = trimmedEntry.endsWith(QLatin1Char('\n'));
+    if (hadNl) trimmedEntry.chop(1);
+    if (!first && hadNl) cur.insertText(QStringLiteral("\n"), baseFmt);
+    core::text::appendAnsiFormattedText(cur, trimmedEntry, effectiveColor, pal, baseFmt, &m_rawLogAnsiState);
+    first = false;
+  }
+  m_rawLogView->setUpdatesEnabled(true);
+}
+
 bool BuildDiagnosticsDockWidget::isBuildRunning() const {
   return m_queueActive || (m_process && m_process->state() != QProcess::NotRunning);
 }
@@ -324,9 +403,11 @@ void BuildDiagnosticsDockWidget::showStatusDiagnostic(const QString& statusText,
   m_errorCount = 0;
   m_warningCount = 0;
   if (m_table) m_table->setRowCount(0);
+  m_rawLogChunks.clear();
+  m_rawLogAnsiState.reset();
   if (m_rawLogView) {
     m_rawLogView->clear();
-    if (!detailMessage.isEmpty()) m_rawLogView->appendPlainText(detailMessage);
+    if (!detailMessage.isEmpty()) appendRawLogChunk(detailMessage);
   }
   if (m_rawLogToggleBtn && !m_rawLogToggleBtn->isChecked()) {
     m_rawLogToggleBtn->setChecked(true);
@@ -401,6 +482,8 @@ bool BuildDiagnosticsDockWidget::reconfigureProject(const QString& targetPath) {
 void BuildDiagnosticsDockWidget::clearDiagnostics() {
   m_parser.clear();
   m_allDiagnostics.clear();
+  m_rawLogChunks.clear();
+  m_rawLogAnsiState.reset();
   if (m_rawLogView) m_rawLogView->clear();
   updateSummaryCounts();
   applyFilter();
@@ -438,6 +521,8 @@ void BuildDiagnosticsDockWidget::startBuildQueue(const QVector<core::BuildComman
   m_errorCount = 0;
   m_warningCount = 0;
   if (m_table) m_table->setRowCount(0);
+  m_rawLogChunks.clear();
+  m_rawLogAnsiState.reset();
   if (m_rawLogView) m_rawLogView->clear();
   updateSummaryCounts();
   applyDynamicSplitterProportions();
@@ -523,7 +608,7 @@ void BuildDiagnosticsDockWidget::startNextQueuedStep() {
   if (m_rawLogView) {
     const QString preview =
         core::utils::WorkspaceSecurityGuard::formatShellCommandPreview(m_activeSpec.program, m_activeSpec.arguments);
-    if (!preview.isEmpty()) m_rawLogView->appendPlainText(QStringLiteral("$ %1").arg(preview));
+    if (!preview.isEmpty()) appendRawLogChunk(QStringLiteral("$ %1").arg(preview));
   }
 
   auto* proc = new QProcess(this);
@@ -536,6 +621,14 @@ void BuildDiagnosticsDockWidget::startNextQueuedStep() {
       env.insert(it.key().trimmed(), it.value());
     }
   }
+  QStringList effectiveArgs = m_activeSpec.arguments;
+  const QString wsRootForTrust = !m_activeSpec.workspaceRoot.trimmed().isEmpty()
+                                     ? m_activeSpec.workspaceRoot.trimmed()
+                                     : m_workspaceRoot.trimmed();
+  const bool trustedForColor =
+      !wsRootForTrust.isEmpty() && core::ConfigManager::instance().isWorkspaceTrusted(wsRootForTrust);
+  applyBuildColorEnvironment(env, effectiveArgs, m_activeSpec.program,
+                             m_colorizeRawLog && !core::text::isNoColorEnvironmentSet(), trustedForColor);
   proc->setProcessEnvironment(env);
   proc->setProcessChannelMode(QProcess::MergedChannels);
   if (!m_activeSpec.workingDirectory.isEmpty()) proc->setWorkingDirectory(m_activeSpec.workingDirectory);
@@ -565,7 +658,7 @@ void BuildDiagnosticsDockWidget::startNextQueuedStep() {
           });
 
   core::process::TrustedProcessRunner::configureChildProcessGroup(proc);
-  proc->start(m_activeSpec.program, m_activeSpec.arguments);
+  proc->start(m_activeSpec.program, effectiveArgs);
 }
 
 void BuildDiagnosticsDockWidget::cancelBuild() {
@@ -585,11 +678,14 @@ void BuildDiagnosticsDockWidget::cancelBuild() {
 
 void BuildDiagnosticsDockWidget::handleProcessOutput(const QString& chunk) {
   if (chunk.isEmpty()) return;
-  const QString safeChunk = core::utils::WorkspaceSecurityGuard::sanitizeProcessOutput(chunk);
-  if (safeChunk.isEmpty()) return;
-  if (m_rawLogView) m_rawLogView->appendPlainText(safeChunk.trimmed());
+  const QString sgrChunk = core::text::sanitizePreservingAnsiSgr(chunk);
+  const QString plainChunk = core::text::stripAnsi(chunk);
+  if (sgrChunk.isEmpty() && plainChunk.isEmpty()) return;
+  if (!sgrChunk.trimmed().isEmpty()) {
+    appendRawLogChunk(sgrChunk.trimmed());
+  }
   const int prevCount = m_allDiagnostics.size();
-  m_parser.feedChunk(safeChunk);
+  m_parser.feedChunk(plainChunk);
   m_allDiagnostics = m_parser.diagnostics();
   if (m_allDiagnostics.size() != prevCount) {
     updateSummaryCounts();
@@ -716,17 +812,28 @@ void BuildDiagnosticsDockWidget::applyFilter() {
     const QString sevText = (d.severity == core::DiagnosticSeverity::Error)
                                 ? tr("Error")
                                 : (d.severity == core::DiagnosticSeverity::Warning ? tr("Warning") : tr("Note"));
-    auto* sevItem = new QTableWidgetItem(sevText);
-    const QColor sevColor = (d.severity == core::DiagnosticSeverity::Error)
-                                ? QColor(pal.errorHex)
-                                : (d.severity == core::DiagnosticSeverity::Warning
-                                       ? QColor(pal.warningHex)
-                                       : QColor(pal.infoHex));
-    sevItem->setForeground(sevColor);
-    QFont sevFont = sevItem->font();
-    sevFont.setBold(d.severity == core::DiagnosticSeverity::Error ||
-                    d.severity == core::DiagnosticSeverity::Warning);
-    sevItem->setFont(sevFont);
+    auto* sevItem = new QTableWidgetItem(makeBuildSeverityBadgeIcon(d.severity, pal, m_colorizeDiagnosticsTable), sevText);
+    if (m_colorizeDiagnosticsTable) {
+      const QColor sevColor = (d.severity == core::DiagnosticSeverity::Error)
+                                  ? QColor(pal.errorHex)
+                                  : (d.severity == core::DiagnosticSeverity::Warning
+                                         ? QColor(pal.warningHex)
+                                         : QColor(pal.infoHex));
+      sevItem->setForeground(sevColor);
+      if (d.severity == core::DiagnosticSeverity::Error && QColor(pal.errorBgHex).isValid()) {
+        sevItem->setBackground(QColor(pal.errorBgHex));
+      } else if (d.severity == core::DiagnosticSeverity::Warning && QColor(pal.warningBgHex).isValid()) {
+        sevItem->setBackground(QColor(pal.warningBgHex));
+      }
+      QFont sevFont = sevItem->font();
+      sevFont.setWeight((d.severity == core::DiagnosticSeverity::Error ||
+                         d.severity == core::DiagnosticSeverity::Warning)
+                            ? QFont::DemiBold
+                            : QFont::Normal);
+      sevItem->setFont(sevFont);
+    } else {
+      sevItem->setForeground(QColor(pal.textHex));
+    }
     auto* fileItem = new QTableWidgetItem(QFileInfo(d.filePath).fileName().isEmpty() ? d.filePath : QFileInfo(d.filePath).fileName());
     fileItem->setData(Qt::UserRole, d.filePath);
     fileItem->setToolTip(d.filePath);
@@ -747,48 +854,7 @@ void BuildDiagnosticsDockWidget::applyFilter() {
 
 void BuildDiagnosticsDockWidget::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
-  const QString uiStack = core::ThemeManager::uiFontCssStack();
-  const QString codeStack = core::ThemeManager::codeFontCssStack();
-  const QString uiPtStr = QString::number(core::ThemeManager::uiFont().pointSizeF(), 'g', 4);
-  const QString codePtStr = QString::number(core::ThemeManager::codeFont().pointSizeF(), 'g', 4);
-  const QString accentHoverHex =
-      pal.isDark ? QColor(pal.accentHex).lighter(112).name() : QColor(pal.accentHex).darker(112).name();
-  const QString errOnHex = pal.contrastTextFor(pal.errorHex);
-  const QString errHoverHex =
-      pal.isDark ? QColor(pal.errorHex).lighter(112).name() : QColor(pal.errorHex).darker(112).name();
-  const QString warnOnHex = pal.contrastTextFor(pal.warningHex);
-  const QString warnHoverHex =
-      pal.isDark ? QColor(pal.warningHex).lighter(110).name() : QColor(pal.warningHex).darker(112).name();
   if (m_rawLogView) m_rawLogView->setFont(core::ThemeManager::codeFont());
-  const QString btnQss =
-      QStringLiteral(
-          " QWidget#BuildDiagnosticsDock QPushButton {"
-          " background-color: %1; color: %2; border: 1px solid %3; border-radius: 3px;"
-          " padding: 2px 9px; font-family: %4; font-size: %5pt; font-weight: 400; text-transform: none; }"
-          " QWidget#BuildDiagnosticsDock QPushButton:hover { background-color: %6; border-color: %7; }"
-          " QWidget#BuildDiagnosticsDock QPushButton:focus { border: 1.5px solid %7; outline: none; }"
-          " QWidget#BuildDiagnosticsDock QPushButton:disabled { background-color: %8; color: %9; border-color: %3; }"
-          " QWidget#BuildDiagnosticsDock QPushButton[checkable=\"true\"]:checked,"
-          " QWidget#BuildDiagnosticsDock QPushButton#buildFilterAllBtn:checked,"
-          " QWidget#BuildDiagnosticsDock QPushButton#buildToggleRawLogBtn:checked {"
-          " background-color: %7; color: %10; border: 1px solid %7; font-weight: 600; }"
-          " QWidget#BuildDiagnosticsDock QPushButton[checkable=\"true\"]:checked:hover,"
-          " QWidget#BuildDiagnosticsDock QPushButton#buildFilterAllBtn:checked:hover,"
-          " QWidget#BuildDiagnosticsDock QPushButton#buildToggleRawLogBtn:checked:hover {"
-          " background-color: %11; color: %10; border: 1px solid %11; font-weight: 600; }")
-          .arg(pal.surfaceHex, pal.textHex, pal.borderHex, uiStack, uiPtStr, pal.hoverHex,
-               pal.accentHex, pal.disabledBgHex, pal.disabledTextHex, pal.accentTextHex, accentHoverHex);
-  const QString sevBtnQss =
-      QStringLiteral(
-          " QWidget#BuildDiagnosticsDock QPushButton#buildFilterErrorsBtn:checked {"
-          " background-color: %1; color: %2; border: 1px solid %1; font-weight: 600; }"
-          " QWidget#BuildDiagnosticsDock QPushButton#buildFilterErrorsBtn:checked:hover {"
-          " background-color: %3; color: %2; border: 1px solid %3; font-weight: 600; }"
-          " QWidget#BuildDiagnosticsDock QPushButton#buildFilterWarningsBtn:checked {"
-          " background-color: %4; color: %5; border: 1px solid %4; font-weight: 600; }"
-          " QWidget#BuildDiagnosticsDock QPushButton#buildFilterWarningsBtn:checked:hover {"
-          " background-color: %6; color: %5; border: 1px solid %6; font-weight: 600; }")
-          .arg(pal.errorHex, errOnHex, errHoverHex, pal.warningHex, warnOnHex, warnHoverHex);
   QFont toggleActiveFont = core::ThemeManager::uiFont();
   toggleActiveFont.setWeight(QFont::DemiBold);
   const QFontMetrics toggleFm(toggleActiveFont);
@@ -798,16 +864,8 @@ void BuildDiagnosticsDockWidget::reloadStyle() {
   if (m_allFilterBtn) {
     m_allFilterBtn->setMinimumWidth(toggleFm.horizontalAdvance(m_allFilterBtn->text()) + 24);
   }
-  setStyleSheet(
-      QStringLiteral(
-          "QWidget#BuildDiagnosticsDock { background: %1; color: %2; font-family: %5; font-size: %7pt; }"
-          " QTableWidget#buildDiagnosticsTable { background: %1; color: %2; border: 1px solid %3; gridline-color: %3; font-family: %5; font-size: %7pt; }"
-          " QHeaderView::section { background: %4; color: %2; border: 1px solid %3; padding: 3px 6px; font-family: %5; font-size: %7pt; font-weight: 600; }"
-          " QPlainTextEdit#buildRawLogView { background: %1; color: %2; border: 1px solid %3; font-family: %6; font-size: %8pt; }"
-          " QSplitter#buildContentSplitter::handle { background: %3; }"
-          " QSplitter#buildContentSplitter::handle:hover { background: %9; }")
-          .arg(pal.canvasHex, pal.textHex, pal.borderHex, pal.headerHex, uiStack, codeStack, uiPtStr, codePtStr, pal.accentHex) +
-      btnQss + sevBtnQss);
+  setStyleSheet(buildDiagnosticsDockStyleSheet(pal));
+  rerenderRawLog();
   applyFilter();
 }
 
