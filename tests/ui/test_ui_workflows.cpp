@@ -722,25 +722,31 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
     const QString altThemeB = (origTheme == QStringLiteral("dracula_dark")) ? QStringLiteral("one_dark") : QStringLiteral("dracula_dark");
     const QKeySequence origPlotSeq = sm.shortcutForAction(QStringLiteral("actionArrayPlotter"));
     QTemporaryDir docTmpDir; QVERIFY(docTmpDir.isValid());
-    auto findPlotRow = [](QTableWidget* tbl) {
-        for (int r = 0; r < tbl->rowCount(); ++r)
-            if (tbl->item(r, 1) && tbl->item(r, 1)->data(Qt::UserRole).toString() == QStringLiteral("actionArrayPlotter")) return r;
-        return -1;
+    auto findPlotItem = [](QTreeWidget* tree) -> QTreeWidgetItem* {
+        for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+            QTreeWidgetItem* cat = tree->topLevelItem(i);
+            for (int c = 0; c < cat->childCount(); ++c) {
+                if (cat->child(c)->data(0, Qt::UserRole).toString() == QStringLiteral("actionArrayPlotter")) {
+                    return cat->child(c);
+                }
+            }
+        }
+        return nullptr;
     };
 
     // 1. PreferencesDialog: preview Theme, edit Keybinding, stage Docset dir, then Cancel -> zero persistence.
     {
         gridlock::ui::PreferencesDialog prefs;
         auto* themeCombo = prefs.findChild<QComboBox*>(QStringLiteral("themeSelectorCombo"));
-        auto* kbTbl = prefs.findChild<QTableWidget*>(QStringLiteral("keybindingsTable"));
+        auto* kbTree = prefs.findChild<QTreeWidget*>(QStringLiteral("keybindingsTree"));
         auto* clearBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsClearShortcutBtn"));
         auto* docDirEdit = prefs.findChild<QLineEdit*>(QStringLiteral("docsetDirectoryEdit"));
         auto* detectZealBtn = prefs.findChild<QPushButton*>(QStringLiteral("docsetDetectZealBtn"));
-        QVERIFY(themeCombo && kbTbl && clearBtn && docDirEdit && detectZealBtn);
+        QVERIFY(themeCombo && kbTree && clearBtn && docDirEdit && detectZealBtn);
         themeCombo->setCurrentIndex(themeCombo->findData(altThemeA)); QApplication::processEvents();
         QCOMPARE(tm.activeThemeId(), origTheme);
-        const int plotRow = findPlotRow(kbTbl); QVERIFY(plotRow >= 0);
-        kbTbl->setCurrentCell(plotRow, 0); clearBtn->click(); QApplication::processEvents();
+        QTreeWidgetItem* plotItem = findPlotItem(kbTree); QVERIFY(plotItem != nullptr);
+        kbTree->setCurrentItem(plotItem); clearBtn->click(); QApplication::processEvents();
         QCOMPARE(sm.shortcutForAction(QStringLiteral("actionArrayPlotter")), origPlotSeq);
         docDirEdit->setText(docTmpDir.path()); detectZealBtn->click(); QApplication::processEvents();
         QCOMPARE(dm.docsetDirectory(), origDocDir);
@@ -756,7 +762,8 @@ void TestMainWindowUI::testDialogCancelRollbackAndApplyStaging() {
         auto* applyBtn = btnBox ? btnBox->button(QDialogButtonBox::Apply) : nullptr;
         QVERIFY(applyBtn != nullptr);
         themeCombo->setCurrentIndex(themeCombo->findData(altThemeA));
-        kbTbl->setCurrentCell(plotRow, 0); clearBtn->click(); docDirEdit->setText(docTmpDir.path());
+        plotItem = findPlotItem(kbTree); QVERIFY(plotItem != nullptr);
+        kbTree->setCurrentItem(plotItem); clearBtn->click(); docDirEdit->setText(docTmpDir.path());
         applyBtn->click(); QApplication::processEvents();
         QCOMPARE(tm.activeThemeId(), altThemeA);
         QVERIFY(sm.shortcutForAction(QStringLiteral("actionArrayPlotter")).isEmpty());

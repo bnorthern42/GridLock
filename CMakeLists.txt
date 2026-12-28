@@ -1141,6 +1141,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/preferences/AppearanceSettingsPage.cpp
   src/ui/dialogs/preferences/EditingBehaviorPages.cpp
   src/ui/dialogs/preferences/ShortcutItemDelegate.cpp
+  src/ui/dialogs/preferences/KeyCaptureDialog.cpp
   src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp
   src/ui/dialogs/preferences/DebuggerSettingsPage.cpp
   src/ui/dialogs/preferences/HpcSettingsPages.cpp
@@ -1285,6 +1286,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/preferences/AppearanceSettingsPage.hpp
   src/ui/dialogs/preferences/EditingBehaviorPages.hpp
   src/ui/dialogs/preferences/KeybindingsSettingsPage.hpp
+  src/ui/dialogs/preferences/KeyCaptureDialog.hpp
   src/ui/dialogs/preferences/DebuggerSettingsPage.hpp
   src/ui/dialogs/preferences/HpcSettingsPages.hpp
   src/ui/dialogs/preferences/TerminalDocsetsPages.hpp
@@ -1670,6 +1672,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(test_tldr_viewer PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_tldr_viewer test_tldr_viewer)
+
+  add_executable(test_keybind_whatkey_preferences
+    tests/ui/test_keybind_whatkey_preferences.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_keybind_whatkey_preferences PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_keybind_whatkey_preferences test_keybind_whatkey_preferences)
 
   add_executable(test_menu_bar_submenus
     tests/ui/test_menu_bar_submenus.cpp

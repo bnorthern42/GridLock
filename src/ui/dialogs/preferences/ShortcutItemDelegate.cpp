@@ -23,6 +23,11 @@ ShortcutItemDelegate::ShortcutItemDelegate(QObject* parent)
 void ShortcutItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option,
                                  const QModelIndex& index) const {
     if (!painter) return;
+    const QString actionId = index.data(Qt::UserRole).toString();
+    if (actionId.isEmpty()) {
+        QStyledItemDelegate::paint(painter, option, index);
+        return;
+    }
     QStyleOptionViewItem opt(option);
     initStyleOption(&opt, index);
     opt.text.clear();

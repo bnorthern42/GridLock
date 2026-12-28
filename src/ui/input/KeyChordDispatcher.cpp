@@ -11,6 +11,7 @@
 #include "../../core/managers/ConfigManager.hpp"
 #include "../../core/plugins/PluginHostBridge.hpp"
 #include "../EditorTabManager.hpp"
+#include "../../core/managers/ShortcutManager.hpp"
 #include "../dialogs/preferences/KeybindingsSettingsPage.hpp"
 #include "../editor/EmacsInputHandler.hpp"
 #include "../mainwindow/MainWindow.hpp"
@@ -138,7 +139,9 @@ SourceCodeView* KeyChordDispatcher::resolveActiveEditor(QWidget* targetWidget) c
 }
 
 bool KeyChordDispatcher::isExcludedTextInputWidget(QWidget* targetWidget) {
+  if (core::ShortcutManager::instance().isCaptureSuspended()) return true;
   for (QWidget* w = targetWidget; w != nullptr; w = w->parentWidget()) {
+    if (w->property("gridlock_key_capture").toBool()) return true;
     if (qobject_cast<KeySequenceRecorderWidget*>(w) != nullptr) return true;
     if (qobject_cast<QLineEdit*>(w) != nullptr) return true;
     if (qobject_cast<QPlainTextEdit*>(w) != nullptr) return true;

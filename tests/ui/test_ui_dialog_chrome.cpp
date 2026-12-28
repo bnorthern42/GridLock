@@ -116,11 +116,11 @@ void TestMainWindowUI::testStructLayoutDialogChromeCloseAndAutocomplete() {
         auto* restartBanner = prefs.findChild<QFrame*>(QStringLiteral("pluginRestartBanner"));
         auto* compilerLog = prefs.findChild<QPlainTextEdit*>(QStringLiteral("pluginCompilerLogView"));
         auto* updateAllBtn = prefs.findChild<QPushButton*>(QStringLiteral("pluginUpdateAllBtn"));
-        auto* keyTable = prefs.findChild<QTableWidget*>(QStringLiteral("keybindingsTable"));
+        auto* keyTree = prefs.findChild<QTreeWidget*>(QStringLiteral("keybindingsTree"));
         auto* detectZealBtn = prefs.findChild<QPushButton*>(QStringLiteral("docsetDetectZealBtn"));
         auto* detectStatus = prefs.findChild<QLabel*>(QStringLiteral("docsetDetectStatusLabel"));
         QVERIFY(catTree && shellNotice && conflictLbl && slurmWarn && restartBanner &&
-                compilerLog && updateAllBtn && keyTable && detectZealBtn && detectStatus);
+                compilerLog && updateAllBtn && keyTree && detectZealBtn && detectStatus);
 
         // UX-083: Semantic role properties with no frozen inline stylesheets.
         QCOMPARE(shellNotice->property("role").toString(), QStringLiteral("warning"));
@@ -138,9 +138,9 @@ void TestMainWindowUI::testStructLayoutDialogChromeCloseAndAutocomplete() {
 
         // UX-103: Uncapped plugin primary button height and interactive/scaled shortcut column.
         QVERIFY(!updateAllBtn->styleSheet().contains(QStringLiteral("max-height: 26px")));
-        QCOMPARE(keyTable->horizontalHeader()->sectionResizeMode(2), QHeaderView::Interactive);
-        const QFontMetrics ktFm(keyTable->font());
-        QVERIFY(keyTable->columnWidth(2) >= ktFm.horizontalAdvance(QStringLiteral("Ctrl+Shift+Alt+F12")) + 16);
+        QCOMPARE(keyTree->header()->sectionResizeMode(1), QHeaderView::Interactive);
+        const QFontMetrics ktFm(keyTree->font());
+        QVERIFY(keyTree->columnWidth(1) >= ktFm.horizontalAdvance(QStringLiteral("Ctrl+Shift+Alt+F12")) + 16);
 
         // UX-085 & UX-083: Live theme preview updates dialog semantic QSS and CompilerLogHighlighter formats.
         compilerLog->setPlainText(QStringLiteral("==> Building plugin\nerror: failed symbol\nwarning: unused"));

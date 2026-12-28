@@ -41,17 +41,157 @@ QString ShortcutManager::sanitizeActionLabel(const QString& rawText) {
   return out.trimmed();
 }
 
+QStringList ShortcutManager::canonicalCategories() {
+  return {
+      QStringLiteral("File & Project"),
+      QStringLiteral("Edit & Selection"),
+      QStringLiteral("Navigation & Search"),
+      QStringLiteral("View & Layout"),
+      QStringLiteral("Build & Run"),
+      QStringLiteral("Debug & Breakpoints"),
+      QStringLiteral("MPI / HPC"),
+      QStringLiteral("Disassembly & Memory"),
+      QStringLiteral("Git"),
+      QStringLiteral("Refactor"),
+      QStringLiteral("Terminal & Docs"),
+      QStringLiteral("Plugins"),
+  };
+}
+
+QString ShortcutManager::classifyCategory(const QString& id,
+                                          const QString& rawCategory,
+                                          const QString& label,
+                                          bool isPlugin) {
+  const QString idLow = id.trimmed().toLower();
+  const QString catLow = rawCategory.trimmed().toLower();
+  const QString lblLow = label.trimmed().toLower();
+
+  if (isPlugin || idLow.startsWith(QStringLiteral("plugin.")) ||
+      idLow.startsWith(QStringLiteral("actionplugin")) ||
+      catLow.contains(QStringLiteral("plugin")) ||
+      lblLow.contains(QStringLiteral("plugin"))) {
+    return QStringLiteral("Plugins");
+  }
+  if (idLow.contains(QStringLiteral("refactor")) || idLow.contains(QStringLiteral("quick_fix")) ||
+      idLow.contains(QStringLiteral("signature_help")) || lblLow.contains(QStringLiteral("refactor")) ||
+      lblLow.contains(QStringLiteral("quick fix")) || lblLow.contains(QStringLiteral("extract")) ||
+      lblLow.contains(QStringLiteral("rename symbol"))) {
+    return QStringLiteral("Refactor");
+  }
+  if (idLow.startsWith(QStringLiteral("git.")) || idLow.contains(QStringLiteral("git")) ||
+      idLow.contains(QStringLiteral("vcs")) || catLow == QLatin1String("vcs") ||
+      catLow == QLatin1String("git") || lblLow.contains(QStringLiteral("git ")) ||
+      lblLow.contains(QStringLiteral("git blame")) || lblLow.contains(QStringLiteral("worktree")) ||
+      lblLow.contains(QStringLiteral("bisect")) || lblLow.contains(QStringLiteral("stash"))) {
+    return QStringLiteral("Git");
+  }
+  if (idLow.contains(QStringLiteral("disasm")) || idLow.contains(QStringLiteral("disassembly")) ||
+      idLow.contains(QStringLiteral("memory")) || idLow.contains(QStringLiteral("memview")) ||
+      idLow.contains(QStringLiteral("patch")) || idLow.contains(QStringLiteral("binary")) ||
+      idLow.contains(QStringLiteral("pointergraph")) || idLow.contains(QStringLiteral("structlayout")) ||
+      idLow.contains(QStringLiteral("register")) || idLow.contains(QStringLiteral("decompiler")) ||
+      lblLow.contains(QStringLiteral("disassembl")) || lblLow.contains(QStringLiteral("binary")) ||
+      lblLow.contains(QStringLiteral("memory")) || lblLow.contains(QStringLiteral("pointer graph")) ||
+      lblLow.contains(QStringLiteral("struct layout"))) {
+    return QStringLiteral("Disassembly & Memory");
+  }
+  if (idLow.contains(QStringLiteral("mpi")) || idLow.contains(QStringLiteral("slurm")) ||
+      idLow.contains(QStringLiteral("spack")) || idLow.contains(QStringLiteral("openmp")) ||
+      idLow.contains(QStringLiteral("caliper")) || idLow.contains(QStringLiteral("arrayplot")) ||
+      idLow.contains(QStringLiteral("timingplot")) || idLow.contains(QStringLiteral("serverrack")) ||
+      idLow.contains(QStringLiteral("rank")) || lblLow.contains(QStringLiteral("mpi")) ||
+      lblLow.contains(QStringLiteral("slurm")) || lblLow.contains(QStringLiteral("spack")) ||
+      lblLow.contains(QStringLiteral("openmp")) || lblLow.contains(QStringLiteral("array plot")) ||
+      lblLow.contains(QStringLiteral("timing plot")) || lblLow.contains(QStringLiteral("server rack"))) {
+    return QStringLiteral("MPI / HPC");
+  }
+  if (idLow.contains(QStringLiteral("build")) || idLow.contains(QStringLiteral("compile")) ||
+      idLow.contains(QStringLiteral("run_without_debugger")) || idLow.contains(QStringLiteral("launch_session")) ||
+      idLow.contains(QStringLiteral("runtarget")) || idLow.contains(QStringLiteral("cmake")) ||
+      idLow.contains(QStringLiteral("meson")) || idLow.contains(QStringLiteral("bazel")) ||
+      lblLow.contains(QStringLiteral("build")) || lblLow.contains(QStringLiteral("rebuild")) ||
+      lblLow.contains(QStringLiteral("run without debugger")) || lblLow.contains(QStringLiteral("launch"))) {
+    return QStringLiteral("Build & Run");
+  }
+  if (idLow.startsWith(QStringLiteral("debug.")) || catLow.startsWith(QStringLiteral("debug")) ||
+      idLow.contains(QStringLiteral("breakpoint")) || idLow.contains(QStringLiteral("watch")) ||
+      idLow.contains(QStringLiteral("attach")) || idLow.contains(QStringLiteral("checkpoint")) ||
+      idLow.contains(QStringLiteral("eventpoint")) || idLow.contains(QStringLiteral("signal")) ||
+      idLow.contains(QStringLiteral("step")) || idLow.contains(QStringLiteral("continue")) ||
+      idLow.contains(QStringLiteral("pause")) || idLow.contains(QStringLiteral("executioncontrol")) ||
+      lblLow.contains(QStringLiteral("breakpoint")) || lblLow.contains(QStringLiteral("debug")) ||
+      lblLow.contains(QStringLiteral("step ")) || lblLow.contains(QStringLiteral("watch"))) {
+    return QStringLiteral("Debug & Breakpoints");
+  }
+  if (idLow.startsWith(QStringLiteral("docs.")) || idLow.contains(QStringLiteral("terminal")) ||
+      idLow.contains(QStringLiteral("manual")) || idLow.contains(QStringLiteral("docset")) ||
+      idLow.contains(QStringLiteral("tutorial")) || idLow.contains(QStringLiteral("calculator")) ||
+      catLow == QLatin1String("help") || lblLow.contains(QStringLiteral("terminal")) ||
+      lblLow.contains(QStringLiteral("documentation")) || lblLow.contains(QStringLiteral("reference manual")) ||
+      lblLow.contains(QStringLiteral("about")) || lblLow.contains(QStringLiteral("tutorial")) ||
+      lblLow.contains(QStringLiteral("calculator"))) {
+    return QStringLiteral("Terminal & Docs");
+  }
+  if (idLow.startsWith(QStringLiteral("nav.")) || idLow.contains(QStringLiteral("hierarchy")) ||
+      idLow.contains(QStringLiteral("commandpalette")) || idLow.contains(QStringLiteral("quickopen")) ||
+      idLow.contains(QStringLiteral("gotosymbol")) || idLow.contains(QStringLiteral("goto")) ||
+      idLow.contains(QStringLiteral("search")) || idLow.contains(QStringLiteral("find")) ||
+      idLow.contains(QStringLiteral("replace")) || idLow.contains(QStringLiteral("switch_header")) ||
+      catLow.startsWith(QStringLiteral("nav")) || lblLow.contains(QStringLiteral("find")) ||
+      lblLow.contains(QStringLiteral("replace")) || lblLow.contains(QStringLiteral("search")) ||
+      lblLow.contains(QStringLiteral("go to")) || lblLow.contains(QStringLiteral("navigate")) ||
+      lblLow.contains(QStringLiteral("command palette")) || lblLow.contains(QStringLiteral("quick open")) ||
+      lblLow.contains(QStringLiteral("switch header"))) {
+    return QStringLiteral("Navigation & Search");
+  }
+  if (idLow.startsWith(QStringLiteral("edit.")) || idLow.startsWith(QStringLiteral("editor.")) ||
+      catLow == QLatin1String("edit") || lblLow.contains(QStringLiteral("fold")) ||
+      lblLow.contains(QStringLiteral("format")) || lblLow.contains(QStringLiteral("snippet")) ||
+      lblLow.contains(QStringLiteral("undo")) || lblLow.contains(QStringLiteral("redo"))) {
+    return QStringLiteral("Edit & Selection");
+  }
+  if (idLow.startsWith(QStringLiteral("file.")) || catLow == QLatin1String("file") ||
+      idLow.contains(QStringLiteral("project")) || idLow.contains(QStringLiteral("session")) ||
+      idLow.contains(QStringLiteral("workspace")) || idLow.contains(QStringLiteral("preferences")) ||
+      idLow.contains(QStringLiteral("settings")) || idLow.contains(QStringLiteral("trust")) ||
+      idLow.contains(QStringLiteral("quit")) || lblLow.contains(QStringLiteral("save")) ||
+      lblLow.contains(QStringLiteral("open ")) || lblLow.contains(QStringLiteral("project"))) {
+    return QStringLiteral("File & Project");
+  }
+  return QStringLiteral("View & Layout");
+}
+
+bool ShortcutManager::scopesOverlap(const QString& scopeA, const QString& scopeB) noexcept {
+  const QString a = scopeA.trimmed().isEmpty() ? QStringLiteral("Global") : scopeA.trimmed();
+  const QString b = scopeB.trimmed().isEmpty() ? QStringLiteral("Global") : scopeB.trimmed();
+  if (a.compare(b, Qt::CaseInsensitive) == 0) return true;
+  if (a.compare(QStringLiteral("Global"), Qt::CaseInsensitive) == 0) return true;
+  if (b.compare(QStringLiteral("Global"), Qt::CaseInsensitive) == 0) return true;
+  return false;
+}
+
+void ShortcutManager::setCaptureSuspended(bool suspended) noexcept {
+  if (suspended) {
+    ++m_captureSuspendDepth;
+    m_currentChord.clear();
+  } else if (m_captureSuspendDepth > 0) {
+    --m_captureSuspendDepth;
+  }
+}
+
 void ShortcutManager::registerChordBinding(const QString& id, const QString& category, const QString& label,
                                            const QKeySequence& defaultSeq, std::function<void()> cb,
                                            bool requireEditorFocus, bool ignoreAutoRepeat) {
   ActionBinding b;
   b.id = id;
-  b.category = category;
   b.label = sanitizeActionLabel(label);
+  b.category = classifyCategory(id, category, b.label, false);
+  b.scope = requireEditorFocus ? QStringLiteral("Editor") : QStringLiteral("Global");
   b.defaultShortcut = defaultSeq;
   b.currentShortcut = m_customOverrides.contains(id) ? m_customOverrides.value(id) : defaultSeq;
   b.callback = std::move(cb);
   b.isMenuAction = false;
+  b.isPluginAction = false;
   b.requireEditorFocus = requireEditorFocus;
   b.ignoreAutoRepeat = ignoreAutoRepeat;
   m_indexById.insert(id, m_bindings.size());
@@ -252,9 +392,12 @@ void ShortcutManager::syncMenuActionsFromMainWindow() {
   m_customOverrides = ConfigManager::instance().customShortcuts();
   static const QRegularExpression kNonAlnum(QStringLiteral("[^a-z0-9]+"));
 
-  auto walkMenu = [&](auto& self, QMenu* menu, const QString& category) -> void {
+  auto walkMenu = [&](auto& self, QMenu* menu, const QString& category, bool inPluginMenu) -> void {
     if (!menu) return;
     const bool isRecentMenu = (menu->objectName() == QStringLiteral("menuRecentSessions"));
+    const bool nowInPluginMenu = inPluginMenu ||
+                                 (menu->objectName() == QStringLiteral("menuToolsPlugins")) ||
+                                 category.contains(QStringLiteral("Plugin"), Qt::CaseInsensitive);
     for (QAction* act : menu->actions()) {
       if (!act || act->isSeparator()) continue;
       if (QMenu* sub = act->menu()) {
@@ -264,7 +407,7 @@ void ShortcutManager::syncMenuActionsFromMainWindow() {
           act->setText(cleanSub);
         }
         const QString subCat = sanitizeActionLabel(act->text());
-        self(self, sub, category.isEmpty() ? subCat : category);
+        self(self, sub, category.isEmpty() ? subCat : category, nowInPluginMenu);
         continue;
       }
       // Ensure zero raw underscores or ALL-CAPS dock toggle titles remain in menu labels.
@@ -297,6 +440,11 @@ void ShortcutManager::syncMenuActionsFromMainWindow() {
         lblSlug.replace(kNonAlnum, QStringLiteral("."));
         id = QStringLiteral("menu.%1.%2").arg(catSlug, lblSlug);
       }
+      const QString resolvedCat = classifyCategory(id, category, cleanLabel, nowInPluginMenu);
+      const QString resolvedScope = (act->shortcutContext() == Qt::WidgetShortcut ||
+                                     act->shortcutContext() == Qt::WidgetWithChildrenShortcut)
+                                        ? QStringLiteral("Editor")
+                                        : QStringLiteral("Global");
       if (m_indexById.contains(id)) {
         ActionBinding& existing = m_bindings[m_indexById.value(id)];
         if (existing.boundAction != act) {
@@ -304,19 +452,23 @@ void ShortcutManager::syncMenuActionsFromMainWindow() {
           if (existing.defaultShortcut.isEmpty() && !act->shortcut().isEmpty()) existing.defaultShortcut = act->shortcut();
         }
         existing.label = cleanLabel;
-        existing.category = category;
+        existing.category = resolvedCat;
+        if (!existing.requireEditorFocus) existing.scope = resolvedScope;
         existing.isMenuAction = true;
+        existing.isPluginAction = existing.isPluginAction || nowInPluginMenu;
         existing.currentShortcut = m_customOverrides.contains(id) ? m_customOverrides.value(id) : existing.defaultShortcut;
         if (act->shortcut() != existing.currentShortcut) act->setShortcut(existing.currentShortcut);
       } else {
         ActionBinding b;
         b.id = id;
-        b.category = category;
+        b.category = resolvedCat;
         b.label = cleanLabel;
+        b.scope = resolvedScope;
         b.defaultShortcut = act->shortcut();
         b.currentShortcut = m_customOverrides.contains(id) ? m_customOverrides.value(id) : b.defaultShortcut;
         b.boundAction = act;
         b.isMenuAction = true;
+        b.isPluginAction = nowInPluginMenu;
         if (act->shortcut() != b.currentShortcut) act->setShortcut(b.currentShortcut);
         m_indexById.insert(id, m_bindings.size());
         m_bindings.append(std::move(b));
@@ -326,7 +478,7 @@ void ShortcutManager::syncMenuActionsFromMainWindow() {
 
   for (QAction* topAct : menuBar->actions()) {
     if (!topAct || !topAct->menu()) continue;
-    walkMenu(walkMenu, topAct->menu(), sanitizeActionLabel(topAct->text()));
+    walkMenu(walkMenu, topAct->menu(), sanitizeActionLabel(topAct->text()), false);
   }
   rebuildChordTable();
 }
@@ -364,12 +516,101 @@ void ShortcutManager::resetAllToDefaults(bool persist) {
   emit shortcutsChanged();
 }
 
+void ShortcutManager::resetCategoryToDefaults(const QString& category, bool persist) {
+  bool changed = false;
+  for (ActionBinding& b : m_bindings) {
+    if (b.category != category) continue;
+    if (b.currentShortcut != b.defaultShortcut) {
+      b.currentShortcut = b.defaultShortcut;
+      if (b.boundAction) b.boundAction->setShortcut(b.defaultShortcut);
+      changed = true;
+    }
+    if (m_customOverrides.remove(b.id) > 0) changed = true;
+  }
+  if (!changed) return;
+  rebuildChordTable();
+  if (persist) ConfigManager::instance().setCustomShortcuts(m_customOverrides);
+  emit shortcutsChanged();
+}
+
+void ShortcutManager::registerPluginAction(const QString& id,
+                                           const QString& label,
+                                           const QKeySequence& defaultSeq,
+                                           std::function<void()> cb,
+                                           const QString& scope) {
+  const QString cleanId = id.trimmed();
+  if (cleanId.isEmpty()) return;
+  const QString cleanLbl = sanitizeActionLabel(label);
+  const QString effScope = scope.trimmed().isEmpty() ? QStringLiteral("Global") : scope.trimmed();
+  if (m_indexById.contains(cleanId)) {
+    ActionBinding& existing = m_bindings[m_indexById.value(cleanId)];
+    existing.label = cleanLbl.isEmpty() ? cleanId : cleanLbl;
+    existing.category = QStringLiteral("Plugins");
+    existing.scope = effScope;
+    existing.defaultShortcut = defaultSeq;
+    existing.currentShortcut = m_customOverrides.contains(cleanId) ? m_customOverrides.value(cleanId) : defaultSeq;
+    existing.isPluginAction = true;
+    if (cb) existing.callback = std::move(cb);
+  } else {
+    ActionBinding b;
+    b.id = cleanId;
+    b.category = QStringLiteral("Plugins");
+    b.label = cleanLbl.isEmpty() ? cleanId : cleanLbl;
+    b.scope = effScope;
+    b.defaultShortcut = defaultSeq;
+    b.currentShortcut = m_customOverrides.contains(cleanId) ? m_customOverrides.value(cleanId) : defaultSeq;
+    b.callback = std::move(cb);
+    b.isPluginAction = true;
+    m_indexById.insert(cleanId, m_bindings.size());
+    m_bindings.append(std::move(b));
+  }
+  rebuildChordTable();
+  emit shortcutsChanged();
+}
+
+void ShortcutManager::unregisterPluginAction(const QString& id) {
+  const auto it = m_indexById.constFind(id);
+  if (it == m_indexById.constEnd()) return;
+  const int idx = it.value();
+  if (idx < 0 || idx >= m_bindings.size() || !m_bindings.at(idx).isPluginAction) return;
+  m_bindings.removeAt(idx);
+  m_indexById.clear();
+  for (int i = 0; i < m_bindings.size(); ++i) {
+    m_indexById.insert(m_bindings.at(i).id, i);
+  }
+  rebuildChordTable();
+  emit shortcutsChanged();
+}
+
+QList<ShortcutManager::ActionBinding> ShortcutManager::bindingsForSequence(const QKeySequence& sequence) const {
+  QList<ActionBinding> out;
+  if (sequence.isEmpty()) return out;
+  for (const ActionBinding& b : m_bindings) {
+    if (!b.currentShortcut.isEmpty() && b.currentShortcut == sequence) {
+      out.append(b);
+    }
+  }
+  return out;
+}
+
 bool ShortcutManager::handleKeyPress(QObject* watched, QKeyEvent* event) {
   if (!m_hostHooks.hostObject || !watched) return false;
+  if (m_captureSuspendDepth > 0) {
+    m_currentChord.clear();
+    return false;
+  }
+  for (const QObject* cur = watched; cur != nullptr; cur = cur->parent()) {
+    if (cur->property("gridlock_key_capture").toBool()) {
+      m_currentChord.clear();
+      return false;
+    }
+  }
   const auto isRecorder = [](const QObject* obj) {
     return obj && (obj->inherits("QKeySequenceEdit") ||
                    obj->inherits("KeySequenceRecorderWidget") ||
-                   obj->inherits("gridlock::ui::KeySequenceRecorderWidget"));
+                   obj->inherits("gridlock::ui::KeySequenceRecorderWidget") ||
+                   obj->inherits("KeyCaptureDialog") ||
+                   obj->inherits("gridlock::ui::KeyCaptureDialog"));
   };
   if (isRecorder(watched) || isRecorder(watched->parent())) {
     return false;

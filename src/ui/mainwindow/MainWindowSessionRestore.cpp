@@ -172,8 +172,12 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         const bool inTerminal = m_state->chrome.terminalDock && (watchedWidget == m_state->chrome.terminalDock || m_state->chrome.terminalDock->isAncestorOf(watchedWidget));
         if (inTerminal && mods == Qt::ControlModifier && ke->key() >= Qt::Key_A && ke->key() <= Qt::Key_Z)
             return QMainWindow::eventFilter(watched, event);
+        if (gridlock::core::ShortcutManager::instance().isCaptureSuspended()) return false;
         const auto isRecorder = [](const QObject* obj) {
-            return obj && (obj->inherits("QKeySequenceEdit") || obj->inherits("KeySequenceRecorderWidget") || obj->inherits("gridlock::ui::KeySequenceRecorderWidget"));
+            return obj && (obj->inherits("QKeySequenceEdit") || obj->inherits("KeySequenceRecorderWidget") ||
+                           obj->inherits("gridlock::ui::KeySequenceRecorderWidget") ||
+                           obj->inherits("KeyCaptureDialog") || obj->inherits("gridlock::ui::KeyCaptureDialog") ||
+                           obj->property("gridlock_key_capture").toBool());
         };
         if (isRecorder(watched) || isRecorder(watchedWidget->parent())) return false;
         const QKeySequence pressed(ke->key() | mods);

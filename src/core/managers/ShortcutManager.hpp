@@ -85,15 +85,26 @@ class ShortcutManager : public QObject {
   /** @brief Metadata and live binding descriptor for a customizable workstation action. */
   struct ActionBinding {
     QString id;                         ///< Stable identifier (e.g., "actionCommandPalette", "debug.continue").
-    QString category;                   ///< Grouping category ("File", "Edit", "View", "Debug", "Tools", "Navigation").
+    QString category;                   ///< Canonical semantic category (e.g., "Debug & Breakpoints", "Git", "Plugins").
     QString label;                      ///< Clean spaced, title-cased human-readable action title.
+    QString scope = QStringLiteral("Global"); ///< Activation context ("Global", "Editor", or "Window").
     QKeySequence defaultShortcut;       ///< Built-in default shortcut sequence.
     QKeySequence currentShortcut;       ///< Active shortcut sequence (default or user override).
     QPointer<QAction> boundAction;      ///< Optional live QAction updated via QAction::setShortcut().
     std::function<void()> callback;     ///< Optional chord/key handler for non-menu actions.
     bool isMenuAction = false;          ///< True when synchronized from MainWindow::menuBar().
+    bool isPluginAction = false;        ///< True when registered by or synced from a plugin surface.
     bool requireEditorFocus = false;    ///< True when shortcut only fires on a focused code editor surface.
     bool ignoreAutoRepeat = false;      ///< True for toggle actions that ignore held-key auto-repeat.
+  };
+
+  /** @brief RAII guard that suspends global shortcut dispatch while a key-capture UI is active. */
+  class ScopedCaptureSuspend {
+   public:
+    ScopedCaptureSuspend() { ShortcutManager::instance().setCaptureSuspended(true); }
+    ~ScopedCaptureSuspend() { ShortcutManager::instance().setCaptureSuspended(false); }
+    ScopedCaptureSuspend(const ScopedCaptureSuspend&) = delete;
+    ScopedCaptureSuspend& operator=(const ScopedCaptureSuspend&) = delete;
   };
 
   /** @brief Returns the process-wide ShortcutManager singleton instance. */
@@ -126,6 +137,38 @@ class ShortcutManager : public QObject {
   /** @brief Restores all registered bindings to their built-in defaults and optionally clears persisted overrides. */
   void resetAllToDefaults(bool persist = true);
 
+  /** @brief Restores all registered bindings in @p category to their built-in defaults. */
+  void resetCategoryToDefaults(const QString& category, bool persist = true);
+
+  /** @brief Registers or updates a plugin-provided action under the `"Plugins"` category. */
+  void registerPluginAction(const QString& id,
+                            const QString& label,
+                            const QKeySequence& defaultSeq = QKeySequence(),
+                            std::function<void()> cb = {},
+                            const QString& scope = QStringLiteral("Global"));
+
+  /** @brief Removes a previously registered plugin action by @p id. */
+  void unregisterPluginAction(const QString& id);
+
+  /** @brief Returns all registered bindings currently assigned to @p sequence. */
+  [[nodiscard]] QList<ActionBinding> bindingsForSequence(const QKeySequence& sequence) const;
+
+  /** @brief Returns ordered canonical semantic category names used by Keybindings Preferences. */
+  [[nodiscard]] static QStringList canonicalCategories();
+
+  /** @brief Maps an action's id, raw menu category, and label to a canonical semantic category. */
+  [[nodiscard]] static QString classifyCategory(const QString& id,
+                                                const QString& rawCategory,
+                                                const QString& label,
+                                                bool isPlugin = false);
+
+  /** @brief Returns true if two shortcut scopes can collide at runtime. */
+  [[nodiscard]] static bool scopesOverlap(const QString& scopeA, const QString& scopeB) noexcept;
+
+  /** @brief Reference-counted toggle suspending global shortcut dispatch during interactive key capture. */
+  void setCaptureSuspended(bool suspended) noexcept;
+  [[nodiscard]] bool isCaptureSuspended() const noexcept { return m_captureSuspendDepth > 0; }
+
   /** @brief Sanitizes a raw menu/action title into clean spaced English without mnemonics or underscores. */
   static QString sanitizeActionLabel(const QString& rawText);
 
@@ -143,6 +186,7 @@ class ShortcutManager : public QObject {
   void rebuildChordTable();
 
   std::vector<int> m_currentChord;
+  int m_captureSuspendDepth = 0;
   HostHooks m_hostHooks;
   QList<ActionBinding> m_bindings;
   QHash<QString, int> m_indexById;

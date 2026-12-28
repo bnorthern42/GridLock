@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added screen-reader accessible names across main-window toolbars, **Project Explorer**, **Watch Grid**, **Variables**, **Breakpoints**, and **Run / Debug Configurations**.
 
 ### Changed
+- Reorganized Keyboard Shortcuts preferences into searchable categories with an interactive `What-Key` finder (press a key combination to see what it triggers), live conflict detection, and per-action/category reset.
 - Redesigned **Run / Debug Configurations** into a unified tabbed hub (**General**, **Build**, contextual **Parallel Runtime** and **Execution Target**, and **Instrumentation & Before Launch**) with a collapsible grouped sidebar, inline delete undo, and top-level **Debug** and **OK** actions.
 - Reorganized top-level menus, editor/tab/variable right-click menus, and large **Refactor** menus into compact one-level category submenus, bounded dynamic breadcrumb, plugin, and session-snapshot menus, and resolved the `Ctrl+Shift+R` shortcut conflict between redocking panels and **Refactor...**.
 - Moved global `config.toml` to `schema_version = 1` (retaining `trusted_workspaces` and trusted plugin checksums while dropping legacy `workstation.conf` writes) and separated runtime state (`state.toml`, `gdb_history`) into `~/.local/state/gridlock` and regenerable caches into `~/.cache/gridlock` (or under `--config-dir` when overridden).

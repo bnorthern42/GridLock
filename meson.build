@@ -866,7 +866,7 @@ ui_src_files = [
   'src/ui/views/memory/MemoryProfilerWidget.cpp', 'src/ui/views/memory/MemoryProfilerChart.cpp', 'src/ui/views/memory/RegisterView.cpp', 'src/ui/views/memory/RegisterViewLayout.cpp', 'src/ui/views/memory/RegisterViewSimdTree.cpp',
   'src/ui/dialogs/preferences/PreferencesDialog.cpp', 'src/ui/dialogs/preferences/PreferencesDialogChrome.cpp',
   'src/ui/dialogs/preferences/AppearanceSettingsPage.cpp', 'src/ui/dialogs/preferences/EditingBehaviorPages.cpp',
-  'src/ui/dialogs/preferences/ShortcutItemDelegate.cpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp',
+  'src/ui/dialogs/preferences/ShortcutItemDelegate.cpp', 'src/ui/dialogs/preferences/KeyCaptureDialog.cpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp',
   'src/ui/dialogs/preferences/DebuggerSettingsPage.cpp', 'src/ui/dialogs/preferences/HpcSettingsPages.cpp',
   'src/ui/dialogs/preferences/SlurmBatchParser.cpp', 'src/ui/dialogs/preferences/TerminalDocsetsPages.cpp',
   'src/ui/dialogs/preferences/ToolbarSettingsPage.cpp',
@@ -912,7 +912,7 @@ ui_moc_headers = [
   'src/ui/widgets/mpi/MpiDiagnosticsWidget.hpp', 'src/ui/widgets/mpi/CollectiveAlignmentWidget.hpp', 'src/ui/widgets/mpi/MpiMessageQueueWidget.hpp', 'src/ui/widgets/mpi/MpiRmaAuditWidget.hpp', 'src/ui/widgets/OpenMpInspectorWidget.hpp', 'src/ui/widgets/CaliperReportWidget.hpp', 'src/ui/widgets/caliper/CaliperFlamegraphWidget.hpp', 'src/ui/widgets/caliper/CaliperTimelineWidget.hpp', 'src/ui/widgets/caliper/CaliperProfilerView.hpp', 'src/ui/widgets/openmp/OpenMpTaskWidget.hpp', 'src/ui/widgets/DocksAndPanelsGridWidget.hpp', 'src/ui/widgets/console/GdbConsoleWidget.hpp',
   'src/ui/views/memory/MemView.hpp', 'src/ui/views/memory/MemoryRankDiffCoordinator.hpp', 'src/ui/views/memory/MemoryProfilerWidget.hpp', 'src/ui/views/memory/RegisterView.hpp', 'src/ui/views/threads/OsThreadsView.hpp', 'src/ui/docks/git/GitDockWidget.hpp', 'src/ui/widgets/DetachablePaneHost.hpp', 'src/ui/widgets/PaneLayoutController.hpp', 'src/ui/docks/git/GitAdminMaintenancePanel.hpp', 'src/ui/docks/git/GitBisectTab.hpp', 'src/ui/docks/git/GitBranchesTagsRemotesTab.hpp', 'src/ui/docks/git/GitCommitGraphDelegate.hpp', 'src/ui/docks/git/GitCommitInspectorWidget.hpp', 'src/ui/docks/git/GitCommitGraphView.hpp', 'src/ui/docks/git/GitConflictResolverDialog.hpp', 'src/ui/docks/git/GitDiffHighlighter.hpp', 'src/ui/docks/git/GitHistoryBisectTab.hpp', 'src/ui/docks/git/GitNotesTab.hpp', 'src/ui/docks/git/GitPatchEmailDialog.hpp', 'src/ui/docks/git/GitPlumbingInspectorDialog.hpp', 'src/ui/docks/git/GitSetupConfigDialog.hpp', 'src/ui/docks/git/GitStagingTab.hpp', 'src/ui/docks/git/GitStashesTab.hpp', 'src/ui/docks/git/GitWorktreesMaintenanceTab.hpp',
   'src/ui/dialogs/preferences/PreferencesDialog.hpp', 'src/ui/dialogs/preferences/AppearanceSettingsPage.hpp',
-  'src/ui/dialogs/preferences/EditingBehaviorPages.hpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.hpp',
+  'src/ui/dialogs/preferences/EditingBehaviorPages.hpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.hpp', 'src/ui/dialogs/preferences/KeyCaptureDialog.hpp',
   'src/ui/dialogs/preferences/DebuggerSettingsPage.hpp', 'src/ui/dialogs/preferences/HpcSettingsPages.hpp',
   'src/ui/dialogs/preferences/TerminalDocsetsPages.hpp', 'src/ui/dialogs/preferences/ToolbarSettingsPage.hpp',
   'src/ui/dialogs/preferences/DocksPanelsSettingsPage.hpp',
@@ -1391,6 +1391,17 @@ test_tldr_viewer = executable('test_tldr_viewer',
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false)
 test('test_tldr_viewer', test_tldr_viewer,
+  env: ['QT_QPA_PLATFORM=offscreen'])
+
+test_keybind_whatkey_preferences = executable('test_keybind_whatkey_preferences',
+  ['tests/ui/test_keybind_whatkey_preferences.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_keybind_whatkey_preferences.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_keybind_whatkey_preferences', test_keybind_whatkey_preferences,
   env: ['QT_QPA_PLATFORM=offscreen'])
 
 test_menu_bar_submenus = executable('test_menu_bar_submenus',

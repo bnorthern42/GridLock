@@ -243,7 +243,7 @@ static void testAutocompleteContextGraphAndKeybindPreferences() {
     for (QAction* top : mw.menuBar()->actions()) if (top && top->menu()) checkMenus(checkMenus, top->menu());
     for (QComboBox* cb : apDlg->findChildren<QComboBox*>()) for (int i = 0; i < cb->count(); ++i) QVERIFY(!cb->itemData(i, Qt::ToolTipRole).toString().isEmpty() && cb->itemText(i).size() <= 24);
     gridlock::ui::PreferencesDialog prefs; prefs.show(); QApplication::processEvents();
-    QVERIFY(prefs.width() >= prefs.minimumSizeHint().width() && prefs.height() >= prefs.minimumSizeHint().height()); auto* catTree = prefs.findChild<QTreeWidget*>(QStringLiteral("preferencesCategoryTree")); auto* clearBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsClearShortcutBtn")); auto* resetBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsResetDefaultsBtn")); auto* kbTbl = prefs.findChild<QTableWidget*>(QStringLiteral("keybindingsTable")); auto* stack = prefs.findChild<QStackedWidget*>(); QVERIFY(catTree && catTree->isHeaderHidden() && catTree->indentation() == 14 && stack && clearBtn && resetBtn && kbTbl);
+    QVERIFY(prefs.width() >= prefs.minimumSizeHint().width() && prefs.height() >= prefs.minimumSizeHint().height()); auto* catTree = prefs.findChild<QTreeWidget*>(QStringLiteral("preferencesCategoryTree")); auto* clearBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsClearShortcutBtn")); auto* resetBtn = prefs.findChild<QPushButton*>(QStringLiteral("keybindingsResetDefaultsBtn")); auto* kbTree = prefs.findChild<QTreeWidget*>(QStringLiteral("keybindingsTree")); auto* stack = prefs.findChild<QStackedWidget*>(); QVERIFY(catTree && catTree->isHeaderHidden() && catTree->indentation() == 14 && stack && clearBtn && resetBtn && kbTree);
     QTreeWidgetItem* appItem = nullptr; QTreeWidgetItem* tbChildItem = nullptr; QTreeWidgetItem* kbItem = nullptr; QTreeWidgetItem* hpcItem = nullptr;
     for (int i = 0; i < catTree->topLevelItemCount(); ++i) { QTreeWidgetItem* ti = catTree->topLevelItem(i); if (ti->text(0) == QStringLiteral("Appearance")) appItem = ti; if (ti->text(0) == QStringLiteral("Keybindings")) kbItem = ti; if (ti->text(0) == QStringLiteral("HPC Integration")) hpcItem = ti; catTree->setCurrentItem(ti); QApplication::processEvents(); if (auto* sa = qobject_cast<QScrollArea*>(stack->currentWidget())) QVERIFY2(sa->horizontalScrollBar()->maximum() == 0, qPrintable(QStringLiteral("Page %1 overflow: %2").arg(i).arg(sa->horizontalScrollBar()->maximum()))); for (int c = 0; c < ti->childCount(); ++c) { if (ti->child(c)->text(0) == QStringLiteral("Toolbar")) tbChildItem = ti->child(c); catTree->setCurrentItem(ti->child(c)); QApplication::processEvents(); if (auto* csa = qobject_cast<QScrollArea*>(stack->currentWidget())) QVERIFY(csa->horizontalScrollBar()->maximum() == 0); } }
     QVERIFY(appItem && appItem->isExpanded() && tbChildItem && kbItem && hpcItem);
@@ -252,40 +252,33 @@ static void testAutocompleteContextGraphAndKeybindPreferences() {
     auto* appPage = prefs.findChild<gridlock::ui::AppearanceSettingsPage*>(); QVERIFY(appPage && appPage->findChild<QComboBox*>(QStringLiteral("searchPopupSizeCombo")) != nullptr);
     catTree->setCurrentItem(hpcItem); QApplication::processEvents(); if (auto* hpcPage = prefs.findChild<gridlock::ui::HpcIntegrationSettingsPage*>()) { for (auto* w : hpcPage->findChildren<QLineEdit*>()) if (!qobject_cast<QComboBox*>(w->parentWidget()) && !qobject_cast<QAbstractSpinBox*>(w->parentWidget())) QVERIFY2(w->width() >= w->minimumSizeHint().width() && w->width() > 0, qPrintable(w->placeholderText())); for (auto* w : hpcPage->findChildren<QComboBox*>()) QVERIFY(w->width() >= w->minimumSizeHint().width() && w->width() > 0); for (auto* w : hpcPage->findChildren<QSpinBox*>()) QVERIFY(w->width() >= w->minimumSizeHint().width() && w->width() > 0); }
     catTree->setCurrentItem(kbItem); QApplication::processEvents();
-    const QFontMetrics kbFm(kbTbl->font());
-    QVERIFY(kbTbl->rowHeight(0) >= kbFm.height() + 8 && kbTbl->columnWidth(0) >= kbFm.horizontalAdvance(QStringLiteral("Category")) && kbTbl->columnWidth(2) >= kbFm.horizontalAdvance(QStringLiteral("Ctrl+Shift+F12")) && kbTbl->columnViewportPosition(2) >= kbTbl->columnViewportPosition(1) + kbTbl->columnWidth(1) && kbTbl->viewport()->findChildren<QKeySequenceEdit*>().isEmpty());
-    // Verify zero "edit: editing failed" warnings when clicking non-editable cols & editing col 2, plus clamped geometry and duplicate conflict reassignment.
-    static QStringList s_kbWarnings; s_kbWarnings.clear();
-    const QtMessageHandler prevHandler = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& msg) { if (msg.contains(QStringLiteral("edit: editing failed"), Qt::CaseInsensitive)) s_kbWarnings.append(msg); });
-    int plotRow = -1, contRow = -1;
-    for (int r = 0; r < kbTbl->rowCount(); ++r) { if (kbTbl->item(r, 1) && kbTbl->item(r, 1)->data(Qt::UserRole).toString() == QStringLiteral("actionArrayPlotter")) plotRow = r; if (kbTbl->item(r, 1) && kbTbl->item(r, 1)->data(Qt::UserRole).toString() == QStringLiteral("debug.continue")) contRow = r; }
-    QVERIFY(plotRow >= 0 && contRow >= 0); emit kbTbl->cellClicked(plotRow, 0); emit kbTbl->cellClicked(plotRow, 1); QApplication::processEvents();
-    kbTbl->scrollToItem(kbTbl->item(plotRow, 2)); kbTbl->setCurrentCell(plotRow, 2); emit kbTbl->cellClicked(plotRow, 2); emit kbTbl->cellClicked(plotRow, 2); QApplication::processEvents();
-    auto* seqRec = kbTbl->viewport()->findChild<gridlock::ui::KeySequenceRecorderWidget*>(); const QRect cellRect = kbTbl->visualRect(kbTbl->model()->index(plotRow, 2));
-    QVERIFY2(seqRec && seqRec->autoFillBackground() && seqRec->height() >= seqRec->fontMetrics().height() && cellRect.contains(seqRec->geometry()), qPrintable(QStringLiteral("seqRec=%1 autoFill=%2 geom=(%3,%4 %5x%6) cell=(%7,%8 %9x%10)").arg(seqRec != nullptr).arg(seqRec && seqRec->autoFillBackground()).arg(seqRec ? seqRec->x() : -1).arg(seqRec ? seqRec->y() : -1).arg(seqRec ? seqRec->width() : -1).arg(seqRec ? seqRec->height() : -1).arg(cellRect.x()).arg(cellRect.y()).arg(cellRect.width()).arg(cellRect.height())));
+    auto* kbPage = prefs.keybindingsPage(); QVERIFY(kbPage != nullptr);
+    const QFontMetrics kbFm(kbTree->font());
+    QVERIFY(kbTree->topLevelItemCount() >= 4 && kbTree->columnWidth(1) >= kbFm.horizontalAdvance(QStringLiteral("Ctrl+Shift+F12")) && kbTree->viewport()->findChildren<QKeySequenceEdit*>().isEmpty());
+    QTreeWidgetItem* plotItem = kbPage->findActionItem(QStringLiteral("actionArrayPlotter"));
+    QTreeWidgetItem* contItem = kbPage->findActionItem(QStringLiteral("debug.continue"));
+    QVERIFY(plotItem != nullptr && contItem != nullptr);
     auto* prefsBtnBox = prefs.findChild<QDialogButtonBox*>(); auto* applyBtn = prefsBtnBox ? prefsBtnBox->button(QDialogButtonBox::Apply) : nullptr; QVERIFY(applyBtn != nullptr);
-    const QKeySequence customSeq(QStringLiteral("Ctrl+Alt+Y")); QTest::keyClick(seqRec, Qt::Key_Y, Qt::ControlModifier | Qt::AltModifier); QApplication::processEvents();
-    QVERIFY(plotAct->shortcut() != customSeq && kbTbl->item(plotRow, 2)->data(Qt::UserRole + 1).value<QKeySequence>() == customSeq);
+    const QKeySequence customSeq(QStringLiteral("Ctrl+Alt+Y"));
+    kbPage->applyStagedRebind(QStringLiteral("actionArrayPlotter"), customSeq, gridlock::ui::KeyCaptureDialog::Resolution::Save);
+    QApplication::processEvents();
+    QVERIFY(plotAct->shortcut() != customSeq && plotItem->data(1, Qt::UserRole + 1).value<QKeySequence>() == customSeq);
     applyBtn->click(); QApplication::processEvents();
     QVERIFY(plotAct->shortcut() == customSeq && gridlock::core::ConfigManager::instance().customShortcuts().value(QStringLiteral("actionArrayPlotter")) == customSeq);
-    // Re-open editor on plotRow and assign Continue's F5 shortcut via keyClick to verify conflict banner and clearing.
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); emit kbTbl->cellClicked(plotRow, 2); QApplication::processEvents();
-    auto* seqRec2 = kbTbl->viewport()->findChild<gridlock::ui::KeySequenceRecorderWidget*>(); QVERIFY(seqRec2 && seqRec2->isVisible()); seqRec2->setKeySequence(QKeySequence(Qt::Key_F5)); QApplication::processEvents();
+    // Assign Continue's F5 shortcut with ReplaceConflicting to verify conflict banner and clearing.
+    kbPage->applyStagedRebind(QStringLiteral("actionArrayPlotter"), QKeySequence(Qt::Key_F5), gridlock::ui::KeyCaptureDialog::Resolution::ReplaceConflicting);
+    QApplication::processEvents();
     auto* conflictLbl = prefs.findChild<QLabel*>(QStringLiteral("keybindingsConflictLabel"));
-    QVERIFY2(conflictLbl && conflictLbl->isVisible() && conflictLbl->text().contains(QStringLiteral("Continue")) && kbTbl->item(contRow, 2)->text() == QStringLiteral("Unassigned"), "Duplicate shortcut must display conflict banner and clear conflicting action");
-    qInstallMessageHandler(prevHandler); QVERIFY2(s_kbWarnings.isEmpty(), qPrintable(s_kbWarnings.join(QStringLiteral("; "))));
-    kbTbl->setCurrentCell(plotRow, 0); clearBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut() == customSeq); applyBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut().isEmpty());
+    QVERIFY2(conflictLbl && conflictLbl->isVisible() && conflictLbl->text().contains(QStringLiteral("Continue")) && contItem->text(1) == QStringLiteral("Unassigned"), "Duplicate shortcut must display conflict banner and clear conflicting action");
+    QVERIFY(kbPage->selectActionById(QStringLiteral("actionArrayPlotter"))); clearBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut() == customSeq); applyBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut().isEmpty());
     resetBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut().isEmpty()); applyBtn->click(); QApplication::processEvents(); QVERIFY(plotAct->shortcut() == QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_G) && gridlock::core::ConfigManager::instance().customShortcuts().isEmpty());
     apDlg->close(); pgDlg->close(); gridlock::tests::releaseSharedMainWindow();
-    // Verify Light-theme selected row contrast and active KeySequenceRecorderWidget on row 4 (Shift+F5).
+    // Verify Light-theme selected row contrast in categorized keybindings tree.
     auto& tm = gridlock::core::managers::ThemeManager::instance(); const QString savedTheme = tm.activeThemeId();
     for (const QString& tid : tm.availableThemes()) if (!gridlock::core::managers::ThemeManager::paletteForTheme(tid).isDark) { tm.applyTheme(tid, false); break; }
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); QApplication::processEvents();
-    const QColor selBg = kbTbl->palette().color(QPalette::Highlight), selFg = kbTbl->palette().color(QPalette::HighlightedText);
+    const QColor selBg = kbTree->palette().color(QPalette::Highlight), selFg = kbTree->palette().color(QPalette::HighlightedText);
     QVERIFY2(std::abs(selBg.lightness() - selFg.lightness()) >= 110, "Light-theme selected row text must have crisp contrast against highlight background");
-    kbTbl->setCurrentCell(4, 2); emit kbTbl->cellClicked(4, 2); QApplication::processEvents();
-    auto* activeRec = kbTbl->viewport()->findChild<gridlock::ui::KeySequenceRecorderWidget*>();
-    QVERIFY2(activeRec && activeRec->isVisible() && activeRec->autoFillBackground() && activeRec->height() >= activeRec->fontMetrics().height() && kbTbl->visualRect(kbTbl->model()->index(4, 2)).contains(activeRec->geometry()), "Active KeySequenceRecorderWidget on row 4 col 2 must be opaque and strictly within cell bounds");
     if (const QString png = qEnvironmentVariable("GRIDLOCK_VERIFY_KEYBINDS_RECORDER_PNG"); !png.isEmpty()) prefs.grab().toImage().save(png);
     tm.applyTheme(savedTheme, false); prefs.close();
 }
