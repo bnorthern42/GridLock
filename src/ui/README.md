@@ -9,11 +9,11 @@ Modular `MainWindow` workstation shell, dual-pane `EditorTabManager` container, 
 - Subdirectories:
   - [mainwindow/](mainwindow/README.md): Modular `MainWindow` shell, lazy view registry, toolbar/perspective layout, debugger/build/VCS/plugin coordinators.
   - [editor/](editor/README.md): Custom `EditorViewport`, `TextLayoutCache`, `EditorGutter`, `EditorController`, and Vim/Emacs modal input handlers.
-  - [input/](input/README.md): Global `KeyChordDispatcher` bridging `KeyChordTrie` and `WhatKeyPopup`.
+  - [input/](input/README.md): Unified `KeySequenceDispatcher` bridging `KeyBindingManager` / `KeyBindingTrie` and `WhichKeyPopup`.
   - [views/](views/README.md): Primary domain views (`editor/`, `disassembly/`, `memory/`, `mpi/`, `threads/`, and `CodeDiagnosticsPanel`).
   - [docks/](docks/README.md): Right/bottom dock panels (`BuildDiagnostics`, `CallStack`, `Variables`, `Breakpoints`, `ExecutionControl`, `FindInFiles`, `Terminal`, `Symbols`, `Hierarchy`, `References`, `PluginReport`, and [docks/git/](docks/git/README.md)).
   - [dialogs/](dialogs/README.md): Modal/modeless dialogs (`calculator/`, `debugger/`, `graph/`, `memory/`, `plotter/`, `preferences/`, `project/`, `search/`, `tutorial/`, plus refactor preview/extract/picker dialogs).
-  - [widgets/](widgets/README.md): Reusable support widgets (`caliper/`, `console/`, `debugger/`, `editor/`, `explorer/`, `mpi/`, `openmp/`, `plugins/`, plus `DetachablePaneHost`, `PaneLayoutController`, `LazyWidgetHost`, `WhatKeyPopup`, `PerfHudOverlay`).
+  - [widgets/](widgets/README.md): Reusable support widgets (`caliper/`, `console/`, `debugger/`, `editor/`, `explorer/`, `mpi/`, `openmp/`, `plugins/`, plus `DetachablePaneHost`, `PaneLayoutController`, `LazyWidgetHost`, `WhichKeyPopup`, `PerfHudOverlay`).
   - [style/](style/README.md): `WorkstationProxyStyle` custom Qt6 widget style.
   - [shaders/](shaders/README.md): Optional shader/color helper definitions.
   - [utils/](utils/README.md): Shared UI utilities (`FileDialogHelper`, `DockPanelIcons`, `FileColorHighlightUi`).
@@ -30,7 +30,7 @@ flowchart TD
   MW --> Docks["docks/ & docks/git/"]
   MW --> Dialogs["dialogs/ (Preferences / Plotter / Search / Project / Debugger)"]
   MW --> Widgets["widgets/ (DetachablePaneHost / Explorer / MPI / OpenMP / Caliper)"]
-  MW --> Input["input/ (KeyChordDispatcher) & style/ & utils/"]
+  MW --> Input["input/ (KeySequenceDispatcher) & style/ & utils/"]
 ```
 
 ## Expected Behavior & Invariants

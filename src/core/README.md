@@ -38,6 +38,8 @@ Non-GUI backend subsystems for debugger protocol coordination, native plugin loa
   - `VariableNode`, `VariableTreeModel`, and `AssemblyVariableProvider` backing lazy stack-frame variable expansion, OpenMP variable views, and cross-step diff highlighting.
 - [mpi/](mpi/README.md):
   - MPI communicator registry, datatype/collective/RMA tracking, and deterministic replay metadata.
+- [org/](org/README.md):
+  - Built-in pure-C++23 Org-mode parser (`OrgDocumentParser`) and static editing/link-classification engine (`OrgActions`) with strict no-execution security defaults.
 - [plugins/](plugins/README.md):
   - Pure-C99 ABI v2.2 host (`PluginManager`, `PluginHostBridge`, `PluginInstaller`, `PluginVerifier`) and all 13 `IPluginSubsystem` implementations.
 - [process/](process/README.md):

@@ -50,7 +50,7 @@ flowchart LR
   PLC --> DPH["DetachablePaneHost (IDetachablePane)"]
   DPH --> Lazy["LazyWidgetHost"]
   Lazy --> Panels["Explorer / MPI / OpenMP / Caliper / Console / ReferenceManual"]
-  MW --> Overlays["WhatKeyPopup / PerfHudOverlay / DocksAndPanelsGridWidget"]
+  MW --> Overlays["WhichKeyPopup / PerfHudOverlay / DocksAndPanelsGridWidget"]
 ```
 
 ## Verification

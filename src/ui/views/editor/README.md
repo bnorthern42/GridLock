@@ -16,6 +16,7 @@ Full workstation source code editor (`SourceCodeView`) integrating `BufferEngine
 - `SourceCodeViewCodeActions.cpp`: LSP `textDocument/codeAction` dispatch, `[LSP]`+`[AST]` action merging, and gutter lightbulb synchronization.
 - `SourceCodeViewExCommands.cpp`, `SourceCodeViewEventPoints.cpp`: Vim `:ex` command parser, atomic `PieceTable` substitution, Emacs callbacks, gutter event-point markers, and timepoint/logpoint menus.
 - `SourceCodeViewGitMenu.cpp`: Context-aware right-click `Git` submenu and async single-line blame inspection.
+- `SourceCodeViewOrgActions.cpp`: Org-only right-click `Org` submenu (`editorContextOrgMenu` + 7 `orgAction*` items), atomic `ScopedUndoGroup` editing wrappers (`orgCycleTodo`, `orgToggleCheckbox`, `orgAlignTable`), heading navigation/folding, and safe link activation refusing `shell:`/`elisp:`/`#+TBLFM:`/`#+begin_src` execution.
 - `SourceCodeViewPluginLang.cpp`: ABI v2.2 plugin highlight, nested injection, fold, and outline provider integration for `SourceCodeView`.
 - `SourceCodeViewTheme.cpp`: Engine change sync, subwidget layout, multi-server LSP document sync, and `reloadStyle()` theme palette updates.
 
@@ -53,6 +54,6 @@ flowchart TD
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_refactor_editor_integration //:test_refactor_e2e //:test_lsp_completion_popup //:test_lsp_symbol_hover //:test_split_and_jump_history //:test_editor_ui_suite //:test_source_code_view_cutover //:test_git_gutter --test_output=errors`
-- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_refactor_editor_integration|test_refactor_e2e|test_editor_ui_suite|test_source_code_view_cutover|test_git_gutter|test_split_and_jump_history)$'`
-- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_refactor_editor_integration test_refactor_e2e test_editor_ui_suite test_source_code_view_cutover test_git_gutter test_split_and_jump_history --print-errorlogs`
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_refactor_editor_integration //:test_refactor_e2e //:test_lsp_completion_popup //:test_lsp_symbol_hover //:test_split_and_jump_history //:test_editor_ui_suite //:test_source_code_view_cutover //:test_git_gutter //:test_org_mode_actions --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_refactor_editor_integration|test_refactor_e2e|test_editor_ui_suite|test_source_code_view_cutover|test_git_gutter|test_split_and_jump_history|test_org_mode_actions)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_refactor_editor_integration test_refactor_e2e test_editor_ui_suite test_source_code_view_cutover test_git_gutter test_split_and_jump_history test_org_mode_actions --print-errorlogs`

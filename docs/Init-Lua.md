@@ -122,10 +122,10 @@ gridlock.settings({
 | | `editor.format_on_save` | `boolean` | Run formatter automatically on save |
 | | `editor.show_git_blame_gutter` | `boolean` | Show Git Blame gutter lane |
 | | `editor.rainbow_brackets` | `boolean` | Nested bracket depth coloring |
-| | `editor.data_doc_highlighting` | `boolean` | TOML, YAML, Markdown, and CSV highlighting |
+| | `editor.data_doc_highlighting` | `boolean` | TOML, YAML, Markdown, Org, and CSV highlighting |
 | | `editor.inline_variable_values` | `boolean` | Inline ghost variable values while paused |
 | | `editor.leader_key` | `string` | Non-empty leader notation (default `"Space"`) |
-| | `editor.what_key_delay_ms` | `integer` | Default `350` ms, clamped to `50..3000` ms |
+| | `editor.what_key_delay_ms` | `integer` | Synced with `[which_key].popup_delay_ms` (`0..10000` ms) |
 | | `editor.completion_preview_drawer` | `boolean` | Show side-by-side LSP completion preview drawer |
 | | `editor.lsp_completion_min_chars` | `integer` | Clamped to `1..10` (default `3`) |
 | | `editor.show_edge_column` | `boolean` | Show vertical edge column line |
@@ -208,7 +208,7 @@ Binds a shortcut or multi-stroke chord to a GridLock action or command ID.
 
 - **Valid `mode` values:** `"global"`, `"normal"`, `"vim"`, `"leader"`, `"emacs"`, `"visual"`, `"insert"`, `"all"`. Unknown modes log a warning and return `false`.
 - **Global shortcuts (`"global"` / `"all"`):** Applied through `ShortcutManager` (non-persistent override) if `command_id` matches a registered action ID, and checked against existing bindings with a conflict warning if another action already uses that key sequence.
-- **Modal and multi-stroke chords (`"leader"`, `"normal"`, `"vim"`, `"emacs"`, or space-separated multi-stroke chords):** Loaded into `KeyChordDispatcher` / `KeyChordTrie` (visible in `WhatKeyPopup`) and dispatched to built-in commands, matching `MainWindow` `QAction` object names (such as `actionReloadInitLua`, `actionPreferences`, `actionCommandPalette`), or plugin commands.
+- **Modal and multi-stroke chords (`"leader"`, `"normal"`, `"vim"`, `"emacs"`, or space-separated multi-stroke chords):** Loaded into the unified `KeySequenceDispatcher` / `KeyBindingTrie` (visible in `WhichKeyPopup`, with `KeyChordDispatcher` / `WhatKeyPopup` compatibility aliases) and dispatched to built-in commands, matching `MainWindow` `QAction` object names (such as `actionReloadInitLua`, `actionPreferences`, `actionCommandPalette`), or plugin commands.
 - Reassigning the same `(mode, chord)` to a different `command_id` inside `init.lua` logs a conflict warning.
 
 ```lua
@@ -291,7 +291,7 @@ To recover from a broken `<global_config_dir>/init.lua` when `libgridlock_lua.so
 After editing `<global_config_dir>/init.lua` or any module under `lua/`, you do not need to restart GridLock:
 
 1. Run **Tools -> Reload init.lua** (or open the Command Palette with `Ctrl+Shift+P` and select **`Reload init.lua`**).
-2. GridLock clears previous runtime snippet paths, re-executes `init.lua` with live UI hooks, refreshes the active theme, reloads `SnippetRegistry`, rebuilds `KeyChordDispatcher` bindings, and updates open editors.
+2. GridLock clears previous runtime snippet paths, re-executes `init.lua` with live UI hooks, refreshes the active theme, reloads `SnippetRegistry`, rebuilds `KeySequenceDispatcher` bindings, and updates open editors.
 3. Status feedback (`Reloaded <path>` or the first line of any error) appears in the status bar, with full warnings and tracebacks in the console.
 
 ### Builds Without Lua Support

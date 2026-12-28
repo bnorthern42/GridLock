@@ -91,7 +91,7 @@ gridlock.snippets("snippets")
 
 ### Keybindings
 
-Organize custom shortcuts and multi-stroke chords inside `lua/keybindings.lua`. Use `"leader"`, `"normal"`, `"vim"`, or `"emacs"` for modal chords surfaced in `WhatKeyPopup`, and `"global"` for standard `ShortcutManager` bindings:
+Organize custom shortcuts and multi-stroke chords inside `lua/keybindings.lua`. Use `"leader"`, `"normal"`, `"vim"`, or `"emacs"` for modal chords surfaced in `WhichKeyPopup` (`KeySequenceDispatcher`), and `"global"` for standard `ShortcutManager` bindings:
 
 ```lua
 -- lua/keybindings.lua

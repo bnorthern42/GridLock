@@ -6,10 +6,10 @@ Background and registry-driven services supporting asynchronous syntax highlight
 
 - `TreeSitterService.hpp`, `TreeSitterService.cpp`:
   - Asynchronous background syntax highlighting worker (`EditorLanguage`, `TreeSitterService`) consuming immutable `PieceTable::Snapshot` views, supporting optional `GRIDLOCK_HAS_TREESITTER=1` runtime grammars with automatic cluster-safe lexical fallback and per-language `[treesitter]` config toggles.
-- `TreeSitterLexer.hpp`, `TreeSitterLexer.cpp`, `LexerLanguageRegistry.cpp`, `CudaHipSyntaxOverlay.hpp`, `CudaHipSyntaxOverlay.cpp`, `TreeSitterNasmLexer.cpp`, `TreeSitterShellLexer.cpp`, `TreeSitterMakefileLexer.cpp`:
-  - Thread-safe declarative lexer-language registry (`LexerLanguageSpec`, `LexerLanguageRegistry`, `LexerLineState`) with shebang detection and built-in lexical highlighters for C/C++, CUDA/HIP overlays (`CudaHipSyntaxOverlay.cpp`), Fortran, Rust, Zig, Odin, Assembly, NASM (`.nasm` in `TreeSitterNasmLexer.cpp`), 3-dialect Unix shell scripts (`sh`/`bash`/`zsh`/`ksh`/`dash`, `fish`, `csh`/`tcsh` in `TreeSitterShellLexer.cpp`), Makefiles / GNU Make (`TreeSitterMakefileLexer.cpp`), Org-mode, Lua, Python, Markdown, JSON, TOML, YAML, and build files.
-- `LanguageAstOutlineProvider.hpp`, `LanguageAstOutlineProviders.cpp`, `MakefileAstOutlineProvider.cpp`:
-  - Polymorphic `ILanguageAstOutlineProvider` interface and built-in adapters bridging C/C++/Fortran, Rust, Zig, Odin, Assembly, Makefile, and ABI v2.2 plugin outline/fold providers into `TreeSitterService` (`extractSymbols`, `ancestorsAtByteOffset`, `extractScopes`, `extractFoldSpans`).
+- `TreeSitterLexer.hpp`, `TreeSitterLexer.cpp`, `LexerLanguageRegistry.cpp`, `CudaHipSyntaxOverlay.hpp`, `CudaHipSyntaxOverlay.cpp`, `TreeSitterNasmLexer.cpp`, `TreeSitterShellLexer.cpp`, `TreeSitterMakefileLexer.cpp`, `TreeSitterOrgLexer.cpp`:
+  - Thread-safe declarative lexer-language registry (`LexerLanguageSpec`, `LexerLanguageRegistry`, `LexerLineState`) with shebang detection and built-in lexical highlighters for C/C++, CUDA/HIP overlays (`CudaHipSyntaxOverlay.cpp`), Fortran, Rust, Zig, Odin, Assembly, NASM (`.nasm` in `TreeSitterNasmLexer.cpp`), 3-dialect Unix shell scripts (`sh`/`bash`/`zsh`/`ksh`/`dash`, `fish`, `csh`/`tcsh` in `TreeSitterShellLexer.cpp`), Makefiles / GNU Make (`TreeSitterMakefileLexer.cpp`), Org-mode with embedded `#+begin_src <lang>` injection (`TreeSitterOrgLexer.cpp`), Lua, Python, Markdown, JSON, TOML, YAML, and build files.
+- `LanguageAstOutlineProvider.hpp`, `LanguageAstOutlineProviders.cpp`, `MakefileAstOutlineProvider.cpp`, `OrgAstOutlineProvider.cpp`:
+  - Polymorphic `ILanguageAstOutlineProvider` interface and built-in adapters bridging C/C++/Fortran, Rust, Zig, Odin, Assembly, Makefile, Org-mode (`OrgAstOutlineProvider.cpp`), and ABI v2.2 plugin outline/fold providers into `TreeSitterService` (`extractSymbols`, `ancestorsAtByteOffset`, `extractScopes`, `extractFoldSpans`).
 - `CodeFormatterService.hpp`, `CodeFormatterService.cpp`:
   - Registry-driven, trust-gated synchronous/asynchronous code formatter (`ICodeFormatter`, `FormatOptions`, `FormatterLanguage`, `FormatterInputMode`) covering built-in formatters (`clang-format`, `fprettify`, `rustfmt`, `zig fmt`, `odinfmt`) plus ABI v2.2 `PluginFormatterStore` formatters via `IProcessRunner`.
 - `HeaderSourceSwitcher.hpp`, `HeaderSourceSwitcher.cpp`:
@@ -37,6 +37,6 @@ flowchart LR
 
 Run the relevant headless test target(s) using any of the supported build systems:
 
-- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_editor_services_suite //:test_code_formatter //:test_lexer_registry_and_open_closed --test_output=errors`
-- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_editor_services_suite|test_code_formatter|test_lexer_registry_and_open_closed)$'`
-- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_editor_services_suite test_code_formatter test_lexer_registry_and_open_closed --print-errorlogs`
+- **Bazel:** `QT_QPA_PLATFORM=offscreen bazel test //:test_editor_services_suite //:test_code_formatter //:test_lexer_registry_and_open_closed //:test_org_mode_core --test_output=errors`
+- **CMake (CTest):** `QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -R '^(test_editor_services_suite|test_code_formatter|test_lexer_registry_and_open_closed|test_org_mode_core)$'`
+- **Meson:** `QT_QPA_PLATFORM=offscreen meson test -C builddir test_editor_services_suite test_code_formatter test_lexer_registry_and_open_closed test_org_mode_core --print-errorlogs`

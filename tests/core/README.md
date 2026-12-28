@@ -48,8 +48,10 @@ Standalone unit and integration tests for GridLock's core libraries (`src/core/`
 - `test_header_source_switcher.cpp` (`test_header_source_switcher`): Behavioral tests for `HeaderSourceSwitcher`, already-open tab focus, and Vim `:A`/`:AV`/`:AS` switching.
 - `test_snippets.cpp` (`test_snippets`): Behavioral tests for `SnippetEngine`, `SnippetSession`, and TOML `SnippetRegistry` placeholder expansion.
 - `test_split_and_jump_history.cpp` (`test_split_and_jump_history`): Behavioral tests for `CursorJumpHistory` (`Ctrl+O` / `Ctrl+I`) and shared-buffer split synchronization.
-- `test_what_key_and_previews.cpp` (`test_what_key_and_previews`): Behavioral tests for `KeyChordDispatcher`, `WhatKeyPopup`, and Vim `<leader>` chord routing.
+- `test_what_key_and_previews.cpp` (`test_what_key_and_previews`): Behavioral tests for the unified `KeySequenceDispatcher` (`KeyChordDispatcher`), `WhichKeyPopup` (`WhatKeyPopup`), and Vim `<leader>` chord routing.
 - `test_keybinding_trie_manager.cpp` (`test_keybinding_trie_manager`): Core tests for arbitrary-depth `KeyStroke`/`KeySequence`, `KeyBindingTrie` auto-categorization and cycle prevention, unified `KeyChordTrie` defaults, `KeyBindingManager` 5-case conflict detection and all 5 ambiguous-prefix policies, all 15 `[which_key]` preferences with legacy delay migration, bounded JSON import/export, and `CommandRegistry` integration.
+- `test_org_mode_core.cpp` (`test_org_mode_core`): Headless tests for built-in Org-mode (`.org`, `.org_archive`) detection, `OrgDocumentParser`, `TreeSitterOrgLexer` with `#+begin_src <lang>` language injection, `OrgAstOutlineProvider` nested outline and folding, `data_doc` gating, file icons, open-file filters, Search Everywhere indexing, and `clangd` exclusion.
+- `test_org_mode_actions.cpp` (`test_org_mode_actions`): Headless tests for `OrgActions` (TODO workflow cycling, checkbox toggling with `[n/m]`/`[n%]` progress cookies, UTF-8 pipe table alignment with untouched `#+TBLFM:`, link classification and security blocks), `.org`-only context menu gating (`editorContextOrgMenu`), single-step Undo, workspace-confined `file:` links, and `Editor Org` command/dispatcher integration.
 
 ### LSP Clients & Language Services
 
