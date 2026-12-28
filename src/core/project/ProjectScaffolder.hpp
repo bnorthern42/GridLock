@@ -11,16 +11,32 @@ namespace gridlock::core {
 
 /// @brief Supported project creation and import templates.
 enum class ProjectTemplateId {
-  /// @brief MPI C++23 starter project (`src/main.cpp`).
+  /// @brief MPI C++ starter project (`src/main.cpp`).
   MpiCpp,
-  /// @brief MPI C17 starter project (`src/main.c`).
+  /// @brief MPI C starter project (`src/main.c`).
   MpiC,
-  /// @brief Hybrid MPI + OpenMP C++23 starter (`src/main.cpp`).
+  /// @brief Hybrid MPI + OpenMP C++ starter (`src/main.cpp`).
   MpiOpenMpCpp,
-  /// @brief Fortran 2008 MPI starter (`src/main.f90`).
+  /// @brief Hybrid MPI + OpenMP C starter (`src/main.c`).
+  MpiOpenMpC,
+  /// @brief Fortran MPI starter (`src/main.f90`).
   MpiFortran,
-  /// @brief Standalone non-MPI C++23 starter (`src/main.cpp`).
+  /// @brief Hybrid MPI + OpenMP Fortran starter (`src/main.f90`).
+  MpiOpenMpFortran,
+  /// @brief OpenMP parallel C++ starter (`src/main.cpp`).
+  OpenMpCpp,
+  /// @brief OpenMP parallel C starter (`src/main.c`).
+  OpenMpC,
+  /// @brief OpenMP parallel Fortran starter (`src/main.f90`).
+  OpenMpFortran,
+  /// @brief POSIX Threads (Pthreads) C++ starter (`src/main.cpp`).
+  PthreadsCpp,
+  /// @brief POSIX Threads (Pthreads) C starter (`src/main.c`).
+  PthreadsC,
+  /// @brief Standalone non-MPI C++ starter (`src/main.cpp`).
   Cpp23,
+  /// @brief Standalone non-MPI C starter (`src/main.c`).
+  CApp,
   /// @brief Standalone Fortran application starter (`fpm.toml`, `app/main.f90`, `src/<name>.f90`, `test/check.f90`).
   FortranFpm,
   /// @brief Rust application starter (`Cargo.toml`, `src/main.rs`).
@@ -116,6 +132,7 @@ struct HostToolchainInfo {
 struct ProjectScaffoldSpec {
   ProjectTemplateId templateId = ProjectTemplateId::MpiCpp;
   BuildSystemKind buildSystem = BuildSystemKind::CMake;
+  QString languageStandard;
   QString projectName;
   QString projectRootDir;
   QString targetBinaryPath;
@@ -176,6 +193,15 @@ class ProjectScaffolder {
 
   /// @brief Returns the default `BuildSystemKind` for `id`.
   [[nodiscard]] static BuildSystemKind defaultBuildSystemForTemplate(ProjectTemplateId id);
+
+  /// @brief Returns supported language standard keys (e.g. `c++23`, `c++20`, `c17`) for `id`, or empty if not applicable.
+  [[nodiscard]] static QStringList supportedLanguageStandardsForTemplate(ProjectTemplateId id);
+
+  /// @brief Returns the default language standard key for `id`, or empty if not applicable.
+  [[nodiscard]] static QString defaultLanguageStandardForTemplate(ProjectTemplateId id);
+
+  /// @brief Returns a human-readable display label (e.g. `C++20`, `C17`, `Fortran 2008`) for `stdKey`.
+  [[nodiscard]] static QString languageStandardDisplayName(const QString& stdKey);
 
   /// @brief Maps `kind` to its corresponding `BuildSystemRegistry` provider ID.
   [[nodiscard]] static QString buildSystemProviderId(BuildSystemKind kind);

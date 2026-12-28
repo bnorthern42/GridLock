@@ -4,6 +4,8 @@ set -euo pipefail
 ANNOTATE=0
 LIVE_MODE=0
 DOCS_MODE=1
+WIZARD_MODE=0
+WIZARD_OUT_DIR=""
 OUTPUT_PATH="/tmp/gridlock_capture.png"
 
 while [[ $# -gt 0 ]]; do
@@ -20,7 +22,17 @@ while [[ $# -gt 0 ]]; do
             ;;
         --docs)
             DOCS_MODE=1
+            WIZARD_MODE=0
             shift
+            ;;
+        --wizard|--project-wizard)
+            WIZARD_MODE=1
+            DOCS_MODE=0
+            shift
+            if [[ $# -gt 0 ]] && [[ "$1" != -* ]]; then
+                WIZARD_OUT_DIR="$1"
+                shift
+            fi
             ;;
         *)
             OUTPUT_PATH="$1"
@@ -33,19 +45,48 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-if [[ "${DOCS_MODE}" == "1" ]]; then
-    if [[ -d "${PROJECT_ROOT}/builddir" ]]; then
-        ninja -C "${PROJECT_ROOT}/builddir" gridlock_ui_tests gridlock
-        UI_TESTS_BIN="${PROJECT_ROOT}/builddir/gridlock_ui_tests"
-        GRIDLOCK_BIN="${PROJECT_ROOT}/builddir/gridlock"
-    elif [[ -d "${PROJECT_ROOT}/build" ]]; then
-        ninja -C "${PROJECT_ROOT}/build" gridlock_ui_tests gridlock
-        UI_TESTS_BIN="${PROJECT_ROOT}/build/gridlock_ui_tests"
-        GRIDLOCK_BIN="${PROJECT_ROOT}/build/gridlock"
-    else
-        echo "Error: builddir/ or build/ not found." >&2
+resolve_build_dir() {
+    for candidate in "${PROJECT_ROOT}/builddir" "${PROJECT_ROOT}/build-cmake" "${PROJECT_ROOT}/build-meson" "${PROJECT_ROOT}/build"; do
+        if [[ -d "${candidate}" ]]; then
+            echo "${candidate}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+if [[ "${WIZARD_MODE}" == "1" ]]; then
+    BUILD_DIR="$(resolve_build_dir)" || {
+        echo "Error: builddir/, build-cmake/, build-meson/, or build/ not found." >&2
         exit 1
+    }
+    if [[ -f "${BUILD_DIR}/build.ninja" ]]; then
+        ninja -C "${BUILD_DIR}" test_new_project_wizard_ux
+    else
+        cmake --build "${BUILD_DIR}" --target test_new_project_wizard_ux -j16
     fi
+    OUT_DIR="${WIZARD_OUT_DIR:-${PROJECT_ROOT}/docs/screenshots}"
+    mkdir -p "${OUT_DIR}"
+    TMP_CFG_DIR="$(mktemp -d /tmp/gridlock_capture_wizard_cfg_XXXXXX)"
+    trap 'rm -rf "${TMP_CFG_DIR}"' EXIT
+    GRIDLOCK_TEST_CONFIG_DIR="${TMP_CFG_DIR}" GRIDLOCK_CAPTURE_WIZARD_DIR="${OUT_DIR}" QT_QPA_PLATFORM=offscreen \
+        "${BUILD_DIR}/test_new_project_wizard_ux" testCaptureProjectWizardDocPreviews
+    echo "Captured New Project Wizard documentation screenshots into ${OUT_DIR}"
+    exit 0
+fi
+
+if [[ "${DOCS_MODE}" == "1" ]]; then
+    BUILD_DIR="$(resolve_build_dir)" || {
+        echo "Error: builddir/, build-cmake/, build-meson/, or build/ not found." >&2
+        exit 1
+    }
+    if [[ -f "${BUILD_DIR}/build.ninja" ]]; then
+        ninja -C "${BUILD_DIR}" gridlock_ui_tests gridlock
+    else
+        cmake --build "${BUILD_DIR}" --target gridlock_ui_tests gridlock -j16
+    fi
+    UI_TESTS_BIN="${BUILD_DIR}/gridlock_ui_tests"
+    GRIDLOCK_BIN="${BUILD_DIR}/gridlock"
     TMP_CFG_DIR="$(mktemp -d /tmp/gridlock_capture_cfg_XXXXXX)"
     trap 'rm -rf "${TMP_CFG_DIR}"' EXIT
     GRIDLOCK_TEST_CONFIG_DIR="${TMP_CFG_DIR}" GRIDLOCK_UPDATE_SCREENSHOTS=1 QT_QPA_PLATFORM=offscreen "${UI_TESTS_BIN}" testWorkstationProxyStyleAndUiShowcaseCapture
@@ -58,10 +99,14 @@ fi
 
 if [[ -x "${PROJECT_ROOT}/builddir/gridlock" ]]; then
     GRIDLOCK_BIN="${PROJECT_ROOT}/builddir/gridlock"
+elif [[ -x "${PROJECT_ROOT}/build-cmake/gridlock" ]]; then
+    GRIDLOCK_BIN="${PROJECT_ROOT}/build-cmake/gridlock"
+elif [[ -x "${PROJECT_ROOT}/build-meson/gridlock" ]]; then
+    GRIDLOCK_BIN="${PROJECT_ROOT}/build-meson/gridlock"
 elif [[ -x "${PROJECT_ROOT}/build/gridlock" ]]; then
     GRIDLOCK_BIN="${PROJECT_ROOT}/build/gridlock"
 else
-    echo "Error: gridlock binary not found in builddir/ or build/." >&2
+    echo "Error: gridlock binary not found in builddir/, build-cmake/, build-meson/, or build/." >&2
     exit 1
 fi
 

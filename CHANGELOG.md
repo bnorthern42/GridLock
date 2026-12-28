@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added screen-reader accessible names across main-window toolbars, **Project Explorer**, **Watch Grid**, **Variables**, **Breakpoints**, and **Run / Debug Configurations**.
 
 ### Changed
+- Redesigned the New Project wizard into a guided 3-step flow (Project Type, Language & Runtime, Location & Create) with a unified HPC / Parallel entry, selectable language standards (C++, C, Fortran), OpenMP/Pthreads/Hybrid starter scaffolds, inline validation, and a collapsed Advanced Options section.
 - Reorganized Keyboard Shortcuts preferences into searchable categories with an interactive `What-Key` finder (press a key combination to see what it triggers), live conflict detection, and per-action/category reset.
 - Redesigned **Run / Debug Configurations** into a unified tabbed hub (**General**, **Build**, contextual **Parallel Runtime** and **Execution Target**, and **Instrumentation & Before Launch**) with a collapsible grouped sidebar, inline delete undo, and top-level **Debug** and **OK** actions.
 - Reorganized top-level menus, editor/tab/variable right-click menus, and large **Refactor** menus into compact one-level category submenus, bounded dynamic breadcrumb, plugin, and session-snapshot menus, and resolved the `Ctrl+Shift+R` shortcut conflict between redocking panels and **Refactor...**.

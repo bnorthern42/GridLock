@@ -243,6 +243,27 @@ QList<ScaffoldedFilePreview> ProjectScaffolder::generatedFilePreview(const Proje
     if (spec.createGitIgnore) {
       files.append({QStringLiteral(".gitignore"), detail::buildGitIgnore(spec.templateId), false});
     }
+
+    const QString chosenStd = spec.languageStandard.trimmed().toLower();
+    const QString defaultStd = defaultLanguageStandardForTemplate(spec.templateId);
+    if (!chosenStd.isEmpty() && chosenStd != defaultStd &&
+        supportedLanguageStandardsForTemplate(spec.templateId).contains(chosenStd)) {
+      for (auto& f : files) {
+        if (f.relativePath.startsWith(QLatin1String("src/")) || f.relativePath.startsWith(QLatin1String("app/")) ||
+            f.relativePath.startsWith(QLatin1String("test/")) || f.relativePath == QLatin1String(".gitignore")) {
+          continue;
+        }
+        if (chosenStd.startsWith(QLatin1String("c++"))) {
+          const QString num = chosenStd.mid(3);
+          f.content.replace(QStringLiteral("CMAKE_CXX_STANDARD 23"), QStringLiteral("CMAKE_CXX_STANDARD ") + num);
+          f.content.replace(QStringLiteral("c++23"), chosenStd);
+        } else if (chosenStd.startsWith(QLatin1Char('c'))) {
+          const QString num = chosenStd.mid(1);
+          f.content.replace(QStringLiteral("CMAKE_C_STANDARD 17"), QStringLiteral("CMAKE_C_STANDARD ") + num);
+          f.content.replace(QStringLiteral("c17"), chosenStd);
+        }
+      }
+    }
   }
 
   if (spec.generateSpackEnvironment) {

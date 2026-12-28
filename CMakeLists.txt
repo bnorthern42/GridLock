@@ -1039,7 +1039,10 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/project/EnvVarsEditorWidget.cpp
   src/ui/dialogs/project/AboutDialog.cpp
   src/ui/dialogs/project/ProjectWizard.cpp
+  src/ui/dialogs/project/ProjectWizardIcons.cpp
   src/ui/dialogs/project/ProjectWizardMpi.cpp
+  src/ui/dialogs/project/ProjectWizardTemplates.cpp
+  src/ui/dialogs/project/ProjectWizardState.cpp
   src/ui/dialogs/project/UiShowcaseDialog.cpp
   src/ui/style/WorkstationProxyStyle.cpp
   src/ui/dialogs/search/CommandPaletteDialog.cpp
@@ -1698,6 +1701,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(test_output_colorization PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_output_colorization test_output_colorization)
+
+  add_executable(test_new_project_wizard_ux
+    tests/ui/test_new_project_wizard_ux.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_new_project_wizard_ux PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_new_project_wizard_ux test_new_project_wizard_ux)
 
   add_executable(test_menu_bar_submenus
     tests/ui/test_menu_bar_submenus.cpp

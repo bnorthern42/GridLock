@@ -80,12 +80,21 @@ bool HostToolchainInfo::hasCompilerForTemplate(ProjectTemplateId id) const {
     case ProjectTemplateId::MpiOpenMpCpp:
       return !mpicxxPath.isEmpty();
     case ProjectTemplateId::MpiC:
+    case ProjectTemplateId::MpiOpenMpC:
       return !mpiccPath.isEmpty();
     case ProjectTemplateId::MpiFortran:
+    case ProjectTemplateId::MpiOpenMpFortran:
       return !mpifortPath.isEmpty();
     case ProjectTemplateId::Cpp23:
+    case ProjectTemplateId::OpenMpCpp:
+    case ProjectTemplateId::PthreadsCpp:
       return !cxxPath.isEmpty() || !mpicxxPath.isEmpty();
+    case ProjectTemplateId::CApp:
+    case ProjectTemplateId::OpenMpC:
+    case ProjectTemplateId::PthreadsC:
+      return !ccPath.isEmpty() || !mpiccPath.isEmpty();
     case ProjectTemplateId::FortranFpm:
+    case ProjectTemplateId::OpenMpFortran:
       return !fcPath.isEmpty() || !mpifortPath.isEmpty();
     case ProjectTemplateId::RustCargo:
       return !cargoPath.isEmpty();
@@ -140,13 +149,17 @@ QStringList HostToolchainInfo::missingToolsFor(ProjectTemplateId id, BuildSystem
   QStringList missing;
   if (id == ProjectTemplateId::MpiCpp || id == ProjectTemplateId::MpiOpenMpCpp) {
     if (mpicxxPath.isEmpty()) missing << QStringLiteral("mpicxx");
-  } else if (id == ProjectTemplateId::MpiC) {
+  } else if (id == ProjectTemplateId::MpiC || id == ProjectTemplateId::MpiOpenMpC) {
     if (mpiccPath.isEmpty()) missing << QStringLiteral("mpicc");
-  } else if (id == ProjectTemplateId::MpiFortran) {
+  } else if (id == ProjectTemplateId::MpiFortran || id == ProjectTemplateId::MpiOpenMpFortran) {
     if (mpifortPath.isEmpty()) missing << QStringLiteral("mpifort");
-  } else if (id == ProjectTemplateId::Cpp23) {
+  } else if (id == ProjectTemplateId::Cpp23 || id == ProjectTemplateId::OpenMpCpp ||
+             id == ProjectTemplateId::PthreadsCpp) {
     if (cxxPath.isEmpty() && mpicxxPath.isEmpty()) missing << QStringLiteral("g++/clang++");
-  } else if (id == ProjectTemplateId::FortranFpm) {
+  } else if (id == ProjectTemplateId::CApp || id == ProjectTemplateId::OpenMpC ||
+             id == ProjectTemplateId::PthreadsC) {
+    if (ccPath.isEmpty() && mpiccPath.isEmpty()) missing << QStringLiteral("gcc/clang");
+  } else if (id == ProjectTemplateId::FortranFpm || id == ProjectTemplateId::OpenMpFortran) {
     if (fcPath.isEmpty() && mpifortPath.isEmpty()) missing << QStringLiteral("gfortran/ifx");
   } else if (id == ProjectTemplateId::RustCargo) {
     if (cargoPath.isEmpty()) missing << QStringLiteral("cargo");
@@ -203,8 +216,16 @@ QString ProjectScaffolder::templateKey(ProjectTemplateId id) {
     case ProjectTemplateId::MpiCpp: return QStringLiteral("mpi_cpp");
     case ProjectTemplateId::MpiC: return QStringLiteral("mpi_c");
     case ProjectTemplateId::MpiOpenMpCpp: return QStringLiteral("mpi_openmp_cpp");
+    case ProjectTemplateId::MpiOpenMpC: return QStringLiteral("mpi_openmp_c");
     case ProjectTemplateId::MpiFortran: return QStringLiteral("mpi_fortran");
+    case ProjectTemplateId::MpiOpenMpFortran: return QStringLiteral("mpi_openmp_fortran");
+    case ProjectTemplateId::OpenMpCpp: return QStringLiteral("openmp_cpp");
+    case ProjectTemplateId::OpenMpC: return QStringLiteral("openmp_c");
+    case ProjectTemplateId::OpenMpFortran: return QStringLiteral("openmp_fortran");
+    case ProjectTemplateId::PthreadsCpp: return QStringLiteral("pthreads_cpp");
+    case ProjectTemplateId::PthreadsC: return QStringLiteral("pthreads_c");
     case ProjectTemplateId::Cpp23: return QStringLiteral("cpp23");
+    case ProjectTemplateId::CApp: return QStringLiteral("c_app");
     case ProjectTemplateId::FortranFpm: return QStringLiteral("fortran_fpm");
     case ProjectTemplateId::RustCargo: return QStringLiteral("rust_cargo");
     case ProjectTemplateId::OdinApp: return QStringLiteral("odin_app");
@@ -222,8 +243,16 @@ ProjectTemplateId ProjectScaffolder::templateFromKey(const QString& key) {
   const QString k = key.trimmed().toLower();
   if (k == QStringLiteral("mpi_c")) return ProjectTemplateId::MpiC;
   if (k == QStringLiteral("mpi_openmp_cpp")) return ProjectTemplateId::MpiOpenMpCpp;
+  if (k == QStringLiteral("mpi_openmp_c")) return ProjectTemplateId::MpiOpenMpC;
   if (k == QStringLiteral("mpi_fortran")) return ProjectTemplateId::MpiFortran;
+  if (k == QStringLiteral("mpi_openmp_fortran")) return ProjectTemplateId::MpiOpenMpFortran;
+  if (k == QStringLiteral("openmp_cpp")) return ProjectTemplateId::OpenMpCpp;
+  if (k == QStringLiteral("openmp_c")) return ProjectTemplateId::OpenMpC;
+  if (k == QStringLiteral("openmp_fortran")) return ProjectTemplateId::OpenMpFortran;
+  if (k == QStringLiteral("pthreads_cpp")) return ProjectTemplateId::PthreadsCpp;
+  if (k == QStringLiteral("pthreads_c")) return ProjectTemplateId::PthreadsC;
   if (k == QStringLiteral("cpp23") || k == QStringLiteral("cpp")) return ProjectTemplateId::Cpp23;
+  if (k == QStringLiteral("c_app") || k == QStringLiteral("c")) return ProjectTemplateId::CApp;
   if (k == QStringLiteral("fortran_fpm") || k == QStringLiteral("fpm")) return ProjectTemplateId::FortranFpm;
   if (k == QStringLiteral("rust_cargo") || k == QStringLiteral("rust")) return ProjectTemplateId::RustCargo;
   if (k == QStringLiteral("odin_app") || k == QStringLiteral("odin")) return ProjectTemplateId::OdinApp;
@@ -240,11 +269,19 @@ ProjectTemplateId ProjectScaffolder::templateFromKey(const QString& key) {
 
 QString ProjectScaffolder::templateDisplayName(ProjectTemplateId id) {
   switch (id) {
-    case ProjectTemplateId::MpiCpp: return QStringLiteral("MPI C++23 Application");
-    case ProjectTemplateId::MpiC: return QStringLiteral("MPI C17 Application");
-    case ProjectTemplateId::MpiOpenMpCpp: return QStringLiteral("MPI + OpenMP Hybrid (C++23)");
+    case ProjectTemplateId::MpiCpp: return QStringLiteral("MPI C++ Application");
+    case ProjectTemplateId::MpiC: return QStringLiteral("MPI C Application");
+    case ProjectTemplateId::MpiOpenMpCpp: return QStringLiteral("MPI + OpenMP Hybrid (C++)");
+    case ProjectTemplateId::MpiOpenMpC: return QStringLiteral("MPI + OpenMP Hybrid (C)");
     case ProjectTemplateId::MpiFortran: return QStringLiteral("Fortran MPI Application");
-    case ProjectTemplateId::Cpp23: return QStringLiteral("C++23 Application");
+    case ProjectTemplateId::MpiOpenMpFortran: return QStringLiteral("MPI + OpenMP Hybrid (Fortran)");
+    case ProjectTemplateId::OpenMpCpp: return QStringLiteral("OpenMP C++ Application");
+    case ProjectTemplateId::OpenMpC: return QStringLiteral("OpenMP C Application");
+    case ProjectTemplateId::OpenMpFortran: return QStringLiteral("OpenMP Fortran Application");
+    case ProjectTemplateId::PthreadsCpp: return QStringLiteral("Pthreads C++ Application");
+    case ProjectTemplateId::PthreadsC: return QStringLiteral("Pthreads C Application");
+    case ProjectTemplateId::Cpp23: return QStringLiteral("C++ Application");
+    case ProjectTemplateId::CApp: return QStringLiteral("C Application");
     case ProjectTemplateId::FortranFpm: return QStringLiteral("Fortran Application (FPM)");
     case ProjectTemplateId::RustCargo: return QStringLiteral("Rust Application (Cargo)");
     case ProjectTemplateId::OdinApp: return QStringLiteral("Odin Application");
@@ -255,21 +292,37 @@ QString ProjectScaffolder::templateDisplayName(ProjectTemplateId id) {
     case ProjectTemplateId::ImportExisting: return QStringLiteral("Import Existing Source Tree");
     case ProjectTemplateId::ExistingBinarySlurm: return QStringLiteral("Existing Binary / Slurm Target");
   }
-  return QStringLiteral("MPI C++23 Application");
+  return QStringLiteral("MPI C++ Application");
 }
 
 QString ProjectScaffolder::templateDescription(ProjectTemplateId id) {
   switch (id) {
     case ProjectTemplateId::MpiCpp:
-      return QStringLiteral("Scaffolds a C++23 MPI collective starter with debug symbols (-g -O0).");
+      return QStringLiteral("Scaffolds a C++ MPI collective starter with debug symbols (-g -O0).");
     case ProjectTemplateId::MpiC:
-      return QStringLiteral("Scaffolds a C17 MPI starter program ready for multi-rank inspection.");
+      return QStringLiteral("Scaffolds a C MPI starter program ready for multi-rank inspection.");
     case ProjectTemplateId::MpiOpenMpCpp:
-      return QStringLiteral("Scaffolds an MPI_THREAD_FUNNELED + OpenMP parallel reduction starter.");
+      return QStringLiteral("Scaffolds an MPI_THREAD_FUNNELED + OpenMP parallel reduction starter in C++.");
+    case ProjectTemplateId::MpiOpenMpC:
+      return QStringLiteral("Scaffolds an MPI_THREAD_FUNNELED + OpenMP parallel reduction starter in C.");
     case ProjectTemplateId::MpiFortran:
-      return QStringLiteral("Scaffolds a Fortran 2008 MPI starter program (.f90) with debug flags.");
+      return QStringLiteral("Scaffolds a Fortran MPI starter program (.f90) with debug flags.");
+    case ProjectTemplateId::MpiOpenMpFortran:
+      return QStringLiteral("Scaffolds a Fortran hybrid MPI + OpenMP starter program (.f90) with debug flags.");
+    case ProjectTemplateId::OpenMpCpp:
+      return QStringLiteral("Scaffolds a multi-threaded C++ OpenMP parallel reduction starter with -fopenmp.");
+    case ProjectTemplateId::OpenMpC:
+      return QStringLiteral("Scaffolds a multi-threaded C OpenMP parallel reduction starter with -fopenmp.");
+    case ProjectTemplateId::OpenMpFortran:
+      return QStringLiteral("Scaffolds a multi-threaded Fortran OpenMP parallel loop starter with -fopenmp.");
+    case ProjectTemplateId::PthreadsCpp:
+      return QStringLiteral("Scaffolds a POSIX Threads (pthread_create/pthread_join) C++ starter with -pthread.");
+    case ProjectTemplateId::PthreadsC:
+      return QStringLiteral("Scaffolds a POSIX Threads (pthread_create/pthread_join) C starter with -pthread.");
     case ProjectTemplateId::Cpp23:
-      return QStringLiteral("Scaffolds a standalone non-MPI C++23 application (src/main.cpp) with debug symbols (-g -O0).");
+      return QStringLiteral("Scaffolds a standalone non-MPI C++ application (src/main.cpp) with debug symbols (-g -O0).");
+    case ProjectTemplateId::CApp:
+      return QStringLiteral("Scaffolds a standalone non-MPI C application (src/main.c) with debug symbols (-g -O0).");
     case ProjectTemplateId::FortranFpm:
       return QStringLiteral("Scaffolds a standalone Fortran application with module, executable (app/main.f90), and unit test.");
     case ProjectTemplateId::RustCargo:
@@ -301,11 +354,19 @@ bool ProjectScaffolder::templateUsesMpi(ProjectTemplateId id) {
     case ProjectTemplateId::MpiCpp:
     case ProjectTemplateId::MpiC:
     case ProjectTemplateId::MpiOpenMpCpp:
+    case ProjectTemplateId::MpiOpenMpC:
     case ProjectTemplateId::MpiFortran:
+    case ProjectTemplateId::MpiOpenMpFortran:
     case ProjectTemplateId::ImportExisting:
     case ProjectTemplateId::ExistingBinarySlurm:
       return true;
+    case ProjectTemplateId::OpenMpCpp:
+    case ProjectTemplateId::OpenMpC:
+    case ProjectTemplateId::OpenMpFortran:
+    case ProjectTemplateId::PthreadsCpp:
+    case ProjectTemplateId::PthreadsC:
     case ProjectTemplateId::Cpp23:
+    case ProjectTemplateId::CApp:
     case ProjectTemplateId::FortranFpm:
     case ProjectTemplateId::RustCargo:
     case ProjectTemplateId::OdinApp:
@@ -324,16 +385,24 @@ QList<BuildSystemKind> ProjectScaffolder::supportedBuildSystemsForTemplate(Proje
     case ProjectTemplateId::MpiCpp:
     case ProjectTemplateId::MpiC:
     case ProjectTemplateId::MpiOpenMpCpp:
+    case ProjectTemplateId::MpiOpenMpC:
       candidates = {BuildSystemKind::CMake, BuildSystemKind::Meson, BuildSystemKind::Bazel,
                     BuildSystemKind::Ninja, BuildSystemKind::Xmake, BuildSystemKind::Autotools,
                     BuildSystemKind::Make, BuildSystemKind::SingleFile, BuildSystemKind::GenericScript};
       break;
     case ProjectTemplateId::MpiFortran:
+    case ProjectTemplateId::MpiOpenMpFortran:
+    case ProjectTemplateId::OpenMpFortran:
       candidates = {BuildSystemKind::CMake, BuildSystemKind::Meson, BuildSystemKind::Ninja,
                     BuildSystemKind::Autotools, BuildSystemKind::Make, BuildSystemKind::SingleFile,
                     BuildSystemKind::GenericScript};
       break;
     case ProjectTemplateId::Cpp23:
+    case ProjectTemplateId::CApp:
+    case ProjectTemplateId::OpenMpCpp:
+    case ProjectTemplateId::OpenMpC:
+    case ProjectTemplateId::PthreadsCpp:
+    case ProjectTemplateId::PthreadsC:
       candidates = {BuildSystemKind::CMake, BuildSystemKind::Meson, BuildSystemKind::Bazel,
                     BuildSystemKind::Ninja, BuildSystemKind::Xmake, BuildSystemKind::Autotools,
                     BuildSystemKind::Make, BuildSystemKind::GenericScript};
@@ -379,6 +448,66 @@ QList<BuildSystemKind> ProjectScaffolder::supportedBuildSystemsForTemplate(Proje
 BuildSystemKind ProjectScaffolder::defaultBuildSystemForTemplate(ProjectTemplateId id) {
   const auto supported = supportedBuildSystemsForTemplate(id);
   return supported.isEmpty() ? BuildSystemKind::CMake : supported.first();
+}
+
+QStringList ProjectScaffolder::supportedLanguageStandardsForTemplate(ProjectTemplateId id) {
+  switch (id) {
+    case ProjectTemplateId::MpiCpp:
+    case ProjectTemplateId::MpiOpenMpCpp:
+    case ProjectTemplateId::OpenMpCpp:
+    case ProjectTemplateId::PthreadsCpp:
+    case ProjectTemplateId::Cpp23:
+      return {QStringLiteral("c++23"), QStringLiteral("c++20"), QStringLiteral("c++17"),
+              QStringLiteral("c++14"), QStringLiteral("c++11")};
+    case ProjectTemplateId::MpiC:
+    case ProjectTemplateId::MpiOpenMpC:
+    case ProjectTemplateId::OpenMpC:
+    case ProjectTemplateId::PthreadsC:
+    case ProjectTemplateId::CApp:
+      return {QStringLiteral("c23"), QStringLiteral("c17"), QStringLiteral("c11"), QStringLiteral("c99")};
+    case ProjectTemplateId::MpiFortran:
+    case ProjectTemplateId::MpiOpenMpFortran:
+    case ProjectTemplateId::OpenMpFortran:
+    case ProjectTemplateId::FortranFpm:
+      return {QStringLiteral("f2018"), QStringLiteral("f2008"), QStringLiteral("f2003"), QStringLiteral("f95")};
+    default:
+      return {};
+  }
+}
+
+QString ProjectScaffolder::defaultLanguageStandardForTemplate(ProjectTemplateId id) {
+  switch (id) {
+    case ProjectTemplateId::MpiCpp:
+    case ProjectTemplateId::MpiOpenMpCpp:
+    case ProjectTemplateId::OpenMpCpp:
+    case ProjectTemplateId::PthreadsCpp:
+    case ProjectTemplateId::Cpp23:
+      return QStringLiteral("c++23");
+    case ProjectTemplateId::MpiC:
+    case ProjectTemplateId::MpiOpenMpC:
+    case ProjectTemplateId::OpenMpC:
+    case ProjectTemplateId::PthreadsC:
+    case ProjectTemplateId::CApp:
+      return QStringLiteral("c17");
+    case ProjectTemplateId::MpiFortran:
+    case ProjectTemplateId::MpiOpenMpFortran:
+    case ProjectTemplateId::OpenMpFortran:
+    case ProjectTemplateId::FortranFpm:
+      return QStringLiteral("f2008");
+    default:
+      return {};
+  }
+}
+
+QString ProjectScaffolder::languageStandardDisplayName(const QString& stdKey) {
+  const QString k = stdKey.trimmed().toLower();
+  if (k.startsWith(QLatin1String("c++"))) return QStringLiteral("C++") + k.mid(3);
+  if (k.startsWith(QLatin1Char('c')) && k.size() > 1) return QStringLiteral("C") + k.mid(1);
+  if (k == QLatin1String("f2018")) return QStringLiteral("Fortran 2018");
+  if (k == QLatin1String("f2008")) return QStringLiteral("Fortran 2008");
+  if (k == QLatin1String("f2003")) return QStringLiteral("Fortran 2003");
+  if (k == QLatin1String("f95")) return QStringLiteral("Fortran 95");
+  return stdKey;
 }
 
 QString ProjectScaffolder::buildSystemProviderId(BuildSystemKind kind) {

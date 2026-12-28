@@ -1,6 +1,7 @@
 /**
  * @file ProjectWizard.cpp
- * @brief Split-pane New Project dialog layout, template catalog, path synthesis, and validation.
+ * @brief Guided 3-step New Project wizard layout: step indicator bar, Project Type page,
+ *        Language & Runtime page, Location & Create page, and sticky navigation footer.
  */
 
 #include "ProjectWizard.hpp"
@@ -8,21 +9,25 @@
 #include "../../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
+#include "../../../core/mpi/MpiLimits.hpp"
 #include "../../utils/FileDialogHelper.hpp"
 
 #include <algorithm>
 
 #include <QDir>
+#include <QEvent>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGroupBox>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QListWidgetItem>
 #include <QScreen>
 #include <QShowEvent>
 #include <QSignalBlocker>
+#include <QStyle>
 #include <QVBoxLayout>
 
 namespace gridlock::ui::dialogs {
@@ -39,6 +44,15 @@ QString resolveInitialBaseProjectsDir() {
     return QDir::cleanPath(homeProjects);
   }
   return QDir::cleanPath(QDir::homePath());
+}
+
+QFrame *makeHairlineDivider(QWidget *parent) {
+  auto *line = new QFrame(parent);
+  line->setObjectName(QStringLiteral("wizardDividerLine"));
+  line->setFrameShape(QFrame::HLine);
+  line->setFrameShadow(QFrame::Plain);
+  line->setFixedHeight(1);
+  return line;
 }
 
 }  // namespace
@@ -68,65 +82,59 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QDialog(parent) {
   rootLayout->setContentsMargins(0, 0, 0, 0);
   rootLayout->setSpacing(0);
 
-  auto *splitRow = new QHBoxLayout();
-  splitRow->setContentsMargins(0, 0, 0, 0);
-  splitRow->setSpacing(0);
+  m_stepBar = createStepHeaderBar(this);
+  rootLayout->addWidget(m_stepBar, 0);
 
-  m_templateRail = createTemplateRail(this);
-  splitRow->addWidget(m_templateRail, 0);
+  m_stepStack = new QStackedWidget(this);
+  m_stepStack->setObjectName(QStringLiteral("wizardStepStack"));
+  m_pageProjectType = createProjectTypePage(m_stepStack);
+  m_pageLanguageRuntime = createLanguageRuntimePage(m_stepStack);
+  m_pageLocationCreate = createLocationCreatePage(m_stepStack);
+  m_stepStack->addWidget(m_pageProjectType);
+  m_stepStack->addWidget(m_pageLanguageRuntime);
+  m_stepStack->addWidget(m_pageLocationCreate);
+  rootLayout->addWidget(m_stepStack, 1);
 
-  m_rightScrollArea = new QScrollArea(this);
-  m_rightScrollArea->setObjectName(QStringLiteral("wizardMpiScrollArea"));
-  m_rightScrollArea->setWidgetResizable(true);
-  m_rightScrollArea->setFrameShape(QFrame::NoFrame);
-  m_rightScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-  m_rightScrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-
-  auto *rightContent = new QWidget(m_rightScrollArea);
-  auto *rightLayout = new QVBoxLayout(rightContent);
-  rightLayout->setContentsMargins(16, 4, 16, 4);
-  rightLayout->setSpacing(4);
-
-  m_templateTitleLabel = new QLabel(rightContent);
-  m_templateTitleLabel->setObjectName(QStringLiteral("wizardTemplateTitleLabel"));
-  m_templateDescLabel = new QLabel(rightContent);
-  m_templateDescLabel->setObjectName(QStringLiteral("wizardTemplateDescLabel"));
-  m_templateDescLabel->setWordWrap(true);
-  rightLayout->addWidget(m_templateTitleLabel);
-  rightLayout->addWidget(m_templateDescLabel);
-
-  rightLayout->addWidget(createWorkspaceSection(rightContent));
-  rightLayout->addWidget(createMpiSection(rightContent));
-  rightLayout->addWidget(createPreviewSection(rightContent));
-
-  m_workspaceValidationLabel = new QLabel(rightContent);
-  m_workspaceValidationLabel->setObjectName(QStringLiteral("wizardWorkspaceValidationLabel"));
-  m_workspaceValidationLabel->setWordWrap(true);
-  m_workspaceValidationLabel->setVisible(false);
-  rightLayout->addWidget(m_workspaceValidationLabel);
-  rightLayout->addStretch(1);
-
-  m_rightScrollArea->setWidget(rightContent);
-  splitRow->addWidget(m_rightScrollArea, 1);
-  rootLayout->addLayout(splitRow, 1);
-
+  // Sticky footer with workspace-trust notice and Back / Next / Create Project / Cancel navigation.
   auto *footerWrap = new QWidget(this);
   footerWrap->setObjectName(QStringLiteral("wizardFooterWrap"));
   auto *footerLay = new QHBoxLayout(footerWrap);
-  footerLay->setContentsMargins(16, 8, 16, 8);
-  footerLay->setSpacing(8);
+  footerLay->setContentsMargins(20, 10, 20, 10);
+  footerLay->setSpacing(10);
+
+  m_trustHintLabel = new QLabel(
+      tr("New projects open in Restricted Mode until you trust the folder."), footerWrap);
+  m_trustHintLabel->setObjectName(QStringLiteral("wizardTrustHintLabel"));
+  footerLay->addWidget(m_trustHintLabel, 1);
+
+  m_backBtn = new QPushButton(tr("Back"), footerWrap);
+  m_backBtn->setObjectName(QStringLiteral("wizardBackBtn"));
+  m_backBtn->setAccessibleName(tr("Previous wizard step"));
+  m_backBtn->setProperty("role", QStringLiteral("secondaryBtn"));
+  m_backBtn->setCursor(Qt::PointingHandCursor);
+  connect(m_backBtn, &QPushButton::clicked, this, &ProjectWizard::goToPreviousStep);
+  footerLay->addWidget(m_backBtn, 0);
+
+  m_nextBtn = new QPushButton(tr("Next"), footerWrap);
+  m_nextBtn->setObjectName(QStringLiteral("wizardNextBtn"));
+  m_nextBtn->setAccessibleName(tr("Next wizard step"));
+  m_nextBtn->setProperty("role", QStringLiteral("primaryBtn"));
+  m_nextBtn->setCursor(Qt::PointingHandCursor);
+  connect(m_nextBtn, &QPushButton::clicked, this, &ProjectWizard::goToNextStep);
+  footerLay->addWidget(m_nextBtn, 0);
 
   m_footerButtons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, footerWrap);
   m_footerButtons->setObjectName(QStringLiteral("wizardFooterButtons"));
   m_createBtn = m_footerButtons->button(QDialogButtonBox::Ok);
   if (m_createBtn) {
     m_createBtn->setObjectName(QStringLiteral("wizardCreateProjectBtn"));
+    m_createBtn->setAccessibleName(tr("Create Project"));
     m_createBtn->setText(tr("Create Project"));
     m_createBtn->setCursor(Qt::PointingHandCursor);
-    m_createBtn->setDefault(true);
   }
   if (QPushButton *cancelBtn = m_footerButtons->button(QDialogButtonBox::Cancel)) {
     cancelBtn->setObjectName(QStringLiteral("wizardCancelBtn"));
+    cancelBtn->setAccessibleName(tr("Cancel"));
     cancelBtn->setProperty("role", QStringLiteral("secondaryBtn"));
     cancelBtn->setCursor(Qt::PointingHandCursor);
     cancelBtn->setText(tr("Cancel"));
@@ -135,12 +143,13 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QDialog(parent) {
     if (validateCurrentPage()) accept();
   });
   connect(m_footerButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-  footerLay->addWidget(m_footerButtons);
+  footerLay->addWidget(m_footerButtons, 0);
   rootLayout->addWidget(footerWrap, 0);
 
   reloadCustomTemplates();
   syncSynthesizedWorkspacePath();
-  onTemplateSelectionChanged();
+  onProjectTypeSelectionChanged();
+  setCurrentStepIndex(0);
   reloadStyle();
 
   const QString mpiBin = mpiExecutable();
@@ -149,6 +158,259 @@ ProjectWizard::ProjectWizard(QWidget *parent) : QDialog(parent) {
 
   connect(&core::managers::ThemeManager::instance(), &core::managers::ThemeManager::themeModeChanged,
           this, [this](bool) { reloadStyle(); });
+}
+
+QWidget *ProjectWizard::createStepHeaderBar(QWidget *parent) {
+  auto *bar = new QFrame(parent);
+  bar->setObjectName(QStringLiteral("wizardStepBar"));
+  auto *row = new QHBoxLayout(bar);
+  row->setContentsMargins(20, 10, 20, 10);
+  row->setSpacing(8);
+
+  const std::array<QString, 3> labels = {
+      tr("1. Project Type"),
+      tr("2. Language && Runtime"),
+      tr("3. Location && Create"),
+  };
+  for (int i = 0; i < 3; ++i) {
+    if (i > 0) {
+      auto *sep = new QLabel(QStringLiteral(">"), bar);
+      sep->setObjectName(QStringLiteral("wizardStepChevron"));
+      row->addWidget(sep, 0);
+    }
+    auto *btn = new QPushButton(labels[static_cast<std::size_t>(i)], bar);
+    btn->setObjectName(QStringLiteral("wizardStepBtn_%1").arg(i));
+    QString accLabel = labels[static_cast<std::size_t>(i)];
+    accLabel.replace(QStringLiteral("&&"), QStringLiteral("&"));
+    btn->setAccessibleName(tr("Wizard step %1").arg(accLabel));
+    btn->setProperty("role", QStringLiteral("stepPill"));
+    btn->setCursor(Qt::PointingHandCursor);
+    btn->setAutoDefault(false);
+    connect(btn, &QPushButton::clicked, this, [this, i]() { setCurrentStepIndex(i); });
+    m_stepButtons[static_cast<std::size_t>(i)] = btn;
+    row->addWidget(btn, 0);
+  }
+  row->addStretch(1);
+  return bar;
+}
+
+QWidget *ProjectWizard::createProjectTypePage(QWidget *parent) {
+  auto *page = new QWidget(parent);
+  page->setObjectName(QStringLiteral("wizardPageProjectType"));
+  auto *splitRow = new QHBoxLayout(page);
+  splitRow->setContentsMargins(0, 0, 0, 0);
+  splitRow->setSpacing(0);
+
+  m_templateRail = createTemplateRail(page);
+  splitRow->addWidget(m_templateRail, 0);
+
+  auto *overviewPane = new QWidget(page);
+  overviewPane->setObjectName(QStringLiteral("wizardTypeOverviewPane"));
+  auto *ovLay = new QVBoxLayout(overviewPane);
+  ovLay->setContentsMargins(28, 24, 28, 20);
+  ovLay->setSpacing(12);
+
+  m_templateTitleLabel = new QLabel(overviewPane);
+  m_templateTitleLabel->setObjectName(QStringLiteral("wizardTemplateTitleLabel"));
+  m_templateDescLabel = new QLabel(overviewPane);
+  m_templateDescLabel->setObjectName(QStringLiteral("wizardTemplateDescLabel"));
+  m_templateDescLabel->setWordWrap(true);
+
+  auto *pillRow = new QHBoxLayout();
+  pillRow->setContentsMargins(0, 2, 0, 0);
+  pillRow->setSpacing(6);
+  m_toolchainPrereqPill = new QLabel(overviewPane);
+  m_toolchainPrereqPill->setObjectName(QStringLiteral("wizardToolchainPrereqPill"));
+  m_toolchainPrereqPill->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+  pillRow->addWidget(m_toolchainPrereqPill, 0);
+  pillRow->addStretch(1);
+
+  ovLay->addWidget(m_templateTitleLabel);
+  ovLay->addWidget(m_templateDescLabel);
+  ovLay->addLayout(pillRow);
+  ovLay->addWidget(makeHairlineDivider(overviewPane));
+
+  auto *card = new QFrame(overviewPane);
+  card->setObjectName(QStringLiteral("wizardOverviewCard"));
+  auto *cardLay = new QVBoxLayout(card);
+  cardLay->setContentsMargins(16, 14, 16, 14);
+  cardLay->setSpacing(8);
+
+  auto *cardHdr = new QLabel(tr("What You Can Configure"), card);
+  cardHdr->setObjectName(QStringLiteral("wizardSubSectionLabel"));
+  cardLay->addWidget(cardHdr);
+
+  m_overviewHighlightsLabel = new QLabel(card);
+  m_overviewHighlightsLabel->setObjectName(QStringLiteral("wizardOverviewHighlightsLabel"));
+  m_overviewHighlightsLabel->setWordWrap(true);
+  cardLay->addWidget(m_overviewHighlightsLabel);
+  ovLay->addWidget(card);
+
+  auto *hintLbl = new QLabel(tr("Click Next or double-click a project type to continue."), overviewPane);
+  hintLbl->setObjectName(QStringLiteral("wizardStepHintLabel"));
+  ovLay->addWidget(hintLbl);
+  ovLay->addStretch(1);
+
+  splitRow->addWidget(overviewPane, 1);
+  return page;
+}
+
+QWidget *ProjectWizard::createLanguageRuntimePage(QWidget *parent) {
+  auto *page = new QWidget(parent);
+  page->setObjectName(QStringLiteral("wizardPageLanguageRuntime"));
+  auto *vbox = new QVBoxLayout(page);
+  vbox->setContentsMargins(32, 24, 32, 20);
+  vbox->setSpacing(14);
+
+  m_page2TitleLabel = new QLabel(page);
+  m_page2TitleLabel->setObjectName(QStringLiteral("wizardPage2TitleLabel"));
+  m_page2SubtitleLabel = new QLabel(tr("Select the language, standard, parallel runtime, and build system."), page);
+  m_page2SubtitleLabel->setObjectName(QStringLiteral("wizardTemplateDescLabel"));
+  m_page2SubtitleLabel->setWordWrap(true);
+
+  auto *pillRow = new QHBoxLayout();
+  pillRow->setContentsMargins(0, 2, 0, 0);
+  pillRow->setSpacing(6);
+  m_page2PrereqPill = new QLabel(page);
+  m_page2PrereqPill->setObjectName(QStringLiteral("wizardPage2PrereqPill"));
+  m_page2PrereqPill->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+  pillRow->addWidget(m_page2PrereqPill, 0);
+  pillRow->addStretch(1);
+
+  vbox->addWidget(m_page2TitleLabel);
+  vbox->addWidget(m_page2SubtitleLabel);
+  vbox->addLayout(pillRow);
+  vbox->addWidget(makeHairlineDivider(page));
+
+  auto *formWrap = new QWidget(page);
+  formWrap->setObjectName(QStringLiteral("wizardLangRuntimeFormWrap"));
+  formWrap->setMaximumWidth(680);
+  m_langRuntimeForm = new QFormLayout(formWrap);
+  m_langRuntimeForm->setContentsMargins(0, 6, 0, 6);
+  m_langRuntimeForm->setHorizontalSpacing(16);
+  m_langRuntimeForm->setVerticalSpacing(12);
+  m_langRuntimeForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+  m_langRuntimeForm->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+
+  m_languageRowLabel = new QLabel(tr("Language:"), formWrap);
+  m_languageCombo = new QComboBox(formWrap);
+  m_languageCombo->setObjectName(QStringLiteral("wizardLanguageCombo"));
+  m_languageCombo->setAccessibleName(tr("Programming Language"));
+  m_languageCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  m_langRuntimeForm->addRow(m_languageRowLabel, m_languageCombo);
+
+  m_languageStandardCombo = new QComboBox(formWrap);
+  m_languageStandardCombo->setObjectName(QStringLiteral("wizardLanguageStandardCombo"));
+  m_languageStandardCombo->setAccessibleName(tr("Language Standard"));
+  m_languageStandardCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  m_langRuntimeForm->addRow(tr("Language Standard:"), m_languageStandardCombo);
+
+  m_parallelModelCombo = new QComboBox(formWrap);
+  m_parallelModelCombo->setObjectName(QStringLiteral("wizardParallelModelCombo"));
+  m_parallelModelCombo->setAccessibleName(tr("Parallel Model"));
+  m_parallelModelCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  m_langRuntimeForm->addRow(tr("Parallel Model:"), m_parallelModelCombo);
+
+  m_buildSystemCombo = new QComboBox(formWrap);
+  m_buildSystemCombo->setObjectName(QStringLiteral("wizardBuildSystemCombo"));
+  m_buildSystemCombo->setAccessibleName(tr("Build System"));
+  m_buildSystemCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  m_langRuntimeForm->addRow(tr("Build System:"), m_buildSystemCombo);
+
+  vbox->addWidget(formWrap);
+
+  auto *summaryCard = new QFrame(page);
+  summaryCard->setObjectName(QStringLiteral("wizardOverviewCard"));
+  summaryCard->setMaximumWidth(680);
+  auto *sumLay = new QVBoxLayout(summaryCard);
+  sumLay->setContentsMargins(14, 12, 14, 12);
+  sumLay->setSpacing(4);
+  auto *sumHdr = new QLabel(tr("Selected Configuration"), summaryCard);
+  sumHdr->setObjectName(QStringLiteral("wizardSubSectionLabel"));
+  sumLay->addWidget(sumHdr);
+  m_page2SummaryLabel = new QLabel(summaryCard);
+  m_page2SummaryLabel->setObjectName(QStringLiteral("wizardPage2SummaryLabel"));
+  m_page2SummaryLabel->setWordWrap(true);
+  sumLay->addWidget(m_page2SummaryLabel);
+  vbox->addWidget(summaryCard);
+  vbox->addStretch(1);
+
+  connect(m_languageCombo, &QComboBox::currentIndexChanged, this, [this]() {
+    populateParallelModelOptionsForType(selectedProjectType(), selectedLanguage());
+    onLanguageOrParallelChanged();
+  });
+  connect(m_parallelModelCombo, &QComboBox::currentIndexChanged, this, [this]() {
+    onLanguageOrParallelChanged();
+  });
+  connect(m_languageStandardCombo, &QComboBox::currentIndexChanged, this, [this]() {
+    syncResolvedTemplateUi();
+  });
+  connect(m_buildSystemCombo, &QComboBox::currentIndexChanged, this, [this]() {
+    updateToolchainPrereqPill();
+    updateMpiPreviewAndLabels();
+    updateGeneratedFilesPreview();
+    updateAdvancedSummaryLabel();
+    syncResolvedTemplateUi();
+    validateCurrentPage();
+  });
+
+  return page;
+}
+
+QWidget *ProjectWizard::createLocationCreatePage(QWidget *parent) {
+  auto *page = new QWidget(parent);
+  page->setObjectName(QStringLiteral("wizardPageLocationCreate"));
+  auto *pageLay = new QVBoxLayout(page);
+  pageLay->setContentsMargins(0, 0, 0, 0);
+  pageLay->setSpacing(0);
+
+  m_rightScrollArea = new QScrollArea(page);
+  m_rightScrollArea->setObjectName(QStringLiteral("wizardMpiScrollArea"));
+  m_rightScrollArea->setWidgetResizable(true);
+  m_rightScrollArea->setFrameShape(QFrame::NoFrame);
+  m_rightScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  m_rightScrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+
+  auto *rightContent = new QWidget(m_rightScrollArea);
+  rightContent->setObjectName(QStringLiteral("wizardRightContent"));
+  auto *rightLayout = new QVBoxLayout(rightContent);
+  rightLayout->setContentsMargins(32, 22, 32, 16);
+  rightLayout->setSpacing(12);
+
+  m_page3TitleLabel = new QLabel(tr("Location & Runtime"), rightContent);
+  m_page3TitleLabel->setObjectName(QStringLiteral("wizardPage3TitleLabel"));
+  m_page3ConfigSummaryLabel = new QLabel(rightContent);
+  m_page3ConfigSummaryLabel->setObjectName(QStringLiteral("wizardTemplateDescLabel"));
+  m_page3ConfigSummaryLabel->setWordWrap(true);
+
+  rightLayout->addWidget(m_page3TitleLabel);
+  rightLayout->addWidget(m_page3ConfigSummaryLabel);
+  rightLayout->addWidget(makeHairlineDivider(rightContent));
+
+  rightLayout->addWidget(createCoreFormSection(rightContent));
+
+  m_workspaceValidationLabel = new QLabel(rightContent);
+  m_workspaceValidationLabel->setObjectName(QStringLiteral("wizardWorkspaceValidationLabel"));
+  m_workspaceValidationLabel->setWordWrap(true);
+  m_workspaceValidationLabel->setVisible(false);
+  rightLayout->addWidget(m_workspaceValidationLabel);
+
+  m_allowNonEmptyCheck = new QCheckBox(tr("Allow non-empty target directory (preserve existing files)"), rightContent);
+  m_allowNonEmptyCheck->setObjectName(QStringLiteral("wizardAllowNonEmptyCheck"));
+  m_allowNonEmptyCheck->setAccessibleName(tr("Allow non-empty target directory"));
+  m_allowNonEmptyCheck->setVisible(false);
+  connect(m_allowNonEmptyCheck, &QCheckBox::toggled, this, [this]() {
+    updateGeneratedFilesPreview();
+    validateCurrentPage();
+  });
+  rightLayout->addWidget(m_allowNonEmptyCheck);
+
+  rightLayout->addWidget(createAdvancedOptionsSection(rightContent));
+  rightLayout->addStretch(1);
+
+  m_rightScrollArea->setWidget(rightContent);
+  pageLay->addWidget(m_rightScrollArea, 1);
+  return page;
 }
 
 void ProjectWizard::showEvent(QShowEvent *event) {
@@ -172,31 +434,85 @@ void ProjectWizard::showEvent(QShowEvent *event) {
   if (!m_initialShowDone) {
     m_initialShowDone = true;
     reloadStyle();
-    if (m_projectNameEdit) {
-      m_projectNameEdit->setFocus(Qt::OtherFocusReason);
-      m_projectNameEdit->selectAll();
+    if (m_stepStack && m_pageLocationCreate && m_rightScrollArea) {
+      const QSize stackSz = m_stepStack->size().isValid() ? m_stepStack->size() : QSize(width(), height() - 96);
+      m_pageLocationCreate->resize(stackSz);
+      m_rightScrollArea->resize(stackSz);
+    }
+    if (m_templateSearchEdit) {
+      m_templateSearchEdit->setFocus(Qt::OtherFocusReason);
     }
   }
+}
+
+bool ProjectWizard::eventFilter(QObject *watched, QEvent *event) {
+  if (watched == m_templateSearchEdit && event && event->type() == QEvent::KeyPress) {
+    auto *ke = static_cast<QKeyEvent *>(event);
+    if (ke->key() == Qt::Key_Down && m_templateList) {
+      for (int i = 0; i < m_templateList->count(); ++i) {
+        QListWidgetItem *it = m_templateList->item(i);
+        if (it && !it->isHidden() && !isCategoryHeaderItem(it)) {
+          m_templateList->setCurrentRow(i);
+          m_templateList->setFocus(Qt::TabFocusReason);
+          return true;
+        }
+      }
+    } else if ((ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter) && m_templateList) {
+      QListWidgetItem *cur = m_templateList->currentItem();
+      if (!cur || cur->isHidden() || isCategoryHeaderItem(cur)) {
+        for (int i = 0; i < m_templateList->count(); ++i) {
+          QListWidgetItem *it = m_templateList->item(i);
+          if (it && !it->isHidden() && !isCategoryHeaderItem(it)) {
+            m_templateList->setCurrentRow(i);
+            break;
+          }
+        }
+      }
+      goToNextStep();
+      return true;
+    } else if (ke->key() == Qt::Key_Escape && !m_templateSearchEdit->text().isEmpty()) {
+      m_templateSearchEdit->clear();
+      return true;
+    }
+  }
+  return QDialog::eventFilter(watched, event);
 }
 
 QWidget *ProjectWizard::createTemplateRail(QWidget *parent) {
   auto *rail = new QFrame(parent);
   rail->setObjectName(QStringLiteral("wizardTemplateRail"));
   auto *railLayout = new QVBoxLayout(rail);
-  railLayout->setContentsMargins(10, 12, 10, 12);
+  railLayout->setContentsMargins(12, 14, 12, 12);
   railLayout->setSpacing(8);
 
-  auto *hdrLabel = new QLabel(tr("PROJECT TEMPLATES"), rail);
+  auto *hdrLabel = new QLabel(tr("PROJECT TYPE"), rail);
   hdrLabel->setObjectName(QStringLiteral("wizardTemplateRailHeader"));
   railLayout->addWidget(hdrLabel);
+
+  m_templateSearchEdit = new QLineEdit(rail);
+  m_templateSearchEdit->setObjectName(QStringLiteral("wizardTemplateSearchEdit"));
+  m_templateSearchEdit->setAccessibleName(tr("Filter project templates"));
+  m_templateSearchEdit->setPlaceholderText(tr("Filter project types..."));
+  m_templateSearchEdit->setClearButtonEnabled(true);
+  for (QToolButton *clearBtn : m_templateSearchEdit->findChildren<QToolButton *>()) {
+    clearBtn->setAccessibleName(tr("Clear template filter"));
+  }
+  m_templateSearchEdit->installEventFilter(this);
+  connect(m_templateSearchEdit, &QLineEdit::textChanged, this, &ProjectWizard::filterTemplateList);
+  railLayout->addWidget(m_templateSearchEdit);
 
   m_templateList = new QListWidget(rail);
   m_templateList->setObjectName(QStringLiteral("wizardTemplateList"));
   m_templateList->setAccessibleName(tr("Project templates list"));
   m_templateList->setSelectionMode(QAbstractItemView::SingleSelection);
   m_templateList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  m_templateList->setIconSize(QSize(18, 18));
+  m_templateList->setSpacing(1);
   connect(m_templateList, &QListWidget::currentRowChanged, this, [this](int) {
-    onTemplateSelectionChanged();
+    onProjectTypeSelectionChanged();
+  });
+  connect(m_templateList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) {
+    if (item && !isCategoryHeaderItem(item)) goToNextStep();
   });
   railLayout->addWidget(m_templateList, 1);
 
@@ -209,28 +525,45 @@ QWidget *ProjectWizard::createTemplateRail(QWidget *parent) {
                               ? QFileInfo(m_hostToolchain.gdbPath).fileName()
                               : (!m_hostToolchain.lldbDapPath.isEmpty() ? QFileInfo(m_hostToolchain.lldbDapPath).fileName() : tr("missing"));
   m_toolchainSummaryLabel->setText(
-      tr("Detected Host Toolchain\nMPI C++: %1 | Fortran: %2\nDebugger: %3")
+      tr("Detected Host Toolchain\nMPI C++: %1 | Fortran: %2 | Debug: %3")
           .arg(cxxStat, fortStat, dbgStat));
   railLayout->addWidget(m_toolchainSummaryLabel);
 
   return rail;
 }
 
-QWidget *ProjectWizard::createWorkspaceSection(QWidget *parent) {
-  auto *group = new QGroupBox(tr("Project Location"), parent);
-  auto *form = new QFormLayout(group);
-  form->setContentsMargins(10, 6, 10, 6);
-  form->setSpacing(4);
+QWidget *ProjectWizard::createCoreFormSection(QWidget *parent) {
+  auto *panel = new QWidget(parent);
+  panel->setObjectName(QStringLiteral("wizardCoreFormPanel"));
+  m_coreForm = new QFormLayout(panel);
+  m_coreForm->setContentsMargins(0, 4, 0, 4);
+  m_coreForm->setHorizontalSpacing(14);
+  m_coreForm->setVerticalSpacing(10);
+  m_coreForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+  m_coreForm->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
 
-  m_projectNameEdit = new QLineEdit(QStringLiteral("mpi_app"), group);
+  // 1. Project Name
+  m_projectNameEdit = new QLineEdit(QStringLiteral("mpi_app"), panel);
   m_projectNameEdit->setObjectName(QStringLiteral("wizardProjectNameEdit"));
+  m_projectNameEdit->setAccessibleName(tr("Project Name"));
   m_projectNameEdit->setPlaceholderText(tr("e.g., heat_solver_2d"));
-  form->addRow(tr("Project Name:"), m_projectNameEdit);
+  m_coreForm->addRow(tr("Project Name:"), m_projectNameEdit);
 
-  m_baseLocationEdit = new QLineEdit(resolveInitialBaseProjectsDir(), group);
+  // 2a. Base Location + live resolved path preview (creation templates)
+  m_baseLocationField = new QWidget(panel);
+  auto *baseCol = new QVBoxLayout(m_baseLocationField);
+  baseCol->setContentsMargins(0, 0, 0, 0);
+  baseCol->setSpacing(4);
+
+  auto *baseRow = new QHBoxLayout();
+  baseRow->setContentsMargins(0, 0, 0, 0);
+  baseRow->setSpacing(8);
+  m_baseLocationEdit = new QLineEdit(resolveInitialBaseProjectsDir(), m_baseLocationField);
   m_baseLocationEdit->setObjectName(QStringLiteral("wizardBaseLocationEdit"));
-  m_baseBrowseBtn = new QPushButton(tr("Browse..."), group);
+  m_baseLocationEdit->setAccessibleName(tr("Project Location"));
+  m_baseBrowseBtn = new QPushButton(tr("Browse..."), m_baseLocationField);
   m_baseBrowseBtn->setObjectName(QStringLiteral("wizardBaseBrowseBtn"));
+  m_baseBrowseBtn->setAccessibleName(tr("Browse project location"));
   m_baseBrowseBtn->setProperty("role", QStringLiteral("secondaryBtn"));
   m_baseBrowseBtn->setCursor(Qt::PointingHandCursor);
   connect(m_baseBrowseBtn, &QPushButton::clicked, this, [this]() {
@@ -241,16 +574,32 @@ QWidget *ProjectWizard::createWorkspaceSection(QWidget *parent) {
       m_baseLocationEdit->setText(chosen);
     }
   });
-  auto *baseRow = new QHBoxLayout();
-  baseRow->setSpacing(6);
   baseRow->addWidget(m_baseLocationEdit, 1);
-  baseRow->addWidget(m_baseBrowseBtn);
-  form->addRow(tr("Base Location:"), baseRow);
+  baseRow->addWidget(m_baseBrowseBtn, 0);
+  baseCol->addLayout(baseRow);
 
-  m_workspaceDirEdit = new QLineEdit(group);
+  m_resolvedPathLabel = new QLabel(m_baseLocationField);
+  m_resolvedPathLabel->setObjectName(QStringLiteral("wizardResolvedPathLabel"));
+  m_resolvedPathLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  baseCol->addWidget(m_resolvedPathLabel);
+  m_coreForm->addRow(tr("Location:"), m_baseLocationField);
+
+  // 2b. Project Directory (Core on Import/Existing, Advanced on Creation)
+  m_coreImportLocationSlot = new QWidget(panel);
+  auto *coreImpSlotLay = new QVBoxLayout(m_coreImportLocationSlot);
+  coreImpSlotLay->setContentsMargins(0, 0, 0, 0);
+  coreImpSlotLay->setSpacing(0);
+
+  m_importLocationField = new QWidget(m_coreImportLocationSlot);
+  auto *wsRow = new QHBoxLayout(m_importLocationField);
+  wsRow->setContentsMargins(0, 0, 0, 0);
+  wsRow->setSpacing(8);
+  m_workspaceDirEdit = new QLineEdit(m_importLocationField);
   m_workspaceDirEdit->setObjectName(QStringLiteral("wizardWorkspaceDirEdit"));
-  m_workspaceBrowseBtn = new QPushButton(tr("Browse..."), group);
+  m_workspaceDirEdit->setAccessibleName(tr("Target Directory"));
+  m_workspaceBrowseBtn = new QPushButton(tr("Browse..."), m_importLocationField);
   m_workspaceBrowseBtn->setObjectName(QStringLiteral("wizardWorkspaceBrowseBtn"));
+  m_workspaceBrowseBtn->setAccessibleName(tr("Browse target directory"));
   m_workspaceBrowseBtn->setProperty("role", QStringLiteral("secondaryBtn"));
   m_workspaceBrowseBtn->setCursor(Qt::PointingHandCursor);
   connect(m_workspaceBrowseBtn, &QPushButton::clicked, this, [this]() {
@@ -266,383 +615,212 @@ QWidget *ProjectWizard::createWorkspaceSection(QWidget *parent) {
       }
     }
   });
-  auto *wsRow = new QHBoxLayout();
-  wsRow->setSpacing(6);
   wsRow->addWidget(m_workspaceDirEdit, 1);
-  wsRow->addWidget(m_workspaceBrowseBtn);
-  form->addRow(tr("Target Directory:"), wsRow);
+  wsRow->addWidget(m_workspaceBrowseBtn, 0);
+  coreImpSlotLay->addWidget(m_importLocationField);
+  m_coreForm->addRow(tr("Project Directory:"), m_coreImportLocationSlot);
 
-  m_buildSystemCombo = new QComboBox(group);
-  m_buildSystemCombo->setObjectName(QStringLiteral("wizardBuildSystemCombo"));
-  m_buildSystemCombo->setAccessibleName(tr("Build system selector"));
-  form->addRow(tr("Build System:"), m_buildSystemCombo);
+  // 3a. MPI Ranks (shown only when resolved template uses MPI)
+  const auto dbgSettings = core::ConfigManager::instance().debuggerSettings();
+  m_coreRanksField = new QWidget(panel);
+  auto *ranksRow = new QHBoxLayout(m_coreRanksField);
+  ranksRow->setContentsMargins(0, 0, 0, 0);
+  ranksRow->setSpacing(6);
 
-  auto *optsCol = new QVBoxLayout();
-  optsCol->setSpacing(4);
-  m_gitIgnoreCheck = new QCheckBox(tr("Initialize .gitignore"), group);
-  m_gitIgnoreCheck->setObjectName(QStringLiteral("wizardGitIgnoreCheck"));
-  m_gitIgnoreCheck->setChecked(true);
-  m_spackEnvCheck = new QCheckBox(tr("Generate starter Spack environment (spack.yaml)"), group);
-  m_spackEnvCheck->setObjectName(QStringLiteral("wizardSpackEnvCheck"));
-  m_spackEnvCheck->setAccessibleName(tr("Generate starter Spack environment spack.yaml"));
-  m_slurmScriptCheck = new QCheckBox(tr("Generate starter Slurm batch script (job.sbatch)"), group);
-  m_slurmScriptCheck->setObjectName(QStringLiteral("wizardSlurmScriptCheck"));
-  m_allowNonEmptyCheck = new QCheckBox(tr("Allow non-empty target directory (preserve existing files)"), group);
-  m_allowNonEmptyCheck->setObjectName(QStringLiteral("wizardAllowNonEmptyCheck"));
-  m_allowNonEmptyCheck->setVisible(false);
-  optsCol->addWidget(m_gitIgnoreCheck);
-  optsCol->addWidget(m_spackEnvCheck);
-  optsCol->addWidget(m_slurmScriptCheck);
-  optsCol->addWidget(m_allowNonEmptyCheck);
-  form->addRow(QString(), optsCol);
+  m_ranksBox = new QSpinBox(m_coreRanksField);
+  m_ranksBox->setObjectName(QStringLiteral("wizardRanksSpin"));
+  m_ranksBox->setAccessibleName(tr("Number of MPI Ranks"));
+  m_ranksBox->setRange(1, gridlock::core::mpi::kMaxMpiRanks);
+  m_ranksBox->setMinimumWidth(96);
+  m_ranksBox->setValue(std::clamp(dbgSettings.defaultRanks > 0 ? dbgSettings.defaultRanks : 4, 1, 1024));
+  ranksRow->addWidget(m_ranksBox, 0);
+  ranksRow->addSpacing(4);
+
+  auto *presetHint = new QLabel(tr("Presets:"), m_coreRanksField);
+  presetHint->setObjectName(QStringLiteral("wizardRankPresetHintLabel"));
+  ranksRow->addWidget(presetHint, 0);
+
+  m_rankPresetBtns.clear();
+  for (const int preset : {2, 4, 8, 16, 32}) {
+    auto *pill = new QPushButton(QString::number(preset), m_coreRanksField);
+    pill->setObjectName(QStringLiteral("wizardRankPreset_%1").arg(preset));
+    pill->setAccessibleName(tr("Set %1 MPI ranks").arg(preset));
+    pill->setProperty("role", QStringLiteral("rankPreset"));
+    pill->setProperty("rankValue", preset);
+    pill->setCheckable(true);
+    pill->setCursor(Qt::PointingHandCursor);
+    pill->setToolTip(tr("Set MPI ranks to %1").arg(preset));
+    connect(pill, &QPushButton::clicked, this, [this, preset]() {
+      if (m_ranksBox) m_ranksBox->setValue(preset);
+      syncRankPresetButtons();
+    });
+    m_rankPresetBtns.append(pill);
+    ranksRow->addWidget(pill, 0);
+  }
+  ranksRow->addStretch(1);
+  syncRankPresetButtons();
+  m_coreForm->addRow(tr("MPI Ranks:"), m_coreRanksField);
+
+  // 3b. Target Executable (Core on Import/Existing, Advanced on Creation)
+  m_coreTargetExecSlot = new QWidget(panel);
+  auto *coreExecSlotLay = new QVBoxLayout(m_coreTargetExecSlot);
+  coreExecSlotLay->setContentsMargins(0, 0, 0, 0);
+  coreExecSlotLay->setSpacing(0);
+
+  m_coreTargetExecField = new QWidget(m_coreTargetExecSlot);
+  auto *execRow = new QHBoxLayout(m_coreTargetExecField);
+  execRow->setContentsMargins(0, 0, 0, 0);
+  execRow->setSpacing(8);
+  m_targetExecEdit = new QLineEdit(m_coreTargetExecField);
+  m_targetExecEdit->setObjectName(QStringLiteral("wizardTargetExecEdit"));
+  m_targetExecEdit->setAccessibleName(tr("Target Executable"));
+  m_targetBrowseBtn = new QPushButton(tr("Browse..."), m_coreTargetExecField);
+  m_targetBrowseBtn->setObjectName(QStringLiteral("wizardTargetBrowseBtn"));
+  m_targetBrowseBtn->setAccessibleName(tr("Browse target executable"));
+  m_targetBrowseBtn->setProperty("role", QStringLiteral("secondaryBtn"));
+  m_targetBrowseBtn->setCursor(Qt::PointingHandCursor);
+  connect(m_targetBrowseBtn, &QPushButton::clicked, this, [this]() {
+    const QString chosen = FileDialogHelper::getOpenFileName(
+        this, tr("Select Target Executable"), projectRoot());
+    if (!chosen.isEmpty()) m_targetExecEdit->setText(chosen);
+  });
+  execRow->addWidget(m_targetExecEdit, 1);
+  execRow->addWidget(m_targetBrowseBtn, 0);
+  coreExecSlotLay->addWidget(m_coreTargetExecField);
+  m_coreForm->addRow(tr("Target Executable:"), m_coreTargetExecSlot);
 
   connect(m_projectNameEdit, &QLineEdit::textChanged, this, [this]() {
     if (!m_manualWorkspaceOverride) syncSynthesizedWorkspacePath();
+    updateResolvedPathLabel();
     updateMpiPreviewAndLabels();
     updateGeneratedFilesPreview();
+    updateAdvancedSummaryLabel();
     validateCurrentPage();
   });
   connect(m_baseLocationEdit, &QLineEdit::textChanged, this, [this]() {
     m_manualWorkspaceOverride = false;
     syncSynthesizedWorkspacePath();
+    updateResolvedPathLabel();
     updateGeneratedFilesPreview();
     validateCurrentPage();
   });
   connect(m_workspaceDirEdit, &QLineEdit::textChanged, this, [this]() {
     if (!m_updatingWorkspacePath) m_manualWorkspaceOverride = true;
+    updateResolvedPathLabel();
     updateGeneratedFilesPreview();
     validateCurrentPage();
   });
-  connect(m_buildSystemCombo, &QComboBox::currentIndexChanged, this, [this]() {
+  connect(m_ranksBox, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) {
+    syncRankPresetButtons();
+    updateMpiPreviewAndLabels();
+    updateGeneratedFilesPreview();
+    updateAdvancedSummaryLabel();
+    validateCurrentPage();
+  });
+  connect(m_targetExecEdit, &QLineEdit::textChanged, this, [this]() {
     updateMpiPreviewAndLabels();
     updateGeneratedFilesPreview();
     validateCurrentPage();
   });
-  for (QCheckBox *chk : {m_gitIgnoreCheck, m_spackEnvCheck, m_slurmScriptCheck, m_allowNonEmptyCheck}) {
+
+  return panel;
+}
+
+QWidget *ProjectWizard::createAdvancedOptionsSection(QWidget *parent) {
+  auto *wrap = new QWidget(parent);
+  wrap->setObjectName(QStringLiteral("wizardAdvancedOptionsWrap"));
+  auto *vbox = new QVBoxLayout(wrap);
+  vbox->setContentsMargins(0, 4, 0, 0);
+  vbox->setSpacing(8);
+
+  m_advancedOptionsToggleBtn = new QPushButton(wrap);
+  m_advancedOptionsToggleBtn->setObjectName(QStringLiteral("wizardAdvancedOptionsToggleBtn"));
+  m_advancedOptionsToggleBtn->setAccessibleName(tr("Toggle Advanced Options"));
+  m_advancedOptionsToggleBtn->setProperty("role", QStringLiteral("disclosureBtn"));
+  m_advancedOptionsToggleBtn->setCheckable(true);
+  m_advancedOptionsToggleBtn->setChecked(false);
+  m_advancedOptionsToggleBtn->setCursor(Qt::PointingHandCursor);
+  m_advancedOptionsToggleBtn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  vbox->addWidget(m_advancedOptionsToggleBtn);
+
+  m_advancedOptionsDrawer = new QWidget(wrap);
+  m_advancedOptionsDrawer->setObjectName(QStringLiteral("wizardAdvancedOptionsDrawer"));
+  m_advancedOptionsDrawer->setVisible(false);
+  auto *drawerLay = new QVBoxLayout(m_advancedOptionsDrawer);
+  drawerLay->setContentsMargins(12, 10, 12, 10);
+  drawerLay->setSpacing(12);
+
+  m_advWorkspaceForm = new QFormLayout();
+  m_advWorkspaceForm->setContentsMargins(0, 0, 0, 0);
+  m_advWorkspaceForm->setHorizontalSpacing(14);
+  m_advWorkspaceForm->setVerticalSpacing(8);
+  m_advWorkspaceForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+  m_advWorkspaceForm->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+
+  m_advWorkspaceDirSlot = new QWidget(m_advancedOptionsDrawer);
+  auto *advDirLay = new QVBoxLayout(m_advWorkspaceDirSlot);
+  advDirLay->setContentsMargins(0, 0, 0, 0);
+  advDirLay->setSpacing(0);
+  m_advWorkspaceForm->addRow(tr("Target Directory:"), m_advWorkspaceDirSlot);
+
+  auto *overlaysCol = new QVBoxLayout();
+  overlaysCol->setContentsMargins(0, 0, 0, 0);
+  overlaysCol->setSpacing(4);
+  m_gitIgnoreCheck = new QCheckBox(tr("Initialize .gitignore"), m_advancedOptionsDrawer);
+  m_gitIgnoreCheck->setObjectName(QStringLiteral("wizardGitIgnoreCheck"));
+  m_gitIgnoreCheck->setAccessibleName(tr("Initialize .gitignore"));
+  m_gitIgnoreCheck->setChecked(true);
+  m_spackEnvCheck = new QCheckBox(tr("Generate starter Spack environment (spack.yaml)"), m_advancedOptionsDrawer);
+  m_spackEnvCheck->setObjectName(QStringLiteral("wizardSpackEnvCheck"));
+  m_spackEnvCheck->setAccessibleName(tr("Generate starter Spack environment spack.yaml"));
+  m_slurmScriptCheck = new QCheckBox(tr("Generate starter Slurm batch script (job.sbatch)"), m_advancedOptionsDrawer);
+  m_slurmScriptCheck->setObjectName(QStringLiteral("wizardSlurmScriptCheck"));
+  m_slurmScriptCheck->setAccessibleName(tr("Generate starter Slurm batch script job.sbatch"));
+  overlaysCol->addWidget(m_gitIgnoreCheck);
+  overlaysCol->addWidget(m_spackEnvCheck);
+  overlaysCol->addWidget(m_slurmScriptCheck);
+  m_advWorkspaceForm->addRow(tr("Starter Files:"), overlaysCol);
+
+  for (QCheckBox *chk : {m_gitIgnoreCheck, m_spackEnvCheck, m_slurmScriptCheck}) {
     connect(chk, &QCheckBox::toggled, this, [this]() {
       updateGeneratedFilesPreview();
+      updateAdvancedSummaryLabel();
       validateCurrentPage();
     });
   }
+  drawerLay->addLayout(m_advWorkspaceForm);
+  drawerLay->addWidget(makeHairlineDivider(m_advancedOptionsDrawer));
+  drawerLay->addWidget(createMpiSection(m_advancedOptionsDrawer));
+  drawerLay->addWidget(makeHairlineDivider(m_advancedOptionsDrawer));
+  drawerLay->addWidget(createPreviewSection(m_advancedOptionsDrawer));
+  vbox->addWidget(m_advancedOptionsDrawer);
 
-  return group;
+  connect(m_advancedOptionsToggleBtn, &QPushButton::toggled, this, [this](bool open) {
+    if (m_advancedOptionsDrawer) m_advancedOptionsDrawer->setVisible(open);
+    updateAdvancedSummaryLabel();
+  });
+
+  return wrap;
 }
 
 QWidget *ProjectWizard::createPreviewSection(QWidget *parent) {
-  auto *group = new QGroupBox(tr("Generated Workspace Files"), parent);
-  auto *vbox = new QVBoxLayout(group);
-  vbox->setContentsMargins(10, 10, 10, 8);
-  vbox->setSpacing(4);
+  auto *section = new QWidget(parent);
+  auto *vbox = new QVBoxLayout(section);
+  vbox->setContentsMargins(0, 0, 0, 0);
+  vbox->setSpacing(6);
 
-  m_filesPreviewEdit = new QPlainTextEdit(group);
+  auto *hdr = new QLabel(tr("Generated Workspace Files"), section);
+  hdr->setObjectName(QStringLiteral("wizardSubSectionLabel"));
+  vbox->addWidget(hdr);
+
+  m_filesPreviewEdit = new QPlainTextEdit(section);
   m_filesPreviewEdit->setObjectName(QStringLiteral("wizardFilesPreviewEdit"));
+  m_filesPreviewEdit->setAccessibleName(tr("Generated workspace files preview"));
   m_filesPreviewEdit->setReadOnly(true);
-  m_filesPreviewEdit->setMinimumHeight(64);
-  m_filesPreviewEdit->setMaximumHeight(78);
+  m_filesPreviewEdit->setMinimumHeight(88);
+  m_filesPreviewEdit->setMaximumHeight(128);
   vbox->addWidget(m_filesPreviewEdit);
-  return group;
-}
-
-void ProjectWizard::reloadCustomTemplates() {
-  const auto prevTmpl = selectedTemplate();
-  const QString prevCustomId = selectedCustomTemplateId();
-
-  const auto report = core::CustomProjectTemplateLoader::loadTemplatesFromDirectory();
-  m_customTemplates = report.templates;
-  m_customTemplateWarnings = report.warnings;
-  populateTemplateList();
-
-  if (prevTmpl == core::ProjectTemplateId::Custom && !prevCustomId.isEmpty()) {
-    setSelectedCustomTemplate(prevCustomId);
-  } else {
-    setSelectedTemplate(prevTmpl);
-  }
-  onTemplateSelectionChanged();
-}
-
-void ProjectWizard::populateTemplateList() {
-  if (!m_templateList) return;
-  QSignalBlocker blocker(m_templateList);
-  m_templateList->clear();
-
-  const QList<core::ProjectTemplateId> templates = {
-      core::ProjectTemplateId::MpiCpp,
-      core::ProjectTemplateId::MpiC,
-      core::ProjectTemplateId::MpiOpenMpCpp,
-      core::ProjectTemplateId::MpiFortran,
-      core::ProjectTemplateId::Cpp23,
-      core::ProjectTemplateId::FortranFpm,
-      core::ProjectTemplateId::RustCargo,
-      core::ProjectTemplateId::OdinApp,
-      core::ProjectTemplateId::ZigApp,
-      core::ProjectTemplateId::AsmX86_64,
-      core::ProjectTemplateId::AsmArm64,
-      core::ProjectTemplateId::ImportExisting,
-      core::ProjectTemplateId::ExistingBinarySlurm,
-  };
-
-  for (const auto id : templates) {
-    const bool ready = m_hostToolchain.hasCompilerForTemplate(id);
-    const QString badge = core::ProjectScaffolder::isCreationTemplate(id)
-                              ? (ready ? tr("[Ready]") : tr("[Compiler not on PATH]"))
-                              : tr("[Import]");
-    auto *item = new QListWidgetItem(
-        QStringLiteral("%1\n%2").arg(core::ProjectScaffolder::templateDisplayName(id), badge),
-        m_templateList);
-    item->setData(Qt::UserRole, static_cast<int>(id));
-    item->setToolTip(core::ProjectScaffolder::templateDescription(id));
-  }
-
-  for (const auto &tmpl : m_customTemplates) {
-    const QString fmtLabel =
-        (tmpl.format == core::CustomTemplateFormat::Lua) ? QStringLiteral("Lua") : QStringLiteral("TOML");
-    const QString cat = tmpl.category.trimmed().isEmpty() ? QStringLiteral("Custom") : tmpl.category.trimmed();
-    const QString badge = tr("[%1 | %2]").arg(cat, fmtLabel);
-    auto *item = new QListWidgetItem(QStringLiteral("%1\n%2").arg(tmpl.name, badge), m_templateList);
-    item->setData(Qt::UserRole, static_cast<int>(core::ProjectTemplateId::Custom));
-    item->setData(Qt::UserRole + 1, tmpl.id);
-    const QString tip = tmpl.description.isEmpty()
-                            ? tr("Custom %1 template (%2)").arg(fmtLabel, tmpl.sourceFilePath)
-                            : tmpl.description;
-    item->setToolTip(tip);
-  }
-  m_templateList->setCurrentRow(0);
-}
-
-void ProjectWizard::populateBuildSystemOptions(core::ProjectTemplateId tmpl) {
-  if (!m_buildSystemCombo) return;
-  const auto supported = core::ProjectScaffolder::supportedBuildSystemsForTemplate(tmpl);
-  const auto defKind = core::ProjectScaffolder::defaultBuildSystemForTemplate(tmpl);
-  const bool hadPrevious = (m_buildSystemCombo->count() > 0);
-  const auto prevKind = selectedBuildSystem();
-
-  QSignalBlocker blocker(m_buildSystemCombo);
-  m_buildSystemCombo->clear();
-  for (const auto bs : supported) {
-    m_buildSystemCombo->addItem(core::ProjectScaffolder::buildSystemDisplayName(bs),
-                                static_cast<int>(bs));
-  }
-  const int defIdx = m_buildSystemCombo->findData(static_cast<int>(defKind));
-  const int prevIdx = hadPrevious ? m_buildSystemCombo->findData(static_cast<int>(prevKind)) : -1;
-  // Prefer the template's own default when switching into specialized-default templates (FPM/Cargo/Odin/Zig/ASM).
-  const bool preferTemplateDefault =
-      (defKind == core::BuildSystemKind::Fpm || defKind == core::BuildSystemKind::Cargo ||
-       defKind == core::BuildSystemKind::Odin || defKind == core::BuildSystemKind::Zig ||
-       defKind == core::BuildSystemKind::Make);
-  if (preferTemplateDefault && defIdx >= 0) {
-    m_buildSystemCombo->setCurrentIndex(defIdx);
-  } else if (prevIdx >= 0) {
-    m_buildSystemCombo->setCurrentIndex(prevIdx);
-  } else if (defIdx >= 0) {
-    m_buildSystemCombo->setCurrentIndex(defIdx);
-  } else if (m_buildSystemCombo->count() > 0) {
-    m_buildSystemCombo->setCurrentIndex(0);
-  }
-}
-
-void ProjectWizard::onTemplateSelectionChanged() {
-  const auto tmpl = selectedTemplate();
-  const bool creation = core::ProjectScaffolder::isCreationTemplate(tmpl);
-  const bool isCustom = (tmpl == core::ProjectTemplateId::Custom);
-  populateBuildSystemOptions(tmpl);
-
-  if (isCustom) {
-    const QString cid = selectedCustomTemplateId();
-    const core::CustomProjectTemplate *found = nullptr;
-    for (const auto &entry : m_customTemplates) {
-      if (entry.id == cid) {
-        found = &entry;
-        break;
-      }
-    }
-    if (m_templateTitleLabel) {
-      m_templateTitleLabel->setText(found ? found->name : core::ProjectScaffolder::templateDisplayName(tmpl));
-    }
-    if (m_templateDescLabel) {
-      const QString desc = (found && !found->description.isEmpty())
-                               ? found->description
-                               : core::ProjectScaffolder::templateDescription(tmpl);
-      m_templateDescLabel->setText(desc);
-    }
-  } else {
-    if (m_templateTitleLabel) {
-      m_templateTitleLabel->setText(core::ProjectScaffolder::templateDisplayName(tmpl));
-    }
-    if (m_templateDescLabel) {
-      m_templateDescLabel->setText(core::ProjectScaffolder::templateDescription(tmpl));
-    }
-  }
-  if (m_buildSystemCombo) m_buildSystemCombo->setEnabled(creation && !isCustom);
-  if (m_gitIgnoreCheck) m_gitIgnoreCheck->setEnabled(creation);
-  if (m_slurmScriptCheck && tmpl == core::ProjectTemplateId::ExistingBinarySlurm) {
-    m_slurmScriptCheck->setChecked(true);
-  }
-  updateMpiPreviewAndLabels();
-  updateGeneratedFilesPreview();
-  validateCurrentPage();
-}
-
-void ProjectWizard::syncSynthesizedWorkspacePath() {
-  if (!m_workspaceDirEdit || !m_baseLocationEdit) return;
-  const QString base = m_baseLocationEdit->text().trimmed();
-  const QString folder = core::ProjectScaffolder::sanitizeTargetIdentifier(projectName());
-  m_updatingWorkspacePath = true;
-  m_workspaceDirEdit->setText(base.isEmpty() ? folder : QDir(base).filePath(folder));
-  m_updatingWorkspacePath = false;
-}
-
-void ProjectWizard::updateGeneratedFilesPreview() {
-  if (!m_filesPreviewEdit) return;
-  const auto spec = scaffoldSpec();
-  const auto files = core::ProjectScaffolder::generatedFilePreview(spec);
-  QStringList lines;
-  lines.reserve(files.size());
-  for (const auto &f : files) {
-    const qsizetype lineCount = f.content.count(QLatin1Char('\n'));
-    lines.append(tr("  %1  (%2 lines)").arg(f.relativePath).arg(std::max<qsizetype>(1, lineCount)));
-  }
-  m_filesPreviewEdit->setPlainText(lines.join(QLatin1Char('\n')));
-}
-
-bool ProjectWizard::validateCurrentPage() {
-  const auto spec = scaffoldSpec();
-  QString err;
-  QString warn;
-  const bool valid = core::ProjectScaffolder::validateSpec(spec, &err, &warn);
-  const QStringList missing = m_hostToolchain.missingToolsFor(spec.templateId, spec.buildSystem);
-
-  if (m_allowNonEmptyCheck) {
-    const QFileInfo rootFi(spec.projectRootDir.trimmed());
-    const bool showNonEmpty = core::ProjectScaffolder::isCreationTemplate(spec.templateId) &&
-                              rootFi.exists() && rootFi.isDir() &&
-                              !QDir(rootFi.absoluteFilePath()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty();
-    m_allowNonEmptyCheck->setVisible(showNonEmpty);
-  }
-
-  const auto pal = core::ThemeManager::activePalette();
-  const QFont uiF = core::ThemeManager::uiFont();
-  const QString uiPt = QString::number((std::max)(8.0, uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0), 'f', 1);
-  if (m_workspaceValidationLabel) {
-    if (!valid) {
-      m_workspaceValidationLabel->setStyleSheet(
-          QStringLiteral("background: %1; color: %2; border: 1px solid %2; border-radius: 3px; padding: 6px 8px; font-size: %3pt; font-weight: 600;")
-              .arg(pal.errorBgHex, pal.errorHex, uiPt));
-      m_workspaceValidationLabel->setText(err);
-      m_workspaceValidationLabel->setVisible(true);
-    } else if (!warn.isEmpty() || !missing.isEmpty() || !m_customTemplateWarnings.isEmpty()) {
-      QStringList notices;
-      if (!warn.isEmpty()) notices << warn;
-      if (!missing.isEmpty()) {
-        notices << tr("Note: Host tool(s) not detected on PATH (%1). Project files will still be created.")
-                       .arg(missing.join(QStringLiteral(", ")));
-      }
-      if (!m_customTemplateWarnings.isEmpty()) {
-        notices << tr("Custom template warning: %1").arg(m_customTemplateWarnings.first());
-      }
-      m_workspaceValidationLabel->setStyleSheet(
-          QStringLiteral("background: %1; color: %2; border: 1px solid %2; border-radius: 3px; padding: 6px 8px; font-size: %3pt;")
-              .arg(pal.warningBgHex, pal.warningHex, uiPt));
-      m_workspaceValidationLabel->setText(notices.join(QLatin1Char('\n')));
-      m_workspaceValidationLabel->setVisible(true);
-    } else {
-      m_workspaceValidationLabel->clear();
-      m_workspaceValidationLabel->setVisible(false);
-    }
-  }
-  if (m_createBtn) m_createBtn->setEnabled(valid);
-  return valid;
-}
-
-core::ProjectScaffoldSpec ProjectWizard::scaffoldSpec() const {
-  core::ProjectScaffoldSpec spec;
-  spec.templateId = selectedTemplate();
-  spec.buildSystem = selectedBuildSystem();
-  spec.projectName = projectName();
-  spec.projectRootDir = projectRoot().trimmed();
-  spec.targetBinaryPath = targetBinary().trimmed();
-  spec.targetArguments = executableArguments().trimmed();
-  spec.mpiLauncher = mpiExecutable();
-  spec.mpiLauncherFamily = mpiLauncherFamily();
-  spec.mpiExtraFlags = mpiExtraFlags();
-  spec.mpiRanks = ranks();
-  spec.createGitIgnore = m_gitIgnoreCheck && m_gitIgnoreCheck->isChecked();
-  spec.generateSpackEnvironment = m_spackEnvCheck && m_spackEnvCheck->isChecked();
-  spec.generateSlurmBatchScript = m_slurmScriptCheck && m_slurmScriptCheck->isChecked();
-  spec.allowNonEmptyDir = m_allowNonEmptyCheck && m_allowNonEmptyCheck->isChecked();
-  if (spec.templateId == core::ProjectTemplateId::Custom) {
-    spec.customTemplateId = selectedCustomTemplateId();
-  }
-  return spec;
-}
-
-core::ProjectTemplateId ProjectWizard::selectedTemplate() const {
-  if (!m_templateList || !m_templateList->currentItem()) return core::ProjectTemplateId::MpiCpp;
-  return static_cast<core::ProjectTemplateId>(m_templateList->currentItem()->data(Qt::UserRole).toInt());
-}
-
-void ProjectWizard::setSelectedTemplate(core::ProjectTemplateId id) {
-  if (!m_templateList) return;
-  for (int i = 0; i < m_templateList->count(); ++i) {
-    if (m_templateList->item(i)->data(Qt::UserRole).toInt() == static_cast<int>(id)) {
-      m_templateList->setCurrentRow(i);
-      return;
-    }
-  }
-}
-
-QString ProjectWizard::selectedCustomTemplateId() const {
-  if (!m_templateList || !m_templateList->currentItem()) return QString();
-  if (selectedTemplate() != core::ProjectTemplateId::Custom) return QString();
-  return m_templateList->currentItem()->data(Qt::UserRole + 1).toString();
-}
-
-void ProjectWizard::setSelectedCustomTemplate(const QString &customId) {
-  if (!m_templateList || customId.trimmed().isEmpty()) return;
-  const QString target = customId.trimmed();
-  for (int i = 0; i < m_templateList->count(); ++i) {
-    auto *item = m_templateList->item(i);
-    if (item->data(Qt::UserRole).toInt() == static_cast<int>(core::ProjectTemplateId::Custom) &&
-        item->data(Qt::UserRole + 1).toString() == target) {
-      m_templateList->setCurrentRow(i);
-      return;
-    }
-  }
-}
-
-core::BuildSystemKind ProjectWizard::selectedBuildSystem() const {
-  if (!m_buildSystemCombo) return core::BuildSystemKind::CMake;
-  return static_cast<core::BuildSystemKind>(m_buildSystemCombo->currentData().toInt());
-}
-
-void ProjectWizard::setSelectedBuildSystem(core::BuildSystemKind kind) {
-  if (!m_buildSystemCombo) return;
-  const int idx = m_buildSystemCombo->findData(static_cast<int>(kind));
-  if (idx >= 0) m_buildSystemCombo->setCurrentIndex(idx);
-}
-
-QString ProjectWizard::projectName() const {
-  return m_projectNameEdit ? m_projectNameEdit->text().trimmed() : QString();
-}
-
-QString ProjectWizard::baseLocation() const {
-  return m_baseLocationEdit ? m_baseLocationEdit->text().trimmed() : QString();
-}
-
-QString ProjectWizard::projectRoot() const {
-  return m_workspaceDirEdit ? m_workspaceDirEdit->text() : QString();
-}
-
-QString ProjectWizard::targetBinary() const {
-  return m_targetExecEdit ? m_targetExecEdit->text() : QString();
-}
-
-QString ProjectWizard::executableArguments() const {
-  return m_execArgsEdit ? m_execArgsEdit->text() : QString();
-}
-
-int ProjectWizard::ranks() const {
-  if (!core::ProjectScaffolder::templateUsesMpi(selectedTemplate())) return 1;
-  return m_ranksBox ? m_ranksBox->value() : 1;
+  return section;
 }
 
 }  // namespace gridlock::ui::dialogs

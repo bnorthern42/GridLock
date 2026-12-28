@@ -381,16 +381,9 @@ inline bool captureStandaloneDialogsAndTools(MainWindow* mw, const QDir& dir, co
     sigDlg.close();
   }
   {
-    gridlock::ui::dialogs::ProjectWizard wiz;
-    wiz.resize(1040, 760);
-    if (auto* baseEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardBaseLocationEdit"))) baseEdit->setText(QStringLiteral("/workspace/hpc"));
-    if (auto* nameEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"))) nameEdit->setText(QStringLiteral("heat_solver_2d"));
-    wiz.show(); QApplication::processEvents();
-    if (auto* nameEdit = wiz.findChild<QLineEdit*>(QStringLiteral("wizardProjectNameEdit"))) nameEdit->deselect();
-    QApplication::processEvents();
-    if (!frameStandaloneDialogHiDpi(wiz.grab(), canvasBg, accent, isDark, 1800)
-             .save(outPath(QStringLiteral("new_project_dialog")), "PNG", 88)) return false;
-    wiz.close();
+    if (!gridlock::ui::dialogs::ProjectWizard::captureDocumentationPreviews(dir.absolutePath(), suffix)) {
+      return false;
+    }
   }
 
   // 8. DWARF Struct Layout & Typed MemView Overlay.

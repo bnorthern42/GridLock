@@ -188,20 +188,27 @@ QString buildBazelBuildFile(ProjectTemplateId tmpl, const QString& targetId, con
                ")\n")
         .arg(targetId, srcRelPath);
   }
-  QString copts;
-  if (tmpl == ProjectTemplateId::MpiC) {
-    copts = QStringLiteral("\"-std=c17\", \"-g\", \"-O0\", \"-Wall\", \"-Wextra\"");
-  } else if (tmpl == ProjectTemplateId::MpiOpenMpCpp) {
-    copts = QStringLiteral("\"-std=c++23\", \"-fopenmp\", \"-g\", \"-O0\", \"-Wall\", \"-Wextra\"");
-  } else {
-    copts = QStringLiteral("\"-std=c++23\", \"-g\", \"-O0\", \"-Wall\", \"-Wextra\"");
-  }
+  const bool isC = (tmpl == ProjectTemplateId::MpiC || tmpl == ProjectTemplateId::MpiOpenMpC ||
+                    tmpl == ProjectTemplateId::OpenMpC || tmpl == ProjectTemplateId::PthreadsC ||
+                    tmpl == ProjectTemplateId::CApp);
+  const bool usesOmp = (tmpl == ProjectTemplateId::MpiOpenMpCpp || tmpl == ProjectTemplateId::MpiOpenMpC ||
+                        tmpl == ProjectTemplateId::OpenMpCpp || tmpl == ProjectTemplateId::OpenMpC);
+  const bool usesPthreads = (tmpl == ProjectTemplateId::PthreadsCpp || tmpl == ProjectTemplateId::PthreadsC);
+  const bool usesMpi = (tmpl == ProjectTemplateId::MpiCpp || tmpl == ProjectTemplateId::MpiC ||
+                        tmpl == ProjectTemplateId::MpiOpenMpCpp || tmpl == ProjectTemplateId::MpiOpenMpC);
+  QStringList coptList = {isC ? QStringLiteral("\"-std=c17\"") : QStringLiteral("\"-std=c++23\"")};
+  if (usesOmp) coptList << QStringLiteral("\"-fopenmp\"");
+  if (usesPthreads) coptList << QStringLiteral("\"-pthread\"");
+  coptList << QStringLiteral("\"-g\"") << QStringLiteral("\"-O0\"")
+           << QStringLiteral("\"-Wall\"") << QStringLiteral("\"-Wextra\"");
+  QStringList linkoptList;
+  if (usesOmp) linkoptList << QStringLiteral("\"-fopenmp\"");
+  if (usesPthreads) linkoptList << QStringLiteral("\"-pthread\"");
+  if (usesMpi) linkoptList << QStringLiteral("\"-lmpi\"");
+  const QString copts = coptList.join(QStringLiteral(", "));
   const QString linkopts =
-      (tmpl == ProjectTemplateId::MpiOpenMpCpp)
-          ? QStringLiteral("    linkopts = [\"-fopenmp\", \"-lmpi\"],\n")
-          : ((tmpl == ProjectTemplateId::MpiCpp || tmpl == ProjectTemplateId::MpiC)
-                 ? QStringLiteral("    linkopts = [\"-lmpi\"],\n")
-                 : QString());
+      linkoptList.isEmpty() ? QString()
+                            : QStringLiteral("    linkopts = [%1],\n").arg(linkoptList.join(QStringLiteral(", ")));
   return QStringLiteral(
              "load(\"@rules_cc//cc:defs.bzl\", \"cc_binary\")\n"
              "\n"
@@ -227,21 +234,27 @@ QString buildNinjaFile(ProjectTemplateId tmpl, const QString& targetId, const QS
                "default build/%1\n")
         .arg(targetId, srcRelPath);
   }
-  if (tmpl == ProjectTemplateId::MpiFortran) {
+  if (tmpl == ProjectTemplateId::MpiFortran || tmpl == ProjectTemplateId::MpiOpenMpFortran ||
+      tmpl == ProjectTemplateId::OpenMpFortran) {
+    const QString fc = (tmpl == ProjectTemplateId::OpenMpFortran) ? QStringLiteral("gfortran")
+                                                                  : QStringLiteral("mpifort");
+    const QString ompFlag = (tmpl == ProjectTemplateId::MpiOpenMpFortran || tmpl == ProjectTemplateId::OpenMpFortran)
+                                ? QStringLiteral(" -fopenmp")
+                                : QString();
     return QStringLiteral(
-               "fc = mpifort\n"
-               "fflags = -g -O0 -Wall -Wextra\n"
+               "fc = %3\n"
+               "fflags = -g -O0%4 -Wall -Wextra\n"
                "\n"
                "rule build_fortran\n"
                "  command = mkdir -p build && $fc $fflags $in -o $out\n"
-               "  description = MPIFORT $out\n"
+               "  description = FC $out\n"
                "\n"
                "build build/%1: build_fortran %2\n"
                "default build/%1\n")
-        .arg(targetId, srcRelPath);
+        .arg(targetId, srcRelPath, fc, ompFlag);
   }
   if (tmpl == ProjectTemplateId::AsmX86_64 || tmpl == ProjectTemplateId::AsmArm64) {
-    const QString cc = (tmpl == ProjectTemplateId::AsmArm64) ? QStringLiteral("gcc") : QStringLiteral("gcc");
+    const QString cc = QStringLiteral("gcc");
     return QStringLiteral(
                "cc = %3\n"
                "asflags = -g -no-pie\n"
@@ -254,21 +267,33 @@ QString buildNinjaFile(ProjectTemplateId tmpl, const QString& targetId, const QS
                "default build/%1\n")
         .arg(targetId, srcRelPath, cc);
   }
-  if (tmpl == ProjectTemplateId::MpiC) {
+  if (tmpl == ProjectTemplateId::MpiC || tmpl == ProjectTemplateId::MpiOpenMpC ||
+      tmpl == ProjectTemplateId::OpenMpC || tmpl == ProjectTemplateId::PthreadsC ||
+      tmpl == ProjectTemplateId::CApp) {
+    const QString cc = (tmpl == ProjectTemplateId::MpiC || tmpl == ProjectTemplateId::MpiOpenMpC)
+                           ? QStringLiteral("mpicc")
+                           : QStringLiteral("gcc");
+    QString extraFlags;
+    if (tmpl == ProjectTemplateId::MpiOpenMpC || tmpl == ProjectTemplateId::OpenMpC) extraFlags += QStringLiteral(" -fopenmp");
+    if (tmpl == ProjectTemplateId::PthreadsC) extraFlags += QStringLiteral(" -pthread");
     return QStringLiteral(
-               "cc = mpicc\n"
-               "cflags = -std=c17 -g -O0 -Wall -Wextra\n"
+               "cc = %3\n"
+               "cflags = -std=c17%4 -g -O0 -Wall -Wextra\n"
                "\n"
                "rule build_c\n"
                "  command = mkdir -p build && $cc $cflags $in -o $out\n"
-               "  description = MPICC $out\n"
+               "  description = CC $out\n"
                "\n"
                "build build/%1: build_c %2\n"
                "default build/%1\n")
-        .arg(targetId, srcRelPath);
+        .arg(targetId, srcRelPath, cc, extraFlags);
   }
-  const QString cxx = (tmpl == ProjectTemplateId::Cpp23) ? QStringLiteral("g++") : QStringLiteral("mpicxx");
-  const QString ompFlag = (tmpl == ProjectTemplateId::MpiOpenMpCpp) ? QStringLiteral(" -fopenmp") : QString();
+  const QString cxx = (tmpl == ProjectTemplateId::MpiCpp || tmpl == ProjectTemplateId::MpiOpenMpCpp)
+                          ? QStringLiteral("mpicxx")
+                          : QStringLiteral("g++");
+  QString extraFlags;
+  if (tmpl == ProjectTemplateId::MpiOpenMpCpp || tmpl == ProjectTemplateId::OpenMpCpp) extraFlags += QStringLiteral(" -fopenmp");
+  if (tmpl == ProjectTemplateId::PthreadsCpp) extraFlags += QStringLiteral(" -pthread");
   return QStringLiteral(
              "cxx = %3\n"
              "cxxflags = -std=c++23%4 -g -O0 -Wall -Wextra\n"
@@ -279,22 +304,33 @@ QString buildNinjaFile(ProjectTemplateId tmpl, const QString& targetId, const QS
              "\n"
              "build build/%1: build_cxx %2\n"
              "default build/%1\n")
-      .arg(targetId, srcRelPath, cxx, ompFlag);
+      .arg(targetId, srcRelPath, cxx, extraFlags);
 }
 
 QString buildXmakeFile(ProjectTemplateId tmpl, const QString& targetId, const QString& srcRelPath) {
-  QString lang = QStringLiteral("c++23");
+  const bool isC = (tmpl == ProjectTemplateId::MpiC || tmpl == ProjectTemplateId::MpiOpenMpC ||
+                    tmpl == ProjectTemplateId::OpenMpC || tmpl == ProjectTemplateId::PthreadsC ||
+                    tmpl == ProjectTemplateId::CApp);
+  const bool usesOmp = (tmpl == ProjectTemplateId::MpiOpenMpCpp || tmpl == ProjectTemplateId::MpiOpenMpC ||
+                        tmpl == ProjectTemplateId::OpenMpCpp || tmpl == ProjectTemplateId::OpenMpC);
+  const bool usesPthreads = (tmpl == ProjectTemplateId::PthreadsCpp || tmpl == ProjectTemplateId::PthreadsC);
+  const bool usesMpi = (tmpl == ProjectTemplateId::MpiCpp || tmpl == ProjectTemplateId::MpiC ||
+                        tmpl == ProjectTemplateId::MpiOpenMpCpp || tmpl == ProjectTemplateId::MpiOpenMpC);
+  const QString lang = isC ? QStringLiteral("c17") : QStringLiteral("c++23");
   QString extra;
-  if (tmpl == ProjectTemplateId::MpiC) {
-    lang = QStringLiteral("c17");
-    extra = QStringLiteral("    set_toolchains(\"gcc\")\n    add_cxflags(\"-g\", \"-O0\", \"-Wall\", \"-Wextra\")\n    add_syslinks(\"mpi\")\n");
-  } else if (tmpl == ProjectTemplateId::MpiCpp) {
-    extra = QStringLiteral("    add_cxxflags(\"-g\", \"-O0\", \"-Wall\", \"-Wextra\")\n    add_syslinks(\"mpi\")\n");
-  } else if (tmpl == ProjectTemplateId::MpiOpenMpCpp) {
-    extra = QStringLiteral("    add_cxxflags(\"-g\", \"-O0\", \"-fopenmp\", \"-Wall\", \"-Wextra\")\n    add_ldflags(\"-fopenmp\")\n    add_syslinks(\"mpi\")\n");
+  if (isC) {
+    extra += QStringLiteral("    set_toolchains(\"gcc\")\n");
+    extra += usesOmp ? QStringLiteral("    add_cxflags(\"-g\", \"-O0\", \"-fopenmp\", \"-Wall\", \"-Wextra\")\n")
+                     : (usesPthreads ? QStringLiteral("    add_cxflags(\"-g\", \"-O0\", \"-pthread\", \"-Wall\", \"-Wextra\")\n")
+                                     : QStringLiteral("    add_cxflags(\"-g\", \"-O0\", \"-Wall\", \"-Wextra\")\n"));
   } else {
-    extra = QStringLiteral("    add_cxxflags(\"-g\", \"-O0\", \"-Wall\", \"-Wextra\")\n");
+    extra += usesOmp ? QStringLiteral("    add_cxxflags(\"-g\", \"-O0\", \"-fopenmp\", \"-Wall\", \"-Wextra\")\n")
+                     : (usesPthreads ? QStringLiteral("    add_cxxflags(\"-g\", \"-O0\", \"-pthread\", \"-Wall\", \"-Wextra\")\n")
+                                     : QStringLiteral("    add_cxxflags(\"-g\", \"-O0\", \"-Wall\", \"-Wextra\")\n"));
   }
+  if (usesOmp) extra += QStringLiteral("    add_ldflags(\"-fopenmp\")\n");
+  if (usesPthreads) extra += QStringLiteral("    add_syslinks(\"pthread\")\n");
+  if (usesMpi) extra += QStringLiteral("    add_syslinks(\"mpi\")\n");
   return QStringLiteral(
              "add_rules(\"mode.debug\", \"mode.release\")\n"
              "\n"
@@ -334,22 +370,35 @@ QList<ScaffoldedFilePreview> buildAutotoolsFiles(ProjectTemplateId tmpl,
                                                  const QString& srcRelPath) {
   QString configureAc;
   QString makefileAm;
-  if (tmpl == ProjectTemplateId::MpiC) {
+  if (tmpl == ProjectTemplateId::MpiC || tmpl == ProjectTemplateId::MpiOpenMpC ||
+      tmpl == ProjectTemplateId::OpenMpC || tmpl == ProjectTemplateId::PthreadsC ||
+      tmpl == ProjectTemplateId::CApp) {
+    const QString ccPref = (tmpl == ProjectTemplateId::MpiC || tmpl == ProjectTemplateId::MpiOpenMpC)
+                               ? QStringLiteral("mpicc gcc cc")
+                               : QStringLiteral("gcc clang cc");
+    QString extraFlags;
+    if (tmpl == ProjectTemplateId::MpiOpenMpC || tmpl == ProjectTemplateId::OpenMpC) extraFlags += QStringLiteral(" -fopenmp");
+    if (tmpl == ProjectTemplateId::PthreadsC) extraFlags += QStringLiteral(" -pthread");
     configureAc = QStringLiteral(
                       "AC_INIT([%1], [0.1.0])\n"
                       "AM_INIT_AUTOMAKE([foreign subdir-objects -Wall])\n"
-                      "AC_PROG_CC([mpicc gcc cc])\n"
+                      "AC_PROG_CC([%2])\n"
                       "AC_CONFIG_FILES([Makefile])\n"
                       "AC_OUTPUT\n")
-                      .arg(targetId);
+                      .arg(targetId, ccPref);
     makefileAm = QStringLiteral(
                      "bin_PROGRAMS = %1\n"
                      "%1_SOURCES = %2\n"
-                     "AM_CFLAGS = -std=c17 -g -O0 -Wall -Wextra\n")
-                     .arg(targetId, srcRelPath);
-  } else if (tmpl == ProjectTemplateId::MpiFortran || tmpl == ProjectTemplateId::FortranFpm) {
-    const QString fcPref = (tmpl == ProjectTemplateId::MpiFortran) ? QStringLiteral("mpifort gfortran")
-                                                                   : QStringLiteral("gfortran ifx flang");
+                     "AM_CFLAGS = -std=c17%3 -g -O0 -Wall -Wextra\n")
+                     .arg(targetId, srcRelPath, extraFlags);
+  } else if (tmpl == ProjectTemplateId::MpiFortran || tmpl == ProjectTemplateId::MpiOpenMpFortran ||
+             tmpl == ProjectTemplateId::OpenMpFortran || tmpl == ProjectTemplateId::FortranFpm) {
+    const QString fcPref = (tmpl == ProjectTemplateId::MpiFortran || tmpl == ProjectTemplateId::MpiOpenMpFortran)
+                               ? QStringLiteral("mpifort gfortran")
+                               : QStringLiteral("gfortran ifx flang");
+    const QString ompFlag = (tmpl == ProjectTemplateId::MpiOpenMpFortran || tmpl == ProjectTemplateId::OpenMpFortran)
+                                ? QStringLiteral(" -fopenmp")
+                                : QString();
     const QString srcs = (tmpl == ProjectTemplateId::FortranFpm)
                              ? QStringLiteral("src/%1.f90 %2").arg(targetId, srcRelPath)
                              : srcRelPath;
@@ -363,12 +412,15 @@ QList<ScaffoldedFilePreview> buildAutotoolsFiles(ProjectTemplateId tmpl,
     makefileAm = QStringLiteral(
                      "bin_PROGRAMS = %1\n"
                      "%1_SOURCES = %2\n"
-                     "AM_FCFLAGS = -g -O0 -Wall -Wextra\n")
-                     .arg(targetId, srcs);
+                     "AM_FCFLAGS =%3 -g -O0 -Wall -Wextra\n")
+                     .arg(targetId, srcs, ompFlag);
   } else {
-    const QString cxxPref = (tmpl == ProjectTemplateId::Cpp23) ? QStringLiteral("g++ clang++ c++")
-                                                               : QStringLiteral("mpicxx mpic++ g++");
-    const QString ompFlag = (tmpl == ProjectTemplateId::MpiOpenMpCpp) ? QStringLiteral(" -fopenmp") : QString();
+    const QString cxxPref = (tmpl == ProjectTemplateId::MpiCpp || tmpl == ProjectTemplateId::MpiOpenMpCpp)
+                                ? QStringLiteral("mpicxx mpic++ g++")
+                                : QStringLiteral("g++ clang++ c++");
+    QString extraFlags;
+    if (tmpl == ProjectTemplateId::MpiOpenMpCpp || tmpl == ProjectTemplateId::OpenMpCpp) extraFlags += QStringLiteral(" -fopenmp");
+    if (tmpl == ProjectTemplateId::PthreadsCpp) extraFlags += QStringLiteral(" -pthread");
     configureAc = QStringLiteral(
                       "AC_INIT([%1], [0.1.0])\n"
                       "AM_INIT_AUTOMAKE([foreign subdir-objects -Wall])\n"
@@ -380,7 +432,7 @@ QList<ScaffoldedFilePreview> buildAutotoolsFiles(ProjectTemplateId tmpl,
                      "bin_PROGRAMS = %1\n"
                      "%1_SOURCES = %2\n"
                      "AM_CXXFLAGS = -std=c++23%3 -g -O0 -Wall -Wextra\n")
-                     .arg(targetId, srcRelPath, ompFlag);
+                     .arg(targetId, srcRelPath, extraFlags);
   }
   return {
       {QStringLiteral("configure.ac"), configureAc, false},
@@ -464,12 +516,28 @@ QString buildGenericBuildScript(ProjectTemplateId tmpl, const QString& targetId,
   QString compileCmd;
   if (tmpl == ProjectTemplateId::MpiC) {
     compileCmd = QStringLiteral("mpicc -std=c17 -g -O0 -Wall -Wextra \"%1\" -o \"build/%2\"").arg(srcRelPath, targetId);
+  } else if (tmpl == ProjectTemplateId::MpiOpenMpC) {
+    compileCmd = QStringLiteral("mpicc -std=c17 -fopenmp -g -O0 -Wall -Wextra \"%1\" -o \"build/%2\"").arg(srcRelPath, targetId);
+  } else if (tmpl == ProjectTemplateId::OpenMpC) {
+    compileCmd = QStringLiteral("gcc -std=c17 -fopenmp -g -O0 -Wall -Wextra \"%1\" -o \"build/%2\"").arg(srcRelPath, targetId);
+  } else if (tmpl == ProjectTemplateId::PthreadsC) {
+    compileCmd = QStringLiteral("gcc -std=c17 -pthread -g -O0 -Wall -Wextra \"%1\" -o \"build/%2\"").arg(srcRelPath, targetId);
+  } else if (tmpl == ProjectTemplateId::CApp) {
+    compileCmd = QStringLiteral("gcc -std=c17 -g -O0 -Wall -Wextra \"%1\" -o \"build/%2\"").arg(srcRelPath, targetId);
   } else if (tmpl == ProjectTemplateId::MpiCpp) {
     compileCmd = QStringLiteral("mpicxx -std=c++23 -g -O0 -Wall -Wextra \"%1\" -o \"build/%2\"").arg(srcRelPath, targetId);
   } else if (tmpl == ProjectTemplateId::MpiOpenMpCpp) {
     compileCmd = QStringLiteral("mpicxx -std=c++23 -fopenmp -g -O0 -Wall -Wextra \"%1\" -o \"build/%2\"").arg(srcRelPath, targetId);
+  } else if (tmpl == ProjectTemplateId::OpenMpCpp) {
+    compileCmd = QStringLiteral("g++ -std=c++23 -fopenmp -g -O0 -Wall -Wextra \"%1\" -o \"build/%2\"").arg(srcRelPath, targetId);
+  } else if (tmpl == ProjectTemplateId::PthreadsCpp) {
+    compileCmd = QStringLiteral("g++ -std=c++23 -pthread -g -O0 -Wall -Wextra \"%1\" -o \"build/%2\"").arg(srcRelPath, targetId);
   } else if (tmpl == ProjectTemplateId::MpiFortran) {
     compileCmd = QStringLiteral("mpifort -g -O0 -Wall -Wextra \"%1\" -o \"build/%2\"").arg(srcRelPath, targetId);
+  } else if (tmpl == ProjectTemplateId::MpiOpenMpFortran) {
+    compileCmd = QStringLiteral("mpifort -fopenmp -g -O0 -Wall -Wextra \"%1\" -o \"build/%2\"").arg(srcRelPath, targetId);
+  } else if (tmpl == ProjectTemplateId::OpenMpFortran) {
+    compileCmd = QStringLiteral("gfortran -fopenmp -g -O0 -Wall -Wextra \"%1\" -o \"build/%2\"").arg(srcRelPath, targetId);
   } else if (tmpl == ProjectTemplateId::FortranFpm) {
     compileCmd = QStringLiteral("gfortran -g -O0 -Wall -Wextra -Jbuild \"src/%2.f90\" \"%1\" -o \"build/%2\"").arg(srcRelPath, targetId);
   } else if (tmpl == ProjectTemplateId::RustCargo) {
@@ -590,7 +658,8 @@ QString buildSpackEnvironment(ProjectTemplateId tmpl, const QString& targetId) {
   if (ProjectScaffolder::templateUsesMpi(tmpl)) {
     specs << QStringLiteral("openmpi");
   }
-  if (tmpl == ProjectTemplateId::MpiFortran || tmpl == ProjectTemplateId::FortranFpm) {
+  if (tmpl == ProjectTemplateId::MpiFortran || tmpl == ProjectTemplateId::MpiOpenMpFortran ||
+      tmpl == ProjectTemplateId::OpenMpFortran || tmpl == ProjectTemplateId::FortranFpm) {
     specs << QStringLiteral("gcc");
   } else if (tmpl == ProjectTemplateId::RustCargo) {
     specs << QStringLiteral("rust");

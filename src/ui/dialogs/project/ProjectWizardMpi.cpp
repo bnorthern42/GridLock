@@ -1,15 +1,13 @@
 /**
  * @file ProjectWizardMpi.cpp
- * @brief MPI execution controls, collapsible topology drawer, command preview, and theme QSS for ProjectWizard.
+ * @brief Execution & MPI controls, collapsible topology drawer, command preview, and clean theme QSS for ProjectWizard.
  */
 
 #include "ProjectWizard.hpp"
 
 #include "../../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
-#include "../../../core/mpi/MpiLimits.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/ThemeManager.hpp"
-#include "../../utils/FileDialogHelper.hpp"
 
 #include <algorithm>
 
@@ -57,48 +55,47 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
   group->setObjectName(QStringLiteral("wizardExecutionGroup"));
   m_executionGroup = group;
   auto *vbox = new QVBoxLayout(group);
-  vbox->setContentsMargins(10, 10, 10, 8);
-  vbox->setSpacing(6);
+  vbox->setContentsMargins(0, 24, 0, 0);
+  vbox->setSpacing(8);
 
-  auto *form = new QFormLayout();
-  form->setSpacing(6);
+  m_execForm = new QFormLayout();
+  m_execForm->setContentsMargins(0, 0, 0, 0);
+  m_execForm->setHorizontalSpacing(14);
+  m_execForm->setVerticalSpacing(8);
+  m_execForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+  m_execForm->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
 
   const auto dbgSettings = core::ConfigManager::instance().debuggerSettings();
 
-  m_targetExecEdit = new QLineEdit(group);
-  m_targetExecEdit->setObjectName(QStringLiteral("wizardTargetExecEdit"));
-  m_targetBrowseBtn = new QPushButton(tr("Browse..."), group);
-  m_targetBrowseBtn->setObjectName(QStringLiteral("wizardTargetBrowseBtn"));
-  m_targetBrowseBtn->setProperty("role", QStringLiteral("secondaryBtn"));
-  m_targetBrowseBtn->setCursor(Qt::PointingHandCursor);
-  connect(m_targetBrowseBtn, &QPushButton::clicked, this, [this]() {
-    const QString chosen = FileDialogHelper::getOpenFileName(
-        this, tr("Select Target Executable"), projectRoot());
-    if (!chosen.isEmpty()) m_targetExecEdit->setText(chosen);
-  });
-  auto *execRow = new QHBoxLayout();
-  execRow->setSpacing(6);
-  execRow->addWidget(m_targetExecEdit, 1);
-  execRow->addWidget(m_targetBrowseBtn);
-  form->addRow(tr("Target Executable:"), execRow);
+  m_advTargetExecSlot = new QWidget(group);
+  auto *advExecLay = new QVBoxLayout(m_advTargetExecSlot);
+  advExecLay->setContentsMargins(0, 0, 0, 0);
+  advExecLay->setSpacing(0);
+  m_execForm->addRow(tr("Target Executable:"), m_advTargetExecSlot);
 
   m_execArgsEdit = new QLineEdit(group);
   m_execArgsEdit->setObjectName(QStringLiteral("wizardExecArgsEdit"));
+  m_execArgsEdit->setAccessibleName(tr("Executable Arguments"));
   m_execArgsEdit->setPlaceholderText(tr("-v --config=file.txt"));
-  form->addRow(tr("Executable Arguments:"), m_execArgsEdit);
-  vbox->addLayout(form);
+  m_execForm->addRow(tr("Arguments:"), m_execArgsEdit);
+  vbox->addLayout(m_execForm);
 
   m_mpiControlsContainer = new QWidget(group);
   m_mpiControlsContainer->setObjectName(QStringLiteral("wizardMpiControlsContainer"));
   auto *mpiVbox = new QVBoxLayout(m_mpiControlsContainer);
   mpiVbox->setContentsMargins(0, 0, 0, 0);
-  mpiVbox->setSpacing(6);
+  mpiVbox->setSpacing(8);
 
   auto *mpiForm = new QFormLayout();
-  mpiForm->setSpacing(6);
+  mpiForm->setContentsMargins(0, 0, 0, 0);
+  mpiForm->setHorizontalSpacing(14);
+  mpiForm->setVerticalSpacing(8);
+  mpiForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+  mpiForm->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
 
   m_launcherExecCombo = new QComboBox(m_mpiControlsContainer);
   m_launcherExecCombo->setObjectName(QStringLiteral("wizardLauncherExecCombo"));
+  m_launcherExecCombo->setAccessibleName(tr("MPI Launcher"));
   m_launcherExecCombo->setEditable(true);
   m_launcherExecCombo->addItems(
       {QStringLiteral("mpirun"), QStringLiteral("mpiexec"), QStringLiteral("srun")});
@@ -110,6 +107,7 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
 
   m_launcherFamilyCombo = new QComboBox(m_mpiControlsContainer);
   m_launcherFamilyCombo->setObjectName(QStringLiteral("wizardLauncherFamilyCombo"));
+  m_launcherFamilyCombo->setAccessibleName(tr("MPI Launcher Family"));
   m_launcherFamilyCombo->addItem(tr("Auto-detect (mpirun --version)"), QStringLiteral("auto"));
   m_launcherFamilyCombo->addItem(tr("OpenMPI"), QStringLiteral("openmpi"));
   m_launcherFamilyCombo->addItem(tr("MPICH / Hydra"), QStringLiteral("mpich"));
@@ -117,45 +115,11 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
   const int familyIdx = m_launcherFamilyCombo->findData(dbgSettings.mpiLauncherFamily);
   if (familyIdx >= 0) m_launcherFamilyCombo->setCurrentIndex(familyIdx);
   mpiForm->addRow(tr("Launcher Family:"), m_launcherFamilyCombo);
-
-  m_ranksBox = new QSpinBox(m_mpiControlsContainer);
-  m_ranksBox->setObjectName(QStringLiteral("wizardRanksSpin"));
-  m_ranksBox->setRange(1, gridlock::core::mpi::kMaxMpiRanks);
-  m_ranksBox->setMinimumWidth(112);
-  m_ranksBox->setMaximumWidth(120);
-  m_ranksBox->setValue(std::clamp(dbgSettings.defaultRanks > 0 ? dbgSettings.defaultRanks : 4, 1, 1024));
-
-  auto *ranksRow = new QHBoxLayout();
-  ranksRow->setContentsMargins(0, 0, 0, 0);
-  ranksRow->setSpacing(6);
-  ranksRow->addWidget(m_ranksBox, 0);
-  ranksRow->addSpacing(4);
-  auto *presetHint = new QLabel(tr("Presets:"), m_mpiControlsContainer);
-  presetHint->setObjectName(QStringLiteral("wizardRankPresetHintLabel"));
-  ranksRow->addWidget(presetHint, 0);
-  m_rankPresetBtns.clear();
-  for (const int preset : {2, 4, 8, 16, 32}) {
-    auto *pill = new QPushButton(QString::number(preset), m_mpiControlsContainer);
-    pill->setObjectName(QStringLiteral("wizardRankPreset_%1").arg(preset));
-    pill->setProperty("role", QStringLiteral("rankPreset"));
-    pill->setProperty("rankValue", preset);
-    pill->setCheckable(true);
-    pill->setCursor(Qt::PointingHandCursor);
-    pill->setToolTip(tr("Set MPI ranks to %1").arg(preset));
-    connect(pill, &QPushButton::clicked, this, [this, preset]() {
-      if (m_ranksBox) m_ranksBox->setValue(preset);
-      syncRankPresetButtons();
-    });
-    m_rankPresetBtns.append(pill);
-    ranksRow->addWidget(pill, 0);
-  }
-  ranksRow->addStretch(1);
-  syncRankPresetButtons();
-  mpiForm->addRow(tr("Number of Ranks:"), ranksRow);
   mpiVbox->addLayout(mpiForm);
 
   m_advancedMpiToggleBtn = new QToolButton(m_mpiControlsContainer);
   m_advancedMpiToggleBtn->setObjectName(QStringLiteral("wizardAdvancedMpiToggleBtn"));
+  m_advancedMpiToggleBtn->setAccessibleName(tr("Toggle Advanced MPI Topology and Binding"));
   m_advancedMpiToggleBtn->setCheckable(true);
   m_advancedMpiToggleBtn->setChecked(false);
   m_advancedMpiToggleBtn->setFocusPolicy(Qt::TabFocus);
@@ -168,19 +132,23 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
   m_advancedMpiDrawer->setObjectName(QStringLiteral("wizardAdvancedMpiDrawer"));
   m_advancedMpiDrawer->setVisible(false);
   auto *drawerLayout = new QVBoxLayout(m_advancedMpiDrawer);
-  drawerLayout->setContentsMargins(6, 4, 0, 4);
-  drawerLayout->setSpacing(6);
+  drawerLayout->setContentsMargins(8, 6, 0, 4);
+  drawerLayout->setSpacing(8);
 
   auto *advForm = new QFormLayout();
-  advForm->setSpacing(6);
+  advForm->setContentsMargins(0, 0, 0, 0);
+  advForm->setHorizontalSpacing(14);
+  advForm->setVerticalSpacing(6);
+  advForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
   m_hostfileEdit = new QLineEdit(m_advancedMpiDrawer);
   m_hostfileEdit->setObjectName(QStringLiteral("wizardHostfileEdit"));
+  m_hostfileEdit->setAccessibleName(tr("MPI Hostfile"));
   m_hostfileEdit->setPlaceholderText(tr("Optional hostfile path (e.g., hosts.txt)"));
   advForm->addRow(tr("Hostfile:"), m_hostfileEdit);
   drawerLayout->addLayout(advForm);
 
   auto *chkGrid = new QGridLayout();
-  chkGrid->setHorizontalSpacing(14);
+  chkGrid->setHorizontalSpacing(16);
   chkGrid->setVerticalSpacing(4);
   m_bindToCoreCheck = new QCheckBox(tr("Bind to Core (--bind-to core)"), m_advancedMpiDrawer);
   m_mapByNodeCheck = new QCheckBox(tr("Map by Node (--map-by node)"), m_advancedMpiDrawer);
@@ -193,6 +161,11 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
   m_tagOutputCheck->setToolTip(tr("Tags each line of output with the rank ID."));
   m_timestampOutputCheck = new QCheckBox(tr("Timestamp Output (--timestamp-output)"), m_advancedMpiDrawer);
 
+  for (QCheckBox *chk : {m_bindToCoreCheck, m_mapByNodeCheck, m_useHwThreadsCheck, m_oversubscribeCheck,
+                         m_reportBindingsCheck, m_displayMapCheck, m_tagOutputCheck, m_timestampOutputCheck}) {
+    chk->setAccessibleName(chk->text());
+  }
+
   chkGrid->addWidget(m_bindToCoreCheck, 0, 0);
   chkGrid->addWidget(m_mapByNodeCheck, 0, 1);
   chkGrid->addWidget(m_useHwThreadsCheck, 1, 0);
@@ -204,11 +177,15 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
   drawerLayout->addLayout(chkGrid);
 
   auto *rawForm = new QFormLayout();
-  rawForm->setSpacing(6);
+  rawForm->setContentsMargins(0, 0, 0, 0);
+  rawForm->setHorizontalSpacing(14);
+  rawForm->setVerticalSpacing(6);
+  rawForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
   m_customMpiArgsEdit = new QLineEdit(m_advancedMpiDrawer);
   m_customMpiArgsEdit->setObjectName(QStringLiteral("wizardCustomMpiArgsEdit"));
+  m_customMpiArgsEdit->setAccessibleName(tr("Raw MPI Launcher Flags"));
   m_customMpiArgsEdit->setPlaceholderText(tr("e.g., -x LD_LIBRARY_PATH --mca btl tcp,self"));
-  rawForm->addRow(tr("Raw Launcher Flags:"), m_customMpiArgsEdit);
+  rawForm->addRow(tr("Raw Flags:"), m_customMpiArgsEdit);
   drawerLayout->addLayout(rawForm);
   mpiVbox->addWidget(m_advancedMpiDrawer);
   vbox->addWidget(m_mpiControlsContainer);
@@ -221,9 +198,13 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
   });
 
   auto *previewForm = new QFormLayout();
-  previewForm->setSpacing(6);
+  previewForm->setContentsMargins(0, 0, 0, 0);
+  previewForm->setHorizontalSpacing(14);
+  previewForm->setVerticalSpacing(6);
+  previewForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
   m_commandPreviewEdit = new QLineEdit(group);
   m_commandPreviewEdit->setObjectName(QStringLiteral("wizardCommandPreviewEdit"));
+  m_commandPreviewEdit->setAccessibleName(tr("Launch Command Preview"));
   m_commandPreviewEdit->setReadOnly(true);
   previewForm->addRow(tr("Command Preview:"), m_commandPreviewEdit);
   vbox->addLayout(previewForm);
@@ -233,14 +214,9 @@ QWidget *ProjectWizard::createMpiSection(QWidget *parent) {
     updateGeneratedFilesPreview();
     validateCurrentPage();
   };
-  connect(m_targetExecEdit, &QLineEdit::textChanged, this, refreshAll);
   connect(m_execArgsEdit, &QLineEdit::textChanged, this, refreshAll);
   connect(m_launcherExecCombo, &QComboBox::currentTextChanged, this, refreshAll);
   connect(m_launcherFamilyCombo, &QComboBox::currentIndexChanged, this, refreshAll);
-  connect(m_ranksBox, qOverload<int>(&QSpinBox::valueChanged), this, [this, refreshAll](int) {
-    syncRankPresetButtons();
-    refreshAll();
-  });
   connect(m_hostfileEdit, &QLineEdit::textChanged, this, refreshAll);
   connect(m_customMpiArgsEdit, &QLineEdit::textChanged, this, refreshAll);
   for (QCheckBox *chk : {m_bindToCoreCheck, m_mapByNodeCheck, m_useHwThreadsCheck, m_oversubscribeCheck,
@@ -335,51 +311,101 @@ void ProjectWizard::syncRankPresetButtons() {
 
 void ProjectWizard::reloadStyle() {
   const auto pal = core::ThemeManager::activePalette();
-  const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
+  const int ctrlMinH = (std::max)(26, fontMetrics().height() + 10);
   const int ctrlMaxH = ctrlMinH + 2;
-  const int chkH = (std::max)(20, fontMetrics().height() + 4);
+  const int chkH = (std::max)(22, fontMetrics().height() + 4);
   const QFont uiF = core::ThemeManager::uiFont();
-  const double baseUiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.0;
+  const double baseUiPt = uiF.pointSizeF() > 0.0 ? uiF.pointSizeF() : 9.5;
   const QString uiPtStr = QString::number(baseUiPt, 'f', 1);
-  const QString smallPtStr = QString::number((std::max)(8.0, baseUiPt - 0.5), 'f', 1);
-  const QString titlePtStr = QString::number(baseUiPt + 2.0, 'f', 1);
+  const QString smallPtStr = QString::number((std::max)(8.0, baseUiPt - 0.8), 'f', 1);
+  const QString titlePtStr = QString::number(baseUiPt + 4.0, 'f', 1);
   const QString codeCss = core::ThemeManager::codeFontCssStack();
-  const QString secBtnBg = pal.isDark ? QColor(pal.surfaceHex).lighter(138).name()
-                                      : pal.headerHex;
-  const QString secBtnBorder = pal.isDark ? QColor(pal.borderHex).lighter(175).name()
+  const QString secBtnBg = pal.isDark ? QColor(pal.surfaceHex).lighter(132).name() : pal.headerHex;
+  const QString secBtnBorder = pal.isDark ? QColor(pal.borderHex).lighter(160).name()
                                           : QColor(pal.borderHex).darker(118).name();
-  const QString secBtnPressed = pal.isDark ? QColor(pal.hoverHex).lighter(122).name()
+  const QString secBtnPressed = pal.isDark ? QColor(pal.hoverHex).lighter(120).name()
                                            : QColor(pal.hoverHex).darker(108).name();
 
   setStyleSheet(
       QStringLiteral(
-          "QDialog#NewProjectWizardDialog, QScrollArea#wizardMpiScrollArea, QScrollArea#wizardMpiScrollArea > QWidget > QWidget { "
+          "QDialog#NewProjectWizardDialog, QScrollArea#wizardMpiScrollArea, "
+          "QScrollArea#wizardMpiScrollArea > QWidget > QWidget, QWidget#wizardRightContent, "
+          "QWidget#wizardPageProjectType, QWidget#wizardTypeOverviewPane, "
+          "QWidget#wizardPageLanguageRuntime, QWidget#wizardPageLocationCreate { "
           "  background-color: %1; color: %2; "
+          "}"
+          "QFrame#wizardStepBar { "
+          "  background-color: %3; border-bottom: 1px solid %4; "
+          "}"
+          "QLabel#wizardStepChevron { "
+          "  color: %5; font-size: %19pt; font-weight: 500; padding: 0px 2px; "
+          "}"
+          "QPushButton[role=\"stepPill\"] { "
+          "  background-color: transparent; color: %5; border: 1.5px solid transparent; "
+          "  border-radius: 5px; padding: 4px 10px; font-size: %19pt; font-weight: 500; "
+          "}"
+          "QPushButton[role=\"stepPill\"]:hover:enabled { "
+          "  background-color: %9; color: %2; "
+          "}"
+          "QPushButton[role=\"stepPill\"]:focus { border: 1.5px solid %7; }"
+          "QPushButton[role=\"stepPill\"][stepState=\"active\"] { "
+          "  background-color: %7; color: %8; border: 1.5px solid %7; font-weight: 600; "
+          "}"
+          "QPushButton[role=\"stepPill\"][stepState=\"done\"] { "
+          "  background-color: %6; color: %2; border: 1.5px solid %4; font-weight: 500; "
+          "}"
+          "QPushButton[role=\"stepPill\"][stepState=\"skipped\"] { "
+          "  color: %12; "
+          "}"
+          "QFrame#wizardOverviewCard { "
+          "  background-color: %6; border: 1px solid %4; border-radius: 6px; "
+          "}"
+          "QLabel#wizardOverviewHighlightsLabel, QLabel#wizardPage2SummaryLabel { "
+          "  color: %2; font-size: %19pt; line-height: 1.4; "
+          "}"
+          "QLabel#wizardStepHintLabel { "
+          "  color: %5; font-size: %20pt; "
           "}"
           "QFrame#wizardTemplateRail { "
           "  background-color: %3; border-right: 1px solid %4; "
           "}"
-          "QLabel#wizardTemplateRailHeader { "
-          "  color: %5; font-size: %20pt; font-weight: 700; "
-          "}"
-          "QLabel#wizardRankPresetHintLabel { "
+          "QFrame#wizardDividerLine { background-color: %4; border: none; }"
+          "QLabel#wizardTemplateRailHeader, QLabel#wizardSubSectionLabel { "
           "  color: %5; font-size: %20pt; font-weight: 600; "
           "}"
-          "QLabel#wizardToolchainSummaryLabel { "
-          "  background-color: %6; color: %5; border: 1px solid %4; border-radius: 3px; padding: 6px 8px; font-size: %20pt; "
+          "QLabel#wizardRankPresetHintLabel, QLabel#wizardTrustHintLabel { "
+          "  color: %5; font-size: %20pt; font-weight: 400; "
           "}"
-          "QLabel#wizardTemplateTitleLabel { "
-          "  color: %2; font-size: %21pt; font-weight: 700; "
+          "QLabel#wizardResolvedPathLabel { "
+          "  color: %5; font-family: %22; font-size: %20pt; "
+          "}"
+          "QLabel#wizardToolchainSummaryLabel { "
+          "  background-color: transparent; color: %5; border-top: 1px solid %4; "
+          "  padding: 8px 2px 2px 2px; font-size: %20pt; "
+          "}"
+          "QLabel#wizardTemplateTitleLabel, QLabel#wizardPage2TitleLabel, QLabel#wizardPage3TitleLabel { "
+          "  color: %2; font-size: %21pt; font-weight: 600; "
           "}"
           "QLabel#wizardTemplateDescLabel { "
           "  color: %5; font-size: %19pt; "
           "}"
-          "QListWidget#wizardTemplateList { "
-          "  background-color: %6; color: %2; border: 1px solid %4; border-radius: 3px; font-size: %19pt; outline: none; "
+          "QWidget#wizardPageLanguageRuntime QComboBox { "
+          "  background-color: %10; color: %2; border: 1px solid %4; border-radius: 4px; "
+          "  height: %16px; min-height: %16px; max-height: %17px; padding: 1px 8px; font-size: %19pt; "
           "}"
-          "QListWidget#wizardTemplateList:focus { border: 1.5px solid %7; }"
+          "QWidget#wizardPageLanguageRuntime QComboBox:focus { border: 1.5px solid %7; }"
+          "QWidget#wizardPageLanguageRuntime QComboBox:disabled { background-color: %11; color: %12; }"
+          "QLineEdit#wizardTemplateSearchEdit { "
+          "  background-color: %10; color: %2; border: 1px solid %4; border-radius: 4px; "
+          "  min-height: %16px; max-height: %17px; padding: 1px 8px; font-size: %19pt; "
+          "}"
+          "QLineEdit#wizardTemplateSearchEdit:focus { border: 1.5px solid %7; }"
+          "QListWidget#wizardTemplateList { "
+          "  background-color: transparent; color: %2; border: none; font-size: %19pt; outline: none; "
+          "}"
+          "QListWidget#wizardTemplateList:focus { border: 1.5px solid %7; border-radius: 4px; }"
           "QListWidget#wizardTemplateList::item { "
-          "  padding: 7px 8px; border-bottom: 1px solid %4; "
+          "  padding: 5px 8px; border-radius: 5px; margin: 1px 0px; "
           "}"
           "QListWidget#wizardTemplateList::item:selected { "
           "  background-color: %7; color: %8; font-weight: 600; "
@@ -387,22 +413,24 @@ void ProjectWizard::reloadStyle() {
           "QListWidget#wizardTemplateList::item:hover:!selected { "
           "  background-color: %9; color: %2; "
           "}"
-          "QScrollArea#wizardMpiScrollArea QGroupBox { "
-          "  background-color: %6; border: 1px solid %4; border-radius: 4px; "
-          "  margin-top: 8px; padding: 6px 2px 2px 2px; "
-          "  color: %2; font-size: %19pt; font-weight: 600; "
+          "QWidget#wizardAdvancedOptionsDrawer { "
+          "  background-color: %6; border: 1px solid %4; border-radius: 6px; "
           "}"
-          "QScrollArea#wizardMpiScrollArea QGroupBox::title { "
-          "  subcontrol-origin: margin; subcontrol-position: top left; "
-          "  margin-top: 0px; height: 18px; padding: 0px 6px; color: %7; "
+          "QGroupBox#wizardExecutionGroup { "
+          "  background-color: transparent; border: none; margin-top: 0px; padding: 0px; "
+          "  color: %5; font-size: %20pt; font-weight: 600; "
           "}"
-          "QScrollArea#wizardMpiScrollArea QCheckBox, QScrollArea#wizardMpiScrollArea QRadioButton { "
-          "  background: transparent; border: none; color: %2; font-size: %19pt; "
-          "  height: %18px; min-height: %18px; spacing: 8px; padding: 1px 0px; "
+          "QGroupBox#wizardExecutionGroup::title { "
+          "  subcontrol-origin: padding; subcontrol-position: top left; padding: 0px; color: %5; "
           "}"
-          "QScrollArea#wizardMpiScrollArea QCheckBox:disabled, QScrollArea#wizardMpiScrollArea QRadioButton:disabled { color: %12; }"
+          "QScrollArea#wizardMpiScrollArea QCheckBox { "
+          "  background: transparent; border: 1.5px solid transparent; border-radius: 3px; color: %2; font-size: %19pt; "
+          "  height: %18px; min-height: %18px; spacing: 8px; padding: 1px 3px; "
+          "}"
+          "QScrollArea#wizardMpiScrollArea QCheckBox:focus { border: 1.5px solid %7; }"
+          "QScrollArea#wizardMpiScrollArea QCheckBox:disabled { color: %12; }"
           "QScrollArea#wizardMpiScrollArea QLineEdit, QScrollArea#wizardMpiScrollArea QComboBox { "
-          "  background-color: %10; color: %2; border: 1px solid %4; border-radius: 3px; "
+          "  background-color: %10; color: %2; border: 1px solid %4; border-radius: 4px; "
           "  height: %16px; min-height: %16px; max-height: %17px; padding: 1px 8px; font-size: %19pt; "
           "}"
           "QScrollArea#wizardMpiScrollArea QComboBox QLineEdit { "
@@ -410,10 +438,11 @@ void ProjectWizard::reloadStyle() {
           "  min-height: 0px; max-height: %16px; padding: 0px 2px; margin: 0px; "
           "}"
           "QPlainTextEdit#wizardFilesPreviewEdit { "
-          "  background-color: %10; color: %2; border: 1px solid %4; border-radius: 3px; padding: 3px 8px; font-size: %19pt; "
+          "  background-color: %10; color: %2; border: 1px solid %4; border-radius: 4px; padding: 6px 8px; font-size: %20pt; "
           "}"
+          "QPlainTextEdit#wizardFilesPreviewEdit:focus { border: 1.5px solid %7; }"
           "QScrollArea#wizardMpiScrollArea QSpinBox { "
-          "  background-color: %10; color: %2; border: 1px solid %4; border-radius: 3px; "
+          "  background-color: %10; color: %2; border: 1px solid %4; border-radius: 4px; "
           "  height: %16px; min-height: %16px; max-height: %17px; "
           "  padding: 1px 24px 1px 8px; font-size: %19pt; font-weight: 600; "
           "}"
@@ -429,23 +458,33 @@ void ProjectWizard::reloadStyle() {
           "QLineEdit#wizardCommandPreviewEdit, QPlainTextEdit#wizardFilesPreviewEdit { "
           "  font-family: %22; font-size: %20pt; "
           "}"
-          "QScrollArea#wizardMpiScrollArea QPushButton, QWidget#wizardFooterWrap QPushButton, QToolButton#wizardAdvancedMpiToggleBtn { "
-          "  background-color: %13; color: %2; border: 1px solid %14; border-radius: 4px; "
-          "  height: %16px; min-height: %16px; max-height: %17px; "
-          "  padding: 1px 12px; font-size: %19pt; font-weight: 600; text-transform: none; "
+          "QPushButton#wizardAdvancedOptionsToggleBtn { "
+          "  background-color: %6; color: %2; border: 1px solid %4; border-radius: 5px; "
+          "  text-align: left; padding: 6px 12px; font-size: %19pt; font-weight: 500; "
           "}"
-          "QScrollArea#wizardMpiScrollArea QPushButton[role=\"secondaryBtn\"], QWidget#wizardFooterWrap QPushButton[role=\"secondaryBtn\"] { "
+          "QPushButton#wizardAdvancedOptionsToggleBtn:hover { background-color: %9; border-color: %7; }"
+          "QPushButton#wizardAdvancedOptionsToggleBtn:focus { border: 1.5px solid %7; }"
+          "QToolButton#wizardAdvancedMpiToggleBtn { "
           "  background-color: %13; color: %2; border: 1px solid %14; border-radius: 4px; "
           "  height: %16px; min-height: %16px; max-height: %17px; "
-          "  padding: 1px 14px; font-size: %19pt; font-weight: 600; text-transform: none; "
+          "  padding: 1px 12px; font-size: %19pt; font-weight: 500; text-transform: none; "
+          "}"
+          "QToolButton#wizardAdvancedMpiToggleBtn:focus { border: 1.5px solid %7; }"
+          "QScrollArea#wizardMpiScrollArea QPushButton, QWidget#wizardFooterWrap QPushButton { "
+          "  background-color: %13; color: %2; border: 1px solid %14; border-radius: 4px; "
+          "  height: %16px; min-height: %16px; max-height: %17px; "
+          "  padding: 1px 14px; font-size: %19pt; font-weight: 500; text-transform: none; "
+          "}"
+          "QScrollArea#wizardMpiScrollArea QPushButton:focus, QWidget#wizardFooterWrap QPushButton:focus { "
+          "  border: 1.5px solid %7; "
           "}"
           "QScrollArea#wizardMpiScrollArea QPushButton[role=\"rankPreset\"] { "
           "  background-color: %10; color: %2; border: 1px solid %14; border-radius: 4px; "
           "  height: %16px; min-height: %16px; max-height: %17px; "
-          "  padding: 0px 8px; font-size: %20pt; font-weight: 600; text-transform: none; "
+          "  padding: 0px 8px; font-size: %20pt; font-weight: 500; text-transform: none; "
           "}"
           "QScrollArea#wizardMpiScrollArea QPushButton[role=\"rankPreset\"]:checked { "
-          "  background-color: %7; color: %8; border: 1px solid %7; font-weight: 700; "
+          "  background-color: %7; color: %8; border: 1px solid %7; font-weight: 600; "
           "}"
           "QScrollArea#wizardMpiScrollArea QPushButton:hover:enabled, QWidget#wizardFooterWrap QPushButton:hover:enabled, QToolButton#wizardAdvancedMpiToggleBtn:hover { "
           "  background-color: %9; border: 1px solid %7; color: %2; "
@@ -456,9 +495,10 @@ void ProjectWizard::reloadStyle() {
           "QScrollArea#wizardMpiScrollArea QPushButton:pressed:enabled, QWidget#wizardFooterWrap QPushButton:pressed:enabled { "
           "  background-color: %15; border: 1px solid %7; "
           "}"
-          "QPushButton#wizardCreateProjectBtn:enabled { "
-          "  background-color: %7; color: %8; border: 1px solid %7; font-weight: 700; text-transform: none; "
+          "QPushButton#wizardCreateProjectBtn:enabled, QPushButton#wizardNextBtn:enabled { "
+          "  background-color: %7; color: %8; border: 1px solid %7; font-weight: 600; text-transform: none; "
           "}"
+          "QPushButton#wizardCreateProjectBtn:focus, QPushButton#wizardNextBtn:focus { border: 1.5px solid %2; }"
           "QScrollArea#wizardMpiScrollArea QPushButton:disabled, QWidget#wizardFooterWrap QPushButton:disabled { "
           "  background-color: %11; color: %12; border: 1px solid %4; "
           "}"
@@ -476,23 +516,30 @@ void ProjectWizard::reloadStyle() {
           .arg(ctrlMaxH)
           .arg(chkH)
           .arg(uiPtStr, smallPtStr, titlePtStr, codeCss));
+  refreshTemplateIcons();
+  updateToolchainPrereqPill();
   updateControlMetrics();
   validateCurrentPage();
 }
 
 void ProjectWizard::updateControlMetrics() {
-  const int ctrlMinH = (std::max)(24, fontMetrics().height() + 8);
+  const int ctrlMinH = (std::max)(26, fontMetrics().height() + 10);
   for (QPushButton *btn : findChildren<QPushButton *>()) {
     const QString role = btn->property("role").toString();
     if (role == QStringLiteral("rankPreset")) {
       btn->setMinimumHeight(ctrlMinH);
-      btn->setMinimumWidth((std::max)(36, btn->sizeHint().width() + 10));
+      btn->setMinimumWidth((std::max)(34, btn->sizeHint().width() + 8));
+    } else if (role == QStringLiteral("stepPill")) {
+      btn->setMinimumHeight(ctrlMinH);
+      btn->setMinimumWidth((std::max)(110, btn->sizeHint().width() + 18));
+    } else if (role == QStringLiteral("disclosureBtn")) {
+      btn->setMinimumHeight(ctrlMinH + 6);
     } else if (role == QStringLiteral("secondaryBtn")) {
       btn->setMinimumHeight(ctrlMinH);
-      btn->setMinimumWidth((std::max)(90, btn->sizeHint().width() + 20));
+      btn->setMinimumWidth((std::max)(88, btn->sizeHint().width() + 20));
     } else {
       btn->setMinimumHeight(ctrlMinH);
-      btn->setMinimumWidth((std::max)(116, btn->sizeHint().width() + 22));
+      btn->setMinimumWidth((std::max)(110, btn->sizeHint().width() + 24));
     }
   }
   for (QLineEdit *edit : findChildren<QLineEdit *>()) {
@@ -503,15 +550,27 @@ void ProjectWizard::updateControlMetrics() {
     edit->setMinimumHeight(ctrlMinH);
   }
   for (QComboBox *combo : findChildren<QComboBox *>()) combo->setMinimumHeight(ctrlMinH);
-  for (QSpinBox *spin : findChildren<QSpinBox *>()) spin->setMinimumHeight(ctrlMinH);
+  for (QSpinBox *spin : findChildren<QSpinBox *>()) {
+    spin->setMinimumHeight(ctrlMinH);
+    const int minSpinW = (std::max)(96, (std::max)(spin->minimumSizeHint().width(),
+                                                   spin->fontMetrics().horizontalAdvance(QStringLiteral("256")) + 44));
+    spin->setMinimumWidth(minSpinW);
+    if (spin->width() < minSpinW) spin->resize(minSpinW, ctrlMinH);
+  }
+  if (m_baseBrowseBtn && m_baseBrowseBtn->width() < m_baseBrowseBtn->minimumWidth()) {
+    m_baseBrowseBtn->resize(m_baseBrowseBtn->minimumWidth(), ctrlMinH);
+  }
+  if (m_advancedOptionsToggleBtn) {
+    m_advancedOptionsToggleBtn->setMinimumHeight(ctrlMinH + 4);
+  }
   if (m_advancedMpiToggleBtn) {
     m_advancedMpiToggleBtn->setMinimumHeight(ctrlMinH);
     m_advancedMpiToggleBtn->setMinimumWidth((std::max)(220, m_advancedMpiToggleBtn->sizeHint().width() + 18));
   }
   if (m_templateRail) {
-    const int railW = (std::max)(248, fontMetrics().horizontalAdvance(tr("MPI + OpenMP Hybrid (C++23)")) + 48);
+    const int railW = (std::max)(276, fontMetrics().horizontalAdvance(tr("Existing Binary / Slurm Target")) + 74);
     m_templateRail->setMinimumWidth(railW);
-    m_templateRail->setMaximumWidth((std::max)(railW + 40, 310));
+    m_templateRail->setMaximumWidth((std::max)(railW + 44, 340));
   }
 }
 

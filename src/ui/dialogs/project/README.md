@@ -4,8 +4,8 @@ Modal dialogs managing HPC/MPI project creation, workspace imports, Make/Autotoo
 
 ## Contents
 
-- `ProjectWizard.hpp`, `ProjectWizard.cpp`, `ProjectWizardMpi.cpp`:
-  - Single-screen split-pane `New Project` dialog (`Ctrl+Shift+N` / `File -> New Project...`) backed by `ProjectScaffolder`, template catalog, build-system selection, collapsible MPI topology/binding drawer (`ProjectWizardMpi.cpp`), generated-file preview, and inline validation.
+- `ProjectWizard.hpp`, `ProjectWizard.cpp`, `ProjectWizardIcons.hpp`, `ProjectWizardIcons.cpp`, `ProjectWizardTemplates.cpp`, `ProjectWizardState.cpp`, `ProjectWizardMpi.cpp`:
+  - Decluttered split-pane `New Project` dialog (`Ctrl+Shift+N` / `File -> New Project...`) backed by `ProjectScaffolder`, featuring a searchable categorized template rail with theme-aware icons (`ProjectWizardIcons.cpp`), core fields with live resolved-path preview and inline validation, a collapsed-by-default `Advanced Options` drawer (starter overlays, MPI launcher/topology in `ProjectWizardMpi.cpp`, and generated-files preview), and a sticky footer.
 - `ProjectSettingsDialog.hpp`, `ProjectSettingsDialog.cpp`:
   - Configures active executable binary path (including `target/debug` and `zig-out/bin` discovery), runtime arguments, MPI rank count, working directory, and `KEY=VALUE` environment variables persisted to `.gridlock/settings.toml`.
 - `OpenProjectWindowDialog.hpp`, `OpenProjectWindowDialog.cpp`:
