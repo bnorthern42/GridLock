@@ -412,11 +412,15 @@ bool MainWindow::openProjectFromBuildFile(const QString& buildFilePath, QString*
         if (statusBar()) statusBar()->showMessage(res.errorMessage, 5000);
         return false;
     }
-    if (!switchWorkspaceDirectory(res.projectRoot)) {
+    bool openedInNewWindow = false;
+    if (!openWorkspaceWithWindowChoice(res.projectRoot, res.buildFilePath, &openedInNewWindow)) {
         const QString err = tr("Unable to open workspace directory: %1").arg(res.projectRoot);
         if (errorOut) *errorOut = err;
         if (statusBar()) statusBar()->showMessage(err, 5000);
         return false;
+    }
+    if (openedInNewWindow) {
+        return true;
     }
     loadSourceFile(res.buildFilePath);
     if (statusBar()) {
@@ -466,7 +470,7 @@ bool MainWindow::handleDroppedLocalFiles(const QStringList& localPaths) {
         const QFileInfo fi(trimmed);
         if (!fi.exists()) continue;
         if (fi.isDir()) {
-            handled = switchWorkspaceDirectory(fi.absoluteFilePath()) || handled;
+            handled = openWorkspaceWithWindowChoice(fi.absoluteFilePath()) || handled;
             continue;
         }
         if (!fi.isFile()) continue;

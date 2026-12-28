@@ -582,4 +582,52 @@ void ConfigManager::setTldrCacheDirectory(const QString& path) {
   m_cachedDebuggerIniMtimeMs = -2;
 }
 
+QString ConfigManager::openProjectWindowModeToString(OpenProjectWindowMode mode) {
+  switch (mode) {
+    case OpenProjectWindowMode::ThisWindow:
+      return QStringLiteral("this_window");
+    case OpenProjectWindowMode::NewWindow:
+      return QStringLiteral("new_window");
+    case OpenProjectWindowMode::Ask:
+    default:
+      return QStringLiteral("ask");
+  }
+}
+
+ConfigManager::OpenProjectWindowMode ConfigManager::openProjectWindowModeFromString(const QString& raw) {
+  const QString key = raw.trimmed().toLower();
+  if (key == QLatin1String("this_window") || key == QLatin1String("this-window")) {
+    return OpenProjectWindowMode::ThisWindow;
+  }
+  if (key == QLatin1String("new_window") || key == QLatin1String("new-window")) {
+    return OpenProjectWindowMode::NewWindow;
+  }
+  return OpenProjectWindowMode::Ask;
+}
+
+ConfigManager::OpenProjectWindowMode ConfigManager::openProjectWindowMode() const {
+  const QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  if (s.contains(QStringLiteral("workspace/open_project_mode"))) {
+    return openProjectWindowModeFromString(
+        s.value(QStringLiteral("workspace/open_project_mode"), QStringLiteral("ask")).toString());
+  }
+  if (const auto* wsTbl = m_tomlState->config["workspace"].as_table()) {
+    if (auto sv = (*wsTbl)["open_project_mode"].value<std::string>()) {
+      return openProjectWindowModeFromString(QString::fromStdString(*sv));
+    }
+  }
+  return OpenProjectWindowMode::Ask;
+}
+
+void ConfigManager::setOpenProjectWindowMode(OpenProjectWindowMode mode) {
+  const QString key = openProjectWindowModeToString(mode);
+  ensureChildTable(m_tomlState->config, "workspace")
+      .insert_or_assign("open_project_mode", key.toStdString());
+  saveGlobalConfig();
+  QSettings s(debuggerSettingsPath(), QSettings::IniFormat);
+  s.setValue(QStringLiteral("workspace/open_project_mode"), key);
+  s.sync();
+  m_cachedDebuggerIniMtimeMs = -2;
+}
+
 }  // namespace gridlock::core

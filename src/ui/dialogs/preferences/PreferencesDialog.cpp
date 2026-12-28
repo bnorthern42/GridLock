@@ -517,6 +517,7 @@ void PreferencesDialog::apply() {
         cfg.saveTreeSitterConfig(m_editingPage->treeSitterConfig());
     }
     if (m_behaviorPage) {
+        cfg.setOpenProjectWindowMode(m_behaviorPage->openProjectWindowMode());
         s.setValue("behavior/restore_breakpoints", m_behaviorPage->restoreBreakpoints());
         cfg.setConfirmQuitEnabled(m_behaviorPage->confirmQuit());
         s.setValue("behavior/focus_on_stop", m_behaviorPage->focusOnStop());

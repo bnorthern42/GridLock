@@ -324,6 +324,7 @@ signals:
      * @param rootDir Canonical or absolute path to the selected workspace root directory.
      */
     void workspaceRootChanged(const QString& rootDir);
+    void openFolderRequested(const QString& rootDir);
 
     /** @brief Emitted when "Open in Caliper Report (cali-query)" is chosen on a `.cali` file. */
     void openCaliperReportRequested(const QString& filePath);

@@ -812,7 +812,7 @@ ui_src_files = [
   'src/ui/dialogs/debugger/EventPointEditorDialog.cpp', 'src/ui/dialogs/debugger/EventPointEditorDialogSync.cpp',
   'src/ui/widgets/debugger/ActionPipelineEditorWidget.cpp',
   'src/ui/dialogs/debugger/XrefInspectorDialog.cpp',
-  'src/ui/dialogs/project/ProjectSettingsDialog.cpp', 'src/ui/dialogs/project/BeforeLaunchStepsWidget.cpp', 'src/ui/dialogs/project/ContainerTargetSettingsWidget.cpp', 'src/ui/dialogs/project/LaunchConfigDialog.cpp', 'src/ui/dialogs/project/LaunchConfigDialogActions.cpp', 'src/ui/dialogs/project/LxdLxcTargetSettingsWidget.cpp', 'src/ui/dialogs/project/MakeAutotoolsProviderSettingsWidget.cpp', 'src/ui/dialogs/project/NativeProviderSettingsWidget.cpp', 'src/ui/dialogs/project/RemoteTargetSettingsWidget.cpp', 'src/ui/dialogs/project/RunConfigParallelSections.cpp', 'src/ui/dialogs/project/ToolchainProviderSettingsActions.cpp', 'src/ui/dialogs/project/ToolchainProviderSettingsWidget.cpp', 'src/ui/dialogs/project/WorkspaceTrustBannerWidget.cpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.cpp', 'src/ui/dialogs/project/AboutDialog.cpp', 'src/ui/dialogs/project/ProjectWizard.cpp', 'src/ui/dialogs/project/ProjectWizardMpi.cpp', 'src/ui/dialogs/project/UiShowcaseDialog.cpp',
+  'src/ui/dialogs/project/ProjectSettingsDialog.cpp', 'src/ui/dialogs/project/OpenProjectWindowDialog.cpp', 'src/ui/dialogs/project/BeforeLaunchStepsWidget.cpp', 'src/ui/dialogs/project/ContainerTargetSettingsWidget.cpp', 'src/ui/dialogs/project/LaunchConfigDialog.cpp', 'src/ui/dialogs/project/LaunchConfigDialogActions.cpp', 'src/ui/dialogs/project/LxdLxcTargetSettingsWidget.cpp', 'src/ui/dialogs/project/MakeAutotoolsProviderSettingsWidget.cpp', 'src/ui/dialogs/project/NativeProviderSettingsWidget.cpp', 'src/ui/dialogs/project/RemoteTargetSettingsWidget.cpp', 'src/ui/dialogs/project/RunConfigParallelSections.cpp', 'src/ui/dialogs/project/ToolchainProviderSettingsActions.cpp', 'src/ui/dialogs/project/ToolchainProviderSettingsWidget.cpp', 'src/ui/dialogs/project/WorkspaceTrustBannerWidget.cpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.cpp', 'src/ui/dialogs/project/AboutDialog.cpp', 'src/ui/dialogs/project/ProjectWizard.cpp', 'src/ui/dialogs/project/ProjectWizardMpi.cpp', 'src/ui/dialogs/project/UiShowcaseDialog.cpp',
   'src/ui/style/WorkstationProxyStyle.cpp',
   'src/ui/dialogs/search/CommandPaletteDialog.cpp', 'src/ui/dialogs/search/CommandPaletteCatalog.cpp', 'src/ui/dialogs/search/CommandPaletteMatcher.cpp', 'src/ui/dialogs/search/CommandPaletteRender.cpp',
   'src/ui/EditorTabManager.cpp', 'src/ui/EditorTabManagerTabs.cpp', 'src/ui/EditorTabManagerSplits.cpp', 'src/ui/EditorTabManagerActions.cpp', 'src/ui/EditorTabManagerPlugins.cpp',
@@ -899,7 +899,7 @@ ui_moc_headers = [
   'src/ui/widgets/debugger/ActionPipelineEditorWidget.hpp',
   'src/ui/dialogs/debugger/SignalCatchpointDialog.hpp', 'src/ui/dialogs/debugger/XrefInspectorDialog.hpp',
   'src/ui/dialogs/project/AboutDialog.hpp', 'src/ui/dialogs/project/UiShowcaseDialog.hpp',
-  'src/ui/dialogs/project/ProjectSettingsDialog.hpp', 'src/ui/dialogs/project/BeforeLaunchStepsWidget.hpp', 'src/ui/dialogs/project/ContainerTargetSettingsWidget.hpp', 'src/ui/dialogs/project/ExecutionTargetSettingsWidget.hpp', 'src/ui/dialogs/project/LaunchConfigDialog.hpp', 'src/ui/dialogs/project/LxdLxcTargetSettingsWidget.hpp', 'src/ui/dialogs/project/MakeAutotoolsProviderSettingsWidget.hpp', 'src/ui/dialogs/project/NativeProviderSettingsWidget.hpp', 'src/ui/dialogs/project/RemoteTargetSettingsWidget.hpp', 'src/ui/dialogs/project/RunConfigParallelSections.hpp', 'src/ui/dialogs/project/ToolchainProviderSettingsWidget.hpp', 'src/ui/dialogs/project/WorkspaceTrustBannerWidget.hpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.hpp', 'src/ui/dialogs/project/ProjectWizard.hpp',
+  'src/ui/dialogs/project/ProjectSettingsDialog.hpp', 'src/ui/dialogs/project/OpenProjectWindowDialog.hpp', 'src/ui/dialogs/project/BeforeLaunchStepsWidget.hpp', 'src/ui/dialogs/project/ContainerTargetSettingsWidget.hpp', 'src/ui/dialogs/project/ExecutionTargetSettingsWidget.hpp', 'src/ui/dialogs/project/LaunchConfigDialog.hpp', 'src/ui/dialogs/project/LxdLxcTargetSettingsWidget.hpp', 'src/ui/dialogs/project/MakeAutotoolsProviderSettingsWidget.hpp', 'src/ui/dialogs/project/NativeProviderSettingsWidget.hpp', 'src/ui/dialogs/project/RemoteTargetSettingsWidget.hpp', 'src/ui/dialogs/project/RunConfigParallelSections.hpp', 'src/ui/dialogs/project/ToolchainProviderSettingsWidget.hpp', 'src/ui/dialogs/project/WorkspaceTrustBannerWidget.hpp', 'src/ui/dialogs/project/EnvVarsEditorWidget.hpp', 'src/ui/dialogs/project/ProjectWizard.hpp',
   'src/ui/style/WorkstationProxyStyle.hpp',
   'src/ui/dialogs/search/CommandPaletteDialog.hpp',
   'src/ui/EditorTabManager.hpp', 'src/ui/utils/FileColorHighlightUi.hpp', 'src/ui/utils/FileDialogHelper.hpp', 'src/ui/views/editor/SourceCodeTypes.hpp',
@@ -1402,6 +1402,17 @@ test_keybind_whatkey_preferences = executable('test_keybind_whatkey_preferences'
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false)
 test('test_keybind_whatkey_preferences', test_keybind_whatkey_preferences,
+  env: ['QT_QPA_PLATFORM=offscreen'])
+
+test_open_project_window_choice = executable('test_open_project_window_choice',
+  ['tests/ui/test_open_project_window_choice.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_open_project_window_choice.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_open_project_window_choice', test_open_project_window_choice,
   env: ['QT_QPA_PLATFORM=offscreen'])
 
 test_menu_bar_submenus = executable('test_menu_bar_submenus',

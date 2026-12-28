@@ -391,6 +391,23 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_open_project_window_choice_moc",
+        src = "tests/ui/test_open_project_window_choice.cpp",
+    )
+
+    cc_test(
+        name = "test_open_project_window_choice",
+        srcs = [
+            "tests/ui/test_open_project_window_choice.cpp",
+            "tests/ui/ScopedEnvGuard.hpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_open_project_window_choice_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_menu_bar_submenus_moc",
         src = "tests/ui/test_menu_bar_submenus.cpp",
     )

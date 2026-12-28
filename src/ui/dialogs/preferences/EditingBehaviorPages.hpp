@@ -146,6 +146,8 @@ public:
     /// @brief Constructs the Behavior preferences page.
     explicit BehaviorSettingsPage(QWidget* parent = nullptr);
 
+    /// @brief Returns the configured `workspace.open_project_mode` policy (`Ask`, `ThisWindow`, `NewWindow`).
+    core::ConfigManager::OpenProjectWindowMode openProjectWindowMode() const;
     /// @brief Returns the breakpoint restoration policy (`"all"`, `"ask"`, `"none"`).
     QString restoreBreakpoints() const;
     /// @brief Returns true if quitting with an active session asks confirmation.
@@ -165,6 +167,7 @@ public:
     void loadFromSettings();
 
 private:
+    QComboBox* m_openProjectModeCombo = nullptr;
     QComboBox* m_restoreBreakpointsCheck = nullptr;
     QComboBox* m_confirmQuitCheck = nullptr;
     QComboBox* m_focusOnStopCheck = nullptr;

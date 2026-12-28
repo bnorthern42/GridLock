@@ -14,12 +14,15 @@
 #include <optional>
 
 #include <QAction>
+#include <QApplication>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
 #include <QMenu>
+#include <QProcess>
 #include <QScopedValueRollback>
 #include <QSpinBox>
 #include <QStatusBar>
@@ -33,6 +36,7 @@
 #include "../../core/managers/SessionManager.hpp"
 #include "../EditorTabManager.hpp"
 #include "../dialogs/graph/PointerGraphDialog.hpp"
+#include "../dialogs/project/OpenProjectWindowDialog.hpp"
 #include "../views/editor/SourceCodeView.hpp"
 #include "../widgets/explorer/ProjectExplorerWidget.hpp"
 #include "../widgets/mpi/DifferentialGrid.hpp"
@@ -219,14 +223,22 @@ void MainWindow::rebuildRecentSessionsMenu() {
                 }
                 return;
             }
+            bool openedInNewWindow = false;
             if (fiPath.isDir()) {
-                switchWorkspaceDirectory(path);
+                if (!openWorkspaceWithWindowChoice(path, QString(), &openedInNewWindow) || openedInNewWindow) {
+                    return;
+                }
             }
             const QString toml = fiPath.isDir() ? QDir(path).filePath(QStringLiteral(".gridlock/workspace.toml")) : path;
             const auto opt = QFileInfo::exists(toml) ? gridlock::core::managers::SessionManager::instance().loadSession(toml) : std::nullopt;
             if (!opt.has_value()) {
-                if (!fiPath.isDir()) switchWorkspaceDirectory(path);
+                if (!fiPath.isDir()) (void)openWorkspaceWithWindowChoice(path);
                 return;
+            }
+            if (!fiPath.isDir()) {
+                if (!openWorkspaceWithWindowChoice(path, QString(), &openedInNewWindow) || openedInNewWindow) {
+                    return;
+                }
             }
             if (m_state->chrome.differentialGrid) {
                 m_state->chrome.differentialGrid->clearWatches();
@@ -505,6 +517,155 @@ bool MainWindow::applyCliAutomationOptions(int ranks, qint64 attachPid, const QS
     }
 
     return true;
+}
+
+void MainWindow::setNewWindowLauncherForTesting(std::function<bool(const QString& targetPath)> launcher) {
+    m_state->dialogs.newWindowLauncherForTesting = std::move(launcher);
+}
+
+void MainWindow::setOpenProjectWindowPromptForTesting(
+    std::function<std::pair<int, bool>(const QString& targetPath)> promptHook) {
+    m_state->dialogs.openProjectPromptForTesting = std::move(promptHook);
+}
+
+bool MainWindow::openWorkspaceWithWindowChoice(const QString& dirPath,
+                                               const QString& optionalOpenFile,
+                                               bool* openedInNewWindowOut) {
+    if (openedInNewWindowOut) *openedInNewWindowOut = false;
+    const QString trimmed = dirPath.trimmed();
+    if (trimmed.isEmpty()) return false;
+
+    const QFileInfo rawInfo(trimmed);
+    QDir dir = rawInfo.exists()
+                   ? (rawInfo.isDir() ? QDir(rawInfo.absoluteFilePath()) : rawInfo.dir())
+                   : (rawInfo.fileName().endsWith(QStringLiteral(".toml"), Qt::CaseInsensitive)
+                          ? rawInfo.dir()
+                          : QDir(rawInfo.absoluteFilePath()));
+    if (dir.dirName() == QStringLiteral(".gridlock")) dir.cdUp();
+    if (!dir.exists()) return false;
+
+    const QFileInfo targetInfo(dir.absolutePath());
+    const QString targetCanon = !targetInfo.canonicalFilePath().isEmpty()
+                                    ? QDir::cleanPath(targetInfo.canonicalFilePath())
+                                    : QDir::cleanPath(targetInfo.absoluteFilePath());
+
+    auto canonicalizePath = [](const QString& p) -> QString {
+        const QString t = p.trimmed();
+        if (t.isEmpty()) return {};
+        const QFileInfo fi(t);
+        if (!fi.exists()) return QDir::cleanPath(t);
+        return !fi.canonicalFilePath().isEmpty() ? QDir::cleanPath(fi.canonicalFilePath())
+                                                 : QDir::cleanPath(fi.absoluteFilePath());
+    };
+
+    const QString currentCanon = canonicalizePath(m_state->debug.activeWorkspaceDir);
+
+    // 1. No workspace open yet -> open directly in this window without prompting.
+    if (currentCanon.isEmpty()) {
+        if (!switchWorkspaceDirectory(targetCanon)) return false;
+        if (!optionalOpenFile.isEmpty()) loadSourceFile(optionalOpenFile);
+        return true;
+    }
+
+    // 2. Target is already open in this window -> keep/focus current window cleanly.
+    if (currentCanon == targetCanon) {
+        raise();
+        activateWindow();
+        if (!optionalOpenFile.isEmpty()) loadSourceFile(optionalOpenFile);
+        recordRecentWorkspace(targetCanon);
+        if (statusBar()) {
+            const QString projName = QFileInfo(targetCanon).fileName();
+            statusBar()->showMessage(
+                tr("Workspace '%1' is already open in this window.").arg(projName.isEmpty() ? targetCanon : projName),
+                3500);
+        }
+        return true;
+    }
+
+    // 3. Target is already open in another live GridLock window -> raise/activate that window.
+    for (QWidget* top : QApplication::topLevelWidgets()) {
+        auto* sibling = qobject_cast<MainWindow*>(top);
+        if (!sibling || sibling == this) continue;
+        if (canonicalizePath(sibling->activeWorkspaceDirectory()) == targetCanon) {
+            sibling->raise();
+            sibling->activateWindow();
+            if (!optionalOpenFile.isEmpty()) sibling->loadSourceFile(optionalOpenFile);
+            const QString projName = QFileInfo(targetCanon).fileName();
+            const QString hint = tr("Switched to existing window for '%1'.").arg(projName.isEmpty() ? targetCanon : projName);
+            if (statusBar()) statusBar()->showMessage(hint, 4000);
+            if (sibling->statusBar()) sibling->statusBar()->showMessage(hint, 4000);
+            if (openedInNewWindowOut) *openedInNewWindowOut = true;
+            return true;
+        }
+    }
+
+    // 4. Different workspace is open -> consult ConfigManager::openProjectWindowMode().
+    auto& cfg = gridlock::core::ConfigManager::instance();
+    const auto mode = cfg.openProjectWindowMode();
+    OpenProjectWindowDialog::Choice choice = OpenProjectWindowDialog::Choice::Cancel;
+    bool dontAsk = false;
+
+    if (mode == gridlock::core::ConfigManager::OpenProjectWindowMode::ThisWindow) {
+        choice = OpenProjectWindowDialog::Choice::ThisWindow;
+    } else if (mode == gridlock::core::ConfigManager::OpenProjectWindowMode::NewWindow) {
+        choice = OpenProjectWindowDialog::Choice::NewWindow;
+    } else {
+        if (m_state->dialogs.openProjectPromptForTesting) {
+            const auto [rawChoice, rawDontAsk] = m_state->dialogs.openProjectPromptForTesting(targetCanon);
+            choice = static_cast<OpenProjectWindowDialog::Choice>(rawChoice);
+            dontAsk = rawDontAsk;
+        } else {
+            OpenProjectWindowDialog dlg(targetCanon, this);
+            if (dlg.exec() == QDialog::Accepted) {
+                choice = dlg.choice();
+                dontAsk = dlg.doNotAskAgain();
+            } else {
+                choice = OpenProjectWindowDialog::Choice::Cancel;
+                dontAsk = false;
+            }
+        }
+        // Only persist "Do not ask again" when the user explicitly confirms This Window or New Window.
+        if (choice == OpenProjectWindowDialog::Choice::Cancel) {
+            return false;
+        }
+        if (dontAsk) {
+            cfg.setOpenProjectWindowMode(
+                choice == OpenProjectWindowDialog::Choice::NewWindow
+                    ? gridlock::core::ConfigManager::OpenProjectWindowMode::NewWindow
+                    : gridlock::core::ConfigManager::OpenProjectWindowMode::ThisWindow);
+        }
+    }
+
+    if (choice == OpenProjectWindowDialog::Choice::ThisWindow) {
+        if (!switchWorkspaceDirectory(targetCanon)) return false;
+        if (!optionalOpenFile.isEmpty()) loadSourceFile(optionalOpenFile);
+        return true;
+    }
+
+    if (choice == OpenProjectWindowDialog::Choice::NewWindow) {
+        // Never auto-trust workspaces opened in a new window.
+        const QString launchTarget = !optionalOpenFile.isEmpty() ? optionalOpenFile : targetCanon;
+        bool launched = false;
+        if (m_state->dialogs.newWindowLauncherForTesting) {
+            launched = m_state->dialogs.newWindowLauncherForTesting(launchTarget);
+        } else {
+            const QString appPath = QCoreApplication::applicationFilePath();
+            launched = !appPath.isEmpty() && QProcess::startDetached(appPath, QStringList{launchTarget});
+        }
+        if (launched) {
+            recordRecentWorkspace(targetCanon);
+            if (openedInNewWindowOut) *openedInNewWindowOut = true;
+            if (statusBar()) {
+                const QString projName = QFileInfo(targetCanon).fileName();
+                statusBar()->showMessage(
+                    tr("Opened '%1' in a new GridLock window.").arg(projName.isEmpty() ? targetCanon : projName),
+                    4000);
+            }
+        }
+        return launched;
+    }
+
+    return false;
 }
 
 }  // namespace gridlock::ui

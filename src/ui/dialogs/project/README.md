@@ -8,6 +8,8 @@ Modal dialogs managing HPC/MPI project creation, workspace imports, Make/Autotoo
   - Single-screen split-pane `New Project` dialog (`Ctrl+Shift+N` / `File -> New Project...`) backed by `ProjectScaffolder`, template catalog, build-system selection, collapsible MPI topology/binding drawer (`ProjectWizardMpi.cpp`), generated-file preview, and inline validation.
 - `ProjectSettingsDialog.hpp`, `ProjectSettingsDialog.cpp`:
   - Configures active executable binary path (including `target/debug` and `zig-out/bin` discovery), runtime arguments, MPI rank count, working directory, and `KEY=VALUE` environment variables persisted to `.gridlock/settings.toml`.
+- `OpenProjectWindowDialog.hpp`, `OpenProjectWindowDialog.cpp`:
+  - Themed confirmation dialog offering `This Window`, `New Window`, and `Cancel` with a `Do not ask again` checkbox backed by `workspace.open_project_mode`.
 - `LaunchConfigDialog.hpp`, `LaunchConfigDialog.cpp`, `LaunchConfigDialogActions.cpp`:
   - Unified Run / Debug Configurations hub (`LaunchConfigManager` + `BuildSystemRegistry`) supporting dynamic `+ Template` creation, grouped/filterable profiles, embedded per-provider settings panels, collapsible HPC instrumentation, Before Launch pipeline steps, and Run/Debug/Build Only footer actions.
 - `RunConfigParallelSections.hpp`, `RunConfigParallelSections.cpp`:

@@ -345,6 +345,13 @@ ConfigReloadResult ConfigManager::reloadGlobalConfigStaged(const QString& filePa
         }
       }
     }
+    if (const auto* wsTbl = m_tomlState->config["workspace"].as_table()) {
+      if (auto sv = (*wsTbl)["open_project_mode"].value<std::string>()) {
+        const auto parsed = openProjectWindowModeFromString(QString::fromStdString(*sv));
+        ini.setValue(QStringLiteral("workspace/open_project_mode"), openProjectWindowModeToString(parsed));
+        iniChanged = true;
+      }
+    }
     if (const auto* docsTbl = m_tomlState->config["docs"].as_table()) {
       if (auto sv = (*docsTbl)["manual_provider"].value<std::string>()) {
         const auto parsed = docs::docsManualProviderFromString(QString::fromStdString(*sv));

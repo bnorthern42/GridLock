@@ -517,6 +517,17 @@ public:
     QString activeWorkspaceDirectory() const;
     /** @brief Resolves the active workspace directory, falling back to Project Explorer or current file. */
     QString effectiveWorkspaceDirectory() const;
+    /**
+     * @brief Opens a workspace/project honoring `workspace.open_project_mode` (`Ask` / `This Window` / `New Window`).
+     *        Handles empty current workspace, same canonical path, and live sibling windows automatically.
+     */
+    bool openWorkspaceWithWindowChoice(const QString& dirPath,
+                                       const QString& optionalOpenFile = QString(),
+                                       bool* openedInNewWindowOut = nullptr);
+    /** @brief Injects a custom new-window launcher callback for hermetic unit tests. */
+    void setNewWindowLauncherForTesting(std::function<bool(const QString& targetPath)> launcher);
+    /** @brief Injects a custom prompt hook `(targetPath) -> {choiceInt, doNotAskAgain}` for hermetic unit tests. */
+    void setOpenProjectWindowPromptForTesting(std::function<std::pair<int, bool>(const QString& targetPath)> promptHook);
 
 public slots:
     /** @brief Opens the split-pane New Project dialog and onboards the scaffolded workspace. */

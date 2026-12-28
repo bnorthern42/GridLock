@@ -1022,6 +1022,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/widgets/debugger/ActionPipelineEditorWidget.cpp
   src/ui/dialogs/debugger/XrefInspectorDialog.cpp
   src/ui/dialogs/project/ProjectSettingsDialog.cpp
+  src/ui/dialogs/project/OpenProjectWindowDialog.cpp
   src/ui/dialogs/project/BeforeLaunchStepsWidget.cpp
   src/ui/dialogs/project/ContainerTargetSettingsWidget.cpp
   src/ui/dialogs/project/LaunchConfigDialog.cpp
@@ -1205,6 +1206,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/project/AboutDialog.hpp
   src/ui/dialogs/project/UiShowcaseDialog.hpp
   src/ui/dialogs/project/ProjectSettingsDialog.hpp
+  src/ui/dialogs/project/OpenProjectWindowDialog.hpp
   src/ui/dialogs/project/BeforeLaunchStepsWidget.hpp
   src/ui/dialogs/project/ContainerTargetSettingsWidget.hpp
   src/ui/dialogs/project/ExecutionTargetSettingsWidget.hpp
@@ -1679,6 +1681,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(test_keybind_whatkey_preferences PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_keybind_whatkey_preferences test_keybind_whatkey_preferences)
+
+  add_executable(test_open_project_window_choice
+    tests/ui/test_open_project_window_choice.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_open_project_window_choice PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_open_project_window_choice test_open_project_window_choice)
 
   add_executable(test_menu_bar_submenus
     tests/ui/test_menu_bar_submenus.cpp

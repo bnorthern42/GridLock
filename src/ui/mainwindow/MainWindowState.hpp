@@ -317,6 +317,8 @@ struct DialogRegistry {
     qint64 lastBareShiftReleaseMs = 0;
     bool bareShiftArmed = false;
     RemoteTargetDialogState remoteDialogState;
+    std::function<bool(const QString&)> newWindowLauncherForTesting;
+    std::function<std::pair<int, bool>(const QString&)> openProjectPromptForTesting;
 };
 
 /** @brief Aggregate PIMPL state container owned by `MainWindow`. */

@@ -224,6 +224,20 @@ class ConfigManager {
   /** @brief Persists the offline Zeal/Dash docset root directory path. */
   void setDocsetDirectory(const QString& path);
 
+  /** @brief Policy controlling where newly opened projects/workspaces open when a workspace is already active. */
+  enum class OpenProjectWindowMode : int {
+    Ask = 0,         ///< Prompt with This Window / New Window dialog (default).
+    ThisWindow = 1,  ///< Replace the active workspace in the current window.
+    NewWindow = 2,   ///< Launch a separate GridLock window for the opened workspace.
+  };
+  [[nodiscard]] static QString openProjectWindowModeToString(OpenProjectWindowMode mode);
+  [[nodiscard]] static OpenProjectWindowMode openProjectWindowModeFromString(const QString& raw);
+
+  /** @brief Returns the configured `workspace.open_project_mode` policy (default: Ask). */
+  OpenProjectWindowMode openProjectWindowMode() const;
+  /** @brief Persists `workspace.open_project_mode` to global `config.toml` and `QSettings`. */
+  void setOpenProjectWindowMode(OpenProjectWindowMode mode);
+
   /** @brief Returns the preferred command-manual documentation source (`docs.manual_provider`, default: Man). */
   docs::DocsManualProvider docsManualProvider() const;
   /** @brief Sets and persists `docs.manual_provider` and notifies live observers. */

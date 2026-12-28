@@ -174,7 +174,12 @@ void ProjectExplorerWidget::reloadStyle() {
 
 void ProjectExplorerWidget::onOpenFolder() {
   const QString dir = FileDialogHelper::getExistingDirectory(this, QStringLiteral("Open Folder"), m_rootPath);
-  if (!dir.isEmpty()) setRootPath(dir);
+  if (dir.isEmpty()) return;
+  if (receivers(SIGNAL(openFolderRequested(QString))) > 0) {
+    emit openFolderRequested(dir);
+  } else {
+    setRootPath(dir);
+  }
 }
 
 /** @brief Resolves any directory or `.toml` session path to its workspace directory and updates the FILES tree. */

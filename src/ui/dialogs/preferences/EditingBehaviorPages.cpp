@@ -658,6 +658,17 @@ BehaviorSettingsPage::BehaviorSettingsPage(QWidget* parent)
     : QWidget(parent) {
     auto* form = createStandardPageForm(this, tr("<b>Behavior</b>"));
 
+    // Policy for opening another workspace while a workspace is already open.
+    m_openProjectModeCombo = new QComboBox(this);
+    m_openProjectModeCombo->setObjectName(QStringLiteral("openProjectWindowModeCombo"));
+    m_openProjectModeCombo->setAccessibleName(tr("Open project in"));
+    m_openProjectModeCombo->addItem(tr("Ask every time"), QStringLiteral("ask"));
+    m_openProjectModeCombo->addItem(tr("This Window"), QStringLiteral("this_window"));
+    m_openProjectModeCombo->addItem(tr("New Window"), QStringLiteral("new_window"));
+    m_openProjectModeCombo->setToolTip(
+        tr("Choose whether opening another project or workspace asks, replaces the current window, or launches a new window."));
+    form->addRow(tr("Open project in:"), m_openProjectModeCombo);
+
     // Breakpoint persistence policy on workspace load.
     m_restoreBreakpointsCheck = new QComboBox(this);
     m_restoreBreakpointsCheck->addItems({tr("Always"), tr("Ask"), tr("Never")});
@@ -758,6 +769,12 @@ BehaviorSettingsPage::BehaviorSettingsPage(QWidget* parent)
     loadFromSettings();
 }
 
+core::ConfigManager::OpenProjectWindowMode BehaviorSettingsPage::openProjectWindowMode() const {
+    if (!m_openProjectModeCombo) return core::ConfigManager::OpenProjectWindowMode::Ask;
+    return core::ConfigManager::openProjectWindowModeFromString(
+        m_openProjectModeCombo->currentData().toString());
+}
+
 QString BehaviorSettingsPage::restoreBreakpoints() const {
     return m_restoreBreakpointsCheck->currentText();
 }
@@ -785,6 +802,12 @@ QString BehaviorSettingsPage::terminalLogLevel() const {
  */
 void BehaviorSettingsPage::loadFromSettings() {
     QSettings s(gridlock::core::ConfigManager::debuggerSettingsPath(), QSettings::IniFormat);
+    if (m_openProjectModeCombo) {
+        const QString modeKey = core::ConfigManager::openProjectWindowModeToString(
+            core::ConfigManager::instance().openProjectWindowMode());
+        const int idx = m_openProjectModeCombo->findData(modeKey);
+        m_openProjectModeCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+    }
     const int rbIdx = m_restoreBreakpointsCheck->findText(
         s.value("behavior/restore_breakpoints", "Always").toString());
     if (rbIdx >= 0) m_restoreBreakpointsCheck->setCurrentIndex(rbIdx);

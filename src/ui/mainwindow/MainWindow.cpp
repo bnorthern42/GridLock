@@ -562,7 +562,7 @@ void MainWindow::setupMenu() {
     openProjAction->setObjectName(QStringLiteral("file.open_workspace"));
     connect(openProjAction, &QAction::triggered, this, [this]() {
         const QString dir = FileDialogHelper::getExistingDirectory(this, QStringLiteral("Open Workspace"), m_state->debug.activeWorkspaceDir);
-        if (!dir.isEmpty()) switchWorkspaceDirectory(dir);
+        if (!dir.isEmpty()) (void)openWorkspaceWithWindowChoice(dir);
     });
 
     QAction* openBuildFileAction = fileMenu->addAction(tr("Open Project (&Build File)..."));

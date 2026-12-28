@@ -92,6 +92,8 @@ void MainWindow::setupDocks() {
   connect(&gridlock::core::managers::SessionManager::instance(), &gridlock::core::managers::SessionManager::sessionLoaded,
           this, [this](const QString& dir) { switchWorkspaceDirectory(dir); m_state->debug.sessionRestoredEmptyBps = m_state->debug.persistentBreakpoints.isEmpty(); });
   connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::workspaceRootChanged, this, &MainWindow::switchWorkspaceDirectory);
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::openFolderRequested, this,
+          [this](const QString& dir) { (void)openWorkspaceWithWindowChoice(dir); });
   connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::fileDoubleClicked, this,
           [this](const QString& filePath) {
             if (gridlock::core::CaliperQueryParser::isCaliFilePath(filePath)) {
@@ -731,7 +733,15 @@ bool MainWindow::applyScaffoldedProject(const gridlock::core::ProjectScaffoldRes
     }
     return false;
   }
-  if (!switchWorkspaceDirectory(result.resolvedProjectRoot)) return false;
+  bool openedInNewWindow = false;
+  if (!openWorkspaceWithWindowChoice(result.resolvedProjectRoot, result.primarySourcePath, &openedInNewWindow)) {
+    return false;
+  }
+  if (openedInNewWindow) {
+    const QString msg = tr("Created project and opened it in a new GridLock window.");
+    if (statusBar()) statusBar()->showMessage(msg, 6000);
+    return true;
+  }
 
   const int clampedRanks = (std::max)(1, ranks);
   if (m_state->chrome.rankCountSpin) {
