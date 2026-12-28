@@ -14,20 +14,25 @@
 #include <algorithm>
 
 #include <QApplication>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
 #include <QInputDialog>
+#include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPixmap>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QSettings>
 #include <QStandardItem>
+#include <QVBoxLayout>
 
 #include "../../../core/FileColorHighlightService.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
@@ -324,26 +329,304 @@ bool ProjectExplorerWidget::deleteEntry(const QString& targetPath) {
   return true;
 }
 
+namespace {
+
+QString canonicalCleanDirPath(const QString& path) {
+  const QString trimmed = path.trimmed();
+  if (trimmed.isEmpty()) return QString();
+  const QFileInfo fi(trimmed);
+  const QString resolved = fi.exists() && !fi.canonicalFilePath().isEmpty()
+                               ? fi.canonicalFilePath()
+                               : fi.absoluteFilePath();
+  return QDir::cleanPath(QDir::fromNativeSeparators(resolved));
+}
+
+bool isWithinDirectory(const QString& candidatePath, const QString& dirPath) {
+  if (candidatePath.isEmpty() || dirPath.isEmpty()) return false;
+  if (candidatePath == dirPath) return true;
+  const QString prefix = dirPath.endsWith(QLatin1Char('/')) ? dirPath : (dirPath + QLatin1Char('/'));
+  return candidatePath.startsWith(prefix);
+}
+
+bool isSupportedRegistrationBuildFileName(const QString& fileName) {
+  return fileName.compare(QStringLiteral("CMakeLists.txt"), Qt::CaseInsensitive) == 0 ||
+         fileName.compare(QStringLiteral("meson.build"), Qt::CaseInsensitive) == 0;
+}
+
+}  // namespace
+
+bool ProjectExplorerWidget::isCompilableBuildSourceFile(const QString& filePathOrName) {
+  const QString trimmed = filePathOrName.trimmed();
+  if (trimmed.isEmpty()) return false;
+  const QFileInfo fi(trimmed);
+  if (fi.exists() && fi.isDir()) return false;
+  const QString ext = fi.suffix().toLower();
+  static const QSet<QString> kCompilableExts = {
+      QStringLiteral("c"),   QStringLiteral("cc"),  QStringLiteral("cpp"), QStringLiteral("cxx"),
+      QStringLiteral("cu"),  QStringLiteral("hip"), QStringLiteral("f"),   QStringLiteral("for"),
+      QStringLiteral("f77"), QStringLiteral("f90"), QStringLiteral("f95"), QStringLiteral("f03"),
+      QStringLiteral("f08"), QStringLiteral("s"),   QStringLiteral("asm"),
+  };
+  return kCompilableExts.contains(ext);
+}
+
+QStringList ProjectExplorerWidget::discoverCandidateBuildFiles(const QString& sourceFilePath) const {
+  QStringList candidates;
+  const QString rootCanon = canonicalCleanDirPath(m_rootPath);
+  if (rootCanon.isEmpty() || !QFileInfo(rootCanon).isDir()) return candidates;
+
+  const QFileInfo srcInfo(sourceFilePath.trimmed());
+  if (srcInfo.filePath().isEmpty()) return candidates;
+  const QString startDir = canonicalCleanDirPath(srcInfo.isDir() ? srcInfo.absoluteFilePath() : srcInfo.absolutePath());
+  if (!isWithinDirectory(startDir, rootCanon)) return candidates;
+
+  QSet<QString> seen;
+  QString curDir = startDir;
+  for (int depth = 0; depth < 64 && isWithinDirectory(curDir, rootCanon); ++depth) {
+    for (const QString& name : {QStringLiteral("CMakeLists.txt"), QStringLiteral("meson.build")}) {
+      const QFileInfo bfInfo(QDir(curDir).filePath(name));
+      if (bfInfo.exists() && bfInfo.isFile()) {
+        const QString canonBf = canonicalCleanDirPath(bfInfo.absoluteFilePath());
+        if (!canonBf.isEmpty() && !seen.contains(canonBf)) {
+          seen.insert(canonBf);
+          candidates.append(canonBf);
+        }
+      }
+    }
+    if (curDir == rootCanon) break;
+    QDir parent(curDir);
+    if (!parent.cdUp()) break;
+    const QString nextDir = canonicalCleanDirPath(parent.absolutePath());
+    if (nextDir.isEmpty() || nextDir == curDir) break;
+    curDir = nextDir;
+  }
+  return candidates;
+}
+
+void ProjectExplorerWidget::setBuildFileRegistrationPrompter(
+    std::function<bool(const QString& relSourcePath, const QString& buildFilePath)> prompter) {
+  m_buildFileRegistrationPrompter = std::move(prompter);
+}
+
+void ProjectExplorerWidget::setBuildFileSelector(
+    std::function<QString(const QStringList& candidateBuildFiles, const QString& sourceFilePath)> selector) {
+  m_buildFileSelector = std::move(selector);
+}
+
+void ProjectExplorerWidget::setBuildFileModifiedChecker(std::function<bool(const QString& buildFilePath)> checker) {
+  m_buildFileModifiedChecker = std::move(checker);
+}
+
+QString ProjectExplorerWidget::chooseBuildFileInteractively(const QStringList& candidates,
+                                                            const QString& sourceFilePath) {
+  if (candidates.isEmpty()) return QString();
+  if (candidates.size() == 1) return candidates.first();
+  if (m_buildFileSelector) {
+    const QString picked = m_buildFileSelector(candidates, sourceFilePath);
+    if (picked.isEmpty()) return QString();
+    const QString pickedCanon = canonicalCleanDirPath(picked);
+    for (const QString& c : candidates) {
+      if (c == picked || canonicalCleanDirPath(c) == pickedCanon) return c;
+    }
+    return QString();
+  }
+
+  auto& tm = gridlock::core::managers::ThemeManager::instance();
+  const auto pal = tm.paletteForTheme(tm.activeThemeId());
+  QDialog dlg(this);
+  dlg.setObjectName(QStringLiteral("explorerBuildFilePickerDialog"));
+  dlg.setWindowTitle(tr("Register Source in Build File"));
+  dlg.setMinimumWidth(440);
+  dlg.setStyleSheet(QStringLiteral(
+      "QDialog#explorerBuildFilePickerDialog { background-color: %1; color: %2; }"
+      "QDialog#explorerBuildFilePickerDialog QLabel { color: %2; }"
+      "QDialog#explorerBuildFilePickerDialog QListWidget { background-color: %3; color: %2; "
+      "border: 1px solid %4; padding: 4px; }"
+      "QDialog#explorerBuildFilePickerDialog QListWidget::item:selected { background-color: %5; color: %2; }")
+                        .arg(pal.surfaceHex, pal.textHex, pal.canvasHex, pal.borderHex, pal.accentHex));
+
+  auto* layout = new QVBoxLayout(&dlg);
+  auto* label = new QLabel(
+      tr("Select which build file should register '%1':").arg(QFileInfo(sourceFilePath).fileName()), &dlg);
+  label->setWordWrap(true);
+  layout->addWidget(label);
+
+  auto* list = new QListWidget(&dlg);
+  list->setObjectName(QStringLiteral("explorerBuildFilePickerList"));
+  list->setAccessibleName(tr("Target build file"));
+  const QString rootCanon = canonicalCleanDirPath(m_rootPath);
+  for (const QString& c : candidates) {
+    const QString display =
+        !rootCanon.isEmpty() && isWithinDirectory(c, rootCanon) ? QDir(rootCanon).relativeFilePath(c) : c;
+    auto* item = new QListWidgetItem(display, list);
+    item->setData(Qt::UserRole, c);
+  }
+  list->setCurrentRow(0);
+  layout->addWidget(list, 1);
+
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+  if (QPushButton* okBtn = buttons->button(QDialogButtonBox::Ok)) {
+    okBtn->setText(tr("Add"));
+    okBtn->setAccessibleName(tr("Add source file to selected build file"));
+  }
+  if (QPushButton* cancelBtn = buttons->button(QDialogButtonBox::Cancel)) {
+    cancelBtn->setAccessibleName(tr("Cancel build file selection"));
+  }
+  connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+  connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+  connect(list, &QListWidget::itemDoubleClicked, &dlg, &QDialog::accept);
+  layout->addWidget(buttons);
+
+  if (dlg.exec() != QDialog::Accepted) return QString();
+  QListWidgetItem* current = list->currentItem();
+  return current ? current->data(Qt::UserRole).toString() : QString();
+}
+
+bool ProjectExplorerWidget::triggerRegisterSourceInBuildFile(const QString& absSourceFilePath) {
+  if (!isCompilableBuildSourceFile(absSourceFilePath)) return false;
+  const QStringList candidates = discoverCandidateBuildFiles(absSourceFilePath);
+  if (candidates.isEmpty()) return false;
+
+  const QString chosenBuildFile = chooseBuildFileInteractively(candidates, absSourceFilePath);
+  if (chosenBuildFile.isEmpty()) return false;
+
+  const QString buildDir = canonicalCleanDirPath(QFileInfo(chosenBuildFile).absolutePath());
+  const QString srcCanon = canonicalCleanDirPath(absSourceFilePath);
+  const QString relPath = QDir::cleanPath(QDir::fromNativeSeparators(QDir(buildDir).relativeFilePath(srcCanon)));
+  return registerSourceInBuildFile(chosenBuildFile, relPath);
+}
+
+void ProjectExplorerWidget::maybePromptRegisterNewSourceFile(const QString& absSourceFilePath) {
+  if (!isCompilableBuildSourceFile(absSourceFilePath)) return;
+  const QStringList candidates = discoverCandidateBuildFiles(absSourceFilePath);
+  if (candidates.isEmpty()) return;
+
+  const QString chosenBuildFile = candidates.first();
+  const QString buildDir = canonicalCleanDirPath(QFileInfo(chosenBuildFile).absolutePath());
+  const QString srcCanon = canonicalCleanDirPath(absSourceFilePath);
+  const QString relPath = QDir::cleanPath(QDir::fromNativeSeparators(QDir(buildDir).relativeFilePath(srcCanon)));
+  if (relPath.isEmpty()) return;
+
+  bool accepted = false;
+  if (m_buildFileRegistrationPrompter) {
+    accepted = m_buildFileRegistrationPrompter(relPath, chosenBuildFile);
+  } else {
+    QMessageBox box(this);
+    box.setObjectName(QStringLiteral("explorerRegisterBuildFilePrompt"));
+    box.setWindowTitle(tr("Register Source in Build File"));
+    box.setText(tr("Add '%1' to %2?").arg(relPath, QFileInfo(chosenBuildFile).fileName()));
+    box.setInformativeText(tr("You can skip now and register it later from the Project Explorer context menu."));
+    box.setIcon(QMessageBox::Question);
+    QPushButton* addBtn = box.addButton(tr("Add"), QMessageBox::AcceptRole);
+    addBtn->setObjectName(QStringLiteral("explorerRegisterBuildFileAddBtn"));
+    addBtn->setAccessibleName(tr("Add source file to build file"));
+    QPushButton* skipBtn = box.addButton(tr("Skip"), QMessageBox::RejectRole);
+    skipBtn->setObjectName(QStringLiteral("explorerRegisterBuildFileSkipBtn"));
+    skipBtn->setAccessibleName(tr("Skip build file registration"));
+    box.setDefaultButton(addBtn);
+    box.setEscapeButton(skipBtn);
+    box.exec();
+    accepted = (box.clickedButton() == addBtn);
+  }
+  if (!accepted) return;
+
+  const QString targetBuildFile =
+      (candidates.size() > 1 && !m_buildFileRegistrationPrompter)
+          ? chooseBuildFileInteractively(candidates, absSourceFilePath)
+          : chosenBuildFile;
+  if (targetBuildFile.isEmpty()) return;
+  const QString targetBuildDir = canonicalCleanDirPath(QFileInfo(targetBuildFile).absolutePath());
+  const QString targetRel =
+      QDir::cleanPath(QDir::fromNativeSeparators(QDir(targetBuildDir).relativeFilePath(srcCanon)));
+  (void)registerSourceInBuildFile(targetBuildFile, targetRel);
+}
+
 bool ProjectExplorerWidget::registerSourceInBuildFile(const QString& buildFilePath, const QString& relativeSourcePath) {
-  const QString cleanRel = relativeSourcePath.trimmed();
-  if (cleanRel.isEmpty() || !QFileInfo::exists(buildFilePath)) return false;
-  QFile bf(buildFilePath);
+  const QFileInfo bfInfo(buildFilePath.trimmed());
+  if (!bfInfo.exists() || !bfInfo.isFile() || !isSupportedRegistrationBuildFileName(bfInfo.fileName())) {
+    return false;
+  }
+  const QString absBuildFile = canonicalCleanDirPath(bfInfo.absoluteFilePath());
+  const QString buildDirCanon = canonicalCleanDirPath(bfInfo.absolutePath());
+  if (absBuildFile.isEmpty() || buildDirCanon.isEmpty()) return false;
+
+  QString cleanRel = QDir::fromNativeSeparators(relativeSourcePath.trimmed());
+  while (cleanRel.startsWith(QStringLiteral("./"))) {
+    cleanRel.remove(0, 2);
+  }
+  if (cleanRel.isEmpty() || cleanRel.contains(QChar(0)) || cleanRel.contains(QLatin1Char('\n')) ||
+      cleanRel.contains(QLatin1Char('\r')) || QDir::isAbsolutePath(cleanRel) ||
+      cleanRel.startsWith(QLatin1Char('/')) || cleanRel.startsWith(QLatin1Char('~')) ||
+      cleanRel.startsWith(QLatin1Char(':'))) {
+    return false;
+  }
+  const QStringList segments = cleanRel.split(QLatin1Char('/'), Qt::KeepEmptyParts);
+  for (const QString& seg : segments) {
+    if (seg.isEmpty() || seg == QLatin1String(".") || seg == QLatin1String("..")) {
+      return false;
+    }
+  }
+
+  const QString lexicalTarget = QDir::cleanPath(QDir(buildDirCanon).filePath(cleanRel));
+  if (!isWithinDirectory(lexicalTarget, buildDirCanon) || lexicalTarget == buildDirCanon) {
+    return false;
+  }
+
+  // Verify existing file or nearest existing ancestor does not escape via symlinks.
+  QString probe = lexicalTarget;
+  while (!probe.isEmpty() && !QFileInfo::exists(probe)) {
+    const QString parent = QFileInfo(probe).absolutePath();
+    if (parent.isEmpty() || parent == probe) break;
+    probe = parent;
+  }
+  if (QFileInfo::exists(probe)) {
+    const QString probeCanon = canonicalCleanDirPath(probe);
+    if (!isWithinDirectory(probeCanon, buildDirCanon)) {
+      return false;
+    }
+    const QString rootCanon = canonicalCleanDirPath(m_rootPath);
+    if (!rootCanon.isEmpty() && isWithinDirectory(buildDirCanon, rootCanon) &&
+        !isWithinDirectory(probeCanon, rootCanon)) {
+      return false;
+    }
+  }
+
+  if (m_buildFileModifiedChecker && m_buildFileModifiedChecker(absBuildFile)) {
+    emit buildFileRegistrationFeedback(
+        false, tr("Error: Save unsaved changes in %1 before registering '%2'.").arg(bfInfo.fileName(), cleanRel));
+    return false;
+  }
+
+  QFile bf(absBuildFile);
   if (!bf.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
   QString content = QString::fromUtf8(bf.readAll());
   bf.close();
-  if (content.contains(cleanRel)) return true;
 
-  const bool isMeson = buildFilePath.endsWith(QStringLiteral("meson.build"), Qt::CaseInsensitive);
+  const QRegularExpression existingEntryRx(QStringLiteral("(?<![A-Za-z0-9_./-])") +
+                                           QRegularExpression::escape(cleanRel) +
+                                           QStringLiteral("(?![A-Za-z0-9_./-])"));
+  if (existingEntryRx.match(content).hasMatch()) {
+    emit buildFileRegistrationFeedback(
+        true, tr("'%1' is already registered in %2.").arg(cleanRel, bfInfo.fileName()));
+    return true;
+  }
+
+  const bool isMeson = bfInfo.fileName().compare(QStringLiteral("meson.build"), Qt::CaseInsensitive) == 0;
   const int closeParen = content.lastIndexOf(QLatin1Char(')'));
   if (closeParen > 0) {
-    content.insert(closeParen, isMeson ? QStringLiteral("  '%1',\n").arg(cleanRel) : QStringLiteral("  %1\n").arg(cleanRel));
+    content.insert(closeParen,
+                   isMeson ? QStringLiteral("  '%1',\n").arg(cleanRel) : QStringLiteral("  %1\n").arg(cleanRel));
   } else {
-    content += isMeson ? QStringLiteral("\n# Added source: '%1'\n").arg(cleanRel) : QStringLiteral("\n# Added source: %1\n").arg(cleanRel);
+    content += isMeson ? QStringLiteral("\n# Added source: '%1'\n").arg(cleanRel)
+                       : QStringLiteral("\n# Added source: %1\n").arg(cleanRel);
   }
-  QSaveFile outBf(buildFilePath);
+  QSaveFile outBf(absBuildFile);
   if (!outBf.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
   const QByteArray payload = content.toUtf8();
-  return outBf.write(payload) == payload.size() && outBf.commit();
+  if (outBf.write(payload) != payload.size() || !outBf.commit()) return false;
+  emit buildFileSourceRegistered(absBuildFile, cleanRel);
+  emit buildFileRegistrationFeedback(true, tr("Registered '%1' in %2.").arg(cleanRel, bfInfo.fileName()));
+  return true;
 }
 
 QModelIndex ProjectExplorerWidget::modelIndexForFilePath(const QString& filePath) const {
@@ -417,6 +700,24 @@ void ProjectExplorerWidget::populateTreeContextMenu(QMenu* menu, const QModelInd
     connect(splitDownAct, &QAction::triggered, this, [this, absFilePath]() {
       emit splitFileRequested(absFilePath, Qt::Vertical);
     });
+
+    if (isCompilableBuildSourceFile(absFilePath)) {
+      const QStringList candidateBuildFiles = discoverCandidateBuildFiles(absFilePath);
+      if (!candidateBuildFiles.isEmpty()) {
+        const QString regLabel = candidateBuildFiles.size() > 1 ? tr("Register in Build File...")
+                                                                : tr("Register in Build File");
+        QAction* regAct = menu->addAction(regLabel);
+        regAct->setObjectName(QStringLiteral("explorerActionRegisterInBuildFile"));
+        regAct->setToolTip(candidateBuildFiles.size() > 1
+                               ? tr("Register '%1' in a workspace build file").arg(selInfo.fileName())
+                               : tr("Add '%1' to %2").arg(selInfo.fileName(),
+                                                          QFileInfo(candidateBuildFiles.first()).fileName()));
+        connect(regAct, &QAction::triggered, this, [this, absFilePath]() {
+          (void)triggerRegisterSourceInBuildFile(absFilePath);
+        });
+        menu->addSeparator();
+      }
+    }
   }
 
   const QString lowerName = selInfo.fileName().toLower();

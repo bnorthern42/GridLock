@@ -24,6 +24,7 @@
 #include <QTreeView>
 #include <QVector>
 #include <cstdint>
+#include <functional>
 #include <vector>
 #include <utility>
 
@@ -215,6 +216,23 @@ public:
      */
     bool registerSourceInBuildFile(const QString& buildFilePath, const QString& relativeSourcePath);
 
+    /** @brief Returns true when @p filePathOrName is a compilable source file eligible for CMake/Meson registration. */
+    [[nodiscard]] static bool isCompilableBuildSourceFile(const QString& filePathOrName);
+
+    /** @brief Discovers supported build files (CMakeLists.txt, meson.build) from @p sourceFilePath up to rootPath(). */
+    [[nodiscard]] QStringList discoverCandidateBuildFiles(const QString& sourceFilePath) const;
+
+    /** @brief Sets an optional callback prompting whether to register a newly created source file (used for testing). */
+    void setBuildFileRegistrationPrompter(
+        std::function<bool(const QString& relSourcePath, const QString& buildFilePath)> prompter);
+
+    /** @brief Sets an optional callback choosing among multiple candidate build files (used for testing). */
+    void setBuildFileSelector(
+        std::function<QString(const QStringList& candidateBuildFiles, const QString& sourceFilePath)> selector);
+
+    /** @brief Sets an optional callback returning true when @p buildFilePath has unsaved edits in an open editor tab. */
+    void setBuildFileModifiedChecker(std::function<bool(const QString& buildFilePath)> checker);
+
     /** @brief Returns the underlying FILES QTreeView widget. */
     QTreeView* fileTreeView() noexcept { return m_treeView; }
     const QTreeView* fileTreeView() const noexcept { return m_treeView; }
@@ -319,6 +337,12 @@ signals:
     /** @brief Emitted when "Rust, Odin & Zig Project..." is chosen on a Cargo/Odin/Zig manifest or source. */
     void rustOdinZigProjectRequested(const QString& filePath);
 
+    /** @brief Emitted after registerSourceInBuildFile() writes a new source entry to disk. */
+    void buildFileSourceRegistered(const QString& buildFilePath, const QString& relativeSourcePath);
+
+    /** @brief Emitted with user-facing status or error feedback for build-file source registration. */
+    void buildFileRegistrationFeedback(bool success, const QString& message);
+
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -346,6 +370,9 @@ private:
     void repositionInlineCreateRow();
     void applyInlineCreateStyle();
     void syncFileSystemModelThemeCache();
+    bool triggerRegisterSourceInBuildFile(const QString& absSourceFilePath);
+    void maybePromptRegisterNewSourceFile(const QString& absSourceFilePath);
+    QString chooseBuildFileInteractively(const QStringList& candidates, const QString& sourceFilePath);
 
     QString m_rootPath;
     bool m_rootPathIndexed = false;
@@ -383,6 +410,9 @@ private:
     QTableWidget* m_stringsTable = nullptr;
     std::vector<SymbolEntry> m_symbols;
     std::vector<StringEntry> m_strings;
+    std::function<bool(const QString&, const QString&)> m_buildFileRegistrationPrompter;
+    std::function<QString(const QStringList&, const QString&)> m_buildFileSelector;
+    std::function<bool(const QString&)> m_buildFileModifiedChecker;
 };
 
 }  // namespace gridlock::ui

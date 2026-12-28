@@ -744,6 +744,8 @@ void ProjectExplorerWidget::commitInlineCreate() {
   if (!created && m_treeView) {
     QToolTip::showText(m_treeView->mapToGlobal(QPoint(12, 24)),
                        tr("Could not create '%1'.").arg(resolvedName), m_treeView);
+  } else if (created && kind != InlineCreateKind::Folder) {
+    maybePromptRegisterNewSourceFile(QDir(targetDir).filePath(resolvedName));
   }
   if (m_treeView) m_treeView->setFocus(Qt::OtherFocusReason);
 }

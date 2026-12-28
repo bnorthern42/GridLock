@@ -129,6 +129,41 @@ void MainWindow::setupDocks() {
   connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::symbolAddressSelected, this,
           [this](uint64_t address, const QString&) { seekToAddressOrExpression(QStringLiteral("0x%1").arg(address, 8, 16, QChar('0'))); });
   m_state->chrome.projectExplorerWidget->setProperty("crudWired", true);
+  m_state->chrome.projectExplorerWidget->setBuildFileModifiedChecker([this](const QString& buildFilePath) -> bool {
+    if (!m_state->chrome.editorTabManager) return false;
+    for (SourceCodeView* view : m_state->chrome.editorTabManager->viewsForFile(buildFilePath)) {
+      if (view && view->isModified()) return true;
+    }
+    return false;
+  });
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::buildFileSourceRegistered, this,
+          [this](const QString& buildFilePath, const QString&) {
+            if (!m_state->chrome.editorTabManager) return;
+            const auto views = m_state->chrome.editorTabManager->viewsForFile(buildFilePath);
+            if (views.isEmpty()) return;
+            for (SourceCodeView* view : views) {
+              if (view && view->isModified()) return;
+            }
+            QFile f(buildFilePath);
+            if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return;
+            const QString updated = QString::fromUtf8(f.readAll());
+            QSet<const void*> reloadedEngines;
+            for (SourceCodeView* view : views) {
+              if (!view) continue;
+              const void* engineKey = view->sharedBufferEngine().get();
+              if (engineKey && !reloadedEngines.contains(engineKey)) {
+                reloadedEngines.insert(engineKey);
+                view->setSourceCode(updated);
+              }
+              view->setModified(false);
+            }
+          });
+  connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::buildFileRegistrationFeedback, this,
+          [this](bool success, const QString& message) {
+            if (statusBar() && !message.isEmpty()) {
+              statusBar()->showMessage(message, success ? 4000 : 6000);
+            }
+          });
   connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::fileCreated, this,
           [this](const QString& path) { loadSourceFile(path); });
   connect(m_state->chrome.projectExplorerWidget, &ProjectExplorerWidget::fileRenamed, this,
