@@ -1151,6 +1151,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/preferences/ShortcutItemDelegate.cpp
   src/ui/dialogs/preferences/KeyCaptureDialog.cpp
   src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp
+  src/ui/dialogs/preferences/KeybindingsSettingsPageWhatKey.cpp
   src/ui/dialogs/preferences/DebuggerSettingsPage.cpp
   src/ui/dialogs/preferences/HpcSettingsPages.cpp
   src/ui/dialogs/preferences/SlurmBatchParser.cpp
@@ -2295,6 +2296,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   target_link_libraries(test_minimap_scrollbar_modes PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_minimap_scrollbar_modes test_minimap_scrollbar_modes)
   set_tests_properties(test_minimap_scrollbar_modes PROPERTIES RUN_SERIAL TRUE)
+
+  add_executable(test_keybindings_ux_polish
+    tests/ui/test_keybindings_ux_polish.cpp
+    ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_keybindings_ux_polish PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_keybindings_ux_polish test_keybindings_ux_polish)
+  set_tests_properties(test_keybindings_ux_polish PROPERTIES RUN_SERIAL TRUE)
 
   add_executable(test_plugin_settings_page tests/ui/test_plugin_settings_page.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(test_plugin_settings_page PRIVATE gridlock_ui Qt6::Test)

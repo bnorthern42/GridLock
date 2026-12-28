@@ -582,6 +582,7 @@ def define_ui_libs():
             "src/ui/dialogs/preferences/ShortcutItemDelegate.cpp",
             "src/ui/dialogs/preferences/KeyCaptureDialog.cpp",
             "src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp",
+            "src/ui/dialogs/preferences/KeybindingsSettingsPageWhatKey.cpp",
             "src/ui/dialogs/preferences/DebuggerSettingsPage.cpp",
             "src/ui/dialogs/preferences/HpcSettingsPages.cpp",
             "src/ui/dialogs/preferences/SlurmBatchParser.cpp",

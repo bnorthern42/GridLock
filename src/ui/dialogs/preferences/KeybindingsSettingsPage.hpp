@@ -15,6 +15,7 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
 #include <QStyledItemDelegate>
 #include <QToolButton>
@@ -22,6 +23,7 @@
 #include <QVector>
 #include <QWidget>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -72,6 +74,8 @@ class ShortcutItemDelegate : public QStyledItemDelegate {
 public:
     explicit ShortcutItemDelegate(QObject* parent = nullptr);
 
+    QSize sizeHint(const QStyleOptionViewItem& option,
+                   const QModelIndex& index) const override;
     void paint(QPainter* painter, const QStyleOptionViewItem& option,
                const QModelIndex& index) const override;
     QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem& option,
@@ -110,9 +114,15 @@ public:
     [[nodiscard]] QPushButton* resetSelectedButton() const { return m_resetSelectedBtn; }
     [[nodiscard]] QPushButton* resetCategoryButton() const { return m_resetCategoryBtn; }
     [[nodiscard]] QPushButton* resetDefaultsButton() const { return m_resetBtn; }
+    [[nodiscard]] QToolButton* advancedToggleButton() const { return m_advancedToggleBtn; }
+    [[nodiscard]] QFrame* advancedDrawer() const { return m_advancedDrawer; }
     [[nodiscard]] QLabel* conflictLabel() const { return m_conflictLabel; }
     [[nodiscard]] QFrame* whatKeyPanel() const { return m_whatKeyPanel; }
     [[nodiscard]] bool isWhatKeyCaptureActive() const noexcept { return m_whatKeyCapturing; }
+
+    using ResetAllConfirmCallback = std::function<bool(int modifiedCount, const QString& prompt)>;
+    void setResetAllConfirmCallbackForTesting(ResetAllConfirmCallback cb);
+    [[nodiscard]] std::unique_ptr<QMenu> createRowContextMenuForTesting(QTreeWidgetItem* item);
 
     void startWhatKeyCapture();
     void stopWhatKeyCapture();
@@ -152,9 +162,11 @@ private:
     void updateRowVisuals(QTreeWidgetItem* item, const StagedEntry& entry);
     void recomputeConflictBadges();
     void updateSelectionButtonStates();
+    void applyRowHeightsForCurrentFont();
     void updateWhatKeyMatchesDisplay(const QKeySequence& seq, const QString& diagText);
     [[nodiscard]] QString selectedActionId() const;
     [[nodiscard]] QString selectedCategoryName() const;
+    [[nodiscard]] int countModifiedShortcuts(const QString& categoryFilter = QString()) const;
     [[nodiscard]] bool hasOverlappingConflict(const QString& actionId) const;
     [[nodiscard]] bool isPrefixOfAnyChord(const QKeySequence& prefix) const;
 
@@ -166,8 +178,11 @@ private:
     QPushButton* m_resetSelectedBtn = nullptr;
     QPushButton* m_resetCategoryBtn = nullptr;
     QPushButton* m_resetBtn = nullptr;
+    QToolButton* m_advancedToggleBtn = nullptr;
+    QFrame* m_advancedDrawer = nullptr;
     QComboBox* m_leaderKeyCombo = nullptr;
     QSpinBox* m_whatKeyDelaySpin = nullptr;
+    ResetAllConfirmCallback m_resetAllConfirmCb;
 
     QFrame* m_whatKeyPanel = nullptr;
     QLabel* m_whatKeySeqLabel = nullptr;

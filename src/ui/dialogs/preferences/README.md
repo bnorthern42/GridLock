@@ -20,7 +20,7 @@ Modular `PreferencesDialog` shell with a hierarchical `QTreeWidget` category tre
   - `EditingSettingsPage` (tab width, rainbow brackets, show whitespace, `[treesitter]` syntax highlighting toggles, large-file thresholds) and `BehaviorSettingsPage`.
 - `HpcSettingsPages.hpp`, `HpcSettingsPages.cpp`, `SlurmBatchParser.cpp`:
   - `HpcSettingsPage`, `HpcIntegrationSettingsPage`, and bidirectional `#SBATCH` batch script parser/generator.
-- `KeybindingsSettingsPage.hpp`, `KeybindingsSettingsPage.cpp`, `KeyCaptureDialog.hpp`, `KeyCaptureDialog.cpp`, `ShortcutItemDelegate.cpp`:
+- `KeybindingsSettingsPage.hpp`, `KeybindingsSettingsPage.cpp`, `KeybindingsSettingsPageWhatKey.cpp`, `KeyCaptureDialog.hpp`, `KeyCaptureDialog.cpp`, `ShortcutItemDelegate.cpp`:
   - Categorized searchable `QTreeWidget` shortcuts page with interactive `What-Key` (`Find by Key...`) lookup, modal `KeyCaptureDialog` single-key/chord capture with live conflict resolution (`Replace Conflicting` / `Keep Both`), per-action/category/all resets, and staged `ShortcutManager` persistence.
 - `PreferencesGitPage.hpp`, `PreferencesGitPage.cpp`:
   - VCS preferences and safe `.git/info/exclude` pattern editor.

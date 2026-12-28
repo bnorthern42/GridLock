@@ -20,6 +20,14 @@ namespace gridlock::ui {
 ShortcutItemDelegate::ShortcutItemDelegate(QObject* parent)
     : QStyledItemDelegate(parent) {}
 
+QSize ShortcutItemDelegate::sizeHint(const QStyleOptionViewItem& option,
+                                     const QModelIndex& index) const {
+    QSize sz = QStyledItemDelegate::sizeHint(option, index);
+    const QFontMetrics fm(gridlock::core::ThemeManager::uiFont());
+    sz.setHeight((std::max)(sz.height(), (std::max)(28, fm.height() + 10)));
+    return sz;
+}
+
 void ShortcutItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option,
                                  const QModelIndex& index) const {
     if (!painter) return;
@@ -38,7 +46,7 @@ void ShortcutItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& 
 
     const QKeySequence seq = index.data(Qt::UserRole + 1).value<QKeySequence>();
     const bool assigned = !seq.isEmpty();
-    const QString text = assigned ? seq.toString(QKeySequence::NativeText) : QObject::tr("Unassigned");
+    const QString text = assigned ? seq.toString(QKeySequence::NativeText) : QStringLiteral("-");
 
     const bool selected = (opt.state & QStyle::State_Selected) != 0;
     const QColor baseCol = opt.palette.color(QPalette::Base);
@@ -51,21 +59,23 @@ void ShortcutItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& 
     badgeFont.setWeight(assigned ? QFont::DemiBold : QFont::Normal);
     painter->setFont(badgeFont);
 
-    const QRect avail = opt.rect.adjusted(8, 4, -8, -4);
+    const QRect avail = opt.rect.adjusted(8, 2, -8, -2);
     if (!assigned) {
         QColor muted = selected ? opt.palette.color(QPalette::HighlightedText)
                                 : opt.palette.color(QPalette::Text);
-        muted.setAlpha(selected ? 210 : 185);
+        muted.setAlpha(selected ? 190 : 125);
         painter->setPen(muted);
-        painter->drawText(avail.adjusted(2, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, text);
+        painter->drawText(avail.adjusted(4, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, text);
         painter->restore();
         return;
     }
 
     const QFontMetrics fm(badgeFont);
     const int pillW = std::clamp(fm.horizontalAdvance(text) + 18, 34, (std::max)(34, avail.width()));
-    const int pillH = (std::min)((std::max)(20, avail.height()), (std::max)(20, fm.height() + 8));
-    const QRectF pillRect(avail.left(), avail.center().y() - pillH / 2.0 + 0.5, pillW, pillH);
+    const int pillH = (std::min)(avail.height(), (std::max)(22, fm.height() + 4));
+    const qreal pillTop = static_cast<qreal>(avail.top()) +
+                          (static_cast<qreal>(avail.height() - pillH) * 0.5);
+    const QRectF pillRect(avail.left(), pillTop, pillW, pillH);
 
     const QColor btnCol = opt.palette.color(QPalette::Button);
     const QColor altCol = opt.palette.color(QPalette::AlternateBase);

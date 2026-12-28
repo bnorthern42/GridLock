@@ -16,10 +16,12 @@
 #include <QCoreApplication>
 #include <QFont>
 #include <QFontMetrics>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QHideEvent>
 #include <QItemSelectionModel>
+#include <QMessageBox>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
@@ -37,21 +39,6 @@ constexpr int kRoleActionId = Qt::UserRole;
 constexpr int kRoleKeySequence = Qt::UserRole + 1;
 constexpr int kRoleCategoryName = Qt::UserRole + 2;
 
-bool isModifierOnlyKey(int key) {
-    return key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt ||
-           key == Qt::Key_Meta || key == Qt::Key_AltGr || key == Qt::Key_unknown;
-}
-
-QKeySequence sequenceFromStrokes(const std::vector<QKeyCombination>& strokes) {
-    switch (strokes.size()) {
-        case 0: return QKeySequence();
-        case 1: return QKeySequence(strokes[0]);
-        case 2: return QKeySequence(strokes[0], strokes[1]);
-        case 3: return QKeySequence(strokes[0], strokes[1], strokes[2]);
-        default: return QKeySequence(strokes[0], strokes[1], strokes[2], strokes[3]);
-    }
-}
-
 }  // namespace
 
 KeybindingsSettingsPage::KeybindingsSettingsPage(QWidget* parent) : QWidget(parent) {
@@ -59,62 +46,75 @@ KeybindingsSettingsPage::KeybindingsSettingsPage(QWidget* parent) : QWidget(pare
     layout->setContentsMargins(20, 16, 20, 24);
     layout->setSpacing(10);
 
-    auto* heading = new QLabel(tr("<b>Keyboard Shortcuts</b>"), this);
+    auto* heading = new QLabel(tr("<b>Keybindings</b>"), this);
     heading->setObjectName(QStringLiteral("heading"));
     layout->addWidget(heading);
+
+    auto* hintLbl = new QLabel(
+        tr("Double-click a row (or press Enter) to assign a shortcut. Right-click a row for Clear or Reset."),
+        this);
+    hintLbl->setObjectName(QStringLiteral("keybindingsHintLabel"));
+    hintLbl->setProperty("role", QStringLiteral("formNote"));
+    hintLbl->setWordWrap(true);
+    layout->addWidget(hintLbl);
 
     auto* separator = new QLabel(this);
     separator->setFixedHeight(1);
     separator->setObjectName(QStringLiteral("separator"));
     layout->addWidget(separator);
 
-    // Row 1: Search bar + state filter + What-Key (Find by Key).
+    // Row 1: Search bar + Show filter + Press Key to Find.
     auto* searchRow = new QHBoxLayout();
     searchRow->setSpacing(8);
     m_filterEdit = new QLineEdit(this);
     m_filterEdit->setObjectName(QStringLiteral("keybindingsFilterEdit"));
-    m_filterEdit->setAccessibleName(tr("Filter keyboard shortcuts"));
-    m_filterEdit->setPlaceholderText(tr("Filter by action, ID, category, or key sequence..."));
+    m_filterEdit->setAccessibleName(tr("Search actions or shortcuts"));
+    m_filterEdit->setPlaceholderText(tr("Search actions or shortcuts..."));
     m_filterEdit->setClearButtonEnabled(true);
     m_filterEdit->setToolTip(tr("Filter keyboard shortcuts by category, action title, action ID, or key sequence"));
     searchRow->addWidget(m_filterEdit, 1);
+
+    auto* showLbl = new QLabel(tr("Show:"), this);
+    searchRow->addWidget(showLbl);
 
     m_statusFilterCombo = new QComboBox(this);
     m_statusFilterCombo->setObjectName(QStringLiteral("keybindingsStatusFilterCombo"));
     m_statusFilterCombo->setAccessibleName(tr("Filter shortcuts by state"));
     m_statusFilterCombo->addItem(tr("All"), QStringLiteral("all"));
+    m_statusFilterCombo->addItem(tr("Assigned"), QStringLiteral("assigned"));
     m_statusFilterCombo->addItem(tr("Modified"), QStringLiteral("modified"));
     m_statusFilterCombo->addItem(tr("Conflicts"), QStringLiteral("conflicts"));
-    m_statusFilterCombo->addItem(tr("Unbound"), QStringLiteral("unbound"));
-    m_statusFilterCombo->setToolTip(tr("Show all actions or narrow to Modified, Conflicts, or Unbound"));
+    m_statusFilterCombo->addItem(tr("Unassigned"), QStringLiteral("unbound"));
+    m_statusFilterCombo->setToolTip(tr("Show all actions or narrow to Assigned, Modified, Conflicts, or Unassigned"));
+    showLbl->setBuddy(m_statusFilterCombo);
     searchRow->addWidget(m_statusFilterCombo);
 
-    m_whatKeyBtn = new QPushButton(tr("Find by Key..."), this);
+    m_whatKeyBtn = new QPushButton(tr("Press Key to Find..."), this);
     m_whatKeyBtn->setObjectName(QStringLiteral("prefsKeybindWhatKeyBtn"));
-    m_whatKeyBtn->setAccessibleName(tr("Find action by pressing a key"));
-    m_whatKeyBtn->setToolTip(tr("What-Key mode: press any key combination or chord to see what it triggers"));
+    m_whatKeyBtn->setAccessibleName(tr("Press key to find bound action"));
+    m_whatKeyBtn->setToolTip(tr("Press any key combination to see which action uses it"));
     m_whatKeyBtn->setCheckable(true);
     searchRow->addWidget(m_whatKeyBtn);
     layout->addLayout(searchRow);
 
-    // Row 2: Action editing & reset controls.
+    // Row 2: Contextual action strip (honestly gated by selection and modified state).
     auto* actionRow = new QHBoxLayout();
     actionRow->setSpacing(6);
-    m_bindBtn = new QPushButton(tr("Bind / Edit..."), this);
+    m_bindBtn = new QPushButton(tr("Change Shortcut..."), this);
     m_bindBtn->setObjectName(QStringLiteral("keybindingsBindBtn"));
-    m_bindBtn->setAccessibleName(tr("Bind or edit shortcut for selected action"));
+    m_bindBtn->setAccessibleName(tr("Change shortcut for selected action"));
     m_bindBtn->setToolTip(tr("Open interactive key capture dialog for the selected action"));
     m_bindBtn->setEnabled(false);
     actionRow->addWidget(m_bindBtn);
 
-    m_clearBtn = new QPushButton(tr("Clear Shortcut"), this);
+    m_clearBtn = new QPushButton(tr("Clear"), this);
     m_clearBtn->setObjectName(QStringLiteral("keybindingsClearShortcutBtn"));
     m_clearBtn->setAccessibleName(tr("Clear shortcut for selected action"));
     m_clearBtn->setToolTip(tr("Unassign the keyboard shortcut for the selected action"));
     m_clearBtn->setEnabled(false);
     actionRow->addWidget(m_clearBtn);
 
-    m_resetSelectedBtn = new QPushButton(tr("Reset Selected"), this);
+    m_resetSelectedBtn = new QPushButton(tr("Reset"), this);
     m_resetSelectedBtn->setObjectName(QStringLiteral("keybindingsResetSelectedBtn"));
     m_resetSelectedBtn->setAccessibleName(tr("Reset selected action to default shortcut"));
     m_resetSelectedBtn->setToolTip(tr("Restore the selected action to its built-in default binding"));
@@ -124,49 +124,19 @@ KeybindingsSettingsPage::KeybindingsSettingsPage(QWidget* parent) : QWidget(pare
     m_resetCategoryBtn = new QPushButton(tr("Reset Category"), this);
     m_resetCategoryBtn->setObjectName(QStringLiteral("keybindingsResetCategoryBtn"));
     m_resetCategoryBtn->setAccessibleName(tr("Reset selected category to default shortcuts"));
-    m_resetCategoryBtn->setToolTip(tr("Restore all actions in the selected category to their defaults"));
+    m_resetCategoryBtn->setToolTip(tr("Select a category with modified shortcuts to restore defaults"));
     m_resetCategoryBtn->setEnabled(false);
     actionRow->addWidget(m_resetCategoryBtn);
 
     actionRow->addStretch(1);
 
-    m_resetBtn = new QPushButton(tr("Reset All"), this);
+    m_resetBtn = new QPushButton(tr("Reset All..."), this);
     m_resetBtn->setObjectName(QStringLiteral("keybindingsResetDefaultsBtn"));
-    m_resetBtn->setAccessibleName(tr("Reset all keyboard shortcuts to defaults"));
-    m_resetBtn->setToolTip(tr("Stage restoring all keyboard shortcuts to their built-in defaults (Apply to save)"));
+    m_resetBtn->setAccessibleName(tr("Reset all modified keyboard shortcuts to defaults"));
+    m_resetBtn->setToolTip(tr("Restore all modified keyboard shortcuts to their built-in defaults"));
+    m_resetBtn->setEnabled(false);
     actionRow->addWidget(m_resetBtn);
     layout->addLayout(actionRow);
-
-    // Row 3: Vim leader & What-Key popup delay.
-    auto* chordRow = new QHBoxLayout();
-    chordRow->setSpacing(10);
-    m_leaderKeyCombo = new QComboBox(this);
-    m_leaderKeyCombo->setObjectName(QStringLiteral("leaderKeyCombo"));
-    m_leaderKeyCombo->setAccessibleName(tr("Vim leader key"));
-    m_leaderKeyCombo->setEditable(true);
-    m_leaderKeyCombo->addItem(tr("Space (SPC)"), QStringLiteral("Space"));
-    m_leaderKeyCombo->addItem(tr("Backslash (\\)"), QStringLiteral("\\"));
-    m_leaderKeyCombo->addItem(tr("Comma (,)"), QStringLiteral(","));
-    const QString curLeader = core::ConfigManager::instance().leaderKeyNotation();
-    const int leaderIdx = m_leaderKeyCombo->findData(curLeader);
-    if (leaderIdx >= 0) m_leaderKeyCombo->setCurrentIndex(leaderIdx);
-    else m_leaderKeyCombo->setEditText(curLeader);
-
-    m_whatKeyDelaySpin = new QSpinBox(this);
-    m_whatKeyDelaySpin->setObjectName(QStringLiteral("whatKeyDelaySpin"));
-    m_whatKeyDelaySpin->setAccessibleName(tr("What-Key popup delay in milliseconds"));
-    m_whatKeyDelaySpin->setRange(50, 3000);
-    m_whatKeyDelaySpin->setSingleStep(50);
-    m_whatKeyDelaySpin->setSuffix(tr(" ms"));
-    m_whatKeyDelaySpin->setValue(core::ConfigManager::instance().whatKeyDelayMs());
-
-    chordRow->addWidget(new QLabel(tr("Vim <leader> Key:"), this));
-    chordRow->addWidget(m_leaderKeyCombo);
-    chordRow->addSpacing(12);
-    chordRow->addWidget(new QLabel(tr("What-Key Popup Delay:"), this));
-    chordRow->addWidget(m_whatKeyDelaySpin);
-    chordRow->addStretch(1);
-    layout->addLayout(chordRow);
 
     // Interactive What-Key lookup & diagnostic panel (hidden until Find by Key... is clicked).
     m_whatKeyPanel = new QFrame(this);
@@ -263,7 +233,95 @@ KeybindingsSettingsPage::KeybindingsSettingsPage(QWidget* parent) : QWidget(pare
 
     auto* delegate = new ShortcutItemDelegate(m_tree);
     m_tree->setItemDelegateForColumn(kColActive, delegate);
+    m_tree->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_tree->installEventFilter(this);
     layout->addWidget(m_tree, 1);
+
+    // Collapsed-by-default Advanced Key Options footer drawer (Vim leader & Key-Chord popup delay).
+    m_advancedToggleBtn = new QToolButton(this);
+    m_advancedToggleBtn->setObjectName(QStringLiteral("keybindingsAdvancedToggleBtn"));
+    m_advancedToggleBtn->setAccessibleName(tr("Advanced Key Options"));
+    m_advancedToggleBtn->setText(tr("Advanced Key Options"));
+    m_advancedToggleBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_advancedToggleBtn->setArrowType(Qt::RightArrow);
+    m_advancedToggleBtn->setCheckable(true);
+    m_advancedToggleBtn->setChecked(false);
+    m_advancedToggleBtn->setAutoRaise(true);
+    m_advancedToggleBtn->setFocusPolicy(Qt::StrongFocus);
+    m_advancedToggleBtn->setToolTip(tr("Show or hide Vim leader key and Key-Chord popup delay settings"));
+    layout->addWidget(m_advancedToggleBtn, 0, Qt::AlignLeft);
+
+    m_advancedDrawer = new QFrame(this);
+    m_advancedDrawer->setObjectName(QStringLiteral("keybindingsAdvancedDrawer"));
+    m_advancedDrawer->setFrameShape(QFrame::NoFrame);
+    m_advancedDrawer->setVisible(false);
+    auto* chordRow = new QHBoxLayout(m_advancedDrawer);
+    chordRow->setContentsMargins(16, 4, 4, 2);
+    chordRow->setSpacing(10);
+
+    m_leaderKeyCombo = new QComboBox(m_advancedDrawer);
+    m_leaderKeyCombo->setObjectName(QStringLiteral("leaderKeyCombo"));
+    m_leaderKeyCombo->setAccessibleName(tr("Vim leader key"));
+    m_leaderKeyCombo->setEditable(true);
+    m_leaderKeyCombo->addItem(tr("Space (SPC)"), QStringLiteral("Space"));
+    m_leaderKeyCombo->addItem(tr("Backslash (\\)"), QStringLiteral("\\"));
+    m_leaderKeyCombo->addItem(tr("Comma (,)"), QStringLiteral(","));
+    const QString curLeader = core::ConfigManager::instance().leaderKeyNotation();
+    const int leaderIdx = m_leaderKeyCombo->findData(curLeader);
+    if (leaderIdx >= 0) m_leaderKeyCombo->setCurrentIndex(leaderIdx);
+    else m_leaderKeyCombo->setEditText(curLeader);
+
+    m_whatKeyDelaySpin = new QSpinBox(m_advancedDrawer);
+    m_whatKeyDelaySpin->setObjectName(QStringLiteral("whatKeyDelaySpin"));
+    m_whatKeyDelaySpin->setAccessibleName(tr("Key-Chord popup delay in milliseconds"));
+    m_whatKeyDelaySpin->setRange(50, 3000);
+    m_whatKeyDelaySpin->setSingleStep(50);
+    m_whatKeyDelaySpin->setSuffix(tr(" ms"));
+    m_whatKeyDelaySpin->setValue(core::ConfigManager::instance().whatKeyDelayMs());
+    const QString chordDelayTip = tr(
+        "Wait time after pressing a prefix key (like leader or Ctrl+K) before showing available follow-up keys.");
+    m_whatKeyDelaySpin->setToolTip(chordDelayTip);
+
+    auto* leaderLbl = new QLabel(tr("Vim <leader> Key:"), m_advancedDrawer);
+    leaderLbl->setBuddy(m_leaderKeyCombo);
+    auto* chordDelayLbl = new QLabel(tr("Key-Chord Popup Delay:"), m_advancedDrawer);
+    chordDelayLbl->setToolTip(chordDelayTip);
+    chordDelayLbl->setBuddy(m_whatKeyDelaySpin);
+
+    chordRow->addWidget(leaderLbl);
+    chordRow->addWidget(m_leaderKeyCombo);
+    chordRow->addSpacing(12);
+    chordRow->addWidget(chordDelayLbl);
+    chordRow->addWidget(m_whatKeyDelaySpin);
+    chordRow->addStretch(1);
+    layout->addWidget(m_advancedDrawer);
+
+    auto syncAdvancedToggleStyle = [this]() {
+        if (!m_advancedToggleBtn) return;
+        const auto pal = core::ThemeManager::activePalette();
+        const QFont uiF = core::ThemeManager::uiFont();
+        const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
+        m_advancedToggleBtn->setStyleSheet(QStringLiteral(
+            "QToolButton#keybindingsAdvancedToggleBtn {"
+            " background-color: transparent; color: %1; border: 1.5px solid transparent;"
+            " border-radius: 4px; padding: 3px 8px; font-size: %4pt; font-weight: 500; }"
+            "QToolButton#keybindingsAdvancedToggleBtn:hover {"
+            " background-color: %2; color: %1; border: 1.5px solid transparent; }"
+            "QToolButton#keybindingsAdvancedToggleBtn:checked {"
+            " background-color: transparent; color: %1; border: 1.5px solid transparent; font-weight: 600; }"
+            "QToolButton#keybindingsAdvancedToggleBtn:checked:hover {"
+            " background-color: %2; color: %1; }"
+            "QToolButton#keybindingsAdvancedToggleBtn:focus {"
+            " border: 1.5px solid %3; outline: none; }")
+            .arg(pal.textHex, pal.hoverHex, pal.accentHex, uiPt));
+    };
+    syncAdvancedToggleStyle();
+    connect(m_advancedToggleBtn, &QToolButton::toggled, this, [this](bool expanded) {
+        if (m_advancedToggleBtn) {
+            m_advancedToggleBtn->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+        }
+        if (m_advancedDrawer) m_advancedDrawer->setVisible(expanded);
+    });
 
     connect(delegate, &ShortcutItemDelegate::shortcutAssigned, this,
             [this](const QString& actionId, const QKeySequence& seq) {
@@ -311,8 +369,25 @@ KeybindingsSettingsPage::KeybindingsSettingsPage(QWidget* parent) : QWidget(pare
         const QString id = item->data(kColAction, kRoleActionId).toString();
         if (!id.isEmpty()) openBindDialogForAction(id);
     });
+    connect(m_tree, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+        if (!m_tree) return;
+        QTreeWidgetItem* item = m_tree->itemAt(pos);
+        if (!item) return;
+        m_tree->setCurrentItem(item);
+        if (auto menu = createRowContextMenuForTesting(item)) {
+            menu->exec(m_tree->viewport()->mapToGlobal(pos));
+        }
+    });
     connect(m_tree, &QTreeWidget::currentItemChanged, this,
             [this](QTreeWidgetItem*, QTreeWidgetItem*) { updateSelectionButtonStates(); });
+    connect(&core::ThemeManager::instance(), &core::ThemeManager::themeChanged, this, [this, syncAdvancedToggleStyle](const QString&) {
+        syncAdvancedToggleStyle();
+        applyRowHeightsForCurrentFont();
+        recomputeConflictBadges();
+        for (const auto& e : m_entries) {
+            updateRowVisuals(m_itemByActionId.value(e.id, nullptr), e);
+        }
+    });
 
     refreshBindings();
 }
@@ -324,179 +399,6 @@ KeybindingsSettingsPage::~KeybindingsSettingsPage() {
 void KeybindingsSettingsPage::hideEvent(QHideEvent* event) {
     stopWhatKeyCapture();
     QWidget::hideEvent(event);
-}
-
-void KeybindingsSettingsPage::startWhatKeyCapture() {
-    if (!m_whatKeySuspend) {
-        m_whatKeySuspend = std::make_unique<core::ShortcutManager::ScopedCaptureSuspend>();
-    }
-    if (!m_whatKeyFilterInstalled && qApp) {
-        qApp->installEventFilter(this);
-        m_whatKeyFilterInstalled = true;
-    }
-    m_whatKeyCapturing = true;
-    m_whatKeyStrokes.clear();
-    m_whatKeyCapturedSeq = QKeySequence();
-    m_whatKeyMatchedActionIds.clear();
-
-    if (m_whatKeyBtn && !m_whatKeyBtn->isChecked()) {
-        const QSignalBlocker sb(m_whatKeyBtn);
-        m_whatKeyBtn->setChecked(true);
-    }
-    if (m_whatKeySeqLabel) {
-        m_whatKeySeqLabel->setText(tr("<b>What-Key Active:</b> Press any key combination or chord (Esc to cancel)..."));
-    }
-    if (m_whatKeyDiagLabel) {
-        m_whatKeyDiagLabel->setText(tr("Global shortcuts are paused while capturing so pressed keys will not execute."));
-    }
-    if (m_whatKeyMatchesLabel) {
-        m_whatKeyMatchesLabel->clear();
-    }
-    if (m_whatKeyJumpBtn) m_whatKeyJumpBtn->setEnabled(false);
-    if (m_whatKeyRebindBtn) m_whatKeyRebindBtn->setEnabled(false);
-    if (m_whatKeyClearBtn) m_whatKeyClearBtn->setEnabled(false);
-    if (m_whatKeyPanel) {
-        m_whatKeyPanel->setVisible(true);
-        m_whatKeyPanel->setFocus();
-    }
-}
-
-void KeybindingsSettingsPage::stopWhatKeyCapture() {
-    m_whatKeyCapturing = false;
-    m_whatKeyStrokes.clear();
-    if (m_whatKeyFilterInstalled && qApp) {
-        qApp->removeEventFilter(this);
-        m_whatKeyFilterInstalled = false;
-    }
-    m_whatKeySuspend.reset();
-    if (m_whatKeyBtn && m_whatKeyBtn->isChecked()) {
-        const QSignalBlocker sb(m_whatKeyBtn);
-        m_whatKeyBtn->setChecked(false);
-    }
-    if (m_whatKeyPanel) {
-        m_whatKeyPanel->setVisible(false);
-    }
-}
-
-bool KeybindingsSettingsPage::isPrefixOfAnyChord(const QKeySequence& prefix) const {
-    if (prefix.isEmpty() || prefix.count() >= 4) return false;
-    for (const auto& e : m_entries) {
-        if (e.stagedShortcut.count() > prefix.count() &&
-            e.stagedShortcut.matches(prefix) == QKeySequence::PartialMatch) {
-            return true;
-        }
-    }
-    return false;
-}
-
-void KeybindingsSettingsPage::handleWhatKeyEvent(QKeyEvent* event) {
-    if (!event || !m_whatKeyCapturing) return;
-    const int key = event->key();
-    const Qt::KeyboardModifiers mods =
-        event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
-
-    if (isModifierOnlyKey(key)) {
-        event->accept();
-        return;
-    }
-    if (key == Qt::Key_Escape && mods == Qt::NoModifier) {
-        event->accept();
-        stopWhatKeyCapture();
-        return;
-    }
-
-    const QKeyCombination comb(mods, static_cast<Qt::Key>(key));
-    if (!m_whatKeyStrokes.empty() && m_whatKeyStrokes.size() < 4 &&
-        isPrefixOfAnyChord(sequenceFromStrokes(m_whatKeyStrokes))) {
-        m_whatKeyStrokes.push_back(comb);
-    } else {
-        m_whatKeyStrokes.clear();
-        m_whatKeyStrokes.push_back(comb);
-    }
-
-    m_whatKeyCapturedSeq = sequenceFromStrokes(m_whatKeyStrokes);
-    updateWhatKeyMatchesDisplay(m_whatKeyCapturedSeq, KeyCaptureDialog::formatKeyDiagnostic(event));
-    event->accept();
-}
-
-void KeybindingsSettingsPage::updateWhatKeyMatchesDisplay(const QKeySequence& seq,
-                                                          const QString& diagText) {
-    m_whatKeyMatchedActionIds.clear();
-    const QString seqStr = seq.isEmpty() ? tr("(none)") : seq.toString(QKeySequence::NativeText);
-    const bool isChordPrefix = isPrefixOfAnyChord(seq);
-
-    if (m_whatKeySeqLabel) {
-        m_whatKeySeqLabel->setText(
-            isChordPrefix
-                ? tr("<b>Captured:</b> %1 <i>(chord prefix - press next stroke or inspect matches below)</i>")
-                      .arg(seqStr.toHtmlEscaped())
-                : tr("<b>Captured:</b> %1").arg(seqStr.toHtmlEscaped()));
-    }
-    if (m_whatKeyDiagLabel) m_whatKeyDiagLabel->setText(diagText);
-
-    QVector<StagedEntry> matches;
-    if (!seq.isEmpty()) {
-        for (const auto& e : m_entries) {
-            if (!e.stagedShortcut.isEmpty() && e.stagedShortcut == seq) {
-                matches.append(e);
-                m_whatKeyMatchedActionIds.append(e.id);
-            }
-        }
-    }
-
-    if (m_whatKeyMatchesLabel) {
-        if (matches.isEmpty()) {
-            m_whatKeyMatchesLabel->setText(tr("No action is currently bound to '%1'.").arg(seqStr));
-        } else if (matches.size() == 1) {
-            const auto& m = matches.first();
-            m_whatKeyMatchesLabel->setText(
-                tr("Bound to: <b>%1</b> (%2, Scope: %3)")
-                    .arg(m.label.toHtmlEscaped(), m.category.toHtmlEscaped(), m.scope.toHtmlEscaped()));
-        } else {
-            bool overlapping = false;
-            for (int i = 0; i < matches.size() && !overlapping; ++i) {
-                for (int j = i + 1; j < matches.size(); ++j) {
-                    if (core::ShortcutManager::scopesOverlap(matches[i].scope, matches[j].scope)) {
-                        overlapping = true;
-                        break;
-                    }
-                }
-            }
-            QStringList items;
-            for (const auto& m : matches) {
-                items.append(tr("%1 (%2, %3)").arg(m.label, m.category, m.scope));
-            }
-            m_whatKeyMatchesLabel->setText(
-                overlapping
-                    ? tr("<b>CONFLICT (%1 overlapping bindings):</b> %2")
-                          .arg(matches.size())
-                          .arg(items.join(QStringLiteral("; ")).toHtmlEscaped())
-                    : tr("<b>Shared across distinct scopes (%1):</b> %2")
-                          .arg(matches.size())
-                          .arg(items.join(QStringLiteral("; ")).toHtmlEscaped()));
-        }
-    }
-
-    const bool hasMatch = !m_whatKeyMatchedActionIds.isEmpty();
-    if (m_whatKeyJumpBtn) m_whatKeyJumpBtn->setEnabled(hasMatch);
-    if (m_whatKeyRebindBtn) m_whatKeyRebindBtn->setEnabled(hasMatch);
-    if (m_whatKeyClearBtn) m_whatKeyClearBtn->setEnabled(hasMatch);
-}
-
-bool KeybindingsSettingsPage::eventFilter(QObject* watched, QEvent* event) {
-    if (m_whatKeyCapturing && event) {
-        if (event->type() == QEvent::ShortcutOverride) {
-            event->accept();
-            return true;
-        }
-        if (event->type() == QEvent::KeyPress) {
-            // Allow clicking the What-Key action buttons via Space/Return if they hold focus?
-            // No: while capturing, capture every non-button key cleanly; Escape exits capture.
-            handleWhatKeyEvent(static_cast<QKeyEvent*>(event));
-            return true;
-        }
-    }
-    return QWidget::eventFilter(watched, event);
 }
 
 void KeybindingsSettingsPage::refreshBindings() {
@@ -561,6 +463,9 @@ void KeybindingsSettingsPage::rebuildTree() {
 
         QVector<int> sortedIdxs = idxs;
         std::sort(sortedIdxs.begin(), sortedIdxs.end(), [this](int a, int b) {
+            const bool aAssigned = !m_entries[a].stagedShortcut.isEmpty();
+            const bool bAssigned = !m_entries[b].stagedShortcut.isEmpty();
+            if (aAssigned != bAssigned) return aAssigned;
             return m_entries[a].label.compare(m_entries[b].label, Qt::CaseInsensitive) < 0;
         });
 
@@ -577,27 +482,49 @@ void KeybindingsSettingsPage::rebuildTree() {
         catItem->setExpanded(true);
     }
 
+    applyRowHeightsForCurrentFont();
     recomputeConflictBadges();
+}
+
+void KeybindingsSettingsPage::applyRowHeightsForCurrentFont() {
+    if (!m_tree) return;
+    const QFont uiF = core::ThemeManager::uiFont();
+    const QFontMetrics uiFm(uiF);
+    const int rowH = (std::max)(28, uiFm.height() + 10);
+    for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
+        QTreeWidgetItem* cat = m_tree->topLevelItem(i);
+        if (!cat) continue;
+        cat->setSizeHint(kColAction, QSize(0, rowH));
+        for (int c = 0; c < cat->childCount(); ++c) {
+            if (QTreeWidgetItem* child = cat->child(c)) {
+                child->setSizeHint(kColAction, QSize(0, rowH));
+            }
+        }
+    }
 }
 
 void KeybindingsSettingsPage::updateRowVisuals(QTreeWidgetItem* item, const StagedEntry& entry) {
     if (!item) return;
+    const auto pal = core::ThemeManager::activePalette();
     const QString curStr = entry.stagedShortcut.isEmpty()
                                ? tr("Unassigned")
                                : entry.stagedShortcut.toString(QKeySequence::NativeText);
-    const QString defStr = entry.defaultShortcut.isEmpty()
-                               ? tr("Unassigned")
-                               : entry.defaultShortcut.toString(QKeySequence::NativeText);
+    const QString defDisplay = entry.defaultShortcut.isEmpty()
+                                   ? QString()
+                                   : entry.defaultShortcut.toString(QKeySequence::NativeText);
+    const QString defTip = defDisplay.isEmpty() ? tr("None") : defDisplay;
     const bool modified = (entry.stagedShortcut != entry.defaultShortcut);
 
-    item->setText(kColAction, modified ? (QStringLiteral("* ") + entry.label) : entry.label);
+    item->setText(kColAction, entry.label);
     item->setToolTip(kColAction, tr("%1 -> %2 [%3] (Default: %4)")
-                                     .arg(entry.category, entry.label, entry.id, defStr));
+                                     .arg(entry.category, entry.label, entry.id, defTip));
     item->setText(kColActive, curStr);
     item->setData(kColActive, kRoleKeySequence, QVariant::fromValue(entry.stagedShortcut));
-    item->setToolTip(kColActive, tr("Double-click or press 'Bind / Edit...' to rebind '%1'").arg(entry.label));
-    item->setText(kColDefault, defStr);
+    item->setToolTip(kColActive, tr("Double-click or press Enter to change shortcut for '%1'").arg(entry.label));
+    item->setText(kColDefault, defDisplay);
+    item->setForeground(kColDefault, QColor(modified ? pal.textHex : pal.mutedTextHex));
     item->setText(kColScope, entry.scope);
+    item->setForeground(kColScope, QColor(pal.mutedTextHex));
 }
 
 bool KeybindingsSettingsPage::hasOverlappingConflict(const QString& actionId) const {
@@ -617,15 +544,23 @@ bool KeybindingsSettingsPage::hasOverlappingConflict(const QString& actionId) co
 }
 
 void KeybindingsSettingsPage::recomputeConflictBadges() {
+    const auto pal = core::ThemeManager::activePalette();
     for (const auto& e : m_entries) {
         QTreeWidgetItem* item = m_itemByActionId.value(e.id, nullptr);
         if (!item) continue;
         const bool modified = (e.stagedShortcut != e.defaultShortcut);
         const bool conflict = hasOverlappingConflict(e.id);
         QStringList badges;
-        if (modified) badges << tr("* Modified");
-        if (conflict) badges << tr("! Conflict");
+        if (modified) badges << tr("Modified");
+        if (conflict) badges << tr("Conflict");
         item->setText(kColStatus, badges.join(QStringLiteral(", ")));
+        if (conflict) {
+            item->setForeground(kColStatus, QColor(pal.warningHex));
+        } else if (modified) {
+            item->setForeground(kColStatus, QColor(pal.accentHex));
+        } else {
+            item->setForeground(kColStatus, QColor(pal.mutedTextHex));
+        }
     }
 }
 
@@ -727,14 +662,74 @@ QString KeybindingsSettingsPage::selectedCategoryName() const {
     return cur->data(kColAction, kRoleCategoryName).toString();
 }
 
+int KeybindingsSettingsPage::countModifiedShortcuts(const QString& categoryFilter) const {
+    int count = 0;
+    for (const auto& e : m_entries) {
+        if (!categoryFilter.isEmpty() && e.category != categoryFilter) continue;
+        if (e.stagedShortcut != e.defaultShortcut) ++count;
+    }
+    return count;
+}
+
+void KeybindingsSettingsPage::setResetAllConfirmCallbackForTesting(ResetAllConfirmCallback cb) {
+    m_resetAllConfirmCb = std::move(cb);
+}
+
+std::unique_ptr<QMenu> KeybindingsSettingsPage::createRowContextMenuForTesting(QTreeWidgetItem* item) {
+    if (!item) return nullptr;
+    const QString actId = item->data(kColAction, kRoleActionId).toString();
+    if (actId.isEmpty()) return nullptr;
+    const int idx = m_entryIndexById.value(actId, -1);
+    if (idx < 0 || idx >= m_entries.size()) return nullptr;
+    const auto& entry = m_entries[idx];
+
+    auto menu = std::make_unique<QMenu>(this);
+    QAction* changeAct = menu->addAction(tr("Change Shortcut..."));
+    changeAct->setObjectName(QStringLiteral("keybindingsCtxChangeShortcut"));
+    connect(changeAct, &QAction::triggered, this, [this, actId]() { openBindDialogForAction(actId); });
+
+    QAction* clearAct = menu->addAction(tr("Clear Shortcut"));
+    clearAct->setObjectName(QStringLiteral("keybindingsCtxClearShortcut"));
+    clearAct->setEnabled(!entry.stagedShortcut.isEmpty());
+    connect(clearAct, &QAction::triggered, this, [this, actId]() {
+        applyStagedRebind(actId, QKeySequence(), KeyCaptureDialog::Resolution::Save);
+    });
+
+    QAction* resetAct = menu->addAction(tr("Reset to Default"));
+    resetAct->setObjectName(QStringLiteral("keybindingsCtxResetShortcut"));
+    resetAct->setEnabled(entry.stagedShortcut != entry.defaultShortcut);
+    connect(resetAct, &QAction::triggered, this, [this, actId]() {
+        const int curIdx = m_entryIndexById.value(actId, -1);
+        if (curIdx >= 0 && curIdx < m_entries.size()) {
+            applyStagedRebind(actId, m_entries[curIdx].defaultShortcut, KeyCaptureDialog::Resolution::KeepBoth);
+        }
+    });
+    return menu;
+}
+
 void KeybindingsSettingsPage::updateSelectionButtonStates() {
     const QString actId = selectedActionId();
     const QString catName = selectedCategoryName();
-    const bool hasAct = !actId.isEmpty();
+    const int idx = actId.isEmpty() ? -1 : m_entryIndexById.value(actId, -1);
+    const bool hasAct = (idx >= 0 && idx < m_entries.size());
+    const bool hasBinding = hasAct && !m_entries[idx].stagedShortcut.isEmpty();
+    const bool isModified = hasAct && (m_entries[idx].stagedShortcut != m_entries[idx].defaultShortcut);
+    const int catModCount = catName.isEmpty() ? 0 : countModifiedShortcuts(catName);
+    const int totalModCount = countModifiedShortcuts();
+
     if (m_bindBtn) m_bindBtn->setEnabled(hasAct);
-    if (m_clearBtn) m_clearBtn->setEnabled(hasAct);
-    if (m_resetSelectedBtn) m_resetSelectedBtn->setEnabled(hasAct);
-    if (m_resetCategoryBtn) m_resetCategoryBtn->setEnabled(!catName.isEmpty());
+    if (m_clearBtn) m_clearBtn->setEnabled(hasBinding);
+    if (m_resetSelectedBtn) m_resetSelectedBtn->setEnabled(isModified);
+    if (m_resetCategoryBtn) {
+        m_resetCategoryBtn->setEnabled(catModCount > 0);
+        m_resetCategoryBtn->setToolTip(
+            !catName.isEmpty()
+                ? tr("Reset %1 shortcuts to defaults").arg(catName)
+                : tr("Select a category with modified shortcuts to restore defaults"));
+    }
+    if (m_resetBtn) {
+        m_resetBtn->setEnabled(totalModCount > 0);
+    }
 }
 
 void KeybindingsSettingsPage::clearSelectedShortcut() {
@@ -767,6 +762,19 @@ void KeybindingsSettingsPage::resetSelectedCategory() {
 }
 
 void KeybindingsSettingsPage::resetAllShortcuts() {
+    const int modCount = countModifiedShortcuts();
+    if (modCount <= 0) return;
+    const QString prompt =
+        tr("Reset %n modified shortcut(s) back to built-in defaults?", "", modCount);
+    if (m_resetAllConfirmCb) {
+        if (!m_resetAllConfirmCb(modCount, prompt)) return;
+    } else if (QGuiApplication::platformName() != QLatin1String("offscreen")) {
+        const auto ans = QMessageBox::question(
+            this, tr("Reset All Shortcuts"), prompt,
+            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+        if (ans != QMessageBox::Yes) return;
+    }
+
     m_pendingResetToDefaults = true;
     for (auto& e : m_entries) {
         e.stagedShortcut = e.defaultShortcut;
@@ -830,7 +838,9 @@ void KeybindingsSettingsPage::applyFilters() {
             const auto& e = m_entries[idx];
 
             bool stateOk = true;
-            if (statusMode == QLatin1String("modified")) {
+            if (statusMode == QLatin1String("assigned")) {
+                stateOk = !e.stagedShortcut.isEmpty();
+            } else if (statusMode == QLatin1String("modified")) {
                 stateOk = (e.stagedShortcut != e.defaultShortcut);
             } else if (statusMode == QLatin1String("conflicts")) {
                 stateOk = hasOverlappingConflict(e.id);

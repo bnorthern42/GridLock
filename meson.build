@@ -869,7 +869,7 @@ ui_src_files = [
   'src/ui/views/memory/MemoryProfilerWidget.cpp', 'src/ui/views/memory/MemoryProfilerChart.cpp', 'src/ui/views/memory/RegisterView.cpp', 'src/ui/views/memory/RegisterViewLayout.cpp', 'src/ui/views/memory/RegisterViewSimdTree.cpp',
   'src/ui/dialogs/preferences/PreferencesDialog.cpp', 'src/ui/dialogs/preferences/PreferencesDialogChrome.cpp',
   'src/ui/dialogs/preferences/AppearanceSettingsPage.cpp', 'src/ui/dialogs/preferences/EditingBehaviorPages.cpp',
-  'src/ui/dialogs/preferences/ShortcutItemDelegate.cpp', 'src/ui/dialogs/preferences/KeyCaptureDialog.cpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp',
+  'src/ui/dialogs/preferences/ShortcutItemDelegate.cpp', 'src/ui/dialogs/preferences/KeyCaptureDialog.cpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp', 'src/ui/dialogs/preferences/KeybindingsSettingsPageWhatKey.cpp',
   'src/ui/dialogs/preferences/DebuggerSettingsPage.cpp', 'src/ui/dialogs/preferences/HpcSettingsPages.cpp',
   'src/ui/dialogs/preferences/SlurmBatchParser.cpp', 'src/ui/dialogs/preferences/TerminalDocsetsPages.cpp',
   'src/ui/dialogs/preferences/ToolbarSettingsPage.cpp',
@@ -2352,6 +2352,17 @@ test_minimap_scrollbar_modes = executable('test_minimap_scrollbar_modes',
   build_by_default : false,
 )
 test('test_minimap_scrollbar_modes', test_minimap_scrollbar_modes, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
+
+test_keybindings_ux_polish = executable('test_keybindings_ux_polish',
+  ['tests/ui/test_keybindings_ux_polish.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_keybindings_ux_polish.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_keybindings_ux_polish', test_keybindings_ux_polish, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
 
 test_plugin_settings_page = executable('test_plugin_settings_page',
   ['tests/ui/test_plugin_settings_page.cpp'],
