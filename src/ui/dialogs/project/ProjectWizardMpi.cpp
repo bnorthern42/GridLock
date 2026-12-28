@@ -325,6 +325,8 @@ void ProjectWizard::reloadStyle() {
                                           : QColor(pal.borderHex).darker(118).name();
   const QString secBtnPressed = pal.isDark ? QColor(pal.hoverHex).lighter(120).name()
                                            : QColor(pal.hoverHex).darker(108).name();
+  const QString listSelBg = pal.isDark ? QColor(pal.accentHex).darker(215).name() : pal.accentHex;
+  const QString listSelFg = pal.isDark ? pal.textHex : pal.accentTextHex;
 
   setStyleSheet(
       QStringLiteral(
@@ -401,14 +403,17 @@ void ProjectWizard::reloadStyle() {
           "}"
           "QLineEdit#wizardTemplateSearchEdit:focus { border: 1.5px solid %7; }"
           "QListWidget#wizardTemplateList { "
-          "  background-color: transparent; color: %2; border: none; font-size: %19pt; outline: none; "
+          "  background-color: transparent; color: %2; selection-background-color: %23; selection-color: %24; "
+          "  border: none; font-size: %19pt; outline: none; "
           "}"
           "QListWidget#wizardTemplateList:focus { border: 1.5px solid %7; border-radius: 4px; }"
           "QListWidget#wizardTemplateList::item { "
-          "  padding: 5px 8px; border-radius: 5px; margin: 1px 0px; "
+          "  padding: 5px 8px; border-radius: 5px; margin: 1px 0px; border-left: 3px solid transparent; "
           "}"
-          "QListWidget#wizardTemplateList::item:selected { "
-          "  background-color: %7; color: %8; font-weight: 600; "
+          "QListWidget#wizardTemplateList::item:selected, "
+          "QListWidget#wizardTemplateList::item:selected:active, "
+          "QListWidget#wizardTemplateList::item:selected:!active { "
+          "  background-color: %23; color: %24; border-left: 3px solid %7; font-weight: 600; "
           "}"
           "QListWidget#wizardTemplateList::item:hover:!selected { "
           "  background-color: %9; color: %2; "
@@ -519,7 +524,17 @@ void ProjectWizard::reloadStyle() {
           .arg(ctrlMinH)
           .arg(ctrlMaxH)
           .arg(chkH)
-          .arg(uiPtStr, smallPtStr, titlePtStr, codeCss));
+          .arg(uiPtStr, smallPtStr, titlePtStr, codeCss, listSelBg, listSelFg));
+  if (m_templateList) {
+    QPalette listPal = m_templateList->palette();
+    const QColor selBg(listSelBg);
+    const QColor selFg(listSelFg);
+    listPal.setColor(QPalette::Active, QPalette::Highlight, selBg);
+    listPal.setColor(QPalette::Inactive, QPalette::Highlight, selBg);
+    listPal.setColor(QPalette::Active, QPalette::HighlightedText, selFg);
+    listPal.setColor(QPalette::Inactive, QPalette::HighlightedText, selFg);
+    m_templateList->setPalette(listPal);
+  }
   refreshTemplateIcons();
   updateToolchainPrereqPill();
   updateControlMetrics();

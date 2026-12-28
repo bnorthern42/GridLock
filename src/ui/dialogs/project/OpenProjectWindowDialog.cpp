@@ -47,6 +47,7 @@ OpenProjectWindowDialog::OpenProjectWindowDialog(const QString& targetWorkspaceP
   m_dontAskCheck = new QCheckBox(tr("Do not ask again (remember my choice in Preferences)"), this);
   m_dontAskCheck->setObjectName(QStringLiteral("openProjectDontAskCheck"));
   m_dontAskCheck->setAccessibleName(tr("Do not ask again"));
+  m_dontAskCheck->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
   m_dontAskCheck->setToolTip(
       tr("Save this choice to Preferences -> Behavior -> Open project in. Canceling never saves this option."));
   layout->addWidget(m_dontAskCheck);
@@ -87,6 +88,7 @@ OpenProjectWindowDialog::OpenProjectWindowDialog(const QString& targetWorkspaceP
 
   layout->addLayout(btnRow);
   reloadStyle();
+  m_newWindowBtn->setFocus();
 }
 
 void OpenProjectWindowDialog::reloadStyle() {
@@ -101,7 +103,7 @@ void OpenProjectWindowDialog::reloadStyle() {
       "QLabel#openProjectTitleLabel { color: %2; font-size: %9pt; background: transparent; }"
       "QLabel#openProjectPathLabel { color: %5; background-color: %3; border: 1px solid %4; "
       "  border-radius: 4px; padding: 6px 8px; }"
-      "QCheckBox#openProjectDontAskCheck { color: %2; spacing: 6px; }"
+      "QCheckBox#openProjectDontAskCheck { color: %2; spacing: 6px; border: 1.5px solid transparent; border-radius: 3px; padding: 1px 3px; }"
       "QCheckBox#openProjectDontAskCheck:focus { border: 1.5px solid %6; border-radius: 3px; padding: 1px 3px; }"
       "QPushButton { background-color: %3; color: %2; border: 1px solid %4; border-radius: 4px; "
       "  padding: 5px 14px; font-family: %7; font-size: %8pt; }"
