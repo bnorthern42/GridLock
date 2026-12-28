@@ -276,6 +276,7 @@ def define_core_libs():
             "src/core/project/CustomProjectTemplateLoader.cpp",
             "src/core/project/ProjectScaffolder.cpp",
             "src/core/project/ProjectScaffolderCatalog.cpp",
+            "src/core/project/ProjectScaffolderRunEnvTemplates.cpp",
             "src/core/project/ProjectScaffolderTemplates.cpp",
             "src/core/project/ProjectScaffolderToolchainTemplates.cpp",
             "src/core/hpc/system/CaliperEnv.cpp",

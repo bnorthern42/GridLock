@@ -128,6 +128,32 @@ struct HostToolchainInfo {
   [[nodiscard]] QStringList missingToolsFor(ProjectTemplateId id, BuildSystemKind buildSystem) const;
 };
 
+/// @brief Target execution / run environment configured by the New Project Wizard.
+enum class ProjectRunEnvironment {
+  /// @brief Build and run directly on the local host (default).
+  LocalHost,
+  /// @brief Run inside a Docker container (Dockerfile, docker-compose.yml, or existing image).
+  Docker,
+  /// @brief Run inside a Podman container (Containerfile, compose.yaml, or existing image).
+  Podman,
+  /// @brief Run inside an LXD (`lxc exec`) or LXC (`lxc-attach`) container instance.
+  LxdLxc,
+  /// @brief Run and debug inside a QEMU virtual machine / emulator via GDB and SSH.
+  QemuVm,
+};
+
+/// @brief Container scaffolding mode when `runEnvironment` is `Docker` or `Podman`.
+enum class ContainerInitMode {
+  /// @brief Generate a starter `Dockerfile` (Docker) or `Containerfile` (Podman) from `containerImage`.
+  Dockerfile,
+  /// @brief Generate a `docker-compose.yml` (Docker) or `compose.yaml` (Podman) referencing `containerImage`.
+  Compose,
+  /// @brief Generate both `Dockerfile`/`Containerfile` and `docker-compose.yml`/`compose.yaml`.
+  DockerfileAndCompose,
+  /// @brief Use `containerImage` directly without generating container manifest files.
+  ExistingImageOnly,
+};
+
 /// @brief Complete input specification for previewing or generating a GridLock workspace.
 struct ProjectScaffoldSpec {
   ProjectTemplateId templateId = ProjectTemplateId::MpiCpp;
@@ -147,6 +173,17 @@ struct ProjectScaffoldSpec {
   bool allowNonEmptyDir = false;
   QString customTemplateId;
   QString customTemplatesDirOverride;
+  ProjectRunEnvironment runEnvironment = ProjectRunEnvironment::LocalHost;
+  ContainerInitMode containerInitMode = ContainerInitMode::Dockerfile;
+  QString containerImage;
+  QString lxdBackendMode = QStringLiteral("lxd");
+  QString lxdInstanceName;
+  QString lxdProject = QStringLiteral("default");
+  QString lxdRemote = QStringLiteral("local");
+  QString qemuArch;
+  QString qemuVmImagePath;
+  int qemuGdbPort = 1234;
+  int qemuSshPort = 2222;
 };
 
 /// @brief In-memory preview of a file to be written during project scaffolding.
@@ -214,6 +251,27 @@ class ProjectScaffolder {
 
   /// @brief Returns a concise UI label for `kind` (consulting `BuildSystemRegistry` display names).
   [[nodiscard]] static QString buildSystemDisplayName(BuildSystemKind kind);
+
+  /// @brief Converts `env` to a stable lowercase configuration key.
+  [[nodiscard]] static QString runEnvironmentKey(ProjectRunEnvironment env);
+
+  /// @brief Parses a configuration key into `ProjectRunEnvironment` (defaults to `LocalHost`).
+  [[nodiscard]] static ProjectRunEnvironment runEnvironmentFromKey(const QString& key);
+
+  /// @brief Returns a concise UI label for `env`.
+  [[nodiscard]] static QString runEnvironmentDisplayName(ProjectRunEnvironment env);
+
+  /// @brief Converts `mode` to a stable lowercase configuration key.
+  [[nodiscard]] static QString containerInitModeKey(ContainerInitMode mode);
+
+  /// @brief Parses a configuration key into `ContainerInitMode` (defaults to `Dockerfile`).
+  [[nodiscard]] static ContainerInitMode containerInitModeFromKey(const QString& key);
+
+  /// @brief Returns a curated default container image for `id` (e.g. `ubuntu:24.04`, `rust:latest`).
+  [[nodiscard]] static QString defaultContainerImageForTemplate(ProjectTemplateId id);
+
+  /// @brief Returns the default QEMU target architecture for `id` (`aarch64` for ARM64 assembly, `x86_64` otherwise).
+  [[nodiscard]] static QString defaultQemuArchForTemplate(ProjectTemplateId id);
 
   /// @brief Returns the default workspace-relative binary path for `(spec, targetId)`.
   [[nodiscard]] static QString defaultRelativeBinaryPath(const ProjectScaffoldSpec& spec, const QString& targetId);

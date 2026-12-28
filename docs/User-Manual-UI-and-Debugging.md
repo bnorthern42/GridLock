@@ -55,7 +55,7 @@ For the complete state-sync matrix, splitter ratio persistence, and automatic so
 
 | Menu Action | Shortcut | Behavior |
 | :--- | :--- | :--- |
-| `New Project...` | `Ctrl+Shift+N` | Opens the 3-step **New Project** wizard (Project Type, Language & Runtime, Location & Create) with unified HPC/Parallel (MPI, OpenMP, Pthreads, Hybrid), C/C++, Fortran (FPM), Assembly, Rust, Odin, Zig, Import, and custom templates. |
+| `New Project...` | `Ctrl+Shift+N` | Opens the 3-step **New Project** wizard (Project Type, Language & Runtime, Location & Create) with unified HPC/Parallel (MPI, OpenMP, Pthreads, Hybrid), C/C++, Fortran (FPM), Assembly, Rust, Odin, Zig, Import, custom templates, and Run Environment setup (Local Host, Docker, Podman, LXD/LXC, QEMU VM). |
 | `Open Workspace...` | - | Opens a project directory, re-roots **Project / Files**, updates the embedded terminal CWD, and prompts **This Window / New Window** when another workspace is already open. |
 | `Open Project (Build File)...` | - | Opens a project by selecting its main build file (`CMakeLists.txt`, `meson.build`, `MODULE.bazel`, `Makefile`, `build.ninja`, `fpm.toml`, `xmake.lua`, `Cargo.toml`, `ols.json`, `build.zig`, `spack.yaml`, `.gridlock/workspace.toml`, or plugin build markers), resolves the project root, and opens the build file. |
 | `Open Source File...` | `Ctrl+O` | Opens any supported language, build/config, plugin-registered, or arbitrary plain-text file (`All Files (*)`) in the editor (large `.csv` files open in a fast table preview without launching `clangd`). |

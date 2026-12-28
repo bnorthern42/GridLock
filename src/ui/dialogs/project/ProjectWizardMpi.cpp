@@ -359,13 +359,18 @@ void ProjectWizard::reloadStyle() {
           "QPushButton[role=\"stepPill\"][stepState=\"skipped\"] { "
           "  color: %12; "
           "}"
-          "QFrame#wizardOverviewCard { "
+          "QFrame#wizardOverviewCard, QFrame#wizardRunEnvDetailsCard { "
           "  background-color: %6; border: 1px solid %4; border-radius: 6px; "
+          "}"
+          "QStackedWidget#wizardRunEnvDetailsStack, QWidget#wizardRunEnvContainerPage, "
+          "QWidget#wizardRunEnvLxdPage, QWidget#wizardRunEnvQemuPage, "
+          "QFrame#wizardRunEnvDetailsCard QWidget[role=\"transparentRow\"] { "
+          "  background: transparent; "
           "}"
           "QLabel#wizardOverviewHighlightsLabel, QLabel#wizardPage2SummaryLabel { "
           "  color: %2; font-size: %19pt; line-height: 1.4; "
           "}"
-          "QLabel#wizardStepHintLabel { "
+          "QLabel#wizardStepHintLabel, QLabel#wizardRunEnvHintLabel { "
           "  color: %5; font-size: %20pt; "
           "}"
           "QFrame#wizardTemplateRail { "
@@ -571,8 +576,9 @@ void ProjectWizard::updateControlMetrics() {
   for (QComboBox *combo : findChildren<QComboBox *>()) combo->setMinimumHeight(ctrlMinH);
   for (QSpinBox *spin : findChildren<QSpinBox *>()) {
     spin->setMinimumHeight(ctrlMinH);
+    const QString sampleText = (spin->maximum() >= 10000) ? QStringLiteral("65535") : QStringLiteral("256");
     const int minSpinW = (std::max)(96, (std::max)(spin->minimumSizeHint().width(),
-                                                   spin->fontMetrics().horizontalAdvance(QStringLiteral("256")) + 44));
+                                                   spin->fontMetrics().horizontalAdvance(sampleText) + 44));
     spin->setMinimumWidth(minSpinW);
     if (spin->width() < minSpinW) spin->resize(minSpinW, ctrlMinH);
   }

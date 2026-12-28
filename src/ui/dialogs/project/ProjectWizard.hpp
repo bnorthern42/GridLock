@@ -40,6 +40,8 @@ class QWidget;
 
 namespace gridlock::ui::dialogs {
 
+class ProjectWizardRunEnvWidget;
+
 /**
  * @class ProjectWizard
  * @brief 3-step modal wizard configuring HPC/parallel and multi-language project creation and imports.
@@ -137,6 +139,15 @@ class ProjectWizard : public QDialog {
 
   /** @brief Returns the number of MPI ranks configured in the dialog. */
   [[nodiscard]] int ranks() const;
+
+  /** @brief Returns the selected `ProjectRunEnvironment` (LocalHost, Docker, Podman, LxdLxc, QemuVm). */
+  [[nodiscard]] core::ProjectRunEnvironment selectedRunEnvironment() const;
+
+  /** @brief Programmatically selects @p env in the Step 3 Run Environment selector. */
+  void setSelectedRunEnvironment(core::ProjectRunEnvironment env);
+
+  /** @brief Returns the embedded Step 3 Run Environment sub-widget. */
+  [[nodiscard]] ProjectWizardRunEnvWidget *runEnvironmentWidget() const noexcept { return m_runEnvWidget; }
 
   /** @brief Reapplies theme-aware QSS tokens, template icons, and font-metric minimum control dimensions. */
   Q_INVOKABLE void reloadStyle();
@@ -264,6 +275,7 @@ class ProjectWizard : public QDialog {
   QWidget *m_coreTargetExecSlot{nullptr};
   QLineEdit *m_targetExecEdit{nullptr};
   QPushButton *m_targetBrowseBtn{nullptr};
+  ProjectWizardRunEnvWidget *m_runEnvWidget{nullptr};
 
   QCheckBox *m_allowNonEmptyCheck{nullptr};
   QLabel *m_workspaceValidationLabel{nullptr};

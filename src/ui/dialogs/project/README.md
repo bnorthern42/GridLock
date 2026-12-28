@@ -4,8 +4,8 @@ Modal dialogs managing HPC/MPI project creation, workspace imports, Make/Autotoo
 
 ## Contents
 
-- `ProjectWizard.hpp`, `ProjectWizard.cpp`, `ProjectWizardIcons.hpp`, `ProjectWizardIcons.cpp`, `ProjectWizardTemplates.cpp`, `ProjectWizardState.cpp`, `ProjectWizardMpi.cpp`:
-  - Decluttered split-pane `New Project` dialog (`Ctrl+Shift+N` / `File -> New Project...`) backed by `ProjectScaffolder`, featuring a searchable categorized template rail with theme-aware icons (`ProjectWizardIcons.cpp`), core fields with live resolved-path preview and inline validation, a collapsed-by-default `Advanced Options` drawer (starter overlays, MPI launcher/topology in `ProjectWizardMpi.cpp`, and generated-files preview), and a sticky footer.
+- `ProjectWizard.hpp`, `ProjectWizard.cpp`, `ProjectWizardIcons.hpp`, `ProjectWizardIcons.cpp`, `ProjectWizardRunEnvWidget.hpp`, `ProjectWizardRunEnvWidget.cpp`, `ProjectWizardTemplates.cpp`, `ProjectWizardState.cpp`, `ProjectWizardMpi.cpp`:
+  - Decluttered 3-step `New Project` dialog (`Ctrl+Shift+N` / `File -> New Project...`) backed by `ProjectScaffolder`, featuring a searchable categorized template rail with theme-aware icons (`ProjectWizardIcons.cpp`), Step 2 language/standard/parallel-model/build-system selection, Step 3 core fields with live resolved-path preview, contextual `Run Environment` configuration (`ProjectWizardRunEnvWidget`: Local Host, Docker, Podman, LXD/LXC, QEMU VM), inline validation, a collapsed-by-default `Advanced Options` drawer (starter overlays, MPI launcher/topology in `ProjectWizardMpi.cpp`, and generated-files preview), and a sticky footer.
 - `ProjectSettingsDialog.hpp`, `ProjectSettingsDialog.cpp`:
   - Configures active executable binary path (including `target/debug` and `zig-out/bin` discovery), runtime arguments, MPI rank count, working directory, and `KEY=VALUE` environment variables persisted to `.gridlock/settings.toml`.
 - `OpenProjectWindowDialog.hpp`, `OpenProjectWindowDialog.cpp`:

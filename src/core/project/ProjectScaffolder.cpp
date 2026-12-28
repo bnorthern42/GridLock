@@ -5,10 +5,12 @@
 
 #include "ProjectScaffolder.hpp"
 #include "CustomProjectTemplateLoader.hpp"
+#include "ProjectScaffolderRunEnvTemplates.hpp"
 #include "ProjectScaffolderTemplates.hpp"
 #include "providers/GenericScriptBuildProvider.hpp"
 
 #include "../managers/ConfigManager.hpp"
+#include "../managers/LaunchConfigManager.hpp"
 
 #include <algorithm>
 
@@ -192,6 +194,9 @@ bool ProjectScaffolder::validateSpec(const ProjectScaffoldSpec& spec,
     if (errorOut) *errorOut = QStringLiteral("MPI rank count must be between 1 and 4096.");
     return false;
   }
+  if (!detail::validateRunEnvironmentSpec(spec, errorOut, warningOut)) {
+    return false;
+  }
   return true;
 }
 
@@ -308,6 +313,10 @@ QList<ScaffoldedFilePreview> ProjectScaffolder::generatedFilePreview(const Proje
     files.append({QStringLiteral("job.sbatch"), detail::buildSlurmBatchScript(spec, batchBin), true});
   }
 
+  for (const auto& runEnvFile : detail::buildRunEnvironmentFiles(spec, targetId, relBin)) {
+    files.append(runEnvFile);
+  }
+
   const int effectiveRanks = templateUsesMpi(spec.templateId) ? std::clamp(spec.mpiRanks, 1, 4096) : 1;
   const QString effectiveMpiArgs = templateUsesMpi(spec.templateId) ? spec.mpiExtraFlags.trimmed() : QString();
   const QString settingsPreview = QStringLiteral(
@@ -318,7 +327,8 @@ QList<ScaffoldedFilePreview> ProjectScaffolder::generatedFilePreview(const Proje
       "mpiArgs = \"%4\"\n")
                                       .arg(spec.projectName.trimmed(), relBin)
                                       .arg(effectiveRanks)
-                                      .arg(effectiveMpiArgs);
+                                      .arg(effectiveMpiArgs) +
+                                  detail::buildRunEnvironmentSettingsPreview(spec, targetId);
   files.append({QStringLiteral(".gridlock/settings.toml"), settingsPreview, false});
   return files;
 }
@@ -390,6 +400,17 @@ ProjectScaffoldResult ProjectScaffolder::scaffoldProject(const ProjectScaffoldSp
   ps.mpiRanks = usesMpi ? std::clamp(spec.mpiRanks, 1, 4096) : 1;
   ps.mpiArgs = usesMpi ? spec.mpiExtraFlags.trimmed() : QString();
   cfg.saveProjectSettings(ps);
+
+  if (spec.runEnvironment != ProjectRunEnvironment::LocalHost) {
+    const LaunchConfiguration runEnvCfg = detail::buildRunEnvironmentLaunchConfig(
+        spec, targetId, relOrRawBin, res.resolvedProjectRoot, resolvedTargetBin);
+    if (!LaunchConfigManager::instance().saveForWorkspace(
+            res.resolvedProjectRoot, {runEnvCfg}, runEnvCfg.id)) {
+      res.errorMessage = QStringLiteral("Failed to persist launch configuration for %1.")
+                             .arg(runEnvironmentDisplayName(spec.runEnvironment));
+      return res;
+    }
+  }
 
   if (isCreationTemplate(spec.templateId) && spec.buildSystem == BuildSystemKind::GenericScript) {
     GenericBuildConfig gcfg;

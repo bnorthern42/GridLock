@@ -649,6 +649,7 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/project/CustomProjectTemplateLoader.cpp
   src/core/project/ProjectScaffolder.cpp
   src/core/project/ProjectScaffolderCatalog.cpp
+  src/core/project/ProjectScaffolderRunEnvTemplates.cpp
   src/core/project/ProjectScaffolderTemplates.cpp
   src/core/project/ProjectScaffolderToolchainTemplates.cpp
   src/core/hpc/system/CaliperEnv.cpp
@@ -1042,6 +1043,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/project/ProjectWizard.cpp
   src/ui/dialogs/project/ProjectWizardIcons.cpp
   src/ui/dialogs/project/ProjectWizardMpi.cpp
+  src/ui/dialogs/project/ProjectWizardRunEnvWidget.cpp
   src/ui/dialogs/project/ProjectWizardTemplates.cpp
   src/ui/dialogs/project/ProjectWizardState.cpp
   src/ui/dialogs/project/UiShowcaseDialog.cpp
@@ -1229,6 +1231,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/project/WorkspaceTrustBannerWidget.hpp
   src/ui/dialogs/project/EnvVarsEditorWidget.hpp
   src/ui/dialogs/project/ProjectWizard.hpp
+  src/ui/dialogs/project/ProjectWizardRunEnvWidget.hpp
   src/ui/style/WorkstationProxyStyle.hpp
   src/ui/dialogs/search/CommandPaletteDialog.hpp
   src/ui/EditorTabManager.hpp

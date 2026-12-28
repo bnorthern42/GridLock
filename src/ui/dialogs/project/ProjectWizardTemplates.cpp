@@ -6,6 +6,7 @@
 
 #include "ProjectWizard.hpp"
 #include "ProjectWizardIcons.hpp"
+#include "ProjectWizardRunEnvWidget.hpp"
 
 #include "../../../core/managers/ThemeManager.hpp"
 
@@ -518,6 +519,13 @@ void ProjectWizard::syncResolvedTemplateUi() {
   }
   if (creation && !isCustom && m_buildSystemCombo && m_buildSystemCombo->count() > 0) {
     summaryBits << m_buildSystemCombo->currentText();
+  }
+  if (m_runEnvWidget) {
+    m_runEnvWidget->syncDefaults(tmpl, projectName());
+    const auto runEnv = m_runEnvWidget->runEnvironment();
+    if (runEnv != core::ProjectRunEnvironment::LocalHost) {
+      summaryBits << core::ProjectScaffolder::runEnvironmentDisplayName(runEnv);
+    }
   }
   if (m_page2SummaryLabel) {
     m_page2SummaryLabel->setText(

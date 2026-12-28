@@ -5,6 +5,7 @@
  */
 
 #include "ProjectWizard.hpp"
+#include "ProjectWizardRunEnvWidget.hpp"
 
 #include "../../../core/managers/ThemeManager.hpp"
 #include "../../mainwindow/MainWindowDocCaptureHelpers.hpp"
@@ -318,7 +319,18 @@ core::ProjectScaffoldSpec ProjectWizard::scaffoldSpec() const {
   if (spec.templateId == core::ProjectTemplateId::Custom) {
     spec.customTemplateId = selectedCustomTemplateId();
   }
+  if (m_runEnvWidget) {
+    m_runEnvWidget->applyToSpec(spec);
+  }
   return spec;
+}
+
+core::ProjectRunEnvironment ProjectWizard::selectedRunEnvironment() const {
+  return m_runEnvWidget ? m_runEnvWidget->runEnvironment() : core::ProjectRunEnvironment::LocalHost;
+}
+
+void ProjectWizard::setSelectedRunEnvironment(core::ProjectRunEnvironment env) {
+  if (m_runEnvWidget) m_runEnvWidget->setRunEnvironment(env);
 }
 
 QString ProjectWizard::selectedLanguage() const {

@@ -5,6 +5,7 @@
  */
 
 #include "ProjectWizard.hpp"
+#include "ProjectWizardRunEnvWidget.hpp"
 
 #include "../../../core/hpc/gdb/MpiLauncherCommandBuilder.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
@@ -688,8 +689,16 @@ QWidget *ProjectWizard::createCoreFormSection(QWidget *parent) {
   coreExecSlotLay->addWidget(m_coreTargetExecField);
   m_coreForm->addRow(tr("Target Executable:"), m_coreTargetExecSlot);
 
+  // 4. Run Environment (Local Host, Docker, Podman, LXD/LXC, QEMU VM)
+  m_runEnvWidget = new ProjectWizardRunEnvWidget(panel);
+  m_coreForm->addRow(tr("Run Environment:"), m_runEnvWidget);
+  connect(m_runEnvWidget, &ProjectWizardRunEnvWidget::changed, this, [this]() {
+    syncResolvedTemplateUi();
+  });
+
   connect(m_projectNameEdit, &QLineEdit::textChanged, this, [this]() {
     if (!m_manualWorkspaceOverride) syncSynthesizedWorkspacePath();
+    if (m_runEnvWidget) m_runEnvWidget->syncDefaults(selectedTemplate(), projectName());
     updateResolvedPathLabel();
     updateMpiPreviewAndLabels();
     updateGeneratedFilesPreview();
