@@ -1,6 +1,6 @@
 # Preferences Reference (`Edit -> Preferences` / `Ctrl+,`)
 
-GridLock organizes all global workstation, dock layout, editor, snippet, refactor, Git, debugger, MPI/HPC, terminal, docset, and plugin settings across **15 pages** inside the **Preferences** dialog (`Edit -> Preferences` or `Ctrl+,`), plus an **`Open Config File...`** button in the dialog footer for direct raw-TOML editing with debounced `ConfigAutoReloader` refresh on save. Every change previews live where supported, saves cleanly to `~/.config/gridlock/config.toml` (`schema_version = 1` on `master`, plus legacy debugger/HPC fields in `debugger.conf`; `v0.18.1` also used `workstation.conf`), and can be canceled without side effects.
+GridLock organizes all global workstation, dock layout, editor, snippet, refactor, Git, debugger, MPI/HPC, terminal, docset/manual, and plugin settings across **15 pages** inside the **Preferences** dialog (`Edit -> Preferences` or `Ctrl+,`), plus an **`Open Config File...`** button in the dialog footer for direct raw-TOML editing with automatic reload on save. Every change previews live where supported, saves cleanly to `~/.config/gridlock/config.toml` (`schema_version = 1`), and can be canceled without side effects.
 
 This page covers **visible UI controls** inside **Edit -> Preferences**. For task-based customization guides, see [Configuration and Customization](Configuration-and-Customization). For persisted TOML keys and defaults, see [TOML Configuration Reference](TOML-Configuration-Reference). For scripted Lua startup, see [Global `init.lua` Configuration](Init-Lua).
 
@@ -10,7 +10,7 @@ This page covers **visible UI controls** inside **Edit -> Preferences**. For tas
 
 ## 1. Appearance
 
-Configures the active color theme (`21` selectable catalog dark and light palettes, `14` dark and `7` light including High-Contrast Dark/Light, out of `28` total built-in theme descriptors, with staged Apply/OK committing, interactive **5-Swatch Color Pickers** for `Canvas`, `Header`, `Border`, `Accent`, and `Text` plus **Reset to Default**), Memory Map color palette (`Distinct`, `Viridis`, `Plasma`, `Ocean`, `HighContrast`), File Tree density (`Compact`, `Comfortable`, `Large`), colorful file icons, UI and code font families/sizes, **Reduce Motion**, **Search Everywhere Popup Size** (`Small`, `Medium`, `Large`, `X-Large`), and **Window Chrome** (menu-bar window controls). Theme selections and custom swatch overrides defer global restyling until **Apply** or **OK**, lazily retheming hidden docks and unvisited tabs on first show.
+Configures the active color theme (`21` selectable catalog dark and light palettes, `14` dark and `7` light including High-Contrast Dark/Light, out of `28` total built-in theme descriptors, with staged Apply/OK committing, interactive **5-Swatch Color Pickers** for `Canvas`, `Header`, `Border`, `Accent`, and `Text` plus **Reset to Default**), Memory Map color palette (`Distinct`, `Viridis`, `Plasma`, `Ocean`, `HighContrast`), File Tree density (`Compact`, `Comfortable`, `Large`), colorful file icons, UI and code font families/sizes, **Output Colorization** (**Colorize Build Raw Log** with ANSI escape support, **Colorize Build Diagnostics Table**, and **Colorize GDB Output** using contrast-checked theme tokens), **Reduce Motion**, **Search Everywhere Popup Size** (`Small`, `Medium`, `Large`, `X-Large`), and **Window Chrome** (menu-bar window controls). Theme selections and custom swatch overrides defer global restyling until **Apply** or **OK**, lazily retheming hidden docks and unvisited tabs on first show.
 
 ### Interactive Palette Swatch Color Picker
 
@@ -66,8 +66,8 @@ Customizes the **Execution & Stepping Toolbar** presentation and the full ordere
 
 ## 3. Docks & Panels, Editing, Snippets, Refactor & Git
 
-* **Docks & Panels:** Configures detachable pane layout profiles, default dock placements, and live profile previews.
-* **Editing:** Controls `PieceTable` editor indentation (`Tab Width`, `Spaces` vs. `Tabs`), visible whitespace, word wrap, edge column guide, **Rainbow Brackets**, **LSP Inlay Hints** (with automatic hiding in ZEN mode), **LSP Semantic Highlighting & Inactive `#if 0` Dimming**, **Format on Save** (`clang-format` / `fprettify`), config/doc syntax highlighting (`TOML`, `YAML`, `Markdown`, `CSV`), inline variable value lenses when paused, **Sticky Scope Headers** (`editor.sticky_scroll`), **Relative Line Numbers** (`editor.relative_line_numbers`, hybrid Vim-style numbering keeping the current absolute line visible while displaying distance for surrounding lines), opt-in **Vim** and **Emacs** modal editing, **Mouse-Resizable Dynamic Gutter** width bounds (`Min` / `Max` px, plus drag-to-resize on the right gutter edge with double-click reset), and **`[treesitter]` Syntax Engine** settings (`enabled`, `highlight`, `injections`, `folds`, `indents`, `prefer_lsp_semantic`, `max_file_size_kb`, `on_missing_grammar`, and per-language override rows).
+* **Docks & Panels:** Configures detachable pane layout profiles, default dock placements, and live profile previews. Creating, updating, or switching custom layout profiles saves dock and window geometry into `state.toml` (`[layout_profile_states]`) so layouts restore cleanly across sessions.
+* **Editing:** Controls editor indentation (`Tab Width`, `Spaces` vs. `Tabs`), visible whitespace, word wrap, edge column guide, **Enable Code Minimap** (master toggle; disabling it hides the minimap everywhere and removes the minimap toggle from the **View** menu and editor right-click menu immediately) and **Minimap & Scrollbar** mode (**Show Both Minimap and Scrollbar** vs. **Minimap Replaces Scrollbar**, automatically restoring the vertical scrollbar whenever the minimap is hidden or disabled), **Rainbow Brackets**, **LSP Inlay Hints** (with automatic hiding in ZEN mode), **LSP Semantic Highlighting & Inactive `#if 0` Dimming**, **Format on Save** (trust-gated for `clang-format`, `fprettify`, `rustfmt`, `odinfmt`, `zig fmt`, or plugin formatters), config/doc syntax highlighting (`TOML`, `YAML`, `Markdown`, `CSV`), inline variable value lenses when paused, **Sticky Scope Headers**, **Relative Line Numbers** (hybrid Vim-style numbering keeping the current absolute line visible while displaying distance for surrounding lines), opt-in **Vim** and **Emacs** modal editing, **Mouse-Resizable Dynamic Gutter** width bounds (`Min` / `Max` px, plus drag-to-resize on the right gutter edge with double-click reset), and **`[treesitter]` Syntax Engine** settings (`enabled`, `highlight`, `injections`, `folds`, `indents`, `prefer_lsp_semantic`, `max_file_size_kb`, `on_missing_grammar`, and per-language override rows).
 * **Snippets:** Dedicated page managing global (`~/.config/gridlock/snippets.toml`), workspace (`.gridlock/snippets.toml`), and imported `snippets.d/snippets-<slug>.toml` templates across **Installed Snippets** and **Import Snippet Packs** (GitHub, GitLab, Codeberg, Gitea/Forgejo, custom Git, Gist, and Pastebin). See the full [Snippets & Multi-Forge Pack Importer Guide](Snippets).
 * **Refactor:** Configures LSP completion preview drawer behavior and multi-language refactoring preferences.
 * **Git:** Configures the Git executable path, VCS status-bar badge visibility, and local per-repo ignore patterns (`.git/info/exclude`), complementing the 8-tab Git dock (`Changes`, `Stashes`, `Graph`, `Reflog`, `Bisect`, `Branches`, `Worktrees`, `Notes`).
@@ -88,7 +88,7 @@ Customizes the **Execution & Stepping Toolbar** presentation and the full ordere
 
 ## 4. Behavior
 
-Configures session startup and window behavior: **Restore Breakpoints** (`Always`, `Ask`, `Never`), **Confirm Quit**, **Focus on Stop**, **Auto-Focus Stopped MPI Rank**, VCS status-bar badge & git executable path, **Terminal Log Level** (`Off`, `Warnings & Errors`, `Info`, `Trace` powered by `Kitpp`), and the status-bar memory/CPU telemetry format (`GB / Total GB + CPU %`, `Percentage (%) Only`, or `Both`).
+Configures session startup and window behavior: **Open project in** (`Ask`, `This Window`, or `New Window`, synced with the **Do not ask again** checkbox on the project-switch prompt), **Restore Breakpoints** (`Always`, `Ask`, `Never`), **Confirm Quit**, **Focus on Stop**, **Auto-Focus Stopped MPI Rank**, VCS status-bar badge & git executable path, **Terminal Log Level** (`Off`, `Warnings & Errors`, `Info`, `Trace`), and the status-bar memory/CPU telemetry format (`GB / Total GB + CPU %`, `Percentage (%) Only`, or `Both`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/prefs_behavior-dark.png">
@@ -100,7 +100,12 @@ Configures session startup and window behavior: **Restore Breakpoints** (`Always
 
 ## 5. Keybindings
 
-Filterable shortcut catalog covering every menu, editor, debugger, and navigation command, plus Vim `<leader>` key configuration and **What-Key Popup Delay** (`50..3000 ms`) for multi-stroke chord overlays (`WhatKeyPopup`). Click any shortcut cell to record a new key sequence with live conflict detection, click **Clear Shortcut** to unbind, or **Reset Defaults** to restore factory bindings. See [Keyboard Shortcuts and Reference](Keyboard-Shortcuts-and-Reference).
+Categorized, searchable shortcut tree (with assigned shortcuts listed first in each category) covering every menu, editor, debugger, Git, refactor, and navigation command:
+
+* **Search & Filter:** Filter by action name or shortcut text, or narrow with the **Show** dropdown (`All`, `Assigned`, `Modified`, `Conflicts`, `Unassigned`).
+* **Press Key to Find...:** Click **Press Key to Find...** and press any key combination (or multi-key chord) to see every action currently bound to it, along with diagnostic key info and one-click **Jump to Action**, **Rebind**, or **Clear** buttons.
+* **Rebind & Reset:** Double-click a row (or press **Enter**) to record a new shortcut with live conflict detection (**Replace Conflicting**, **Keep Both**, or **Save**). Right-click any row or use the contextual toolbar to **Clear**, **Reset**, **Reset Category**, or **Reset All...** (with confirmation).
+* **Advanced Key Options:** Expand the collapsed **Advanced Key Options** drawer at the bottom to configure the Vim `<leader>` key and **Key-Chord Popup Delay** (`50..3000 ms`). See [Keyboard Shortcuts and Reference](Keyboard-Shortcuts-and-Reference).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/prefs_keybindings-dark.png">
@@ -180,7 +185,7 @@ Sets the shell executable (`$SHELL` / `/bin/bash`), monospace font family, and f
 
 ## 10. Docsets
 
-Configures the offline Dash/Zeal `.docset` folder, **Auto-Detect Zeal Docsets**, and workspace **Auto-Detect Needs** recommendations for instant `F1` documentation lookups. See [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search).
+Configures offline Dash/Zeal `.docset` lookup (**Auto-Detect Zeal Docsets** and workspace **Auto-Detect Needs**) alongside **Command Manuals (`man` / `tldr`)** preferences: choose **`man`**, **`tldr` (fallback to `man`)**, or **`tldr` only**, and optionally override the `tldr` executable or local `tldr` pages cache folder. See [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/prefs_docsets-dark.png">
@@ -192,7 +197,7 @@ Configures the offline Dash/Zeal `.docset` folder, **Auto-Detect Zeal Docsets**,
 
 ## 11. Plugins
 
-Manages native C99 ABI v2.1 (`0x00020001u`) `.so` plugins and Lua/LuaJIT host plugins, `plugins.toml` / `plugins-lock.toml` synchronization, multi-forge installation, workspace `SHA-256` trust approval, and live **Hot-Reload Now**. See [Using Plugins in GridLock](Plugins).
+Manages native C99 ABI v2.2 (`0x00020002u`) `.so` plugins and Lua/LuaJIT host plugins, `plugins.toml` / `plugins-lock.toml` synchronization (with SHA-256 checksum verification for global plugins), multi-forge installation, workspace `SHA-256` trust approval (new or recompiled binaries require explicit approval), and live **Hot-Reload Now**. See [Using Plugins in GridLock](Plugins).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/prefs_plugins-dark.png">

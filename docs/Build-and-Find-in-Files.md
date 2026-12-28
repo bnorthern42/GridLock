@@ -6,7 +6,7 @@ GridLock groups **Build**, **Code Diagnostics**, **Find in Files**, and **Progra
 
 ## Live LSP Code Diagnostics Dock (`Quick Fix` & `Fix All`)
 
-The editor gutter stays dedicated exclusively to debugging and code structure (breakpoints, tracepoints, execution arrow, rank pills, line numbers, code folds, and optional Git Blame), while all live `clangd` (C/C++) and `fortls` (Fortran) diagnostics aggregate into the bottom **`Code Diagnostics`** tab and clickable status-bar `Errors / Warnings` counter pill:
+The editor gutter stays dedicated exclusively to debugging and code structure (breakpoints, tracepoints, execution arrow, rank pills, line numbers, code folds, and optional Git Blame), while live language-server diagnostics from trust-gated `clangd` (C/C++), `fortls` (Fortran), `rust-analyzer` (Rust), `ols` (Odin), and `zls` (Zig) aggregate into the bottom **`Code Diagnostics`** tab and clickable status-bar `Errors / Warnings` counter pill. Workspaces without C/C++ sources or `compile_commands.json` (such as CSV-only data folders) do not auto-launch `clangd`, and `.cu`, `.cuh`, and `.hip` files are routed to `clangd` only when a CUDA or ROCm/HIP SDK (or matching `compile_commands.json` / `.clangd` setup) is available:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/code_diagnostics_bottom_dock-dark.png">
@@ -31,16 +31,19 @@ All build triggers in GridLock-toolbar **`Build`** (`Ctrl+B`), the toolbar **Bui
 
 ### Key Capabilities
 
-* **Auto-Detected Build Systems & Profiles:** Detects `Meson` (`meson.build`), `CMake` (`CMakeLists.txt`), `Make` (`Makefile` / `GNUmakefile`), standalone MPI/C/C++/Fortran targets (`mpicxx -g -O0`, `mpicc -g -O0`, `mpifort -g -O0 -fopenmp`), and standalone x86 (`x86_64`/`i386`) or ARM (`AArch64`/`ARM`) **Assembly** files (`.s`, `.S`, `.asm`) with quick profile switching (`Debug`, `Release`, `RelWithDebInfo`, `Sanitize`):
+* **14 Built-In Build Systems & Profiles:** Detects and runs **CMake** (enabling `compile_commands.json` export automatically when safe), **Meson**, **Bazel**, **Ninja**, **GNU Make**, **GNU Autotools** (including out-of-tree VPATH builds and `compile_commands.json` generation via `bear` or `compiledb`), **Fortran Package Manager (FPM)**, **Spack**, **Xmake**, **Cargo (Rust)**, **Odin**, **Zig**, **Single-File MPI / C / C++ / Fortran / Assembly** builds, and an opt-in custom script runner configured under `[build.generic]` in `.gridlock/workspace.toml` (trusted workspaces only). All build commands execute with structured arguments directly (never through `/bin/sh -c`) and preserve your existing `PATH` order.
   * Single-file `.s`, `.S`, and `.asm` sources compile automatically with `gcc`/`clang -g -no-pie` (passing `-x assembler-with-cpp` for `.asm`), automatically append `-nostartfiles` when `_start` is defined without `main`, and switch to `mpicc -g` when `MPI_Init` is referenced.
   * GNU `as`, GCC, and Clang assembler `file.s:42: Error: ...` and `file.s:42: Warning: ...` lines parse directly into clickable diagnostics rows and editor gutter squiggles.
+  * Additional community build systems can also be supplied via C99 plugins.
+* **Unified `Run / Debug Configurations` Hub (`Run -> Launch Configurations...`):** Configure build systems, **MPI**, **OpenMP**, **Hybrid MPI + OpenMP**, and **Pthreads / Multi-Threaded** parallel templates, and **Local Host**, **Docker / Podman**, **LXD / LXC**, or **Remote SSH / `gdbserver`** execution targets from one tabbed dialog with live command/environment previews and non-blocking runtime probes.
+* **Theme-Aware Build Output Colors:** Toggle ANSI color rendering in **Raw Log** (`build.colorize_raw_log`) and severity row colors in the **Build Diagnostics** table (`build.colorize_diagnostics_table`) under **Edit -> Preferences -> Appearance**. Turning raw-log color off strips ANSI escape sequences cleanly instead of displaying raw codes.
 * **Dynamic Side-by-Side Splitter:** Displays structured compiler diagnostics (`Severity`, `File`, `Line`, `Message`) on the left and live monospace raw build output on the right:
   * During clean builds, the raw log expands automatically.
   * When errors or warnings are parsed, the splitter snaps to a **55% / 45%** split and updates the tab badge (`Build (N)`).
   * Manual splitter drags are preserved for the session.
 * **Highlighted Checked Filter Pills:** Toggle **`Errors (N)`**, **`Warnings (N)`**, **`All`**, and **`Raw Log`** with theme-aware active states across all dark and light themes, or narrow diagnostics further with the inline text filter.
-* **Source Navigation & Squiggles:** Double-clicking any diagnostic row jumps straight to the file, line, and column in `SourceCodeView` alongside inline diagnostic squiggles.
-* **Toolbar Build Dropdown:** Click the dropdown arrow next to **`Build`** on the main toolbar for one-click access to **`Build Target (Ctrl+B)`**, **`Clean Target`**, **`Rebuild Target`**, and **`Reconfigure Build Directory`**.
+* **Source Navigation & Squiggles:** Double-clicking any diagnostic row jumps straight to the file, line, and column in the source editor alongside inline diagnostic squiggles.
+* **Toolbar Build Dropdown:** Click the dropdown arrow next to **`Build`** on the main toolbar for one-click access to **`Build Target (Ctrl+B)`**, **`Clean Target`**, **`Rebuild Target`**, and **`Reconfigure Build Directory`**. Canceling or timing out a build terminates the entire process group so no stray compiler workers remain running.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/build_menu-dark.png">

@@ -3,7 +3,7 @@
 Compact lookup reference for GridLock execution controls, Search Everywhere scopes, central view modes, native editor multi-cursor/AST shortcuts, floating diagnostic windows, breakpoint/tracepoint actions, Plugin Playground & modal keymaps, GDB console readline bindings, and disassembly/CFG navigation.
 
 > [!TIP]
-> Every global and editor binding listed below can be re-recorded interactively in **Edit -> Preferences -> Keybindings** (`KeySequenceRecorderWidget`), and toolbar button order/spacing can be customized in **Preferences -> Appearance -> Toolbar**.
+> Every global and editor binding listed below can be searched by category, identified with **Press Key to Find...**, or re-recorded with live conflict checks in **Edit -> Preferences -> Keybindings**. Toolbar button order and sizing can be customized in **Preferences -> Appearance -> Toolbar**.
 
 ---
 
@@ -12,6 +12,7 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | Shortcut / Control | Action | Backend Command | Scope |
 | :--- | :--- | :--- | :--- |
 | `Alt+R` / **`▶ Run`** | Launch parallel debug session (with pre-launch build & `+x` guard) | MPMD `mpirun` + GDB/MI3 or DAP `launch` | Global |
+| `Ctrl+F5` | **Run without Debugger** (workspace env vars and MPI flags apply only in trusted workspaces) | Direct target / MPI launch | Global |
 | `F5` / **`▶ Cont`** | Continue execution (`All Ranks` or focused `Rank k`) | `-exec-continue` / DAP `continue` | Global |
 | `F6` / **`⏸ Pause`** | **Pause All Ranks** (`haltAll`) or focused rank | `-exec-interrupt` / `SIGINT` | Global / Toolbar |
 | `F10` / **`Over`** | Step Over source line (or Switch Header/Source when idle) | `-exec-next` / DAP `next` | Global / Editor |
@@ -46,17 +47,17 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Ctrl+Alt+D` | Toggle side-by-side Source + Disassembly **`SPLIT`** view mode | Global (`View` menu) |
 | `Ctrl+Shift+Alt+3` / `Ctrl+Shift+Alt+4` | Switch `DisassemblyView` sub-mode: **`CFG / ASM Only`** / **`Decompiler Only`** | Global (`View` menu) |
 | `Ctrl+\` | **Split Editor Right** (`EditorSplitContainer`, independent scroll & cursors; also Vim `:vsp`, `:sp`, `:only`, `Ctrl+W`) | Global (`View` menu) |
-| `Ctrl+M` | Maximize or restore bottom console dock height | Global (`MainWindow`) |
-| `Ctrl+Shift+R` | Redock all floating dock panels back to home slots | Global (`View` menu) |
-| `Ctrl+W, H` / `Ctrl+W, L` | Focus central source editor / Focus `Project / Files` dock | Global 2-key chords |
-| `Ctrl+F` | Open inline Find bar in active `SourceCodeView` or `GdbConsoleWidget` | Editor / Console |
-| `Ctrl+G` | Focus address/symbol seek input (`#cutterSeekBar`) | Global (`MainWindow`) |
-| `Ctrl+Shift+F` | Open **Find in Files** inside the unified `#BottomConsoleTabs` panel | Global (`Edit` menu) |
-| `Ctrl+Shift+H` | Open **Replace in Files** inside `#BottomConsoleTabs` (or hand off Search Everywhere `Text` query via `Ctrl+Shift+H` / `Alt+Enter`) | Global (`Edit` menu / Search Everywhere) |
-| `Alt+Left` / `Alt+Right` | Navigate backward / forward in address history | Global (`MainWindow`) |
-| `Ctrl+B` | Build active target (`Meson`, `CMake`, `Make`, or standalone `mpicxx`/`mpicc`) in the unified **`Build`** bottom tab | Global (`Tools` menu / Toolbar `Build`) |
-| `Ctrl+,` | Open hierarchical `PreferencesDialog` (`Appearance -> Toolbar`, `Keybindings`, etc.) | Global (`Edit` menu) |
-| `F1` | Look up symbol or x86_64 mnemonic under cursor in `Reference Manual` | Global / Disassembly |
+| `Ctrl+M` | Maximize or restore bottom console dock height | Global |
+| `Ctrl+Shift+R` | Open **Refactor...** quick menu for the active language (use **Window -> Redock All Floating Panels** to redock floating panes) | Editor |
+| `Ctrl+W, H` / `Ctrl+W, L` | Focus central source editor / Focus **Project / Files** dock | Global 2-key chords |
+| `Ctrl+F` | Open inline Find bar in the active source editor, GDB Console, or Documentation Viewer | Editor / Console / Docs |
+| `Ctrl+G` | Focus **Go to Address / Symbol** input (validates hex addresses, symbols, and ELF section names such as `.rodata`) | Global |
+| `Ctrl+Shift+F` | Open **Find in Files** inside the bottom panel | Global (`Edit` menu) |
+| `Ctrl+Shift+H` | Open **Replace in Files** inside the bottom panel (or hand off Search Everywhere `Text` query via `Ctrl+Shift+H` / `Alt+Enter`) | Global (`Edit` menu / Search Everywhere) |
+| `Alt+Left` / `Alt+Right` | Navigate backward / forward in address history, editor jump history, or Documentation Viewer history | Global / Docs |
+| `Ctrl+B` | Build active target (CMake, Meson, Bazel, Ninja, Make, Autotools, FPM, Spack, Xmake, Cargo, Odin, Zig, custom script, or standalone source) in the bottom **Build** tab | Global (`Tools` menu / Toolbar `Build`) |
+| `Ctrl+,` | Open **Preferences** | Global (`Edit` menu) |
+| `F1` | Look up symbol, command, or instruction under cursor in **Reference Manual** (`docsets`, `tldr`, or `man`) | Global / Disassembly |
 
 ---
 
@@ -93,9 +94,10 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Tab` / `Shift+Tab` *(in active snippet)* | Move forward / backward through snippet tab-stops (`Esc` exits) | [Snippets](Snippets) |
 | `Alt+Enter` / Vim `ga` | Open **Code Actions & Quick Fixes** at cursor | `clangd` / `fortls` |
 | `Ctrl+Shift+I` / `Ctrl+K Ctrl+F` | Format document / selection in one undo step | `clang-format` / `fprettify` |
-| `Alt+B` / `Alt+G` / `]c` / `[c` | Toggle **Git Blame** gutter / open hunk diff & revert popover / jump next or previous hunk | Right-click **Git** menu |
+| `Alt+B` / `Alt+G` / `]c` / `[c` | Toggle **Git Blame** gutter (`Alt+B`, customizable) / open hunk diff & revert popover / jump next or previous hunk | Right-click **Git** menu |
 | `Ctrl+MouseWheel` | Zoom editor font size (`6pt .. 72pt`) | Editor |
-| Rebindable | Toggle code minimap visibility | **Edit -> Preferences -> Keybindings** |
+| `F1` / `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Open Reference Manual / zoom documentation text in, out, or reset to `100%` | Documentation Viewer |
+| Rebindable | Toggle code minimap visibility (when enabled in **Preferences -> Editing**) | **View** menu / Editor context menu / Keybindings |
 | `Ctrl+LeftClick` or `DoubleClick` | Pin identifier to **Watch** grid | Editor |
 | `F2` | Rename file/folder or refactor-rename symbol | File Explorer / Editor |
 | `F9` / Left-Click Gutter | Toggle breakpoint at cursor or clicked line | Editor |
@@ -116,7 +118,7 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 
 | Shortcut | Behavior |
 | :--- | :--- |
-| `Up` / `Down` | Navigate deduplicated persistent command history (`~/.config/gridlock/gdb_history`), restoring unsent draft text when returning to the bottom |
+| `Up` / `Down` | Navigate deduplicated persistent command history (`~/.local/state/gridlock/gdb_history`), restoring unsent draft text when returning to the bottom |
 | `Ctrl+R` | Open inline `(reverse-i-search)` bar; type to filter history live, press `Ctrl+R` again to cycle older matches |
 | `Tab` / `Right` / `Left` / `Enter` *(in reverse search)* | Accept the matched history entry into the command line (`Enter` accepts and executes) |
 | `Esc` / `Ctrl+G` *(in reverse search)* | Cancel reverse search and restore the original input text |
@@ -131,7 +133,7 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | :--- | :--- | :--- |
 | `Space` | Toggle between Linear Assembly and 2D Control Flow Graph (`CfgGraphView`) | `DisassemblyView` |
 | `Ctrl+Alt+D` | Toggle pinned side-by-side Source + Assembly (`DisassemblyView`) split across all perspectives | Global (`View` menu) |
-| `Ctrl+Alt+Shift+R` | Run / Reload active Lua or C99 tab in the **Plugin Playground** (`-Dplugin_playground=true`); `Ctrl+Shift+R` is reserved for Redock | `PLAYGROUND` / Editor |
+| `Ctrl+Alt+Shift+R` | Run / Reload active Lua or C99 tab in the **Plugin Playground** (`-Dplugin_playground=true`); `Ctrl+Shift+R` opens **Refactor...** | Playground / Editor |
 | `<leader>...` / `Ctrl+K ...` | Modal & multi-stroke chorded keymaps registered via `gl.keymap.set`, `gl.keymap.register_group`, and `gl.keymap.bind_snippet` (automatically surfaced in `WhatKeyPopup`) | `KeyChordDispatcher` |
 | `Space` + Left-Drag / Middle-Drag | Pan the 2D CFG canvas | 2D CFG |
 | `Left` / `Right` / `Home` | Pan CFG horizontally (`±48px`) / Snap viewport back to active basic block | 2D CFG |

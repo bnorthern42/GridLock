@@ -65,9 +65,9 @@ GridLock is designed to adapt to your workstation: switch between **21** selecta
 ## Rebind Keyboard Shortcuts
 
 1. Open **Edit -> Preferences -> Keybindings**.
-2. Filter the table by action name or category.
-3. Click any shortcut cell and press your new key combination to record it. GridLock flags conflicts immediately.
-4. Click **`Clear Shortcut`** to unbind a row, or **`Reset Defaults`** to restore factory keybindings.
+2. Search by action name or shortcut text, narrow the categorized tree using the **Show** filter (`All`, `Assigned`, `Modified`, `Conflicts`, `Unassigned`), or click **Press Key to Find...** and press any key combination to see which action uses it.
+3. Double-click any row (or press **Enter**) to record a new shortcut with live conflict detection (**Replace Conflicting**, **Keep Both**, or **Save**).
+4. Right-click a row (or use the action bar) to **Clear**, **Reset**, **Reset Category**, or **Reset All...**. Expand **Advanced Key Options** at the bottom to adjust the Vim `<leader>` key or **Key-Chord Popup Delay**.
 
 ---
 
@@ -75,14 +75,14 @@ GridLock is designed to adapt to your workstation: switch between **21** selecta
 
 ### Preferences Categories (`Edit -> Preferences` / `Ctrl+,` - 15 Pages + `Open Config File...`)
 
-1. **`Appearance` & `Appearance -> Toolbar`**: 21 selectable catalog dark and light themes (28 total built-ins), custom theme importer, interactive 5-swatch pickers, memory map color scheme, file tree density, colorful file icons, UI/code fonts, Search Everywhere popup size, menu-bar window controls, and dual-pane toolbar layout editor.
-2. **`Docks & Panels`**: Detachable pane layout profiles, default dock placements, and live profile preview.
-3. **`Editing`**: `Tab Width` (`1..16`, default `4`), `Indent With` (`Spaces` or `Tabs`), `Whitespace` (`Hidden` or `Visible`, wired live), `Enable Word Wrap`, `Show Edge Column Line`, `Edge Column` (`1..300`, default `80`), `Show Code Minimap`, `Enable Rainbow Brackets` (wired live), `Enable Syntax Highlighting for Config & Docs` (`TOML`, `YAML`, `Markdown`, `CSV`/`TSV`, wired live), `Show Inline Variable Values in Editor when Paused`, `Pin Sticky Scope Headers at Top of Editor` (`editor.sticky_scroll`), relative line numbers, Vim/Emacs modal toggles, and **`[treesitter]` Syntax Engine** toggles (`enabled`, `highlight`, `injections`, `folds`, `indents`, `prefer_lsp_semantic`, `max_file_size_kb`, `on_missing_grammar`, and per-language overrides).
+1. **`Appearance` & `Appearance -> Toolbar`**: 21 selectable catalog dark and light themes (28 total built-ins), custom theme importer, interactive 5-swatch pickers, theme-aware **Output Colorization** toggles (Build Raw Log ANSI, Build Diagnostics Table, and GDB Output), memory map color scheme, file tree density, colorful file icons, UI/code fonts, Search Everywhere popup size, menu-bar window controls, and dual-pane toolbar layout editor.
+2. **`Docks & Panels`**: Detachable pane layout profiles (persisting dock and window arrangement in `state.toml` `[layout_profile_states]`), default dock placements, and live profile preview.
+3. **`Editing`**: `Tab Width` (`1..16`, default `4`), `Indent With` (`Spaces` or `Tabs`), `Whitespace` (`Hidden` or `Visible`, wired live), `Enable Word Wrap`, `Show Edge Column Line`, `Edge Column` (`1..300`, default `80`), **`Enable Code Minimap`** (master toggle removing View/context toggles when disabled) & **`Minimap & Scrollbar`** mode (`Show Both` vs `Minimap Replaces Scrollbar`), `Enable Rainbow Brackets`, `Enable Syntax Highlighting for Config & Docs` (`TOML`, `YAML`, `Markdown`, `CSV`/`TSV`), `Show Inline Variable Values in Editor when Paused`, `Pin Sticky Scope Headers at Top of Editor`, relative line numbers, Vim/Emacs modal toggles, and **`[treesitter]` Syntax Engine** toggles (`enabled`, `highlight`, `injections`, `folds`, `indents`, `prefer_lsp_semantic`, `max_file_size_kb`, `on_missing_grammar`, and per-language overrides).
 4. **`Snippets`**: Installed global/workspace/imported snippets and multi-forge snippet pack importer (`snippets.toml`).
-5. **`Refactor`**: Clangd/LSP completion preview drawer mode and multi-language refactoring preferences.
+5. **`Refactor`**: LSP completion preview drawer mode and multi-language refactoring preferences.
 6. **`Git`**: Git executable path, status-bar VCS badge toggle, and local per-repo ignore patterns (`.git/info/exclude`). Also pairs with the 8-tab Git dock (`Changes`, `Stashes`, `Graph`, `Reflog`, `Bisect`, `Branches`, `Worktrees`, `Notes`).
-7. **`Behavior`**: `Restore Breakpoints` (`Always`, `Ask`, `Never`), `Confirm Quit`, `Focus on Stop`, `Auto-Focus Stopped MPI Rank`, terminal log level, and `Status Bar Resource Format` (`GB / Total GB + CPU %`, `Percentage (%) Only`, or `Both`).
-8. **`Keybindings`**: Filterable shortcut table with click-to-record input, conflict detection, `<leader>` key, What-Key delay, `Clear Shortcut`, and `Reset Defaults`.
+7. **`Behavior`**: **`Open project in`** (`Ask`, `This Window`, `New Window`), `Restore Breakpoints` (`Always`, `Ask`, `Never`), `Confirm Quit`, `Focus on Stop`, `Auto-Focus Stopped MPI Rank`, terminal log level, and `Status Bar Resource Format` (`GB / Total GB + CPU %`, `Percentage (%) Only`, or `Both`).
+8. **`Keybindings`**: Categorized searchable shortcut tree (assigned shortcuts listed first), **Press Key to Find...** interactive lookup, conflict-checked recording dialog, per-action/category/all reset controls, and a collapsed **Advanced Key Options** drawer for `<leader>` and **Key-Chord Popup Delay**.
 9. **`Debugger`**:
    * `Debugger Engine`: `GNU GDB (gdb)`, `LLVM LLDB-DAP (lldb-dap)`, `NVIDIA CUDA-GDB (cuda-gdb)`, or `AMD ROCm GDB (rocgdb)`.
    * `Default Disassembly View`: `Control Flow Graph (Map)`, `Linear Assembly List`, or `Split CFG + Pseudo-C (Heuristic)`.
@@ -95,8 +95,8 @@ GridLock is designed to adapt to your workstation: switch between **21** selecta
 10. **`HPC / Cluster`**: `MPI Hosts File` (`--hostfile`), `MPI Env Vars` (multi-line `KEY=VALUE`), and `Strict Node Affinity` (`--map-by node`).
 11. **`HPC Integration`**: `Remote SSH Connection` (`SSH Host`, `SSH User`, `SSH Key Path`), `SLURM Batch Configuration` (`Load & Auto-Detect .sbatch Script...`, `Sync Fields -> Script Preview`, 16 `#SBATCH` fields, editable `Script Template`), and `Spack Install Path` (default `/opt/spack`).
 12. **`Terminal`**: `Shell Path` (defaults to `$SHELL` or `/bin/bash`), `Font Family` (default `FiraCode Nerd Font`), and `Font Size` (`6..72 pt`, default `12 pt`).
-13. **`Docsets`** *(shown when Qt SQL docset indexing is compiled in)*: Configures the offline `.docset` directory path, **Auto-Detect Zeal Docsets**, and **Auto-Detect Needs**. For full offline docset and live `man` page usage, see [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search).
-14. **`Plugins`**: Manages installed native ABI v2.1 `.so` plugins, `plugins.toml` / `plugins-lock.toml` sync, multi-forge installation, workspace `SHA-256` trust approval, and live **Hot-Reload Now**. See [Using Plugins in GridLock](Plugins).
+13. **`Docsets`** *(shown when Qt SQL docset indexing is compiled in)*: Configures the offline `.docset` directory path, **Auto-Detect Zeal Docsets**, **Auto-Detect Needs**, and **Command Manuals (`man` / `tldr`)** source selection (`man`, `tldr` with fallback to `man`, or `tldr` only, plus optional `tldr` binary and local cache directory overrides). See [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search).
+14. **`Plugins`**: Manages installed native ABI v2.2 `.so` plugins, `plugins.toml` / `plugins-lock.toml` sync (with global SHA-256 verification), multi-forge installation, workspace `SHA-256` trust approval, and live **Hot-Reload Now**. See [Using Plugins in GridLock](Plugins).
 * **Bottom Button Box (`Open Config File...`):** Opens `<config-dir>/config.toml` directly inside the built-in editor with debounced `ConfigAutoReloader` refresh on save.
 
 ### Built-In Dark and Light Themes (`21` Curated Catalog Palettes, `28` Total Built-Ins)

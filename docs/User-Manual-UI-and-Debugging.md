@@ -40,7 +40,7 @@ For the complete state-sync matrix, splitter ratio persistence, and automatic so
 | :---: | :---: |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/search_everywhere-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/search_everywhere-light.png"><img alt="Search Everywhere Standalone Scopes" src="screenshots/search_everywhere-dark.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/search_everywhere_filters-dark.png"><source media="(prefers-color-scheme: light)" srcset="screenshots/search_everywhere_filters-light.png"><img alt="Search Everywhere Scope Filters" src="screenshots/search_everywhere_filters-dark.png"></picture> |
 
-* **`Double Shift`** (or the toolbar magnifying-glass button): Opens **Search Everywhere** in **`All`** scope across workspace files, AST/`clangd`/ELF symbols, live source line grep matches, menu/shortcut actions, themes, and MPI ranks.
+* **`Double Shift`** (or the toolbar magnifying-glass button): Opens **Search Everywhere** in **`All`** scope across workspace files (including C/C++, Fortran, CUDA/HIP, Assembly/NASM, Rust, Odin, Zig, Lua, Shell, `Makefile`, build/config/Slurm files, and plugin-registered languages), AST/LSP/ELF symbols, live source line grep matches, menu/shortcut actions, themes, and MPI ranks.
 * **`Ctrl+P`** (`File -> Quick Open`): Opens Search Everywhere pre-filtered to **`Files`**.
 * **`Ctrl+Shift+O`**: Opens Search Everywhere pre-filtered to **`Symbols` (`@`)**, populated instantaneously from `TreeSitterService` (`AstOutline`) for the active buffer (`namespace`, `class`, `struct`, `enum`, `function`, `method`) with zero `clangd` indexing wait.
 * **`Ctrl+Shift+P`** (`View -> Command Palette...`): Opens Search Everywhere pre-filtered to **`Actions`** (`>`).
@@ -55,18 +55,21 @@ For the complete state-sync matrix, splitter ratio persistence, and automatic so
 
 | Menu Action | Shortcut | Behavior |
 | :--- | :--- | :--- |
-| `New Project...` | `Ctrl+Shift+N` | Opens the split-pane `ProjectWizard` to scaffold or import an HPC/MPI workspace (`MPI C++23`, `MPI C17`, `MPI + OpenMP Hybrid`, `Fortran MPI`, `Import Existing`, `Existing Binary / Slurm`). |
-| `Open Workspace...` | - | Switches active workspace root (`switchWorkspaceDirectory`), re-roots `ProjectExplorerWidget`, scans for ELF binaries and sources, and updates the embedded terminal CWD. |
-| `Open Source File` | - | Opens a source or data file in `EditorTabManager` (using zero-copy `QFile::map` automatically for multi-megabyte files). |
-| `Quick Open...` | `Ctrl+P` | Opens `CommandPaletteDialog` in `Files` mode. |
-| `Save Source File` / `Save All` | `Ctrl+S` / `Ctrl+Shift+S` | Saves the active modified buffer (`SafeFileLoader` atomic write) or all dirty tabs (`●` indicator). |
-| `Switch Header/Source` | `Alt+O` / `:A` | Toggles between matching `.cpp`/`.c` and `.hpp`/`.h`/`.hxx`/`.hh` files via `clangd` `switchSourceHeader` or workspace `include/` <-> `src/` heuristics (`:AV` / `:AS` open in splits). |
+| `New Project...` | `Ctrl+Shift+N` | Opens the 3-step **New Project** wizard (Project Type, Language & Runtime, Location & Create) with unified HPC/Parallel (MPI, OpenMP, Pthreads, Hybrid), C/C++, Fortran (FPM), Assembly, Rust, Odin, Zig, Import, and custom templates. |
+| `Open Workspace...` | - | Opens a project directory, re-roots **Project / Files**, updates the embedded terminal CWD, and prompts **This Window / New Window** when another workspace is already open. |
+| `Open Project (Build File)...` | - | Opens a project by selecting its main build file (`CMakeLists.txt`, `meson.build`, `MODULE.bazel`, `Makefile`, `build.ninja`, `fpm.toml`, `xmake.lua`, `Cargo.toml`, `ols.json`, `build.zig`, `spack.yaml`, `.gridlock/workspace.toml`, or plugin build markers), resolves the project root, and opens the build file. |
+| `Open Source File...` | `Ctrl+O` | Opens any supported language, build/config, plugin-registered, or arbitrary plain-text file (`All Files (*)`) in the editor (large `.csv` files open in a fast table preview without launching `clangd`). |
+| `Quick Open...` | `Ctrl+P` | Opens **Search Everywhere** in `Files` mode. |
+| `Save Source File` / `Save All` | `Ctrl+S` / `Ctrl+Shift+S` | Saves the active modified buffer atomically or all dirty tabs (`●` indicator). Unsaved edits are also snapshotted to a private crash-recovery journal and restored automatically after an unexpected exit. |
+| `Switch Header/Source` | `Alt+O` / `:A` | Toggles between matching `.cpp`/`.c` and `.hpp`/`.h`/`.hxx`/`.hh` files via `clangd` or workspace `include/` <-> `src/` heuristics (`:AV` / `:AS` open in splits). |
 | `Save Session` / `Save Session As...` / `Load Session...` | - | Saves or restores watched variables, active breakpoints, and focused rank via `.gridlock/workspace.toml`. |
-| `Session Snapshots` / `Recent Sessions` | - | Saves/switches rich named profiles in `.gridlock/sessions/<name>.toml` and lists up to 10 recent workspace/session paths. |
-| `Project Settings` | - | Opens `ProjectSettingsDialog` (`Target Binary`, per-target `Program Arguments`, `Working Directory`, `MPI Ranks (-np)`, `MPI Args`, and Programmer's Calculator defaults). |
-| `Attach to Process...` | `Ctrl+Alt+P` | Opens the two-tab `AttachProcessDialog` (`Local Processes (/proc)` and `Remote Target (gdbserver / QEMU)`). |
+| `Session Snapshots` / `Recent Sessions` | - | Saves/switches rich named profiles in `.gridlock/sessions/<name>.toml` (capped to a clean depth-1 menu) and lists up to 10 recent workspace/session paths. |
+| `Project & Config -> Project Settings...` | - | Configures `Target Binary`, per-target `Program Arguments`, `Working Directory`, `MPI Ranks (-np)`, `MPI Args`, and Programmer's Calculator defaults. |
+| `Project & Config -> Trust Workspace...` / `Manage Workspace Trust...` | - | Explicitly grants or revokes workspace trust for the active folder directly from the menu bar. |
+| `Project & Config -> Open Global Config` / `Open Workspace Config` | - | Opens `config.toml` or workspace config directly in the editor (creating a commented template if needed) with safe autoreload on save. |
+| `Attach to Process...` | `Ctrl+Alt+P` | Opens **Attach to Process** (`Local Processes (/proc)` and `Remote Target (gdbserver / QEMU)`). |
 | `Submit SLURM Job` | - | Opt-in (`Preferences -> HPC / Cluster`) batch submission and compute-node attachment workflow. |
-| `Exit` | - | Cleanly stops/reaps any active debug session and closes GridLock (prompts on unsaved editor tabs). |
+| `Exit` | - | Cleanly stops/reaps any active debug session, clears recovery markers on clean exit, and closes GridLock (prompting on unsaved editor tabs). |
 
 ### `Edit` and `View` Menus
 
@@ -82,10 +85,11 @@ For the complete state-sync matrix, splitter ratio persistence, and automatic so
 | `View -> Command Palette...` | `Ctrl+Shift+P` | Opens `CommandPaletteDialog` in `Actions` mode (`>`). |
 | `View -> View Mode: Source Only` / `Toggle Disassembly Split` / `Assembly / CFG Only` / `Decompiler Only` | `Alt+1` / `Ctrl+Alt+D` / `Ctrl+Shift+Alt+3` / `Ctrl+Shift+Alt+4` | Deterministically switches central editor/disassembly/decompiler layout modes and keeps toolbar toggles synchronized. |
 | `View -> Split Editor Right` / `Split Editor Down` / `Close Split` | `Ctrl+\` / `:vsp` / `:sp` | Opens side-by-side or stacked `EditorSplitContainer` panes (viewing independent files or sharing the same `BufferEngine`, folds, inlay hints, breakpoints, and synchronized Git Blame gutter) alongside `Ctrl+O` / `Ctrl+I` cross-file jump history. |
+| `View -> Show / Hide Code Minimap` | Rebindable | Toggles the right-edge source code minimap preview (removed automatically when the master toggle in **Preferences -> Editing** is disabled). |
 | `View -> Show / Hide Git Blame` | `Alt+B` | Dynamically toggles the left-edge Git Blame commit/author column across all open split panes (also accessible from right-click `Git -> Show/Hide Git Blame`). |
-| `View -> Pin Sticky Scope Headers` | - | Toggles pinned enclosing `namespace` / `class` / `struct` / `function` / loop headers at the top of `EditorViewport` (`editor.sticky_scroll`). |
-| `View -> Inline Rank Value Lenses` | - | Toggles end-of-line per-rank variable value annotations (`// r0: iter=14, r1..3: iter=15`) rendered via `AnchorStore` virtual text when paused. |
-| `View -> Redock All Floating Panels` | `Ctrl+Shift+R` | Docks all floating `QDockWidget` panels back into their home slots. |
+| `View -> Pin Sticky Scope Headers` | - | Toggles pinned enclosing `namespace` / `class` / `struct` / `function` / loop headers at the top of the editor. |
+| `View -> Inline Rank Value Lenses` | - | Toggles end-of-line per-rank variable value annotations (`// r0: iter=14, r1..3: iter=15`) when paused. |
+| `Window -> Redock All Floating Panels` | - | Docks floating dock panels back into their owning window's home slots (floating docks and popouts belonging to one window cannot accidentally redock into a different open GridLock window, and display their owning project name when multiple windows are open). |
 
 ### `Debug`, `Tools`, and `Help` Menus
 
@@ -136,7 +140,7 @@ When a rank pauses inside an `.s`/`.S`/`.asm` assembly file (x86 `x86_64`/`i386`
 
 ### `Project / Files` Dock (`ProjectExplorerWidget`)
 
-* **`FILES`**: Workspace file tree with `F2` rename and right-click file/header/folder scaffolding (with optional `meson.build` / `CMakeLists.txt` target registration). Collapsing or closing the left dock expands the central `Source` + `Disassembly` workspace cleanly across the full width.
+* **`FILES`**: Workspace file tree with `F2` rename, language-aware inline file/folder creation, right-click **Register in Build File** (and optional post-creation prompt) to add C, C++, Fortran, CUDA/HIP, or Assembly files directly into `CMakeLists.txt` or `meson.build` without duplicates or overwriting unsaved build-file tabs, and per-project file/folder color highlighting. Collapsing or closing the left dock expands the central workspace cleanly across the full width.
 * **`PLAYGROUND`** *(opt-in via `-Dplugin_playground=true`)*: Live Lua (`gl.*`) and C99 (`v2.0` ABI) scratchpad with `Run / Reload` (`Ctrl+Alt+Shift+R`), `Unload`, `Save File...` (`Ctrl+S`), execution logs, and floating `Qt::Tool` 2D canvases.
 
 ### `SourceCodeView`, `EditorViewport`, and `TreeSitterService`
@@ -146,7 +150,13 @@ When a rank pauses inside an `.s`/`.S`/`.asm` assembly file (x86 `x86_64`/`i386`
 * **Multi-Cursor (`Ctrl+D`) & UTF-8 Column / Box Selection**:
   * Press **`Ctrl+D`** to select the word under the cursor and add subsequent occurrences, or **`Alt+Click`** to place arbitrary cursors.
   * Hold **`Shift+Alt+Drag`** with the mouse or press **`Ctrl+Shift+Alt+Up`** / **`Ctrl+Shift+Alt+Down`** to create a rectangular column selection across aligned array initializers, `#define` tables, or MPI rank logs (clamping cleanly at short lines and UTF-8 codepoint boundaries). Typing, pasting, or backspacing across thousands of cursors executes in a single `O(P + K)` `PieceTable::apply_batch` transaction (`1` Undo step).
-* **Tree-Sitter Highlighting, `Ctrl+Shift+O` Outline, `Alt+Up`/`Alt+Down` AST Selection & Sticky Scope Headers**:
+* **Code Minimap Preview:** Shows a lightweight theme-aware overview strip on the right edge of each source editor with click/drag scrolling and a viewport indicator. Choose **Show Both Minimap and Scrollbar** or **Minimap Replaces Scrollbar** in **Preferences -> Editing** (if you hide or disable the minimap, the standard vertical scrollbar is restored automatically). Disabling the master toggle in Preferences hides the minimap on all open tabs and removes the minimap toggle from both the **View** menu and editor right-click menu.
+* **Crash Recovery Journal:** Unsaved edits to real files are periodically saved into a private recovery journal and automatically reopened as modified tabs after an unexpected exit (without overwriting files on disk). Closing and discarding a tab or exiting cleanly removes its recovery snapshot permanently.
+* **Expanded Language Highlighting, Refactoring & Live Snippets:**
+  * Built-in highlighting covers C, C++, **CUDA/HIP** (`.cu`, `.cuh`, `.hip` with GPU qualifiers, thread/grid variables, and `<<<` / `>>>` launch delimiters independent of any installed GPU SDK), Fortran, x86/ARM/NASM Assembly, Rust, Odin, Zig, **Shell scripts** (`sh`, `bash`, `zsh`, `ksh`, `dash`, `fish`, `csh`, `tcsh` with shebang and dotfile detection), **Makefiles** (`Makefile`, `GNUmakefile`, `.mk`, `.mak`), Lua, and config/data files.
+  * The **Refactor** menu (`Ctrl+Shift+R` or right-click) organizes actions into clean one-level category submenus across C/C++, Fortran, **Makefile / GNU Make**, Rust, Odin, Zig, Assembly, and plugin languages.
+  * Active snippet tab-stops (`$1..$N`) adjust their spans dynamically as you insert, delete, or type multi-byte text before pressing `Tab`.
+* **Live Disassembly Telemetry, Go to Address & Responsive SIMD Registers:** The status bar displays the live target or binary architecture and active paused frame or seek symbol (instead of static placeholders), **Go to Address / Symbol** (`Ctrl+G`) validates hex addresses, symbols, and ELF sections such as `.rodata` cleanly without losing your previous address, and the **SIMD Registers** view stays scrollable and readable on compact screens (`1280x720` and narrow panes).
   * Incremental `TreeSitterService` (`-Dtreesitter=auto`) highlights C/C++/CUDA, x86/x86-64 & ARMv8/AArch64 Assembly, Fortran, Lua, Python, CMake, Meson, TOML, JSON, and Markdown.
   * Press **`Ctrl+Shift+O`** to jump to any namespace, struct/class, or function via `AstOutline`, or **`Alt+Up`** / **`Alt+Down`** to expand/shrink selection along enclosing AST nodes.
   * **Sticky Scope Headers** (`editor.sticky_scroll`, enabled by default in `Preferences -> Editing` and `View -> Pin Sticky Scope Headers`) pin up to `4` enclosing namespace/class/function/loop lines at the top of `EditorViewport`; click any pinned header line to jump to its opening declaration.

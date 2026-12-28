@@ -67,21 +67,23 @@ Powered by a custom C++23 Piece Table editor architecture with built-in lexical 
 
 | Capability | Features |
 | :--- | :--- |
-| Large Files | `SafeFileLoader` caps editable text-buffer loads at `32 MiB` (larger files open in bounded `2 MiB` read-only preview mode in `EditorTabManager`, while the underlying `PieceTable` supports `QFile::map` mapped buffers directly) |
-| Editing | Split panes, multi-cursor, rectangular selection, soft word wrap, formatting and navigation history |
-| Code Intelligence | LSP 3.17 (`clangd` scoped strictly to C/C++, `fortls` for Fortran), completions, diagnostics, quick fixes, inlay hints, signature help and type/call hierarchies |
-| AST Navigation | Symbol search, structural selection, code folding and sticky scope headers |
-| Git & VCS | Top-level VCS menu, standalone 8-tab Git dock (`Changes`, `Stashes`, `Graph`, `Reflog`, `Bisect`, `Branches`, `Worktrees`, `Notes`), multi-lane commit graph, split diff inspector, inline blame, diff gutters and hunk staging/reversion |
-| Modal Editing | Vim modes, optional Emacs mode, macros, registers, text objects, Ex commands and What-Key chords |
-| Documentation | Offline Dash/Zeal docsets, Unix man pages and reference navigation |
-| Customization | 21 catalog themes (28 total built-ins), theme importer, unified `config.toml` (`schema_version = 1` on `master`), global `init.lua`, snippets, 15 Preferences pages, configurable gutters, keybindings and optional file/tab color highlighting |
+| Large Files | Editable files load up to `32 MiB` with fast line indexing; larger files open in bounded `2 MiB` read-only preview mode, and large `.csv` data tables preview cleanly without launching a C++ language server |
+| Editing | Split panes, multi-cursor, rectangular selection, soft word wrap, source code minimap (side-by-side or replacing the scrollbar), live snippet tab-stops, crash recovery of unsaved edits, formatting, and navigation history |
+| Syntax & Languages | Built-in highlighting for C, C++, CUDA/HIP (`.cu`, `.cuh`, `.hip`), Fortran, x86/ARM/NASM Assembly, Rust, Odin, Zig, Shell (`sh`, `bash`, `zsh`, `ksh`, `dash`, `fish`, `csh`, `tcsh`), `Makefile`, Lua, and config/data files, plus optional Tree-sitter grammars and plugin language packs |
+| Code Intelligence | Trust-gated LSP (`clangd` for C/C++, `fortls` for Fortran, plus `rust-analyzer`, `ols`, and `zls`), completions, hover tooltips, diagnostics, quick fixes, inlay hints, signature help, Find References, and type/call hierarchies |
+| Refactoring & Navigation | Offline AST refactoring (rename, extract, inline, organize imports/includes, control-flow rewrites) across C/C++, Fortran, Makefile, Rust, Odin, Zig, and Assembly, plus symbol search, code folding, breadcrumbs, and sticky scope headers |
+| Build & Run Hub | Unified **Run / Debug Configurations** hub with MPI, OpenMP, Hybrid MPI + OpenMP, and Pthreads templates; native **Docker / Podman**, **LXD / LXC**, and **Remote SSH / `gdbserver`** targets; 14 built-in build systems (CMake, Meson, Bazel, Ninja, Make, Autotools, FPM, Spack, Xmake, Cargo, Odin, Zig, Single-File, and opt-in custom scripts); and opening projects directly by selecting a main build file |
+| Git & VCS | Top-level VCS menu, standalone 8-tab Git dock (`Changes`, `Stashes`, `Graph`, `Reflog`, `Bisect`, `Branches`, `Worktrees`, `Notes`), multi-lane commit graph, split diff inspector, inline blame (`Alt+B`), diff gutters, and hunk staging/reversion |
+| Modal Editing | Vim modes, optional Emacs mode, macros, registers, text objects, Ex commands, and multi-key chords |
+| Documentation | Offline Dash/Zeal docsets, built-in `tldr` command-examples viewer, Unix `man` pages (`F1`), and reference guides with real zoom scaling and find-in-page |
+| Customization & Workspace Safety | 21 catalog themes (28 total built-ins), theme importer, unified `config.toml` (`schema_version = 1`), global `init.lua`, snippets, categorized Keybindings with **Press Key to Find**, theme-aware Build and GDB output colorization, **This Window / New Window** project switching, multi-window popout ownership, and explicit workspace trust |
 
 <details>
 <summary><b>Editor engine & tooling: technical details</b></summary>
 
-- Zero-copy `QFile::map` (`mmap`) UTF-8 byte-addressed `PieceTable` with unified `AnchorStore` tracking for breakpoints, rank PCs, diagnostics, folds and plugin extmarks
-- `clangd` and `fortls` LSP integration with `clang-format` / `fprettify` formatting (`Ctrl+Shift+I`), hybrid relative line numbers, mouse-resizable gutters and `snippets.toml` multi-forge pack import ([Snippets Guide](docs/Snippets.md))
-- Offline Dash/Zeal `.docset` and Unix `man` page viewer (`F1`) built on native Qt 6 Widgets `QTextBrowser` HTML with zero `QtWebEngine`, QML or GPU dependencies ([Reference Manual Guide](docs/Reference-Manual-and-Package-Search.md))
+- Zero-copy `mmap` UTF-8 byte-addressed editor buffer with unified anchor tracking for breakpoints, rank PCs, diagnostics, folds, and plugin annotations
+- Trust-gated `clangd` (skipped automatically in non-C/C++ folders and on `.cu`/`.cuh`/`.hip` files when no CUDA/HIP SDK or compile configuration is present), `fortls`, `rust-analyzer`, `ols`, and `zls` integration alongside `clang-format`, `fprettify`, `rustfmt`, `odinfmt`, and `zig fmt` (`Ctrl+Shift+I`)
+- Offline Dash/Zeal `.docset`, built-in `tldr` command-examples viewer, and Unix `man` page viewer (`F1`) built on native Qt 6 Widgets HTML rendering with zero `QtWebEngine`, QML, or GPU dependencies ([Reference Manual Guide](docs/Reference-Manual-and-Package-Search.md))
 
 </details>
 
@@ -108,14 +110,14 @@ A centralized interface for managing debugger events, execution policies and run
 | Scientific Visualization | Multi-rank 1D/2D/3D array and tensor plotting with PNG, SVG and CSV export |
 | Performance Profiling | LLNL Caliper integration, flamegraphs, timelines and multi-run comparison |
 | Workspace Profiles | Dedicated Source, Debug and Binary perspectives with customizable layouts |
-| Plugin System | Frozen C99 ABI v2.1 (`0x00020001u`), header-only C++23 helpers (`include/gridlock/plugin_cpp_helpers.hpp`), and LuaJIT/Lua 5.4 extensions with custom panels, menu separators, patch/email hooks, file color highlights, canvases and debugger automation |
+| Plugin System | Pre-1.0 pure-C99 ABI v2.2 (`0x00020002u`) with full language-pack and build-provider hooks, header-only C++23 helpers (`include/gridlock/plugin_cpp_helpers.hpp`), and LuaJIT/Lua 5.4 extensions with custom panels, menu separators, patch/email hooks, file color highlights, canvases, and debugger automation |
 
 <details>
-<summary><b>Plugin ABI v2.1 & LuaJIT host: technical details</b></summary>
+<summary><b>Plugin ABI v2.2 & LuaJIT host: technical details</b></summary>
 
-- Zero-padding LP64 pure-C99 ABI (`include/gridlock/plugin_*.h`, `0x00020001u`, PMPI SHM `v5`) with pre-launch env/arg hooks, `focus_rank`, file diagnostics and profile dataset sinks
-- Optional Lua/LuaJIT host (`libgridlock_lua.so`, `-Dlua=auto`) exposing `gl.buf`, `gl.marks`, `gl.dbg`/`gl.mpi`, `gl.editor`, `gl.ui`, `gl.keymap`, `gl.autocmd`, `gl.git` and `gl.colors`, plus live Plugin Playground (`-Dplugin_playground=true`)
-- First-class single-file `.s`/`.S`/`.asm` builds (`-g -no-pie`, automatic `-nostartfiles` for `_start`), SysV AMD64 ABI decoding and optional [LLNL Caliper](docs/Caliper-Integration.md) runtime capture
+- Zero-padding LP64 pure-C99 ABI (`include/gridlock/plugin_*.h`, `0x00020002u`, pre-1.0 hooks may evolve before `1.0`) adding `lang` (highlight, injection, fold, outline) and `ide` (build provider, refactor, LSP profile, formatter, file icon, language metadata, diagnostic parser) sub-tables alongside a starter language-pack template in `plugins/examples/lang_pack_template/`
+- Optional Lua/LuaJIT host (`libgridlock_lua.so`, `-Dlua=auto`) exposing `gl.buf`, `gl.marks`, `gl.dbg`/`gl.mpi`, `gl.editor`, `gl.ui`, `gl.keymap`, `gl.autocmd`, `gl.git`, and `gl.colors`, plus live Plugin Playground (`-Dplugin_playground=true`)
+- First-class single-file `.s`/`.S`/`.asm` builds (`-g -no-pie`, automatic `-nostartfiles` for `_start`), SysV AMD64 ABI decoding, and optional [LLNL Caliper](docs/Caliper-Integration.md) runtime capture
 
 </details>
 
@@ -209,9 +211,11 @@ GridLock's primary focus is on widely used HPC languages (**C**, **C++**, and **
 | Language | Support Tier | Compilers & Capabilities |
 | :--- | :--- | :--- |
 | **C** | Primary Focus | GCC, Clang, Intel `icx`; multi-rank MPI debugging, `T[N]` introspection, row-major array plotting, and pointer graphs. |
-| **C++** | Primary Focus | GCC, Clang, Intel `icpx`; STL introspection (`std::array`, `std::vector`, `std::span`, `std::valarray`), `libstdc++` pretty-printers, and `clangd` LSP. |
-| **Fortran** | Primary Focus | GFortran, Intel `ifx`, NVIDIA `nvfortran`, Cray `ftn`; `fortls` LSP (`F77`-`F2018`), `FortranArrayDescriptorResolver` (`gfortran` element-stride & `ifx`/`CFI_cdesc_t` byte-stride decoding with custom `lbound`), 1-based inclusive slicing (`arr(1:16)`, `mat(2:5, 1:4)`), and column-major heatmaps ([Fortran + OpenMP Tutorial](docs/Tutorial-Fortran-OpenMP.md)). |
-| **Assembly (`x86_64`, `i386`, `AArch64`, `ARM`)** | Primary Focus | GCC/Clang/GNU `as`; single-file `.s`/`.S`/`.asm` builds (`-g -no-pie`, automatic `-nostartfiles` for `_start`, `mpicc -g` for MPI assembly, assembler diagnostics), automatic `Disassembly`/`Registers`/`MemView ($rsp/$sp)` focus, instruction-level stepping (`stepi`/`nexti`), and `[Registers & ELF Symbols]` inspection in **Variables** ([x86-64 Assembly Tutorial](docs/Tutorials-Walkthrough.md#tutorial-9-x86-64-assembly-registers--stack-inspection-tutorialx86_64_asm_demos)). |
+| **C++** | Primary Focus | GCC, Clang, Intel `icpx`; STL introspection (`std::array`, `std::vector`, `std::span`, `std::valarray`), `libstdc++` pretty-printers, and trust-gated `clangd` LSP. |
+| **CUDA / HIP (`.cu`, `.cuh`, `.hip`)** | Syntax & Optional GPU Debug | Built-in syntax highlighting layered over C/C++ (GPU qualifiers, built-in thread/grid variables, `<<<` / `>>>` launch syntax) independent of any installed GPU SDK; `clangd` routes GPU files only when a CUDA/ROCm SDK or matching `compile_commands.json` / `.clangd` setup is detected. |
+| **Fortran** | Primary Focus | GFortran, Intel `ifx`, NVIDIA `nvfortran`, Cray `ftn`; `fortls` LSP (`F77`-`F2018`), Fortran array descriptor decoding (including custom lower bounds), 1-based inclusive slicing (`arr(1:16)`, `mat(2:5, 1:4)`), FPM project support, and column-major heatmaps ([Fortran + OpenMP Tutorial](docs/Tutorial-Fortran-OpenMP.md)). |
+| **Assembly (`x86_64`, `i386`, `AArch64`, `ARM`, NASM)** | Primary Focus | GCC/Clang/GNU `as` and `.nasm` syntax highlighting + offline refactoring; single-file `.s`/`.S`/`.asm` builds (`-g -no-pie`, automatic `-nostartfiles` for `_start`, `mpicc -g` for MPI assembly, assembler diagnostics), automatic Disassembly/Registers/Memory focus, instruction-level stepping (`stepi`/`nexti`), and `[Registers & ELF Symbols]` inspection in **Variables** ([x86-64 Assembly Tutorial](docs/Tutorials-Walkthrough.md#tutorial-9-x86-64-assembly-registers--stack-inspection-tutorialx86_64_asm_demos)). |
+| **Shell & Makefiles** | Editing & Refactoring | Built-in syntax highlighting for `sh`, `bash`, `zsh`, `ksh`, `dash`, `fish`, `csh`, and `tcsh` scripts (with shebang and dotfile detection) plus `Makefile` / `GNUmakefile` / `.mk` highlighting, outline, folding, and offline GNU Make refactoring actions. |
 | **Rust** | Secondary (Assumed working) | `cargo`/`rustc` (`1.100.1`), `rust-analyzer` (`1.100.1`), `rustfmt` (not tested locally); standard DWARF debugging, Cargo/standalone builds, and AST + LSP refactorings. Live `rustc`/`cargo` checks are opt-in locally (`GRIDLOCK_TEST_EXTERNAL_TOOLCHAINS=1`) rather than gating CI. |
 | **Odin** | Secondary (Pre-1.0, assumed working) | `odin` (`dev-2026-12`), `ols` (`dev-2026-12-25-78304a15`), `odinfmt`; standard DWARF debugging, `odin build` workflows, and AST + LSP refactorings. Pre-1.0 breaking changes can occur across releases; live checks are opt-in locally and excluded from CI. |
 | **Zig** | Secondary (Pre-1.0, assumed working) | `zig` (`0.16.0`), `zls` (`0.16.1`); standard DWARF debugging, `zig build` workflows, and AST + LSP refactorings. Pre-1.0 breaking changes can occur across releases; live checks are opt-in locally and excluded from CI. |
@@ -305,7 +309,7 @@ cmake -S . -B build-cmake -G Ninja -DBUILD_TESTING=ON
 cmake --build build-cmake -j
 ./build-cmake/gridlock
 
-# 3. Run headless CTest suites (123 test targets):
+# 3. Run headless CTest suites (193 test targets):
 QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
 ```
 
@@ -341,17 +345,17 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build-cmake --output-on-failure
 <summary><strong>Bazel (Primary CI, Release &amp; Fast Developer Build) &amp; Meson (Supported)</strong></summary>
 
 ```bash
-# Bazel (primary CI, release build in release.yml, and fast developer loop; 113 cc_test targets; .bazelrc configures offscreen Qt6/OpenMPI):
+# Bazel (primary CI, release build in release.yml, and fast developer loop; 185 cc_test targets; .bazelrc configures offscreen Qt6/OpenMPI):
 bazel build //...
 bazel test //... --test_output=errors
 
-# Meson (supported source build; 122 headless test targets):
+# Meson (supported source build; 189 headless test targets):
 meson setup builddir
 meson compile -C builddir
 QT_QPA_PLATFORM=offscreen meson test -C builddir --print-errorlogs
 ```
 
-Bazel registers **113** headless `cc_test` targets and drives official `.deb` and AppImage release builds in `.github/workflows/release.yml` (default `bazel/common.bzl` `HOST_COPTS`: `GRIDLOCK_HAS_QT_SVG=1`, `GRIDLOCK_HAS_QT_SQL=1`, `HAVE_QTERMWIDGET6=0`, `GRIDLOCK_HAS_CAPSTONE=0`, `GRIDLOCK_HAS_LIBDW=0`, `GRIDLOCK_HAS_TREESITTER=0`, `GRIDLOCK_HAS_LUA=0`). **CMake** registers **123** CTest targets and **Meson** registers **122** test targets, adding the monolithic `ui_tests_part1`..`4` shards and host-toolchain/optional-library suites (`mpi_queue_analyzer_tests`, `debugger_lifetimes_tests`, `gdb_crash_resilience_tests`, `libdw_dwarf_tests`, and `test_fortran_toolchain`).
+Bazel registers **185** headless `cc_test` targets and drives official `.deb` and AppImage release builds in `.github/workflows/release.yml` (default `bazel/common.bzl` `HOST_COPTS`: `GRIDLOCK_HAS_QT_SVG=1`, `GRIDLOCK_HAS_QT_SQL=1`, `HAVE_QTERMWIDGET6=0`, `GRIDLOCK_HAS_CAPSTONE=0`, `GRIDLOCK_HAS_LIBDW=0`, `GRIDLOCK_HAS_TREESITTER=0`, `GRIDLOCK_HAS_LUA=0`). **CMake** registers **193** CTest targets and **Meson** registers **189** test targets, adding the monolithic `ui_tests_part1`..`4` shards and host-toolchain/optional-library suites (`mpi_queue_analyzer_tests`, `debugger_lifetimes_tests`, `gdb_crash_resilience_tests`, `libdw_dwarf_tests`, and `test_fortran_toolchain`).
 
 See [Installation and Building](docs/Installation-and-Building.md) for distro dependency lists, system-wide install and tutorial paths, optional LLNL Caliper runtime integration, AppImage / `.deb` packaging, and troubleshooting.
 

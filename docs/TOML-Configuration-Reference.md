@@ -106,6 +106,9 @@ Created automatically on first launch with top-level `schema_version = 1` (`Conf
 | `inline_variable_values` | `boolean` | `true` | Displays inline ghost variable values at end-of-line when paused in the debugger. |
 | `gutter_min_width_px` | `integer` | `28` | Minimum breakpoint/line-number gutter width in pixels (clamped to `20..64`). |
 | `gutter_max_width_px` | `integer` | `72` | Maximum breakpoint/line-number gutter width in pixels (clamped to `gutter_min_width_px..160`). |
+| `minimap_enabled` | `boolean` | `true` | Master toggle for the source code minimap preview. Setting `false` hides the minimap on all open editors and removes minimap toggle actions from the **View** menu and editor context menu. |
+| `minimap_visible` | `boolean` | `true` | Controls whether the minimap strip is shown while `minimap_enabled = true`. |
+| `minimap_scrollbar_mode` | `string` | `"both"` | Controls minimap and vertical scrollbar coexistence: `"both"` (show both side by side) or `"replace_scrollbar"` (hide vertical scrollbar while minimap is visible; restores scrollbar automatically whenever minimap is hidden or disabled). |
 
 ### `[editing]`
 
@@ -178,19 +181,32 @@ Legacy/custom base color tokens seeded on first launch (`ConfigManagerToml.cpp`)
 | `font_family` | `string` | `"FiraCode Nerd Font"` | Monospace font family used by the embedded Terminal (`qtermwidget6` or fallback console). |
 | `font_size` | `integer` | `12` | Terminal font point size (`>= 1`). |
 
+### Global `[build]`, `[debug]`, & `[docs]`
+
+| Section & Key | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `[build] colorize_raw_log` | `boolean` | `true` | Renders ANSI color sequences in the Build **Raw Log** using contrast-safe theme tokens (when `false`, strips ANSI sequences cleanly and renders monochrome text). |
+| `[build] colorize_diagnostics_table` | `boolean` | `true` | Applies theme-aware severity tinting to rows in the Build diagnostics table. |
+| `[debug] colorize_gdb_output` | `boolean` | `true` | Renders ANSI and semantic GDB output colors in the **GDB Console** using contrast-checked theme tokens. |
+| `[docs] manual_provider` | `string` | `"man"` | Preferred command-manual source in **Reference Manual**: `"man"`, `"tldr_fallback_man"`, or `"tldr_only"`. |
+| `[docs] tldr_executable` | `string` | `""` | Optional path to a custom `tldr` CLI binary (empty = auto-detect on `PATH`). |
+| `[docs] tldr_cache_dir` | `string` | `""` | Optional local `tldr` pages cache folder (empty = auto-detect standard XDG/client caches). |
+
 ### Global `[workspace]`
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `show_hidden_files` | `boolean` | `false` | Controls whether dotfiles/hidden directories appear in `ProjectExplorerWidget`. |
+| `show_hidden_files` | `boolean` | `false` | Controls whether dotfiles/hidden directories appear in **Project / Files**. |
+| `open_project_mode` | `string` | `"ask"` | Behavior when opening a different project while a workspace is already open: `"ask"`, `"this_window"`, or `"new_window"`. |
 
 ### Runtime State (`$XDG_STATE_HOME/gridlock/state.toml`) & `[session]`
 
-On `master`, mutable runtime state (`recent_sessions`, `window_state_base64`, and layout state) is persisted in `<state-dir>/state.toml` (`ConfigManagerState.cpp`) instead of cluttering `config.toml`:
+On `master`, mutable runtime state (`recent_sessions`, `window_state_base64`, and per-profile dock layouts) is persisted in `<state-dir>/state.toml` instead of cluttering `config.toml`:
 
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `recent_sessions` | `array<string>` | `[]` | Most-recently-used workspace directories and session `.toml` files (deduplicated, newest first, capped at 10 entries). |
+| `[layout_profile_states]` | `table<string, string>` | `{}` | Maps each saved custom layout profile ID to its base64-encoded Qt dock/window state captured when saving or updating profiles in **Preferences -> Docks & Panels**. |
 
 ### `[keybindings]`
 
@@ -474,6 +490,20 @@ Maps each `"<target_executable>"` (or `"default"`) to a UTF-8 JSON string contai
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `telemetry_display_format` | `string` | `"gb"` | Status-bar memory/CPU readout format: `"gb"`, `"percent"`, or `"both"`. |
+
+### Workspace `[build.generic]` *(Opt-In Custom Script Runner, Trusted Workspaces Only)*
+
+Allows teams using custom or unsupported build wrappers to run argv-only build commands without shell interpolation. Ignored automatically until the workspace is explicitly trusted:
+
+| Key | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `program` | `string` | `""` | Executable path or program name invoked directly via argv (never via `/bin/sh -c`). |
+| `working_dir` | `string` | `""` | Optional working directory relative to the workspace root. |
+| `build_args` | `array<string>` | `[]` | Argument list passed for **Build Target** (`Ctrl+B`). |
+| `configure_args` | `array<string>` | `[]` | Optional argument list passed for **Reconfigure Build Directory**. |
+| `test_args` | `array<string>` | `[]` | Optional argument list passed for running tests. |
+| `clean_args` | `array<string>` | `[]` | Optional argument list passed for **Clean Target**. |
+| `output_dirs` | `array<string>` | `[]` | Optional workspace-relative directories scanned for built executables. |
 
 ### Complete Annotated `.gridlock/workspace.toml` Example
 

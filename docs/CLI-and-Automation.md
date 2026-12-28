@@ -15,9 +15,9 @@ This guide is the single authoritative reference for GridLock's CLI flags across
 | `--config-dir <path>` | Writable directory | Overrides config root (`--config-dir` > `GRIDLOCK_CONFIG_DIR` > `GRIDLOCK_TEST_CONFIG_DIR` > `$XDG_CONFIG_HOME/gridlock`), isolating `config.toml`, `plugins/`, and `init.lua`. |
 | `[target] [-- <args...>]` *(or `--args <args...>`)* | Path + trailing tokens | Loads `[target]` (ELF binary, source file, or workspace directory) and forwards `<args...>` verbatim as target program arguments. |
 | `--ranks <N>` / `-np <N>` | `1..4096` (GUI) / `1..256` (headless) | Interactive parsing accepts `1..4096`, then clamps to `256` (`kMaxMpiRanks`) in toolbar, analyzers, and PMPI SHM; `--batch` and `--mcp-stdio` reject values outside `1..256` at parse time. |
-| `--attach <pid>` | Positive integer `> 0` | Validated and shown as a startup status-bar message only (does not attach automatically; use **File -> Attach to Process...**). |
-| `--remote <host:port>` | Host + port `1..65535` (supports `[::1]:port`) | Validated and shown as a startup status-bar message only (does not connect automatically; use **File -> Attach to Process...**). |
-| `--core <file>` | Readable regular file | Validated and shown as a startup status-bar message only (does not load the core dump automatically). |
+| `--attach <pid>` | Positive integer `> 0` | Validates the PID and launches directly into the local process attach workflow on startup. |
+| `--remote <host:port>` | Host + port `1..65535` (supports `[::1]:port`) | Validates the endpoint and connects directly to the remote `gdbserver` / QEMU target on startup. |
+| `--core <file>` | Readable regular file | Validates the core file and opens it directly for post-mortem GDB core-dump inspection on startup. |
 | `--session <name>` | `[A-Za-z0-9][A-Za-z0-9._-]*` (no `/` or `..`) | Restores `.gridlock/sessions/<name>.toml` on startup. |
 | `--export-mi-trace <file>` | Writable file path | Captures a sanitized GDB/MI3 session transcript to `<file>`. |
 | `--verify-plugin <path>` | Compiled `.so` plugin path | Loads `<path>` in-process and runs headless `PluginVerifier` checks (`major == 2`, `struct_size`, mock 2-rank lifecycle, leak check), exiting `0` on `[PASS]` or `1` on `[FAIL]`. **Verify trusted binaries only.** |
