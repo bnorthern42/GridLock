@@ -233,7 +233,8 @@ See [Secondary Language Toolchains (Rust, Odin, Zig)](docs/Build-and-Find-in-Fil
 
 ## Documentation
 
-All pages in `docs/` are mirrored automatically to the [GridLock GitHub Wiki](https://github.com/bnorthern42/GridLock/wiki).
+* **Release documentation (recommended):** For guides matching published GridLock releases, visit [HPCDebug.com](https://hpcdebug.com).
+* **Development staging docs:** The [GridLock GitHub Wiki](https://github.com/bnorthern42/GridLock/wiki) mirrors `docs/` on `master` as staging documentation for upcoming, unreleased changes. Features, menus, and settings described there may differ from the latest tagged release.
 
 ### Getting Started & Tutorials
 * [Installation and Building](docs/Installation-and-Building.md)
