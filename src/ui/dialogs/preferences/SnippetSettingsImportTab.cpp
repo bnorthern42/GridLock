@@ -91,7 +91,7 @@ void SnippetSettingsPage::buildImportTab(QWidget* tab) {
   fetchLayout->addWidget(m_importStatusLabel);
   vbox->addWidget(fetchGroup);
 
-  auto* previewGroup = new QGroupBox(tr("Discovered Snippet Packs & Inspector"), tab);
+  auto* previewGroup = new QGroupBox(tr("Discovered Snippet Packs && Inspector"), tab);
   auto* previewLayout = new QVBoxLayout(previewGroup);
   previewLayout->setSpacing(6);
 

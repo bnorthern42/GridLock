@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <utility>
 
+#include <QAbstractSpinBox>
 #include <QApplication>
 #include <QComboBox>
 #include <QEvent>
@@ -133,8 +134,14 @@ void PreferencesDialog::normalizePageControls(QWidget* root) {
         btn->setMinimumHeight(ctrlMinH);
         if (btn->text().contains(QStringLiteral("Browse"), Qt::CaseInsensitive)) btn->setMinimumWidth(96);
     }
-    for (QLineEdit* edit : root->findChildren<QLineEdit*>()) edit->setMinimumHeight(ctrlMinH);
-    for (QSpinBox* spin : root->findChildren<QSpinBox*>()) spin->setMinimumHeight(ctrlMinH);
+    for (QLineEdit* edit : root->findChildren<QLineEdit*>()) {
+        if (qobject_cast<QAbstractSpinBox*>(edit->parentWidget()) ||
+            qobject_cast<QComboBox*>(edit->parentWidget())) {
+            continue;
+        }
+        edit->setMinimumHeight(ctrlMinH);
+    }
+    for (QAbstractSpinBox* spin : root->findChildren<QAbstractSpinBox*>()) spin->setMinimumHeight(ctrlMinH);
     for (QComboBox* combo : root->findChildren<QComboBox*>()) {
         combo->setMinimumHeight(ctrlMinH);
         if (combo->count() > 24) {

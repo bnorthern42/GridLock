@@ -135,7 +135,7 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
 
     // TOML, YAML, Markdown, and CSV syntax highlighting toggle.
     m_dataDocHighlightingCheck = new QCheckBox(
-        tr("Syntax Highlighting for Config & Docs (TOML, YAML, MD, CSV)"), this);
+        tr("Syntax Highlighting for Config && Docs (TOML, YAML, MD, CSV)"), this);
     m_dataDocHighlightingCheck->setObjectName(QStringLiteral("dataDocHighlightingCheck"));
     m_dataDocHighlightingCheck->setToolTip(
         tr("Apply theme-aware syntax highlighting to TOML, YAML, Markdown, and CSV/TSV files."));
@@ -151,7 +151,7 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
 
     // Non-destructive LSP virtual type & parameter inlay pills (`editor.inlay_hints`).
     m_inlayHintsCheck = new QCheckBox(
-        tr("Show LSP Inlay Hints (deduced auto types & parameter names)"), this);
+        tr("Show LSP Inlay Hints (deduced auto types && parameter names)"), this);
     m_inlayHintsCheck->setObjectName(QStringLiteral("inlayHintsCheck"));
     m_inlayHintsCheck->setToolTip(
         tr("Display non-destructive virtual type and parameter pills from clangd / fortls."));
@@ -184,7 +184,7 @@ EditingSettingsPage::EditingSettingsPage(QWidget* parent)
     form->addRow(tr("Inlay Hint Type Name Limit:"), m_inlayTypeNameLimitBox);
 
     m_semanticHighlightingCheck = new QCheckBox(
-        tr("Enable LSP Semantic Highlighting & Inactive #ifdef Dimming"), this);
+        tr("Enable LSP Semantic Highlighting && Inactive #ifdef Dimming"), this);
     m_semanticHighlightingCheck->setObjectName(QStringLiteral("semanticHighlightingCheck"));
     m_semanticHighlightingCheck->setToolTip(
         tr("Layer clangd semantic token modifiers (deduced auto, virtual, readonly, deprecated, mutable T&) and dim inactive #if 0 / #ifdef preprocessor blocks."));

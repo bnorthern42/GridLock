@@ -630,7 +630,7 @@ void PluginSettingsPage::updateRowPreview(int row, const QString& rowKey) {
     if (auto* trustBtn = qobject_cast<QPushButton*>(m_pluginTable->cellWidget(row, 6))) {
       const QString shaPrefix = info.sha256Hex.isEmpty() ? QStringLiteral("unknown") : info.sha256Hex.left(8);
       trustBtn->setText(staged.workspaceTrusted ? tr("Trusted (%1)").arg(shaPrefix)
-                                                : tr("Trust & Approve (%1)").arg(shaPrefix));
+                                                : tr("Trust && Approve (%1)").arg(shaPrefix));
       trustBtn->setToolTip(staged.workspaceTrusted
                                ? tr("Approved SHA-256: %1. Click to stage trust revocation.").arg(info.sha256Hex)
                                : tr("Click to stage SHA-256 approval (%1); committed on Apply.").arg(info.sha256Hex));

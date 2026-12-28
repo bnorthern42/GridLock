@@ -203,7 +203,7 @@ void SnippetSettingsPage::buildInstalledTab(QWidget* tab) {
   actionRow->addStretch(1);
   leftLayout->addLayout(actionRow);
 
-  auto* rightPane = new QGroupBox(tr("Snippet Definition, Trigger & Expanded Preview"), split);
+  auto* rightPane = new QGroupBox(tr("Snippet Definition, Trigger && Expanded Preview"), split);
   auto* rightLayout = new QVBoxLayout(rightPane);
   rightLayout->setSpacing(6);
 

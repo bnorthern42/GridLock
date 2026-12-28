@@ -1998,3 +1998,22 @@ def define_ui_tests():
         deps = [":gridlock_ui", ":test_memview_theme_colors_moc"],
     )
 
+    qt_moc_cpp(
+        name = "test_input_vertical_alignment_moc",
+        src = "tests/ui/test_input_vertical_alignment.cpp",
+    )
+
+    cc_test(
+        name = "test_input_vertical_alignment",
+        srcs = [
+            "tests/ui/test_input_vertical_alignment.cpp",
+            "tests/ui/ScopedEnvGuard.hpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_input_vertical_alignment_moc"],
+    )
+

@@ -2331,6 +2331,17 @@ test_memview_theme_colors = executable('test_memview_theme_colors',
 )
 test('test_memview_theme_colors', test_memview_theme_colors, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
 
+test_input_vertical_alignment = executable('test_input_vertical_alignment',
+  ['tests/ui/test_input_vertical_alignment.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_input_vertical_alignment.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_input_vertical_alignment', test_input_vertical_alignment, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
+
 test_plugin_settings_page = executable('test_plugin_settings_page',
   ['tests/ui/test_plugin_settings_page.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_plugin_settings_page.cpp', dependencies : qt6_dep),
