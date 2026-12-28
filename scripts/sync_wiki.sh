@@ -47,6 +47,7 @@ done
 [[ -f "${DOCS_DIR}/reference/Slurm.md" ]]      && PAGE_MAP["reference/Slurm.md"]="Slurm-Reference"
 [[ -f "${DOCS_DIR}/reference/ASM-x86_64.md" ]] && PAGE_MAP["reference/ASM-x86_64.md"]="x86-64-Assembly-Reference"
 [[ -f "${DOCS_DIR}/reference/ASM-ARMv8.md" ]]  && PAGE_MAP["reference/ASM-ARMv8.md"]="ARMv8-Assembly-Reference"
+[[ -f "${DOCS_DIR}/audits/Stability-Audit-v0.10.0.md" ]] && PAGE_MAP["audits/Stability-Audit-v0.10.0.md"]="Stability-Audit-v0.10.0"
 
 rewrite_markdown_links() {
     local src_rel="$1"
@@ -151,18 +152,30 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 - [Server Rack View](Server-Rack-View): Triaging stalled multi-rank runs, filtering large rank counts, navigating active rank cards, and per-rank context actions.
 - [MPI Diagnostics and HPC Analysis](MPI-Diagnostics-and-HPC-Analysis): Diagnosing MPI deadlocks and collective mismatches, isolating stragglers with the STAT-style Merged Parallel Stack Tree, comparing divergent values across ranks, and managing OpenMP threads.
 - [MPI Message Queue (`MPIR` / `mqs_`) Inspector](MPI-Message-Queue-Inspector): Inspecting Posted Receives, Pending Sends, Unexpected Messages, and the interactive 2D Rank-by-Rank Communication Matrix via OpenMPI/MPICH `mqs_` DLLs or PMPI.
+- [MPI-3/4 One-Sided RMA Audits & Deterministic Wildcard Replay](MPI-RMA-and-Deterministic-Replay): Auditing MPI-3/4 RMA window epochs and replaying wildcard `MPI_ANY_SOURCE` schedules deterministically.
+- [Hybrid MPI + OpenMP Debugging](Hybrid-MPI-OpenMP-Debugging): Correlating multi-rank MPI jobs with nested OpenMP teams, tasks, and `MPI_Init_thread` concurrency levels.
 - [OpenMP Logical Region, Task & Barrier Inspector (OMPD)](OpenMP-OMPD-Inspector): Inspecting logical `Parallel Region -> Team -> OMP Thread` hierarchies via `libompd.so` (or GDB/LLDB fallback), tracing `omp task` creation backtraces, and collapsing runtime frames (`Hide OMP`).
+- [LLNL Caliper Integration](Caliper-Integration): Profiling HPC runs with `CALI_CONFIG`, `.cali` capture, flamegraphs, timelines, and multi-run comparisons.
+- [Caliper Example: Matrix Multiplication](Caliper-Matmul-Example): End-to-end instrumented matrix multiplication profiling walkthrough in GridLock.
 - [Registers and SIMD Vector Inspection](Registers-and-SIMD-Inspection): Dynamic multi-architecture register discovery (`x86-64`, `AArch64`, `RISC-V`), expandable SIMD vector lanes (`f32`/`f64`/`i32`/`i64`/`hex`), per-lane step diffing, AVX-512 `k0`–`k7` opmask toggles, decoded `RFLAGS`/`MXCSR`/`NZCV`/`FPCR`/`fcsr` bitfields, typed `x/FMT` memory jumps, and hardware watchpoints.
 - [Memory, Reverse Engineering, and Profiling](Memory-Reverse-Engineering-and-Profiling): Memory diffing and export, heap/smaps profiling, Programmer's Calculator (`Ctrl+Alt+C`), Array & Field Plotter (`Ctrl+Alt+G`), Pointer Graph, 2D CFG + Decompiler, and Registers.
 - [Struct Layout, Cache-Line Inspector & Typed Memory Overlays](Struct-Layout-and-Cache-Line-Inspector): Inspecting DWARF byte offsets, padding holes, 64-byte cache-line straddles, greedy struct packing, and `(StructType*)0x...` overlays in Memory View.
-- [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search): Offline Zeal/Dash `.docset` lookup, built-in MPI/x86-64/GDB cards, live `man` pages, and multi-backend HPC package search (`spack`, `dnf`, `pacman`, `apt`, `zypper`, `eb`).
+- [Reference Manual and Package Manager Search](Reference-Manual-and-Package-Search): Offline Zeal/Dash `.docset` lookup, built-in MPI/x86-64/GDB cards, built-in `tldr` and live `man` pages, and multi-backend HPC package search (`spack`, `dnf`, `pacman`, `apt`, `zypper`, `eb`).
 
 ## Customization & Reference
 
-- [Configuration and Customization](Configuration-and-Customization): Switching across 21 curated catalog themes (28 total built-ins), customizing the main toolbar, rebinding shortcuts, and managing `config.toml` / `.gridlock/settings.toml`.
-- [Vim Modal Editing](Vim-Modal-Editing): Opt-in `editor.vim_mode` (`gl.editor.vim_mode`), counted UTF-8 motions, composable operators, registers, AST-aware text objects (`if/af`, `ic/ac`, `il/al`), `.` dot-repeat, `q`/`@` macros, `Ctrl+V` Visual Block, and `:` Ex commands.
-- [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference): Scannable lookup tables for stepping, Search Everywhere, floating tools, breakpoints, GDB console, and CFG navigation.
-- [Preferences Reference](Preferences): Category-by-category visual reference for all 15 `Edit -> Preferences` (`Ctrl+,`) pages plus `Open Config File...`.
+- [Configuration and Customization](Configuration-and-Customization): Switching across 21 curated catalog themes (28 total built-ins), customizing the main toolbar, rebinding shortcuts and Which-Key sequences, and managing `config.toml` / `.gridlock/settings.toml`.
+- [TOML Configuration Reference](TOML-Configuration-Reference): Complete schema and defaults for global `config.toml` (`[which_key]`, `[editor]`, `[treesitter]`, `[build]`), `state.toml`, and workspace TOML files.
+- [Remote Target (`remote.toml`) Guide](Remote-TOML-Guide): Configuring SSH, `gdbserver`, and multi-rank remote debugging presets with `remote.toml`.
+- [Global `init.lua` Configuration](Init-Lua): Scripted startup customization for themes, snippets, keymaps, and plugins in `~/.config/gridlock/init.lua`.
+- [Custom GridLock Distributions](Custom-Distributions): Packaging and sharing portable GridLock configuration repositories.
+- [CLI Batch Mode & MCP Server](CLI-and-Automation): Non-interactive `--batch` runs, `--mcp-stdio` / localhost SSE Model Context Protocol server, and complete CLI flag reference.
+- [Vim Modal Editing](Vim-Modal-Editing): Opt-in `editor.vim_mode` (`gl.editor.vim_mode`), counted UTF-8 motions, composable operators, registers, AST-aware text objects (`if/af`, `ic/ac`, `il/al`), `.` dot-repeat, `q`/`@` macros, `Ctrl+V` Visual Block, `:` Ex commands, and Which-Key leader sequences.
+- [Emacs Editing Mode](Emacs-Mode): Optional Emacs cursor navigation, mark/region selection, 32-entry kill ring, `C-x` Which-Key prefix chords, and Emacs chord protection.
+- [Org-Mode Editing (Built-In)](Org-Mode): Built-in `.org` / `.org_archive` syntax highlighting with embedded `#+begin_src` highlighting, outline, folding, TODO cycling, checkboxes with progress cookies, UTF-8 pipe table alignment, safe links, and no-execution security defaults.
+- [Snippets & Live Templates](Snippets): Human-editable `snippets.toml` templates with tab-stops, preview drawers, Which-Key chords, and multi-forge pack imports.
+- [Keyboard Shortcuts and Quick Reference](Keyboard-Shortcuts-and-Reference): Scannable lookup tables for stepping, Search Everywhere, floating tools, breakpoints, Org actions, Which-Key sequences, GDB console, and CFG navigation.
+- [Preferences Reference](Preferences): Category-by-category visual reference for all 16 `Edit -> Preferences` (`Ctrl+,`) pages (including `Keybindings -> Which-Key`) plus `Open Config File...`.
 - [Language, Runtime & Assembly Reference Index](Reference-Manuals-Index): Categorized hub for all ten systems language, parallel runtime, scheduler, debugger, and CPU ISA manuals.
 - [C++ (C++17/20/23) Reference](CPP-Reference): Translation units, ODR, move semantics, RAII vs. `span`/`string_view`/`mdspan`, `concepts`, STL invalidation, atomics, UB/Sanitizers, and DWARF C++ debugging.
 - [C (C11/17/23) Reference](C-Reference): Integer promotions, `<stdint.h>`, pointers/arrays & `restrict`, struct alignment/`offsetof` & C99 vtables, safe allocation/string idioms, `<stdatomic.h>`, and `fenv.h`/Valgrind/Memory View debugging.
@@ -175,7 +188,10 @@ Welcome to the **GridLock** documentation wiki, organized by reader goal and syn
 - [x86-64 Assembly Reference](x86-64-Assembly-Reference): AT&T vs. Intel syntax, GPR aliasing, System V AMD64 ABI, AVX2/AVX-512, ELF64 sections, and `[Registers & ELF Symbols]` inspection.
 - [ARMv8-A (AArch64) Assembly Reference](ARMv8-Assembly-Reference): A64 fixed-width ISA, AAPCS64 calling convention, `ldp`/`stp` & `adrp`, NEON/SVE, and native/QEMU debugging.
 - [Screenshot Gallery](Gallery): Visual tour of GridLock's Debug/Binary/MPI perspectives, themes, 2D CFG + Heuristic Pseudo-C, Array Plotter, Pointer Graph, and Memory Profiler.
+- [v0.18 Roadmap](Roadmap-v0.18): Archived milestone plan for `v0.18.0` and `v0.18.5`.
 - [Engineering Roadmap](Roadmap): Completed `v__GRIDLOCK_VERSION__` deliverables and planned pre-`v1.0.0` target milestones.
+- [UI & UX Audit](UI-Audit): Archived Qt6 UX and visual hierarchy audit snapshot.
+- [Stability Audit](Stability-Audit): Archived stability and code-quality remediation record (plus [v0.10.0 Archive](Stability-Audit-v0.10.0)).
 
 ## Extending & Contributing (Architecture & Plugins)
 
@@ -207,7 +223,11 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 - [Server Rack View](Server-Rack-View)
 - [MPI Diagnostics & HPC](MPI-Diagnostics-and-HPC-Analysis)
 - [MPI Message Queue (MPIR)](MPI-Message-Queue-Inspector)
+- [MPI RMA & Replay](MPI-RMA-and-Deterministic-Replay)
+- [Hybrid MPI + OpenMP](Hybrid-MPI-OpenMP-Debugging)
 - [OpenMP OMPD Inspector](OpenMP-OMPD-Inspector)
+- [LLNL Caliper Integration](Caliper-Integration)
+- [Caliper Matmul Example](Caliper-Matmul-Example)
 - [Registers & SIMD Lanes](Registers-and-SIMD-Inspection)
 - [Memory, RE & Profiling](Memory-Reverse-Engineering-and-Profiling)
 - [Struct Layout & Cache Lines](Struct-Layout-and-Cache-Line-Inspector)
@@ -215,7 +235,15 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 
 **Customization & Reference**
 - [Configuration & Themes](Configuration-and-Customization)
+- [TOML Config Reference](TOML-Configuration-Reference)
+- [Remote Target (remote.toml)](Remote-TOML-Guide)
+- [Global init.lua](Init-Lua)
+- [Custom Distributions](Custom-Distributions)
+- [CLI Batch & MCP Server](CLI-and-Automation)
 - [Vim Modal Editing](Vim-Modal-Editing)
+- [Emacs Editing Mode](Emacs-Mode)
+- [Org-Mode Editing](Org-Mode)
+- [Snippets & Templates](Snippets)
 - [Keyboard Shortcuts](Keyboard-Shortcuts-and-Reference)
 - [Preferences Reference](Preferences)
 - [Reference Manuals Index](Reference-Manuals-Index)
@@ -230,7 +258,11 @@ cat > "${WIKI_DIR}/_Sidebar.md" << 'EOF'
 - [x86-64 Assembly Reference](x86-64-Assembly-Reference)
 - [ARMv8-A Assembly Reference](ARMv8-Assembly-Reference)
 - [Screenshot Gallery](Gallery)
+- [v0.18 Roadmap](Roadmap-v0.18)
 - [Engineering Roadmap](Roadmap)
+- [UI & UX Audit](UI-Audit)
+- [Stability Audit](Stability-Audit)
+- [Stability Audit (v0.10.0)](Stability-Audit-v0.10.0)
 
 **Extending & Architecture**
 - [Using Plugins](Plugins)

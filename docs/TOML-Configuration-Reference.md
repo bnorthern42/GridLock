@@ -102,7 +102,7 @@ Created automatically on first launch with top-level `schema_version = 1` (`Conf
 | `vim_mode` | `boolean` | `false` | Enables opt-in Vim modal editing (`Normal`, `Insert`, `Visual`, `VisualLine`, `VisualBlock`, `:` Ex command bar). Mutually exclusive with `emacs_mode`. Can be overridden per workspace in `.gridlock.toml` or `.gridlock/settings.toml`. |
 | `emacs_mode` | `boolean` | `false` | Enables opt-in Emacs keymap mode. Mutually exclusive with `vim_mode`. Precedence: workspace `.gridlock.toml` -> workspace `.gridlock/settings.toml` -> QSettings INI (`editor.emacs_mode`, then `editor/emacs_mode`) -> global `config.toml` `[editor] emacs_mode` -> `false`. |
 | `inlay_hints` | `boolean` | `true` | Enables LSP inline type and parameter hints. Precedence: QSettings INI (`editor.inlay_hints`, then `editor/inlay_hints`) -> global `config.toml` `[editor] inlay_hints` -> `true`. |
-| `what_key_delay_ms` | `integer` | `350` | Delay in milliseconds before **What-Key** chord popup opens (clamped to `50..3000`). Precedence: QSettings INI (`editor/what_key_delay_ms`) -> global `config.toml` `[editor] what_key_delay_ms` -> `350`. |
+| `what_key_delay_ms` | `integer` | `350` *(synced with `[which_key] popup_delay_ms`)* | Legacy/editor mirror for the **Which-Key** popup delay in milliseconds (`0..10000`, `Key-Chord Popup Delay` in **Preferences -> Keybindings -> Advanced Key Options**). Synced bidirectionally with `[which_key] popup_delay_ms`; when `[which_key] popup_delay_ms` is absent, GridLock migrates `[editor] which_key_delay_ms` / `[editor] what_key_delay_ms` automatically. |
 | `inline_variable_values` | `boolean` | `true` | Displays inline ghost variable values at end-of-line when paused in the debugger. |
 | `gutter_min_width_px` | `integer` | `28` | Minimum breakpoint/line-number gutter width in pixels (clamped to `20..64`). |
 | `gutter_max_width_px` | `integer` | `72` | Maximum breakpoint/line-number gutter width in pixels (clamped to `gutter_min_width_px..160`). |
@@ -115,7 +115,31 @@ Created automatically on first launch with top-level `schema_version = 1` (`Conf
 | Key | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `rainbow_brackets` | `boolean` | `true` | Enables nested Rainbow Brackets depth coloring in the source editor (wired live to `EditorViewport`). |
-| `data_doc_highlighting` | `boolean` | `true` | Enables syntax highlighting for TOML, YAML, Markdown, and CSV/TSV files (gated live on `EditorViewport` / `TreeSitterService`). |
+| `data_doc_highlighting` | `boolean` | `true` | Enables syntax highlighting for TOML, YAML, Markdown, Org (`.org`, `.org_archive`), and CSV/TSV files. |
+
+### `[which_key]`
+
+Controls GridLock's unified **Which-Key** sequence dispatcher and live popup overlay (**Edit -> Preferences -> Keybindings -> Which-Key -> Behavior & Defaults**):
+
+| Key | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `enable_which_key` | `boolean` | `true` | Enables the live Which-Key popup overlay and multi-stroke sequence hints. |
+| `popup_delay_ms` | `integer` | `300` | Delay in milliseconds (`0..10000`) before revealing the Which-Key popup after a leader or prefix stroke. Synced bidirectionally with `[editor] what_key_delay_ms`. |
+| `sequence_timeout_ms` | `integer` | `2000` | Time in milliseconds (`100..60000`) before an unfinished key sequence cancels automatically (ignored when `allow_infinite_timeout = true`). |
+| `allow_infinite_timeout` | `boolean` | `false` | Keeps an active key sequence open indefinitely until completed or cancelled with `Esc` / `Ctrl+G`. |
+| `show_category_indicators` | `boolean` | `true` | Displays folder indicators and `+` prefixes on nested category entries in the popup. |
+| `show_action_descriptions` | `boolean` | `true` | Shows one-line action descriptions beside action labels inside the popup. |
+| `show_current_key_sequence` | `boolean` | `true` | Shows the active pressed keycap badge in the popup header. |
+| `show_breadcrumbs` | `boolean` | `true` | Shows the semantic category breadcrumb trail (for example `Main Leader -> +Debug`) in the popup header. |
+| `sort_alphabetically` | `boolean` | `true` | Sorts follow-up keys alphabetically inside the popup. |
+| `case_sensitive_keybindings` | `boolean` | `true` | Distinguishes lowercase and uppercase letters (`g` vs `Shift+G`) during sequence matching. |
+| `allow_modifier_only_leaders` | `boolean` | `true` | Allows modifier-only leaders (such as `Ctrl+Alt`) triggered on clean key release when no other key was pressed while held. |
+| `allow_multiple_leaders` | `boolean` | `true` | Allows more than one top-level leader entry in the hierarchy. |
+| `cancel_on_focus_loss` | `boolean` | `true` | Automatically cancels active sequences and dismisses the popup when the window loses focus. |
+| `conflict_detection` | `boolean` | `true` | Checks new, edited, and dragged bindings against existing Which-Key and flat shortcut assignments. |
+| `allow_context_specific_bindings` | `boolean` | `true` | Allows the same key sequence in non-overlapping contexts (such as `Editor Emacs`, `Editor Org`, `Editor Normal`, `Debugger`, `Disassembly`, or `Terminal`). |
+| `invalid_key_policy` | `string` | `"cancel"` | Behavior when an unbound key is pressed mid-sequence: `"cancel"` (dismiss sequence) or `"ignore"` (stay at current prefix). |
+| `ambiguous_prefix_policy` | `string` | `"convert_to_category"` | Default resolution when an executable action collides with a longer prefix: `"convert_to_category"`, `"execute_on_timeout"`, `"execute_on_enter"`, `"replace_existing"`, or `"cancel_registration"`. |
 
 ### `[treesitter]` & `[treesitter.languages.<id>]` *(master / Next Release)*
 

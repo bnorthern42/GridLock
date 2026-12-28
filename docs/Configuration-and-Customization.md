@@ -62,27 +62,28 @@ GridLock is designed to adapt to your workstation: switch between **21** selecta
 
 ---
 
-## Rebind Keyboard Shortcuts
+## Rebind Keyboard Shortcuts & Configure Which-Key Sequences
 
 1. Open **Edit -> Preferences -> Keybindings**.
 2. Search by action name or shortcut text, narrow the categorized tree using the **Show** filter (`All`, `Assigned`, `Modified`, `Conflicts`, `Unassigned`), or click **Press Key to Find...** and press any key combination to see which action uses it.
 3. Double-click any row (or press **Enter**) to record a new shortcut with live conflict detection (**Replace Conflicting**, **Keep Both**, or **Save**).
 4. Right-click a row (or use the action bar) to **Clear**, **Reset**, **Reset Category**, or **Reset All...**. Expand **Advanced Key Options** at the bottom to adjust the Vim `<leader>` key or **Key-Chord Popup Delay**.
+5. Expand **Keybindings -> Which-Key** in the sidebar to manage hierarchical multi-stroke sequences of any depth, custom or modifier-only leader keys (such as `Ctrl+Alt` triggered on clean key release), automatic prefix categories, drag-and-drop reorganization, JSON import/export, and all 15 Which-Key behavior settings (its **Popup delay** stays synchronized with **Key-Chord Popup Delay**).
 
 ---
 
 ## Reference
 
-### Preferences Categories (`Edit -> Preferences` / `Ctrl+,` - 15 Pages + `Open Config File...`)
+### Preferences Categories (`Edit -> Preferences` / `Ctrl+,` - 16 Pages + `Open Config File...`)
 
 1. **`Appearance` & `Appearance -> Toolbar`**: 21 selectable catalog dark and light themes (28 total built-ins), custom theme importer, interactive 5-swatch pickers, theme-aware **Output Colorization** toggles (Build Raw Log ANSI, Build Diagnostics Table, and GDB Output), memory map color scheme, file tree density, colorful file icons, UI/code fonts, Search Everywhere popup size, menu-bar window controls, and dual-pane toolbar layout editor.
 2. **`Docks & Panels`**: Detachable pane layout profiles (persisting dock and window arrangement in `state.toml` `[layout_profile_states]`), default dock placements, and live profile preview.
-3. **`Editing`**: `Tab Width` (`1..16`, default `4`), `Indent With` (`Spaces` or `Tabs`), `Whitespace` (`Hidden` or `Visible`, wired live), `Enable Word Wrap`, `Show Edge Column Line`, `Edge Column` (`1..300`, default `80`), **`Enable Code Minimap`** (master toggle removing View/context toggles when disabled) & **`Minimap & Scrollbar`** mode (`Show Both` vs `Minimap Replaces Scrollbar`), `Enable Rainbow Brackets`, `Enable Syntax Highlighting for Config & Docs` (`TOML`, `YAML`, `Markdown`, `CSV`/`TSV`), `Show Inline Variable Values in Editor when Paused`, `Pin Sticky Scope Headers at Top of Editor`, relative line numbers, Vim/Emacs modal toggles, and **`[treesitter]` Syntax Engine** toggles (`enabled`, `highlight`, `injections`, `folds`, `indents`, `prefer_lsp_semantic`, `max_file_size_kb`, `on_missing_grammar`, and per-language overrides).
+3. **`Editing`**: `Tab Width` (`1..16`, default `4`), `Indent With` (`Spaces` or `Tabs`), `Whitespace` (`Hidden` or `Visible`, wired live), `Enable Word Wrap`, `Show Edge Column Line`, `Edge Column` (`1..300`, default `80`), **`Enable Code Minimap`** (master toggle removing View/context toggles when disabled) & **`Minimap & Scrollbar`** mode (`Show Both` vs `Minimap Replaces Scrollbar`), `Enable Rainbow Brackets`, `Enable Syntax Highlighting for Config & Docs` (`TOML`, `YAML`, `Markdown`, `Org`, `CSV`/`TSV`), `Show Inline Variable Values in Editor when Paused`, `Pin Sticky Scope Headers at Top of Editor`, relative line numbers, Vim/Emacs modal toggles, and **`[treesitter]` Syntax Engine** toggles (`enabled`, `highlight`, `injections`, `folds`, `indents`, `prefer_lsp_semantic`, `max_file_size_kb`, `on_missing_grammar`, and per-language overrides).
 4. **`Snippets`**: Installed global/workspace/imported snippets and multi-forge snippet pack importer (`snippets.toml`).
 5. **`Refactor`**: LSP completion preview drawer mode and multi-language refactoring preferences.
 6. **`Git`**: Git executable path, status-bar VCS badge toggle, and local per-repo ignore patterns (`.git/info/exclude`). Also pairs with the 8-tab Git dock (`Changes`, `Stashes`, `Graph`, `Reflog`, `Bisect`, `Branches`, `Worktrees`, `Notes`).
 7. **`Behavior`**: **`Open project in`** (`Ask`, `This Window`, `New Window`), `Restore Breakpoints` (`Always`, `Ask`, `Never`), `Confirm Quit`, `Focus on Stop`, `Auto-Focus Stopped MPI Rank`, terminal log level, and `Status Bar Resource Format` (`GB / Total GB + CPU %`, `Percentage (%) Only`, or `Both`).
-8. **`Keybindings`**: Categorized searchable shortcut tree (assigned shortcuts listed first), **Press Key to Find...** interactive lookup, conflict-checked recording dialog, per-action/category/all reset controls, and a collapsed **Advanced Key Options** drawer for `<leader>` and **Key-Chord Popup Delay**.
+8. **`Keybindings` & `Keybindings -> Which-Key`**: Categorized searchable shortcut tree (assigned shortcuts listed first), **Press Key to Find...** interactive lookup, conflict-checked recording dialog, per-action/category/all reset controls, a collapsed **Advanced Key Options** drawer for `<leader>` and **Key-Chord Popup Delay**, plus the nested **Which-Key** tree editor (`Hierarchy` and `Behavior & Defaults` tabs) for arbitrary-depth sequences, custom/modifier-only leaders, drag-and-drop, JSON import/export, and all 15 popup/conflict preferences.
 9. **`Debugger`**:
    * `Debugger Engine`: `GNU GDB (gdb)`, `LLVM LLDB-DAP (lldb-dap)`, `NVIDIA CUDA-GDB (cuda-gdb)`, or `AMD ROCm GDB (rocgdb)`.
    * `Default Disassembly View`: `Control Flow Graph (Map)`, `Linear Assembly List`, or `Split CFG + Pseudo-C (Heuristic)`.

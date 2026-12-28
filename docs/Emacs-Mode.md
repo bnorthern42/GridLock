@@ -1,6 +1,6 @@
 # Emacs Editing Mode
 
-GridLock includes an optional **Emacs editing mode** alongside its Standard and [Vim Modal Editing](Vim-Modal-Editing) modes. It provides classic Emacs cursor navigation, mark/region selection, a 32-entry kill ring with `M-y` yank cycling, incremental search, and `C-x` prefix chords routed through GridLock's `What-Key` chord discovery popup.
+GridLock includes an optional **Emacs editing mode** alongside its Standard and [Vim Modal Editing](Vim-Modal-Editing) modes. It provides classic Emacs cursor navigation, mark/region selection, a 32-entry kill ring with `M-y` yank cycling, incremental search, and `C-x` prefix chords routed through GridLock's **Which-Key** popup.
 
 ## Enabling Emacs Mode
 
@@ -47,9 +47,12 @@ When a mark is active (`C-Space` / `C-@`), all movement chords extend the region
 | `C-/` or `C-_` | Undo last edit |
 | `C-g` | Keyboard quit: clear active mark, cancel pending `C-x` chord, and close inline search |
 
-## Search and `C-x` Prefix Chords (`What-Key`)
+## Search and `C-x` Prefix Chords (Which-Key)
 
-Pressing `C-x` in Emacs mode enters GridLock's `KeyChordDispatcher` prefix state. Pausing briefly reveals the non-activating **`WhatKeyPopup`** showing every available `C-x` sub-command; pressing `C-g` or `Esc` cancels cleanly without modifying the buffer.
+Pressing `C-x` in Emacs mode activates GridLock's unified **Which-Key** sequence dispatcher. Pausing briefly reveals the non-activating **Which-Key** popup showing every available `C-x` sub-command; pressing `C-g` or `Esc` cancels cleanly without modifying the buffer, and pressing `Backspace` steps back one prefix level.
+
+> [!NOTE]
+> **Emacs Chords Stay Protected:** Built-in Emacs editing keys (`Ctrl+K` kill-to-end-of-line, `Ctrl+A` beginning-of-line, and `Ctrl+Y` yank) always defer to Emacs mode rather than being hijacked by global or editor Which-Key leaders, unless you intentionally create an explicit **`Editor Emacs`** binding override in **Edit -> Preferences -> Keybindings -> Which-Key**.
 
 | Chord | Action |
 | :--- | :--- |

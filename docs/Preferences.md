@@ -1,10 +1,10 @@
 # Preferences Reference (`Edit -> Preferences` / `Ctrl+,`)
 
-GridLock organizes all global workstation, dock layout, editor, snippet, refactor, Git, debugger, MPI/HPC, terminal, docset/manual, and plugin settings across **15 pages** inside the **Preferences** dialog (`Edit -> Preferences` or `Ctrl+,`), plus an **`Open Config File...`** button in the dialog footer for direct raw-TOML editing with automatic reload on save. Every change previews live where supported, saves cleanly to `~/.config/gridlock/config.toml` (`schema_version = 1`), and can be canceled without side effects.
+GridLock organizes all global workstation, dock layout, editor, snippet, refactor, Git, debugger, MPI/HPC, terminal, docset/manual, and plugin settings across **16 pages** inside the **Preferences** dialog (`Edit -> Preferences` or `Ctrl+,`), plus an **`Open Config File...`** button in the dialog footer for direct raw-TOML editing with automatic reload on save. Every change previews live where supported, saves cleanly to `~/.config/gridlock/config.toml` (`schema_version = 1`), and can be canceled without side effects.
 
 This page covers **visible UI controls** inside **Edit -> Preferences**. For task-based customization guides, see [Configuration and Customization](Configuration-and-Customization). For persisted TOML keys and defaults, see [TOML Configuration Reference](TOML-Configuration-Reference). For scripted Lua startup, see [Global `init.lua` Configuration](Init-Lua).
 
-**All 15 Preferences Pages (Sidebar Order):** `Appearance`, `Appearance -> Toolbar`, `Docks & Panels`, `Editing`, `Snippets`, `Refactor`, `Git`, `Behavior`, `Keybindings`, `Debugger`, `HPC / Cluster`, `HPC Integration`, `Terminal`, `Docsets` *(shown when Qt SQL docset indexing is compiled in)*, and `Plugins`.
+**All 16 Preferences Pages (Sidebar Order):** `Appearance`, `Appearance -> Toolbar`, `Docks & Panels`, `Editing`, `Snippets`, `Refactor`, `Git`, `Behavior`, `Keybindings`, `Keybindings -> Which-Key`, `Debugger`, `HPC / Cluster`, `HPC Integration`, `Terminal`, `Docsets` *(shown when Qt SQL docset indexing is compiled in)*, and `Plugins`.
 
 ---
 
@@ -67,7 +67,7 @@ Customizes the **Execution & Stepping Toolbar** presentation and the full ordere
 ## 3. Docks & Panels, Editing, Snippets, Refactor & Git
 
 * **Docks & Panels:** Configures detachable pane layout profiles, default dock placements, and live profile previews. Creating, updating, or switching custom layout profiles saves dock and window geometry into `state.toml` (`[layout_profile_states]`) so layouts restore cleanly across sessions.
-* **Editing:** Controls editor indentation (`Tab Width`, `Spaces` vs. `Tabs`), visible whitespace, word wrap, edge column guide, **Enable Code Minimap** (master toggle; disabling it hides the minimap everywhere and removes the minimap toggle from the **View** menu and editor right-click menu immediately) and **Minimap & Scrollbar** mode (**Show Both Minimap and Scrollbar** vs. **Minimap Replaces Scrollbar**, automatically restoring the vertical scrollbar whenever the minimap is hidden or disabled), **Rainbow Brackets**, **LSP Inlay Hints** (with automatic hiding in ZEN mode), **LSP Semantic Highlighting & Inactive `#if 0` Dimming**, **Format on Save** (trust-gated for `clang-format`, `fprettify`, `rustfmt`, `odinfmt`, `zig fmt`, or plugin formatters), config/doc syntax highlighting (`TOML`, `YAML`, `Markdown`, `CSV`), inline variable value lenses when paused, **Sticky Scope Headers**, **Relative Line Numbers** (hybrid Vim-style numbering keeping the current absolute line visible while displaying distance for surrounding lines), opt-in **Vim** and **Emacs** modal editing, **Mouse-Resizable Dynamic Gutter** width bounds (`Min` / `Max` px, plus drag-to-resize on the right gutter edge with double-click reset), and **`[treesitter]` Syntax Engine** settings (`enabled`, `highlight`, `injections`, `folds`, `indents`, `prefer_lsp_semantic`, `max_file_size_kb`, `on_missing_grammar`, and per-language override rows).
+* **Editing:** Controls editor indentation (`Tab Width`, `Spaces` vs. `Tabs`), visible whitespace, word wrap, edge column guide, **Enable Code Minimap** (master toggle; disabling it hides the minimap everywhere and removes the minimap toggle from the **View** menu and editor right-click menu immediately) and **Minimap & Scrollbar** mode (**Show Both Minimap and Scrollbar** vs. **Minimap Replaces Scrollbar**, automatically restoring the vertical scrollbar whenever the minimap is hidden or disabled), **Rainbow Brackets**, **LSP Inlay Hints** (with automatic hiding in ZEN mode), **LSP Semantic Highlighting & Inactive `#if 0` Dimming**, **Format on Save** (trust-gated for `clang-format`, `fprettify`, `rustfmt`, `odinfmt`, `zig fmt`, or plugin formatters), config/doc syntax highlighting (`TOML`, `YAML`, `Markdown`, `Org`, `CSV`), inline variable value lenses when paused, **Sticky Scope Headers**, **Relative Line Numbers** (hybrid Vim-style numbering keeping the current absolute line visible while displaying distance for surrounding lines), opt-in **Vim** and **Emacs** modal editing, **Mouse-Resizable Dynamic Gutter** width bounds (`Min` / `Max` px, plus drag-to-resize on the right gutter edge with double-click reset), and **`[treesitter]` Syntax Engine** settings (`enabled`, `highlight`, `injections`, `folds`, `indents`, `prefer_lsp_semantic`, `max_file_size_kb`, `on_missing_grammar`, and per-language override rows).
 * **Snippets:** Dedicated page managing global (`~/.config/gridlock/snippets.toml`), workspace (`.gridlock/snippets.toml`), and imported `snippets.d/snippets-<slug>.toml` templates across **Installed Snippets** and **Import Snippet Packs** (GitHub, GitLab, Codeberg, Gitea/Forgejo, custom Git, Gist, and Pastebin). See the full [Snippets & Multi-Forge Pack Importer Guide](Snippets).
 * **Refactor:** Configures LSP completion preview drawer behavior and multi-language refactoring preferences.
 * **Git:** Configures the Git executable path, VCS status-bar badge visibility, and local per-repo ignore patterns (`.git/info/exclude`), complementing the 8-tab Git dock (`Changes`, `Stashes`, `Graph`, `Reflog`, `Bisect`, `Branches`, `Worktrees`, `Notes`).
@@ -98,14 +98,33 @@ Configures session startup and window behavior: **Open project in** (`Ask`, `Thi
 
 ---
 
-## 5. Keybindings
+## 5. Keybindings & Keybindings -> Which-Key
 
-Categorized, searchable shortcut tree (with assigned shortcuts listed first in each category) covering every menu, editor, debugger, Git, refactor, and navigation command:
+GridLock pairs a fast flat shortcut table (**Keybindings**) with a nested hierarchical key-sequence editor (**Keybindings -> Which-Key**). Both pages share the same underlying key-chord popup delay setting and save atomically when you click **Apply** or **OK** (clicking **Cancel** discards all staged edits).
+
+### Keybindings (Flat Shortcut Table)
+
+Categorized, searchable shortcut tree (with assigned shortcuts listed first in each category) covering every menu, editor, Org-mode, debugger, Git, refactor, navigation, and plugin command:
 
 * **Search & Filter:** Filter by action name or shortcut text, or narrow with the **Show** dropdown (`All`, `Assigned`, `Modified`, `Conflicts`, `Unassigned`).
 * **Press Key to Find...:** Click **Press Key to Find...** and press any key combination (or multi-key chord) to see every action currently bound to it, along with diagnostic key info and one-click **Jump to Action**, **Rebind**, or **Clear** buttons.
-* **Rebind & Reset:** Double-click a row (or press **Enter**) to record a new shortcut with live conflict detection (**Replace Conflicting**, **Keep Both**, or **Save**). Right-click any row or use the contextual toolbar to **Clear**, **Reset**, **Reset Category**, or **Reset All...** (with confirmation).
-* **Advanced Key Options:** Expand the collapsed **Advanced Key Options** drawer at the bottom to configure the Vim `<leader>` key and **Key-Chord Popup Delay** (`50..3000 ms`). See [Keyboard Shortcuts and Reference](Keyboard-Shortcuts-and-Reference).
+* **Rebind & Reset:** Double-click a row (or press **Enter**) to record a new shortcut with live conflict detection (**Replace Conflicting**, **Keep Both**, or **Save**). Right-click any row or use the contextual toolbar to **Clear**, **Reset**, **Reset Category**, or **Reset All...** (with confirmation). Action buttons stay disabled whenever no compatible row is selected.
+* **Advanced Key Options:** Expand the collapsed **Advanced Key Options** drawer at the bottom to configure the **Vim `<leader>` Key** and **Key-Chord Popup Delay** (`0..10000 ms`; stays synced with **Which-Key -> Behavior & Defaults -> Popup delay**). See [Keyboard Shortcuts and Reference](Keyboard-Shortcuts-and-Reference).
+
+### Keybindings -> Which-Key (Hierarchical Sequences & Live Popup)
+
+Expand **Keybindings** in the Preferences sidebar and select **Which-Key** to manage leader keys, nested categories, arbitrary-depth key sequences, and popup behavior across two tabs:
+
+* **Hierarchy Tab:**
+  * Build and organize leader keys, nested categories, and executable actions (built-in commands, snippets, and installed plugin commands) to any depth (no 4-key limit).
+  * **Create & Record Controls:** **Add Leader** (supports standard keys like `Space` as well as modifier-only leaders such as `Ctrl+Alt` that trigger on clean key release), **Add Category**, **Add Action**, and **Record Key Sequence** (automatically creates shared intermediate prefix categories when sequences share prefixes).
+  * **Manage Controls:** **Edit**, **Remove**, **Duplicate**, **Reset to Defaults**, **Expand All**, **Collapse All**, **Import...**, and **Export...** (JSON backup/sharing; unknown plugin action IDs import safely as disabled items with warnings), plus drag-and-drop reorganization inside the tree.
+  * **Conflict Handling:** Warns live on exact duplicates, overlapping prefix collisions, existing flat shortcuts, or disabled leader options. When an action collides with a longer sequence, choose how to resolve it: convert the existing action into a category and reassign, execute on timeout, execute with `Enter`, replace the existing binding, or cancel registration.
+  * **Emacs Mode Protection:** Standard Emacs editing chords (`Ctrl+K`, `Ctrl+A`, and `Ctrl+Y`) continue working inside Emacs mode unless you intentionally add an explicit **`Editor Emacs`** binding override.
+* **Behavior & Defaults Tab (15 Settings & Policies):**
+  * **Timing & Activation:** **Enable Which-Key popup and sequence dispatcher** *(default: on)*, **Popup delay** *(default: `300 ms`, synced with Key-Chord Popup Delay)*, **Sequence timeout** *(default: `2000 ms`)*, and **Allow infinite timeout** *(default: off)*.
+  * **Popup Display:** **Show category indicators (`+` prefix)** *(on)*, **Show action descriptions** *(on)*, **Show current key sequence** *(on)*, **Show breadcrumbs** *(on)*, and **Sort items alphabetically** *(on)*.
+  * **Input, Leaders & Conflict Handling:** **Case-sensitive keybindings** *(on)*, **Allow modifier-only leaders** *(on)*, **Allow multiple leader keys** *(on)*, **Cancel active sequence on focus loss** *(on)*, **Enable keyboard conflict detection** *(on)*, **Allow context-specific bindings** *(on)*, **Invalid key policy** (`Cancel sequence` *(default)* or `Ignore key`), and **Ambiguous prefix policy** (defaults to `Convert existing action into category & reassign`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/prefs_keybindings-dark.png">

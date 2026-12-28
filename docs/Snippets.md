@@ -1,6 +1,6 @@
 # Snippets, Live Templates & Multi-Forge Pack Importer (`snippets.toml`)
 
-GridLock provides a human-editable TOML snippet and live-template system for C, C++, Fortran, OpenMP, MPI, x86-64 / ARMv8-A Assembly, Lua, and Markdown workflows, complete with `Tab` / `Shift+Tab` placeholder navigation, `What-Key` multi-stroke chord bindings, side-by-side LSP completion preview drawer, floating `SnippetHoverCard`, duplicate-trigger detection, one-click trigger renaming, and multi-forge pack imports.
+GridLock provides a human-editable TOML snippet and live-template system for C, C++, Fortran, OpenMP, MPI, x86-64 / ARMv8-A Assembly, Lua, and Markdown workflows, complete with `Tab` / `Shift+Tab` placeholder navigation, **Which-Key** multi-stroke chord bindings, side-by-side completion preview drawer, floating snippet hover previews, duplicate-trigger detection, one-click trigger renaming, and multi-forge pack imports.
 
 ---
 
@@ -55,13 +55,13 @@ $0
 
 | Field | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `name` | `string` | Recommended | Human-readable display title shown in `Preferences -> Snippets`, `LspCompletionPopup`, `WhatKeyPopup`, and `SnippetHoverCard`. |
+| `name` | `string` | Recommended | Human-readable display title shown in `Preferences -> Snippets`, the completion popup, the **Which-Key** popup, and snippet hover cards. |
 | `prefix` | `string` | **Yes** | Autocomplete trigger token typed in the editor (for example `mpi_halo` or `neon_fmla`). |
 | `language` | `string` | Recommended | Scope key: `"cpp"` (also matches `"c"`), `"fortran"`, `"lua"`, `"x86_asm"`, `"arm_asm"`, `"markdown"`, or `"all"`. |
 | `version` | `string` | Optional | Semantic version string (default `"1.0.0"`), used by pack update comparison (`New` vs `Update v1.0 -> v1.2`). |
 | `description` | `string` | Optional | Concise explanation displayed in the completion preview drawer and hover card. |
 | `enabled` | `bool` | Optional | Enables or disables the snippet without deleting it from `snippets.toml` (default `true`). |
-| `chord` | `string` | Optional | Multi-stroke `KeyChordDispatcher` sequence (for example `"<leader> s h"` or `"Ctrl+K s"`) registered automatically in `WhatKeyPopup`. |
+| `chord` | `string` | Optional | Multi-stroke **Which-Key** sequence (for example `"<leader> s h"` or `"Ctrl+K s"`) registered automatically in the **Which-Key** popup. |
 | `body` | `string` | **Yes** | Multiline template body (`'''...'''`) using TextMate/LSP tab-stop placeholders. |
 
 ### Placeholder Syntax
@@ -86,7 +86,7 @@ When typing in `SourceCodeView` or triggering completion (`Ctrl+Space`), matchin
   <img alt="In-editor LSP completion popup with attached side-by-side snippet preview drawer" src="screenshots/lsp_completion_preview_drawer-dark.png">
 </picture>
 
-- **Floating `SnippetHoverCard`:** Hovering over a snippet prefix in `SourceCodeView` (when no completion or diagnostic popup is active) or hovering a snippet entry inside the `What-Key` (`<leader> s`) chord popup displays a non-activating rounded `SnippetHoverCard` with full syntax highlighting.
+- **Floating Snippet Hover Preview:** Hovering over a snippet prefix in the editor (when no completion or diagnostic popup is active) or hovering a snippet entry inside the **Which-Key** (`<leader> s`) chord popup displays a non-activating rounded preview card with full syntax highlighting.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/snippet_hover_card-dark.png">

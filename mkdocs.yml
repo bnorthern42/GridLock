@@ -63,6 +63,7 @@ nav:
       - Build Diagnostics & Find in Files: Build-and-Find-in-Files.md
       - Vim Modal Editing: Vim-Modal-Editing.md
       - Emacs Editing Mode: Emacs-Mode.md
+      - Org-Mode Editing: Org-Mode.md
       - Snippets & Live Templates: Snippets.md
       - Keyboard Shortcuts & Quick Reference: Keyboard-Shortcuts-and-Reference.md
       - Configuration & Customization: Configuration-and-Customization.md

@@ -3,7 +3,7 @@
 Compact lookup reference for GridLock execution controls, Search Everywhere scopes, central view modes, native editor multi-cursor/AST shortcuts, floating diagnostic windows, breakpoint/tracepoint actions, Plugin Playground & modal keymaps, GDB console readline bindings, and disassembly/CFG navigation.
 
 > [!TIP]
-> Every global and editor binding listed below can be searched by category, identified with **Press Key to Find...**, or re-recorded with live conflict checks in **Edit -> Preferences -> Keybindings**. Toolbar button order and sizing can be customized in **Preferences -> Appearance -> Toolbar**.
+> Every global and editor binding listed below can be searched by category, identified with **Press Key to Find...**, or re-recorded with live conflict checks in **Edit -> Preferences -> Keybindings**. Multi-stroke key sequences, custom leaders (including modifier-only leaders like `Ctrl+Alt`), and live popup preferences are managed in **Edit -> Preferences -> Keybindings -> Which-Key**. Toolbar button order and sizing can be customized in **Preferences -> Appearance -> Toolbar**.
 
 ---
 
@@ -87,7 +87,7 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Ctrl+D` / `Alt+Click` | **Add Next Occurrence** / Add arbitrary secondary cursor (`SelectionSet`) | `EditorController` / `Edit` menu |
 | `Shift+Alt+Drag` / `Ctrl+Shift+Alt+Up/Down` | **Column / Rectangular Box Selection** across aligned UTF-8 columns (`O(P+K)` batch edits) | `EditorController` |
 | `i`/`I`/`a`/`A`/`o`/`O`, `v`/`V`/`Ctrl+V`, `:` *(Vim mode)* | Vim modal editing, operators, macros, folds, and Ex commands (`F5`/`F10`/`F11`/`Shift+F11` pass through) | [Vim Modal Editing](Vim-Modal-Editing) |
-| `<leader> ...`, `Ctrl+K ...` | Open **What-Key** chord popup (`+Debug`, `+MPI`, `+Code`, `+Snippets`, `+Window`, plus custom chords) | [Snippets](Snippets) |
+| `<leader> ...`, `Ctrl+K ...`, custom leaders | Open the **Which-Key** popup (`+Debug`, `+MPI`, `+Code`, `+Snippets`, `+Window`, plus custom multi-stroke sequences of any depth; `Esc` cancels, `Backspace` steps up one level) | [Preferences](Preferences#5-keybindings--keybindings---which-key) |
 | `Ctrl+Space` / `Ctrl+Q` / `F12` | Open completion popup, toggle preview drawer, or jump to definition | `clangd` / `fortls` / snippets (editor focus) |
 | `Ctrl+Alt+H` | Open **Call Hierarchy** at cursor | `clangd` / `fortls` (requires source editor focus) |
 | `Shift+Alt+H` | Open **Type Hierarchy** at cursor | `clangd` / `fortls` (requires source editor focus) |
@@ -134,7 +134,7 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 | `Space` | Toggle between Linear Assembly and 2D Control Flow Graph (`CfgGraphView`) | `DisassemblyView` |
 | `Ctrl+Alt+D` | Toggle pinned side-by-side Source + Assembly (`DisassemblyView`) split across all perspectives | Global (`View` menu) |
 | `Ctrl+Alt+Shift+R` | Run / Reload active Lua or C99 tab in the **Plugin Playground** (`-Dplugin_playground=true`); `Ctrl+Shift+R` opens **Refactor...** | Playground / Editor |
-| `<leader>...` / `Ctrl+K ...` | Modal & multi-stroke chorded keymaps registered via `gl.keymap.set`, `gl.keymap.register_group`, and `gl.keymap.bind_snippet` (automatically surfaced in `WhatKeyPopup`) | `KeyChordDispatcher` |
+| `<leader>...` / `Ctrl+K ...` | Modal & arbitrary-depth multi-stroke key sequences configured in **Preferences -> Keybindings -> Which-Key** or `init.lua` (surfaced live in the **Which-Key** popup) | Which-Key Sequence Dispatcher |
 | `Space` + Left-Drag / Middle-Drag | Pan the 2D CFG canvas | 2D CFG |
 | `Left` / `Right` / `Home` | Pan CFG horizontally (`±48px`) / Snap viewport back to active basic block | 2D CFG |
 | `X` | Open `XrefInspectorDialog` (`XREFS TO` and `XREFS FROM`) for selected address | `DisassemblyView` |
@@ -147,6 +147,21 @@ Compact lookup reference for GridLock execution controls, Search Everywhere scop
 
 ---
 
-## 7. CLI Launch & Attach Automation Flags
+## 7. Org-Mode Actions (`.org`, `.org_archive`)
+
+When editing an Org-mode file, right-click in the editor to open the **`Org`** submenu (hidden on non-Org files; see the full [Org-Mode Guide](Org-Mode)). Every Org action is also available to bind to any single key or **Which-Key** sequence under the **`Org`** category and **`Editor Org`** context in **Edit -> Preferences -> Keybindings** (unbound by default so existing shortcuts never collide):
+
+| Action | What It Does |
+| :--- | :--- |
+| **Cycle TODO State** / *(Backward)* | Cycles the current heading through `#+TODO:` / `#+SEQ_TODO:` / `#+TYP_TODO:` workflows (default: none -> `TODO` -> `DONE` -> none) while preserving priority, title, and `:tags:`. |
+| **Toggle Checkbox** | Toggles `[ ]` / `[-]` <-> `[X]` on list items and automatically updates ancestor checkboxes and `[n/m]` / `[n%]` progress cookies in one Undo step. |
+| **Align Table** | Formats and aligns the surrounding pipe table using UTF-8 column widths and `\|---+---\|` separators without touching or running `#+TBLFM:` formulas. |
+| **Open Link** | Jumps to internal headings (`[[*Heading]]`) or `:CUSTOM_ID:` targets (`[[#id]]`), opens text files inside the active workspace (`[[file:...]]`), or opens validated `http(s)://` links. Refuses `shell:`, `elisp:`, and unsafe schemes for security. |
+| **Next Heading** / **Previous Heading** | Moves directly to the next or previous Org heading (unfolding hidden sections automatically). |
+| **Toggle Fold** | Folds or unfolds the current heading, drawer, or block (or its enclosing section when the cursor is inside the body). |
+
+---
+
+## 8. CLI Launch & Attach Automation Flags
 
 For the complete authoritative CLI flag table (including `--ranks`, `--attach`, `--remote`, `--core`, `--session`, `--config-dir`, `--verify-plugin`, `--batch`, `--batch-script`, `--mcp-stdio`, and `--perf-hud`), see [CLI and Automation Reference](CLI-and-Automation).

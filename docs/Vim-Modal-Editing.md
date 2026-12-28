@@ -126,14 +126,14 @@ Press `:` in `Normal` or `Visual` mode to open `VimExCommandBar` at the bottom o
 
 ---
 
-## 8. Multi-Stroke `What-Key` Chords (`<leader>` & `Ctrl+K`)
+## 8. Multi-Stroke Which-Key Sequences (`<leader>`, `Ctrl+K` & Custom Leaders)
 
-When you press a multi-stroke chord prefix in `Normal` or `Visual` mode (default `<leader>` = `Space`, or global `Ctrl+K`) and pause for `what_key_delay_ms` (default `350 ms`, effective range `50`–`3000 ms`, configurable in **`Edit -> Preferences -> Keybindings`**), GridLock displays the non-activating **`WhatKeyPopup`** overlay at the bottom-right of the editor showing every available sub-group and leaf binding:
+When you press a multi-stroke prefix in `Normal` or `Visual` mode (default `<leader>` = `Space`, global `Ctrl+K`, or any custom/modifier-only leader such as `Ctrl+Alt` configured in **Edit -> Preferences -> Keybindings -> Which-Key**) and pause for your configured popup delay (default `300 ms`, synced between **Preferences -> Keybindings -> Advanced Key Options -> Key-Chord Popup Delay** and **Preferences -> Keybindings -> Which-Key -> Behavior & Defaults -> Popup delay**), GridLock displays the non-activating **Which-Key** overlay at the bottom-right of the window showing every available sub-group and leaf action:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/what_key_chord_popup-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="screenshots/what_key_chord_popup-light.png">
-  <img alt="What-Key multi-column chord discovery popup showing leader snippet and editor groups" src="screenshots/what_key_chord_popup-dark.png">
+  <img alt="Which-Key multi-column chord discovery popup showing leader snippet and editor groups" src="screenshots/what_key_chord_popup-dark.png">
 </picture>
 
 - **Default `<leader>` Groups (`Normal` / `Visual` Mode):**
