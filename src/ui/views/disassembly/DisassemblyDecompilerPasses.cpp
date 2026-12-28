@@ -103,9 +103,13 @@ QString extractCallTargetName(const QString& operands) {
 
 uint64_t extractTargetAddress(const QString& operands, uint64_t cfgTarget) {
   if (cfgTarget != 0ULL) return cfgTarget;
+  QString clean = stripInlineAsmComment(operands);
+  if (const int ang = clean.indexOf(QLatin1Char('<')); ang >= 0) {
+    clean = clean.left(ang);
+  }
   static const QRegularExpression hexRe(QStringLiteral("(0x[0-9a-fA-F]+)"));
   uint64_t target = 0ULL;
-  auto it = hexRe.globalMatch(operands);
+  auto it = hexRe.globalMatch(clean);
   while (it.hasNext()) {
     bool ok = false;
     const uint64_t parsed = it.next().captured(1).toULongLong(&ok, 16);

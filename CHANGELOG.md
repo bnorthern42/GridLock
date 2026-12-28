@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced placeholder function signatures and loop bounds in the disassembly decompiler with structured pseudo-C derived from the disassembly and control-flow graph.
 
 ### Fixed
+- Fixed control-flow graph branch edges and heuristic decompiler `goto` targets dropping or misresolving jump destinations when `objdump` disassembly includes symbol-relative hex offsets such as `<main+0x49>`.
 - Fixed the status bar disassembly telemetry banner showing hardcoded `x86_64` and `sym.main` labels instead of the live target or binary architecture and active paused frame or seek symbol.
 - Fixed custom layout profiles created or updated in Preferences not saving dock and window layout state to `state.toml`, so switching and restoring saved layouts now preserves window arrangement.
 - Stopped `clangd` from analyzing `.cu`, `.cuh`, and `.hip` files when no CUDA or ROCm/HIP SDK (or matching `compile_commands.json` / `.clangd` configuration) is available, preventing bogus missing-SDK diagnostics.

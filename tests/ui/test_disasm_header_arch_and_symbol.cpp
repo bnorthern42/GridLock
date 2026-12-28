@@ -178,6 +178,7 @@ class TestDisasmHeaderArchAndSymbol : public QObject {
   void testIdleHeaderDoesNotHardcodeX86OrSymMain();
   void testElfBinaryArchSwitchAndStaticSeekSymbol();
   void testPausedSessionDynamicArchFrameSwitchAndPercentSafety();
+  void testCfgObjdumpBranchTargetsAndDecompilerBinaryPerspective();
 };
 
 void TestDisasmHeaderArchAndSymbol::testPureHeaderFormatterAndPercentSafety() {
@@ -387,6 +388,59 @@ void TestDisasmHeaderArchAndSymbol::testPausedSessionDynamicArchFrameSwitchAndPe
   QVERIFY2(!telemetry->text().contains(QStringLiteral("sym.main")), qPrintable(telemetry->text()));
   QVERIFY2(!telemetry->text().contains(QStringLiteral("sym.??")), qPrintable(telemetry->text()));
   QVERIFY2(telemetry->text().contains(QStringLiteral("0x401080")), qPrintable(telemetry->text()));
+}
+
+void TestDisasmHeaderArchAndSymbol::testCfgObjdumpBranchTargetsAndDecompilerBinaryPerspective() {
+  ScopedIsolatedConfig env;
+  QVERIFY(env.cfgDir.isValid());
+
+  // Verify objdump-style branch operands with <main+0x49> resolve target 0x0040054c, not 0x49.
+  const QString sampleAsm = QStringLiteral(
+      "0x00400503 <main+0>: push rbp\n"
+      "0x00400504 <main+1>: mov rbp, rsp\n"
+      "0x0040053e <main+59>: cmp qword ptr [rbp-0x58], 0x0\n"
+      "0x00400543 <main+64>: je 0x0040054c <main+0x49>\n"
+      "0x00400545 <main+66>: mov eax, 0x1\n"
+      "0x0040054c <main+73>: mov eax, 0x0\n"
+      "0x00400551 <main+78>: pop rbp\n"
+      "0x00400552 <main+79>: ret\n");
+
+  const auto cfg = gridlock::ui::buildDisassemblyCfg(sampleAsm, QString());
+  QVERIFY(cfg.hasInstructions);
+  QVERIFY2(!cfg.branchArcs.isEmpty(), "Expected CFG branch edge for je 0x0040054c <main+0x49>");
+  QCOMPARE(cfg.branchArcs.first().toAddr, 0x0040054cULL);
+
+  MainWindow mw;
+  mw.resize(1400, 900);
+  mw.setWorkspacePerspective(QStringLiteral("Binary"));
+  QApplication::processEvents();
+
+  auto* dv = mw.findChild<DisassemblyView*>();
+  QVERIFY(dv != nullptr);
+  dv->updateDisassembly(sampleAsm);
+  QApplication::processEvents();
+
+  auto* decompEdit = dv->findChild<QPlainTextEdit*>(QStringLiteral("cutterDecompilerView"));
+  QVERIFY(decompEdit != nullptr);
+  const QString decompText = decompEdit->toPlainText();
+  QVERIFY2(dv->isDecompilerVisible(), "Decompiler pane must be visible in BINARY perspective");
+  QVERIFY2(!decompText.isEmpty(), "Decompiler text must not be empty");
+  QVERIFY2(decompText.contains(QStringLiteral("goto loc_0x0040054c;")), qPrintable(decompText));
+  QVERIFY2(!decompText.contains(QStringLiteral("goto loc_0x00000049;")), qPrintable(decompText));
+  QVERIFY2(decompText.contains(QStringLiteral("return")), qPrintable(decompText));
+  QVERIFY(!decompEdit->accessibleName().isEmpty());
+
+  // Also verify AArch64 cbz/tbz branch target ignores trailing <sym+0x14> offset.
+  const QString arm64Asm = QStringLiteral(
+      "0x00401200 <worker_step+0>: cbz x0, 0x0040120c <worker_step+0xc>\n"
+      "0x00401204 <worker_step+4>: mov x0, #0x1\n"
+      "0x00401208 <worker_step+8>: ret\n"
+      "0x0040120c <worker_step+12>: mov x0, #0x0\n"
+      "0x00401210 <worker_step+16>: ret\n");
+  const auto armCfg = gridlock::ui::buildDisassemblyCfg(arm64Asm, QString());
+  QVERIFY(armCfg.hasInstructions);
+  QVERIFY(!armCfg.branchArcs.isEmpty());
+  QCOMPARE(armCfg.branchArcs.first().toAddr, 0x0040120cULL);
 }
 
 }  // namespace

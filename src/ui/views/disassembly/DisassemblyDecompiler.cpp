@@ -45,6 +45,7 @@ void DisassemblyView::setupDecompilerUi(QSplitter* splitSplitter, const QFont& f
 
   m_decompilerEdit = new QPlainTextEdit(m_decompilerPage);
   m_decompilerEdit->setObjectName("cutterDecompilerView");
+  m_decompilerEdit->setAccessibleName(QObject::tr("Heuristic Pseudo-C Decompiler"));
   m_decompilerEdit->setReadOnly(true);
   m_decompilerEdit->setFrameShape(QFrame::NoFrame);
   m_decompilerEdit->setLineWrapMode(QPlainTextEdit::NoWrap);

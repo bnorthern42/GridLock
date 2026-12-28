@@ -315,8 +315,17 @@ DisassemblyCfgBuildResult buildDisassemblyCfg(const QString& asmCode,
       QStringLiteral("ret"), QStringLiteral("retq"), QStringLiteral("retaa"),
       QStringLiteral("retab"), QStringLiteral("eret")};
   auto extractLastHexTarget = [&](const QString& ops) -> uint64_t {
+    // Strip trailing comments (`; ...`) and symbol/offset tags (`<main+0x49>`) so
+    // symbol-relative hex offsets never shadow the branch target virtual address.
+    QString clean = ops;
+    if (const int semi = clean.indexOf(QLatin1Char(';')); semi >= 0) {
+      clean = clean.left(semi);
+    }
+    if (const int ang = clean.indexOf(QLatin1Char('<')); ang >= 0) {
+      clean = clean.left(ang);
+    }
     uint64_t target = 0ULL;
-    auto it = targetHexRegex.globalMatch(ops);
+    auto it = targetHexRegex.globalMatch(clean);
     while (it.hasNext()) {
       bool tok = false;
       const uint64_t parsed = it.next().captured(1).toULongLong(&tok, 16);
