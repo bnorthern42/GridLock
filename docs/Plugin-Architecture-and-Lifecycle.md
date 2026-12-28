@@ -1,14 +1,14 @@
-# Plugin Architecture, Lifecycle & Security (ABI v2.1)
+# Plugin Architecture, Lifecycle & Security (ABI v2.2, Pre-1.0)
 
-This guide documents the host-side architecture of GridLock's modular **C99 Plugin ABI v2.1** (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020001u`, `GRIDLOCK_PLUGIN_ABI_MAJOR = 2`, `GRIDLOCK_PLUGIN_ABI_MINOR = 1`, entry symbol `gridlock_plugin_init`) implemented under `src/core/plugins/` and `src/ui/`, including `PluginHostBridge` subsystem orchestration, `RTLD_GLOBAL` symbol visibility for C-backed LuaRocks, pre-`dlopen` workspace SHA-256 trust gating, `--config-dir` configuration isolation, `PluginVerifier` conformance checks, and the shell-free `PluginInstaller` pipeline.
+This guide documents the host-side architecture of GridLock's modular **C99 Plugin ABI v2.2** (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020002u`, `GRIDLOCK_PLUGIN_ABI_MAJOR = 2`, `GRIDLOCK_PLUGIN_ABI_MINOR = 2`, entry symbol `gridlock_plugin_init`; pre-1.0 `lang`/`ide` hooks may still evolve before `1.0`) implemented under `src/core/plugins/` and `src/ui/`, including `PluginHostBridge` subsystem orchestration, `RTLD_GLOBAL` symbol visibility for C-backed LuaRocks, pre-`dlopen` global `plugins-lock.toml` and workspace SHA-256 trust gating, `--config-dir` configuration isolation, `PluginVerifier` conformance checks, and the shell-free `PluginInstaller` pipeline.
 
 See also:
-* [Plugin API v2.1 Documentation Hub](Plugin-API-Hub) ([C99 ABI](Plugin-C99-ABI) | [C++23 Guide](Plugin-CPP23-API) | [Lua / LuaJIT `gl.*` API](Lua-API))
+* [Plugin API v2.2 Documentation Hub](Plugin-API-Hub) ([C99 ABI](Plugin-C99-ABI) | [C++23 Guide](Plugin-CPP23-API) | [Lua / LuaJIT `gl.*` API](Lua-API))
 * [Using Plugins in GridLock](Plugins) (End-User Guide)
 
 ---
 
-## 1. C99 ABI v2.1 & Optional Lua / LuaJIT Host
+## 1. C99 ABI v2.2 & Optional Lua / LuaJIT Host
 
 Native plugins compile strictly against the pure-C99 headers in `include/gridlock/` and never include Qt 6 headers across the plugin boundary. Note that when Lua is enabled in CMake or Meson, the core library can link `liblua`/`libluajit` for the built-in `InitLuaLoader`, while the `gl.*` plugin host remains a separate plugin (`libgridlock_lua.so`).
 
@@ -52,8 +52,8 @@ flowchart TD
     VDW["VariablesDockWidget & ServerRackView (type visualizers, rank badges)"]
   end
 
-  C99 <-->|"C99 ABI v2.1 (0x00020001u)"| PHB
-  LUA <-->|"C99 ABI v2.1 (0x00020001u)"| PHB
+  C99 <-->|"C99 ABI v2.2 (0x00020002u)"| PHB
+  LUA <-->|"C99 ABI v2.2 (0x00020002u)"| PHB
   LDR --> PHB
   LDR <--> CFG
   PHB --> CORE
@@ -87,6 +87,7 @@ flowchart TD
 | `debugger/` | `DebuggerExtensionRegistry`, `TypeVisualizerBridge` | `host->dbg`: rank telemetry, token-stripped `send_mi_async`, regex type visualizers in `VariablesDockWidget`, per-rank badges in `ServerRackView`, zero-call DWARF type/contiguous-range queries, and silent memory reads. |
 | `ui_surfaces/` | `DeclarativeUiRegistry`, `PluginPanelModel`, `PluginCanvasWidget` | `host->ui`: declarative `table`, `tree`, `text`, `custom_buffer`, and `canvas` panels (bottom, right, or floating `Qt::Tool` `"popup"` dialogs with draggable header and close button), 2D draw lists, scalar heatmaps, RGBA pixel blits, click/key handlers, anchored popups, status segments, toasts, and async prompts. |
 | `extras/` | `MarksAndRegistersStore`, `PluginDiagnosticsStore` | `host->marks_regs` & `host->diag`: buffer marks, named registers, and namespaced diagnostic squiggles synced to `SourceCodeView` and `BuildDiagnosticsDockWidget`. |
+| `lang/` & `ide/` | `LanguageProviderRegistry`, `IdePluginSubSystem` | **ABI v2.2:** `host->lang` (highlight spans, injections, folds, outline) and `host->ide` (build providers, refactor providers, declarative LSP profiles, in-process or `TrustedProcessRunner` host-exec formatters, file-tree icons, language metadata, and compiler diagnostic parsers); automatically revoked with `destroy_user_data` prior to `dlclose()`. |
 | `playground/` | `PluginPlaygroundRunner`, `PluginPlaygroundSidebarWidget` | Opt-in (`-Dplugin_playground=true`) isolated `/tmp` C99 compilation and isolated `LuaVmRuntime::evalPlaygroundScript()` evaluation with zero `~/.config/gridlock/` writes. |
 
 ---
@@ -133,7 +134,7 @@ sequenceDiagram
   3. `GRIDLOCK_TEST_CONFIG_DIR` environment variable
   4. `~/.config/gridlock` (default)
   This redirects `config.toml`, `plugins/`, `host->core->get_config_dir()`, and `gridlock_lua` `init.lua` resolution away from user settings. It isolates configuration paths only and is not an OS security sandbox.
-* **Workspace Trust Gating:** Untrusted binaries in `<workspace>/.gridlock/plugins/` are blocked by SHA-256 before `dlopen()`, and untrusted `<workspace>/.gridlock/init.lua` scripts run inside `LuaVmRuntime`'s restricted sandbox (stripping `os.execute`, `os.remove`, `os.rename`, `io.popen`, and `package.loadlib`) with a `1,000,000`-instruction `lua_sethook` timeout watchdog.
+* **Workspace & Global SHA-256 Trust Gating:** User-global plugins are verified against their recorded `binary_sha256` in `~/.config/gridlock/plugins-lock.toml` before loading. Untrusted binaries in `<workspace>/.gridlock/plugins/` are blocked by SHA-256 before `dlopen()`, freshly compiled or recompiled `.so` binaries are never auto-trusted without explicit confirmation, manifest sync (`PluginInstaller::syncFromManifests`) requires workspace trust for workspace scopes, and untrusted `<workspace>/.gridlock/init.lua` scripts run inside `LuaVmRuntime`'s restricted read-only sandbox (blocking Git commands, raw debugger commands, MCP tool registration, `os.execute`, `os.remove`, `os.rename`, `io.popen`, and `package.loadlib`) with a `1,000,000`-instruction `lua_sethook` timeout watchdog.
 * **Conformance Gate (`PluginVerifier::verifyBinary`):** Both `gridlock --verify-plugin <path.so>` and `PluginInstaller` load the native shared library in-process (`QLibrary::load`) and execute `gridlock_plugin_init` against a mock 2-rank coordinator session. It checks `gridlock_plugin_init` resolution, `GRIDLOCK_API_VERSION_MAJOR(desc.api_version) == GRIDLOCK_PLUGIN_ABI_MAJOR` (`2`), `struct_size` bounds, descriptor fields, dry-run `init -> on_session_start(2) -> on_session_end -> shutdown`, and zero leaked `alloc_bytes` allocations (`outstandingAllocBytes() == 0`). **Because native code executes during verification, only verify trusted binaries.**
 
 ---
@@ -141,4 +142,4 @@ sequenceDiagram
 ## 4. Security Quotas & Shell-Free `PluginInstaller` Pipeline
 
 * **Boundary Validation:** Every pointer, UTF-8 string length, PCRE2 regex (`<= 512 B`, match/recursion limits), memory read (`<= 64 MiB` with `uint64_t` wrap checks), memory write (`<= 16 MiB`), and UI payload (`<= 1 MiB`) is validated before dereferencing or execution. Every `GRIDLOCK_CALL` host callback is `noexcept` with a `try { ... } catch (...)` exception firewall.
-* **Shell-Free Git Build Pipeline (`PluginInstaller` & `PluginManifest`):** `PluginInstaller` invokes `git`, `meson`, `ninja`, `cmake`, `make`, `c++`, and `cc` directly via `QProcess::start(program, QStringList args)` (never `/bin/sh -c`) with `GIT_TERMINAL_PROMPT=0`, supports GitHub/GitLab/Codeberg/Gitea/custom URLs, runs `PluginVerifier::verifyBinary()` before atomic `.tmp.<pid>` replacement, and records resolved 40-char commit SHAs and binary SHA-256 digests exclusively in user-global `~/.config/gridlock/plugins-lock.toml`.
+* **Shell-Free Git Build Pipeline (`PluginInstaller` & `PluginManifest`):** `PluginInstaller` invokes `git` (with `GitCommandSafety` hardened flags and without `protocol.file.allow=always` unless explicitly permitted in trusted mode), `meson`, `ninja`, `cmake`, `make`, `c++`, `cc`, and `nm --` directly via argv (never `/bin/sh -c`) with `GIT_TERMINAL_PROMPT=0` and bounded timeouts + process-group `kill()`, supports GitHub/GitLab/Codeberg/Gitea/custom URLs, runs `PluginVerifier::verifyBinary()` before atomic `.tmp.<pid>` replacement, and records resolved 40-char commit SHAs and binary SHA-256 digests exclusively in user-global `~/.config/gridlock/plugins-lock.toml`.

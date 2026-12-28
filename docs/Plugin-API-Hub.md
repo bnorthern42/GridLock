@@ -1,8 +1,11 @@
-# GridLock Plugin API Documentation (ABI v2.1)
+# GridLock Plugin API Documentation (ABI v2.2, Pre-1.0)
 
-GridLock provides a modular, pure-C99 **Plugin ABI v2.1** (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020001u`, `MAJOR == 2`, `MINOR == 1`, entry symbol `gridlock_plugin_init`) with authoring support across **C99**, **C++23**, and **Lua / LuaJIT**.
+GridLock provides a modular, pure-C99 **Plugin ABI v2.2** (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020002u`, `MAJOR == 2`, `MINOR == 2`, entry symbol `gridlock_plugin_init`) with authoring support across **C99**, **C++23**, and **Lua / LuaJIT**, plus a complete pure-C99 language-pack starter template under [`plugins/examples/lang_pack_template/`](../plugins/examples/lang_pack_template/README.md).
 
-- **[C99 ABI v2.1 Reference](Plugin-C99-ABI)** - Complete `gridlock_host_api_t` vtable specification, sub-tables (`core`, `buf`, `keymap`, `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`, `mcp`), `plugin.map` symbol hiding, version/size handshakes, threading guarantees, and a buildable C99 example.
+> [!NOTE]
+> **Pre-1.0 ABI Caveat:** Core `v2.0`/`v2.1` sub-tables maintain backward compatibility (`MAJOR == 2`), while newly added `v2.2` hooks (`host->lang` and `host->ide`) are pre-1.0 and may still be refined before GridLock `1.0`. Direct `MemView` hex-cell painting and overlay hooks remain internal to core C++; plugins inspect or modify target memory through `host->dbg->read_memory` / `write_memory` and render custom views via `host->ui` panels and retained-mode 2D canvases.
+
+- **[C99 ABI v2.2 Reference](Plugin-C99-ABI)** - Complete `gridlock_host_api_t` vtable specification across all 11 sub-tables (`core`, `buf`, `keymap`, `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`, `mcp`, `lang`, `ide`), `plugin.map` symbol hiding, version/size handshakes, threading guarantees, and buildable C99 examples.
 - **[C++23 Plugin & Host Extension Guide](Plugin-CPP23-API)** - `extern "C"` linkage, `noexcept` exception firewalls, `std::expected` / `std::span` / RAII wrappers, `domain_mesh_probe` walkthrough, and Meson/CMake build recipes.
 - **[Lua 5.1 / LuaJIT `gl.*` API Reference](Lua-API)** - Optional `plugins/gridlock_lua/` scripting host (`-Dlua=auto|enabled|disabled`), `init.lua` & offline LuaRocks loading, watchdog/sandbox model, complete `gl.*` parameter tables (`gl.dbg.eval`, `gl.dbg.add_breakpoint` tracepoints, `AnchorStore` extmarks), and live GDB stack/memory + 2D heatmap examples.
 
@@ -34,6 +37,10 @@ Native plugins compile strictly against the pure-C99 headers in `include/gridloc
 | `include/gridlock/plugin_dbg_api.h` | `host->dbg` (rank telemetry, `send_mi_async`, type visualizers, badges, DWARF/memory) |
 | `include/gridlock/plugin_ui_api.h` | `host->ui` (panels, 2D retained-mode canvases, heatmaps, popups, status segments, prompts) |
 | `include/gridlock/plugin_editor_extras_api.h` | `host->marks_regs` & `host->diag` (marks, registers, namespaced diagnostics) |
+| `include/gridlock/plugin_mcp_api.h` | `host->mcp` (namespaced MCP tools and `gridlock://plugin/...` resources) |
+| `include/gridlock/plugin_lang_api.h` | `host->lang` (**ABI v2.2**: semantic highlight spans, embedded language injections, fold ranges, AST outline entries) |
+| `include/gridlock/plugin_ide_api.h` | `host->ide` (**ABI v2.2**: build-system providers, refactor providers, declarative LSP server profiles, code formatters, file-tree icons, language metadata, compiler diagnostic parsers) |
+| `include/gridlock/plugin_cpp_helpers.hpp` | Optional header-only C++23 wrapper over `<gridlock/plugin_api.h>` (`std::expected`, `std::span`, RAII, `noexcept` firewalls) |
 
 ---
 
@@ -46,7 +53,7 @@ sequenceDiagram
   participant Sub as IPluginSubsystems (buf, keymap, autocmd, dbg, ui, core)
 
   Host->>Plug: 1. init: gridlock_plugin_init(host, &out_desc)
-  Plug-->>Host: Populate api_version (0x00020001u / major 2), metadata, plugin_ctx, shutdown
+  Plug-->>Host: Populate api_version (0x00020002u / major 2), metadata, plugin_ctx, shutdown
   Plug->>Sub: 2. register: commands, keymaps, autocmds, visualizers, panels/canvases
   loop Active Session
     Sub->>Plug: 3. dispatch: autocmd / keymap / command / MI reply / canvas click & key / defer_fn
@@ -91,7 +98,7 @@ QT_QPA_PLATFORM=offscreen gridlock --verify-plugin ./build/libmy_plugin.so
 
 `--verify-plugin` exits `0` (`[PASS]`) only when all four gates pass (`exit 1` on `[FAIL]`):
 1. **Symbol Hygiene:** Resolves `gridlock_plugin_init` and warns on extra global `STT_FUNC` or `STB_GNU_UNIQUE` symbols that prevent clean `dlclose()` hot-reloading.
-2. **ABI v2.x Handshake:** Validates `GRIDLOCK_API_VERSION_MAJOR(out_desc->api_version) == 2` (current headers are `v2.1` / `0x00020001u`), `struct_size`, and non-empty UTF-8 metadata (`plugin_id_utf8`, `plugin_name_utf8`, `plugin_version_utf8`).
+2. **ABI v2.x Handshake:** Validates `GRIDLOCK_API_VERSION_MAJOR(out_desc->api_version) == 2` (current headers are `v2.2` / `0x00020002u`), `struct_size`, and non-empty UTF-8 metadata (`plugin_id_utf8`, `plugin_name_utf8`, `plugin_version_utf8`).
 3. **Registration Validation:** Verifies commands, keymaps, visualizers, and PCRE2 regexes commit cleanly.
 4. **Dry-Run Lifecycle & Zero Leaks:** Runs `init` -> `on_session_start(2)` -> `on_session_end()` -> `shutdown()` and fails if `outstandingAllocBytes() != 0`.
 

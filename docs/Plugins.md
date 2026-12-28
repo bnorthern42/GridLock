@@ -1,9 +1,9 @@
 # Using Plugins in GridLock
 
-Plugins extend GridLock with custom inspection tools, 2D scientific canvases, solver-specific type visualizers, custom menus, modal/chorded keymaps, status-bar segments, inline extmarks, and diagnostics without modifying the core application. GridLock supports both **native compiled plugins** (C99 / C++23 `.so` / `.dylib` / `.dll` built against ABI v2.0) and **Lua / LuaJIT scripts** (`init.lua` via the optional `libgridlock_lua.so` host).
+Plugins extend GridLock with custom inspection tools, 2D scientific canvases, solver-specific type visualizers, complete language packs (syntax highlighting, folding, outline, file icons, formatters, refactoring, LSP profiles, diagnostic parsers, and custom build systems), custom menus, modal/chorded keymaps, status-bar segments, inline extmarks, and diagnostics without modifying the core application. GridLock supports both **native compiled plugins** (C99 / C++23 `.so` / `.dylib` / `.dll` built against pre-1.0 ABI v2.2, `0x00020002u`) and **Lua / LuaJIT scripts** (`init.lua` via the optional `libgridlock_lua.so` host).
 
 > [!TIP]
-> Building your own solver visualizer, 2D canvas HUD, or workflow extension? See the complete [Plugin API v2.0 Hub](Plugin-API-Hub) ([C99 ABI](Plugin-C99-ABI) | [C++23 Guide](Plugin-CPP23-API) | [Lua / LuaJIT `gl.*` API](Plugin-Lua-API)), or try live prototyping in the opt-in **Plugin Playground** (`-Dplugin_playground=true`).
+> Building your own language pack, custom build provider, solver visualizer, or 2D canvas HUD? See the complete [Plugin API v2.2 Hub](Plugin-API-Hub) ([C99 ABI](Plugin-C99-ABI) | [C++23 Guide](Plugin-CPP23-API) | [Lua / LuaJIT `gl.*` API](Lua-API)), start from [`plugins/examples/lang_pack_template/`](../plugins/examples/lang_pack_template/README.md), or try live prototyping in the opt-in **Plugin Playground** (`-Dplugin_playground=true`).
 
 ---
 
@@ -67,7 +67,7 @@ To clone, build, verify, and install a plugin from source inside GridLock:
 5. *(Optional)* Enter a branch name, release tag, or commit hash in **Optional branch/tag...** (for example `main` or `v1.2.0`). Leave it blank to build the repository's default branch.
 6. Select the target **Install Scope**:
    * **Global (`~/.config/gridlock/plugins`)**: Makes the plugin available across all projects for your user account.
-   * **This Workspace (`<workspace>/.gridlock/plugins`)**: Installs the plugin only for the currently open project folder and records `SHA-256` trust approval for the built binary.
+   * **This Workspace (`<workspace>/.gridlock/plugins`)**: Installs the plugin only for the currently open trusted workspace. Newly built or recompiled binaries are never auto-trusted without explicit confirmation.
 7. Click **Install** (the button toggles to **Cancel** while a build is active).
    * GridLock clones the repository into a temporary staging folder, detects the build system (`meson.build`, `CMakeLists.txt`, `Makefile`, or standalone C99/C++23 sources), compiles the plugin, and runs the conformance check (`PluginVerifier`, which executes the plugin initializer) before installing the binary.
    * Live compiler output highlights stage headers, warnings, and errors semantically.
@@ -129,7 +129,7 @@ enabled = false
 * **Sync `plugins.toml`** (`#pluginSyncManifestBtn`): Clicking **Sync `plugins.toml`** checks every enabled entry against `~/.config/gridlock/plugins-lock.toml` and remote Git commits (`git ls-remote`), builds and verifies only missing or outdated plugins sequentially, and shows the **Hot-Reload Now** / **Restart GridLock Now** banner when binaries were built or updated.
 
 > [!IMPORTANT]
-> GridLock writes resolved 40-character Git commit hashes (`commit_sha`) and binary `SHA-256` checksums (`binary_sha256`) exclusively to your user-global `~/.config/gridlock/plugins-lock.toml`. Lockfile entries are never read from an untrusted workspace directory.
+> GridLock writes resolved 40-character Git commit hashes (`commit_sha`) and binary `SHA-256` checksums (`binary_sha256`) exclusively to your user-global `~/.config/gridlock/plugins-lock.toml` and verifies user-global binaries against their recorded `binary_sha256` on load. Workspace manifest sync requires workspace trust, and lockfile entries are never read from an untrusted workspace directory.
 
 ---
 

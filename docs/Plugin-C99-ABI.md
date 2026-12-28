@@ -1,6 +1,6 @@
-# GridLock C99 Plugin ABI v2.1 Reference
+# GridLock C99 Plugin ABI v2.2 Reference (Pre-1.0)
 
-Every GridLock native plugin targets the pure-C99 ABI defined in `include/gridlock/plugin_api.h` (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020001u`, `GRIDLOCK_PLUGIN_ABI_MAJOR = 2u`, `GRIDLOCK_PLUGIN_ABI_MINOR = 1u`, entry symbol `gridlock_plugin_init`). No Qt 6 headers or C++ standard library symbols are required. Host loaders accept any `MAJOR == 2` descriptor whose `struct_size` satisfies versioned bounds checks.
+Every GridLock native plugin targets the pure-C99 ABI defined in `include/gridlock/plugin_api.h` (`GRIDLOCK_PLUGIN_API_VERSION = 0x00020002u`, `GRIDLOCK_PLUGIN_ABI_MAJOR = 2u`, `GRIDLOCK_PLUGIN_ABI_MINOR = 2u`, entry symbol `gridlock_plugin_init`). No Qt 6 headers or C++ standard library symbols are required. Host loaders accept any `MAJOR == 2` descriptor whose `struct_size` satisfies versioned bounds checks. Because GridLock is pre-1.0, newly introduced `v2.2` language and IDE hooks (`host->lang` and `host->ide`) may still evolve before `1.0`.
 
 ---
 
@@ -8,7 +8,7 @@ Every GridLock native plugin targets the pure-C99 ABI defined in `include/gridlo
 
 ```c
 #define GRIDLOCK_PLUGIN_ABI_MAJOR 2u
-#define GRIDLOCK_PLUGIN_ABI_MINOR 1u
+#define GRIDLOCK_PLUGIN_ABI_MINOR 2u
 #define GRIDLOCK_PLUGIN_API_VERSION \
   GRIDLOCK_MAKE_API_VERSION(GRIDLOCK_PLUGIN_ABI_MAJOR, GRIDLOCK_PLUGIN_ABI_MINOR)
 #define GRIDLOCK_PLUGIN_INIT_SYMBOL "gridlock_plugin_init"
@@ -26,7 +26,9 @@ typedef struct gridlock_host_api_s {
   const gridlock_marks_regs_api_t* marks_regs;
   const gridlock_diag_api_t* diag;
   const gridlock_mcp_api_t* mcp;
-  void* _reserved[12];
+  const gridlock_lang_api_t* lang; /* ABI v2.2 */
+  const gridlock_ide_api_t* ide;   /* ABI v2.2 */
+  void* _reserved[10];
 } gridlock_host_api_t;
 ```
 
@@ -111,6 +113,24 @@ All calls pass `host->host_ctx` as the first argument. Except for `alloc_bytes` 
 ### `host->marks_regs` & `host->diag` (`include/gridlock/plugin_editor_extras_api.h`)
 - `set_mark`, `get_mark`, `del_mark`, `get_register`, `set_register`
 - `set_diagnostics`, `clear_diagnostics`
+
+### `host->lang` (`include/gridlock/plugin_lang_api.h`, ABI v2.2 `0x00020002u`)
+Requires `GRIDLOCK_API_VERSION_MINOR(host->api_version) >= 2u`, `host->struct_size >= offsetof(gridlock_host_api_t, lang) + sizeof(host->lang)`, and `host->lang->struct_size >= sizeof(gridlock_lang_api_t)`. Restricted to trusted native plugins:
+- `register_highlight_provider(host_ctx, desc, out_provider_handle)` / `unregister_highlight_provider(host_ctx, provider_handle)` - Registers debounced document callbacks emitting UTF-8 byte-range semantic highlight spans (`GRIDLOCK_SEM_*`, theme-mapped for WCAG AA), embedded language injections (`emit_injections`), and 0-based inclusive fold ranges (`emit_folds`).
+- `register_outline_provider(host_ctx, desc, out_provider_handle)` / `unregister_outline_provider(host_ctx, provider_handle)` - Emits hierarchical AST outline entries (`gridlock_outline_entry_t`) into Search Everywhere (`@`), breadcrumbs, and document outline views.
+- `notify_document_changed(host_ctx, file_path_utf8)` - Triggers debounced re-evaluation (`NULL` refreshes all matching open buffers).
+
+### `host->ide` (`include/gridlock/plugin_ide_api.h`, ABI v2.2 `0x00020002u`)
+Exposes 7 pure-C99 registration hooks into GridLock's core registries (host copies all strings/arrays immediately inside registration and sink callbacks; optional `destroy_user_data` runs before `dlclose()`; untrusted workspaces and Lua scripts are denied with `GRIDLOCK_ERR_PERMISSION_DENIED`):
+1. **Build-System Provider:** `register_build_provider` / `unregister_build_provider` (`gridlock_build_provider_desc_t`) - Registers deferred build systems (e.g., FoBiS, Waf, Qbs, Premake, GN, Buck2, PlatformIO, build2, Boost.Build, FASTBuild, OpenFOAM `wmake`, FCM) into `BuildSystemRegistry` and `ProjectBuildFileResolver` with argv-only `emit_steps` and bounded `IProcessRunner` `probe_tools`.
+2. **Refactor Provider:** `register_refactor_provider` / `unregister_refactor_provider` (`gridlock_refactor_provider_desc_t`) - Registers language refactoring actions with declarative `gridlock_refactor_input_spec_t` prompts, `category_utf8` / `canonical_intent_utf8` menu grouping, and validated `gridlock_refactor_plan_sink_t` text edits and workspace-confined file operations.
+3. **Declarative LSP Server Profile:** `register_lsp_server_profile` / `unregister_lsp_server_profile` (`gridlock_lsp_server_profile_desc_t`) - Registers trust-gated external LSP servers (`executable_utf8`, `default_args_utf8`, `root_markers_utf8`, bounded `init_options_json_utf8`); the host owns JSON-RPC transport.
+4. **Code Formatter:** `register_formatter` / `unregister_formatter` (`gridlock_formatter_desc_t`) - Supports both in-process UTF-8 callbacks (`GRIDLOCK_FORMATTER_MODE_IN_PROCESS`) and host-executed external binaries routed through `TrustedProcessRunner` (`GRIDLOCK_FORMATTER_MODE_HOST_EXEC`, capped at `16 MiB` output).
+5. **File-Tree Icon:** `register_file_icon` / `unregister_file_icon` (`gridlock_file_icon_desc_t`) - Registers theme-safe semantic badge pills (`GRIDLOCK_FILE_ICON_BADGE`) or bounded validated inline SVGs (`GRIDLOCK_FILE_ICON_SVG`, `<= 64 KiB`).
+6. **Language Metadata / Identity:** `register_language_metadata` / `unregister_language_metadata` (`gridlock_lang_metadata_desc_t`) - Registers language display name, extensions, exact filenames, line/block comment tokens, tab/space hints, and bracket pairs across `OpenSourceFileFilter`, `SearchEverywhereEngine`, and `ProjectExplorerFiltering`.
+7. **Compiler / Tool Diagnostic Parser:** `register_diagnostic_parser` / `unregister_diagnostic_parser` (`gridlock_diag_parser_desc_t`) - Line-oriented callback emitting structured `gridlock_parsed_diagnostic_t` entries into `BuildDiagnosticsDockWidget`.
+
+See [`plugins/examples/lang_pack_template/lang_pack_template.c`](../plugins/examples/lang_pack_template/lang_pack_template.c) for a complete pure-C99 language pack wiring all ABI v2.2 hooks together. Note that direct `MemView` hex-cell painting/overlay hooks remain internal to core C++; native plugins inspect/mutate memory via `host->dbg->read_memory` / `write_memory` and present custom views via `host->ui`.
 
 ---
 
@@ -208,11 +228,11 @@ QT_QPA_PLATFORM=offscreen ./builddir/gridlock --verify-plugin ./libhello_c99.so
 
 ---
 
-## MCP Extension Sub-Table (`plugin_mcp_api.h`, ABI v2.1 `0x00020001u`)
+## MCP Extension Sub-Table (`plugin_mcp_api.h`, ABI v2.1+ / Current v2.2 `0x00020002u`)
 
-GridLock exposes `const gridlock_mcp_api_t *mcp;` on `gridlock_host_api_t` (defined in `include/gridlock/plugin_mcp_api.h`) while keeping `GRIDLOCK_PLUGIN_ABI_MAJOR == 2u` (current minor `1u`, `GRIDLOCK_PLUGIN_API_VERSION == 0x00020001u`):
+GridLock exposes `const gridlock_mcp_api_t *mcp;` on `gridlock_host_api_t` (defined in `include/gridlock/plugin_mcp_api.h`) while keeping `GRIDLOCK_PLUGIN_ABI_MAJOR == 2u` (current minor `2u`, `GRIDLOCK_PLUGIN_API_VERSION == 0x00020002u`):
 
-- **12 Reserved Slots Per Vtable:** `gridlock_host_api_t`, `gridlock_plugin_descriptor_t`, every sub-vtable (`gridlock_core_api_t`, `gridlock_buf_api_t`, `gridlock_keymap_api_t`, `gridlock_autocmd_api_t`, `gridlock_dbg_api_t`, `gridlock_ui_api_t`, `gridlock_marks_regs_api_t`, `gridlock_diag_api_t`, `gridlock_mcp_api_t`), and the MCP spec structs (`gridlock_mcp_tool_spec_t`, `gridlock_mcp_resource_spec_t`) each provide `uint32_t struct_size` as their first field and `12` zero-initialized trailing `void *_reserved[12]` pointer slots for forward compatibility across ABI `v2.x`. Always zero-initialize specs (`{0}`) and set `spec.struct_size = sizeof(spec)`.
+- **Reserved Slots Per Vtable:** `gridlock_host_api_t` retains `void *_reserved[10]` (after allocating `lang` and `ide` in ABI v2.2); `gridlock_plugin_descriptor_t` and existing v2.0/v2.1 sub-vtables (`core`, `buf`, `keymap`, `autocmd`, `dbg`, `ui`, `marks_regs`, `diag`, `mcp`) retain `uint32_t struct_size` as their first field and trailing `_reserved` slots for forward compatibility across ABI `v2.x`. Always zero-initialize specs (`{0}`) and set `spec.struct_size = sizeof(spec)`.
 - **Automatic Namespace & Ownership:** Tools are prefixed as `plugin.<plugin_id>.<name>` and resources as `gridlock://plugin/<plugin_id>/<uri_suffix>`. Attempts to shadow core MCP tools/resources or exceed `32` tools / `32` resources per plugin are rejected, serialized responses are capped at `256 KiB`, callbacks always execute on the Qt main thread, and all entries unregister automatically when the plugin unloads, disables, or hot-reloads.
 - **Read-Only vs. Read-Write Gating:** Tools with `read_only == 0` require MCP Read-Write mode (`--mcp-allow-write` or **Preferences -> Debugger -> Allow Mutating MCP Tools**).
 - **LP64 Zero-Implicit-Padding Layout (`v0.17+`):** Every C99 ABI `v2.x` vtable, descriptor, and record struct uses fixed-width integer types (`int32_t` / `uint32_t` / `GridLockStatus`), explicit `reserved_flags` / `_pad` fields at alignment boundaries, and compile-time LP64 `sizeof` / `offsetof` `static_assert` locks (e.g., `gridlock_draw_cmd_t` fits in a single 64-byte cache line; `gridlock_mcp_tool_spec_t` is 128 bytes). Always zero-initialize structs (`{0}`) and set `struct_size = sizeof(*s)` rather than relying on positional aggregate field order.
