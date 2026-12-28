@@ -18,7 +18,8 @@ bool isEditorSubContext(QStringView ctx) noexcept {
   return ctx.compare(u"Editor", Qt::CaseInsensitive) == 0 ||
          ctx.compare(u"Editor Normal", Qt::CaseInsensitive) == 0 ||
          ctx.compare(u"Editor Emacs", Qt::CaseInsensitive) == 0 ||
-         ctx.compare(u"Editor Visual", Qt::CaseInsensitive) == 0;
+         ctx.compare(u"Editor Visual", Qt::CaseInsensitive) == 0 ||
+         ctx.compare(u"Editor Org", Qt::CaseInsensitive) == 0;
 }
 
 bool isEmacsContext(QStringView ctx) noexcept {
@@ -123,6 +124,10 @@ QString KeyBindingTrie::normalizeContext(const QString& rawContext) {
   if (t.compare(QStringLiteral("editor emacs"), Qt::CaseInsensitive) == 0 ||
       t.compare(QStringLiteral("emacs"), Qt::CaseInsensitive) == 0) {
     return QStringLiteral("Editor Emacs");
+  }
+  if (t.compare(QStringLiteral("editor org"), Qt::CaseInsensitive) == 0 ||
+      t.compare(QStringLiteral("org"), Qt::CaseInsensitive) == 0) {
+    return QStringLiteral("Editor Org");
   }
   if (t.compare(QStringLiteral("debugger"), Qt::CaseInsensitive) == 0 ||
       t.compare(QStringLiteral("debug"), Qt::CaseInsensitive) == 0) {

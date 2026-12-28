@@ -53,6 +53,7 @@ QStringList ShortcutManager::canonicalCategories() {
       QStringLiteral("Disassembly & Memory"),
       QStringLiteral("Git"),
       QStringLiteral("Refactor"),
+      QStringLiteral("Org"),
       QStringLiteral("Terminal & Docs"),
       QStringLiteral("Plugins"),
   };
@@ -71,6 +72,9 @@ QString ShortcutManager::classifyCategory(const QString& id,
       catLow.contains(QStringLiteral("plugin")) ||
       lblLow.contains(QStringLiteral("plugin"))) {
     return QStringLiteral("Plugins");
+  }
+  if (idLow.startsWith(QStringLiteral("org.")) || catLow == QLatin1String("org")) {
+    return QStringLiteral("Org");
   }
   if (idLow.contains(QStringLiteral("refactor")) || idLow.contains(QStringLiteral("quick_fix")) ||
       idLow.contains(QStringLiteral("signature_help")) || lblLow.contains(QStringLiteral("refactor")) ||
@@ -169,6 +173,10 @@ bool ShortcutManager::scopesOverlap(const QString& scopeA, const QString& scopeB
   if (a.compare(b, Qt::CaseInsensitive) == 0) return true;
   if (a.compare(u"Global", Qt::CaseInsensitive) == 0) return true;
   if (b.compare(u"Global", Qt::CaseInsensitive) == 0) return true;
+  if ((a.compare(u"Editor", Qt::CaseInsensitive) == 0 && b.compare(u"Editor Org", Qt::CaseInsensitive) == 0) ||
+      (b.compare(u"Editor", Qt::CaseInsensitive) == 0 && a.compare(u"Editor Org", Qt::CaseInsensitive) == 0)) {
+    return true;
+  }
   return false;
 }
 
@@ -381,6 +389,25 @@ void ShortcutManager::initialize(HostHooks hostHooks) {
   registerChordBinding(QStringLiteral("edit.revert_all_patches"), QStringLiteral("Edit"),
                        QStringLiteral("Revert All Binary Patches"), QKeySequence(),
                        [this, invokeHook]() { invokeHook(m_hostHooks.revertAllPatches); });
+
+  auto registerOrgBinding = [&](const QString& id, const QString& label) {
+    registerChordBinding(id, QStringLiteral("Org"), label, QKeySequence(),
+                         [this, id]() {
+                           if (m_hostHooks.hostObject && m_hostHooks.invokeOrgAction) {
+                             m_hostHooks.invokeOrgAction(id);
+                           }
+                         },
+                         /*requireEditorFocus=*/true, /*ignoreAutoRepeat=*/false);
+    if (!m_bindings.isEmpty()) m_bindings.last().scope = QStringLiteral("Editor Org");
+  };
+  registerOrgBinding(QStringLiteral("org.cycle_todo"), QStringLiteral("Org: Cycle TODO State"));
+  registerOrgBinding(QStringLiteral("org.cycle_todo_backward"), QStringLiteral("Org: Cycle TODO State (Backward)"));
+  registerOrgBinding(QStringLiteral("org.toggle_checkbox"), QStringLiteral("Org: Toggle Checkbox"));
+  registerOrgBinding(QStringLiteral("org.align_table"), QStringLiteral("Org: Align Table"));
+  registerOrgBinding(QStringLiteral("org.open_link"), QStringLiteral("Org: Open Link"));
+  registerOrgBinding(QStringLiteral("org.next_heading"), QStringLiteral("Org: Next Heading"));
+  registerOrgBinding(QStringLiteral("org.prev_heading"), QStringLiteral("Org: Previous Heading"));
+  registerOrgBinding(QStringLiteral("org.toggle_fold"), QStringLiteral("Org: Toggle Fold"));
 
   rebuildChordTable();
   syncMenuActionsFromMainWindow();

@@ -51,6 +51,7 @@ QStringList standardContexts() {
       QStringLiteral("Editor"),
       QStringLiteral("Editor Normal"),
       QStringLiteral("Editor Emacs"),
+      QStringLiteral("Editor Org"),
       QStringLiteral("Debugger"),
       QStringLiteral("Disassembly"),
       QStringLiteral("Terminal"),

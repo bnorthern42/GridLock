@@ -165,6 +165,19 @@ void MainWindow::bindShortcutManagerHooks() {
             sv->toggleGitBlameGutter();
         }
     };
+    hooks.invokeOrgAction = [self](const QString& cmdId) {
+        if (!self) return;
+        auto* sv = self->getSourceCodeView();
+        if (!sv || !sv->isOrgBuffer()) return;
+        if (cmdId == QLatin1String("org.cycle_todo")) (void)sv->orgCycleTodo(true);
+        else if (cmdId == QLatin1String("org.cycle_todo_backward")) (void)sv->orgCycleTodo(false);
+        else if (cmdId == QLatin1String("org.toggle_checkbox")) (void)sv->orgToggleCheckbox();
+        else if (cmdId == QLatin1String("org.align_table")) (void)sv->orgAlignTable();
+        else if (cmdId == QLatin1String("org.open_link")) (void)sv->orgOpenLinkAtCursor();
+        else if (cmdId == QLatin1String("org.next_heading")) (void)sv->orgJumpHeading(true);
+        else if (cmdId == QLatin1String("org.prev_heading")) (void)sv->orgJumpHeading(false);
+        else if (cmdId == QLatin1String("org.toggle_fold")) (void)sv->orgToggleFoldAtCursor();
+    };
     hooks.shouldYieldToEditorMode = [](QObject* watched, const QKeySequence& seq) {
         if (seq != QKeySequence(Qt::ALT | Qt::Key_B)) return false;
         for (QObject* cur = watched; cur != nullptr; cur = cur->parent()) {

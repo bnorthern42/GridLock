@@ -531,6 +531,7 @@ add_library(gridlock_core ${GRIDLOCK_INTERNAL_LIB_TYPE}
   src/core/refactor/zig/ZigRefactorProvider.cpp
   src/core/refactor/makefile/MakefileParser.cpp
   src/core/org/OrgDocumentParser.cpp
+  src/core/org/OrgActions.cpp
   src/core/refactor/makefile/MakefileCoreRefactors.cpp
   src/core/refactor/makefile/MakefileStructuralRefactors.cpp
   src/core/refactor/makefile/MakefileRefactorProvider.cpp
@@ -983,6 +984,7 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/views/editor/LspSignaturePopup.cpp
   src/ui/views/editor/GitGutterPopovers.cpp
   src/ui/views/editor/SourceCodeViewGitMenu.cpp
+  src/ui/views/editor/SourceCodeViewOrgActions.cpp
   src/ui/views/editor/SnippetHoverCard.cpp
   src/ui/views/editor/SnippetSyntaxHighlighter.cpp
   src/ui/widgets/WhichKeyPopup.cpp
@@ -2705,6 +2707,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(test_org_mode_core PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_org_mode_core test_org_mode_core)
+
+  add_executable(test_org_mode_actions
+    tests/core/test_org_mode_actions.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_org_mode_actions PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_org_mode_actions test_org_mode_actions)
 
   add_executable(test_makefile_refactor_engine tests/core/test_makefile_refactor_engine.cpp)
   target_link_libraries(test_makefile_refactor_engine PRIVATE gridlock_editor_services Qt6::Test)

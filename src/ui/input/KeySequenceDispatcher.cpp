@@ -311,6 +311,7 @@ QString KeySequenceDispatcher::resolveActiveContext(QWidget* targetWidget,
         return QStringLiteral("Editor Normal");
       }
     }
+    if (editor->isOrgBuffer()) return QStringLiteral("Editor Org");
     return QStringLiteral("Editor");
   }
   for (const QWidget* w = targetWidget; w != nullptr; w = w->parentWidget()) {
@@ -681,6 +682,14 @@ bool KeySequenceDispatcher::isBuiltinCommandHandled(const QString& commandId) {
       QStringLiteral("emacs.switch_buffer"),
       QStringLiteral("emacs.kill_buffer"),
       QStringLiteral("emacs.mark_whole_buffer"),
+      QStringLiteral("org.cycle_todo"),
+      QStringLiteral("org.cycle_todo_backward"),
+      QStringLiteral("org.toggle_checkbox"),
+      QStringLiteral("org.align_table"),
+      QStringLiteral("org.open_link"),
+      QStringLiteral("org.next_heading"),
+      QStringLiteral("org.prev_heading"),
+      QStringLiteral("org.toggle_fold"),
   };
   return kHandled.contains(commandId.trimmed());
 }
@@ -778,6 +787,22 @@ void KeySequenceDispatcher::executeNode(const KeyBindingNode& node, SourceCodeVi
         editor->editorViewport()->viewport()->update();
       }
     }
+  } else if (cmd == QLatin1String("org.cycle_todo")) {
+    if (editor && editor->isOrgBuffer()) (void)editor->orgCycleTodo(true);
+  } else if (cmd == QLatin1String("org.cycle_todo_backward")) {
+    if (editor && editor->isOrgBuffer()) (void)editor->orgCycleTodo(false);
+  } else if (cmd == QLatin1String("org.toggle_checkbox")) {
+    if (editor && editor->isOrgBuffer()) (void)editor->orgToggleCheckbox();
+  } else if (cmd == QLatin1String("org.align_table")) {
+    if (editor && editor->isOrgBuffer()) (void)editor->orgAlignTable();
+  } else if (cmd == QLatin1String("org.open_link")) {
+    if (editor && editor->isOrgBuffer()) (void)editor->orgOpenLinkAtCursor();
+  } else if (cmd == QLatin1String("org.next_heading")) {
+    if (editor && editor->isOrgBuffer()) (void)editor->orgJumpHeading(true);
+  } else if (cmd == QLatin1String("org.prev_heading")) {
+    if (editor && editor->isOrgBuffer()) (void)editor->orgJumpHeading(false);
+  } else if (cmd == QLatin1String("org.toggle_fold")) {
+    if (editor && editor->isOrgBuffer()) (void)editor->orgToggleFoldAtCursor();
   } else if (m_mainWindow && m_mainWindow->findChild<QAction*>(cmd) != nullptr) {
     m_mainWindow->findChild<QAction*>(cmd)->trigger();
   } else if (m_pluginBridge && m_pluginBridge->commandRegistry()) {

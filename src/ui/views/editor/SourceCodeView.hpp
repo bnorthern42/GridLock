@@ -66,6 +66,10 @@ struct ExtmarkRecord;
 struct PluginDiagnosticRecord;
 }  // namespace gridlock::core::plugins
 
+namespace gridlock::core::org {
+struct OrgEditPlan;
+}  // namespace gridlock::core::org
+
 namespace gridlock::ui {
 
 class InlineFindBar;
@@ -475,6 +479,19 @@ public:
     void copyLineCommitHash(int lineOneBased);
     void stageCurrentFileAsync();
     QMenu* populateGitContextSubmenu(QMenu* parentMenu, int lineOneBased, const QPoint& globalPos);
+
+    /// @name Interactive Org-Mode Actions
+    /// @{
+    [[nodiscard]] bool isOrgBuffer() const noexcept;
+    Q_INVOKABLE bool orgCycleTodo(bool forward = true);
+    Q_INVOKABLE bool orgToggleCheckbox();
+    Q_INVOKABLE bool orgAlignTable();
+    Q_INVOKABLE bool orgOpenLinkAtCursor();
+    bool orgOpenLinkAtPosition(int oneBasedLine, int zeroBasedByteCol);
+    Q_INVOKABLE bool orgJumpHeading(bool forward = true);
+    Q_INVOKABLE bool orgToggleFoldAtCursor();
+    QMenu* populateOrgContextSubmenu(QMenu* parentMenu, int clickedLineOneBased, int clickedColZeroBased);
+    /// @}
     core::git::GutterLaneGeometry gutterLaneGeometry() const;
     /// @brief Computes a unified diff between disk HEAD/working file and `bufferText`.
     static QString computeUnifiedGitDiffForBuffer(
@@ -723,6 +740,7 @@ private:
     void schedulePluginLanguageRefresh();
     void reapplyPluginLanguageTheme();
     void onPluginLanguageProvidersChanged(uint32_t affectedPluginId);
+    bool applyOrgEditPlan(const core::org::OrgEditPlan& plan);
 
     std::shared_ptr<core::editor::BufferEngine> m_sharedEngine;
     core::editor::BufferEngine& m_engine;

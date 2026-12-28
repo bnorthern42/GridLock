@@ -338,6 +338,7 @@ core_src_files = [
   'src/core/refactor/zig/ZigRefactorProvider.cpp',
   'src/core/refactor/makefile/MakefileParser.cpp',
   'src/core/org/OrgDocumentParser.cpp',
+  'src/core/org/OrgActions.cpp',
   'src/core/refactor/makefile/MakefileCoreRefactors.cpp',
   'src/core/refactor/makefile/MakefileStructuralRefactors.cpp',
   'src/core/refactor/makefile/MakefileRefactorProvider.cpp',
@@ -806,7 +807,7 @@ ui_src_files = [
   'src/ui/mainwindow/MainWindowBuild.cpp', 'src/ui/mainwindow/MainWindowPlugins.cpp', 'src/ui/mainwindow/MainWindowPluginLifecycle.cpp', 'src/ui/mainwindow/MainWindowPluginMenuBuilder.cpp', 'src/ui/mainwindow/MainWindowPluginSurfaces.cpp', 'src/ui/mainwindow/MainWindowPluginPanels.cpp',
   'src/ui/views/mpi/ServerRackView.cpp',
   'src/ui/views/mpi/ServerRackViewRendering.cpp',
-  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewTheme.cpp', 'src/ui/views/editor/CodeMinimapWidget.cpp', 'src/ui/views/editor/SourceCodeViewPluginLang.cpp', 'src/ui/views/editor/PluginLanguageHighlighter.cpp', 'src/ui/views/editor/AstOutlineWidget.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/LspDiagnosticHoverCard.cpp', 'src/ui/views/editor/LspSymbolHoverCard.cpp', 'src/ui/views/editor/LspSignaturePopup.cpp', 'src/ui/views/editor/GitGutterPopovers.cpp', 'src/ui/views/editor/SourceCodeViewGitMenu.cpp', 'src/ui/views/editor/SnippetHoverCard.cpp', 'src/ui/views/editor/SnippetSyntaxHighlighter.cpp', 'src/ui/widgets/WhichKeyPopup.cpp', 'src/ui/widgets/PerfHudOverlay.cpp', 'src/ui/input/KeySequenceDispatcher.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewGutterPaint.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewBufferSync.cpp', 'src/ui/views/editor/EditorRefactorController.cpp', 'src/ui/views/editor/EditorRefactorActions.cpp', 'src/ui/views/editor/RefactorMenuBuilder.cpp', 'src/ui/dialogs/RefactorPreviewDialog.cpp', 'src/ui/dialogs/FieldMethodPickerDialog.cpp', 'src/ui/dialogs/ExtractDialog.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeViewInputEvents.cpp', 'src/ui/views/editor/SourceCodeViewHover.cpp', 'src/ui/views/editor/SourceCodeViewCompletion.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
+  'src/ui/views/mpi/MpiCartesianGridWidget.cpp', 'src/ui/views/editor/SourceCodeView.cpp', 'src/ui/views/editor/SourceCodeViewTheme.cpp', 'src/ui/views/editor/CodeMinimapWidget.cpp', 'src/ui/views/editor/SourceCodeViewPluginLang.cpp', 'src/ui/views/editor/PluginLanguageHighlighter.cpp', 'src/ui/views/editor/AstOutlineWidget.cpp', 'src/ui/views/editor/SourceCodeViewCodeActions.cpp', 'src/ui/views/editor/LspCodeActionPopup.cpp', 'src/ui/views/editor/LspDiagnosticHoverCard.cpp', 'src/ui/views/editor/LspSymbolHoverCard.cpp', 'src/ui/views/editor/LspSignaturePopup.cpp', 'src/ui/views/editor/GitGutterPopovers.cpp', 'src/ui/views/editor/SourceCodeViewGitMenu.cpp', 'src/ui/views/editor/SourceCodeViewOrgActions.cpp', 'src/ui/views/editor/SnippetHoverCard.cpp', 'src/ui/views/editor/SnippetSyntaxHighlighter.cpp', 'src/ui/widgets/WhichKeyPopup.cpp', 'src/ui/widgets/PerfHudOverlay.cpp', 'src/ui/input/KeySequenceDispatcher.cpp', 'src/ui/views/editor/EventPointVisuals.cpp', 'src/ui/views/editor/SourceCodeViewGutter.cpp', 'src/ui/views/editor/SourceCodeViewGutterPaint.cpp', 'src/ui/views/editor/SourceCodeViewOverlays.cpp', 'src/ui/views/editor/SourceCodeViewBufferSync.cpp', 'src/ui/views/editor/EditorRefactorController.cpp', 'src/ui/views/editor/EditorRefactorActions.cpp', 'src/ui/views/editor/RefactorMenuBuilder.cpp', 'src/ui/dialogs/RefactorPreviewDialog.cpp', 'src/ui/dialogs/FieldMethodPickerDialog.cpp', 'src/ui/dialogs/ExtractDialog.cpp', 'src/ui/views/editor/SourceCodeViewInteraction.cpp', 'src/ui/views/editor/SourceCodeViewInputEvents.cpp', 'src/ui/views/editor/SourceCodeViewHover.cpp', 'src/ui/views/editor/SourceCodeViewCompletion.cpp', 'src/ui/views/editor/SourceCodeEditingHelpers.cpp', 'src/ui/views/editor/EditorBreadcrumbBar.cpp',
   'src/ui/views/editor/CsvTablePreviewWidget.cpp',
   'src/ui/dialogs/plotter/ArrayPlotCanvas.cpp', 'src/ui/dialogs/plotter/ArrayPlotCanvasInput.cpp', 'src/ui/dialogs/plotter/ArrayPlotDialog.cpp',
   'src/ui/dialogs/plotter/ArrayPlotExport.cpp', 'src/ui/dialogs/plotter/TensorSliceTableModel.cpp',
@@ -2591,6 +2592,16 @@ test_org_mode_core = executable('test_org_mode_core',
   build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
   build_by_default : false)
 test('test_org_mode_core', test_org_mode_core, env : ['QT_QPA_PLATFORM=offscreen'])
+
+test_org_mode_actions = executable('test_org_mode_actions',
+  ['tests/core/test_org_mode_actions.cpp'],
+  qt6.compile_moc(sources : 'tests/core/test_org_mode_actions.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false)
+test('test_org_mode_actions', test_org_mode_actions, env : ['QT_QPA_PLATFORM=offscreen'])
 
 test_makefile_refactor_engine = executable('test_makefile_refactor_engine',
   ['tests/core/test_makefile_refactor_engine.cpp'],

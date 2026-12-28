@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Global plugins are now verified against their recorded SHA-256 checksums in `plugins-lock.toml` before loading, and freshly compiled plugins are no longer auto-trusted without confirmation.
 
 ### Added
+- Added built-in Org-mode support (`.org`, `.org_archive`), including theme-aware syntax highlighting with embedded `#+begin_src` language highlighting, hierarchical outline, heading/drawer/block folding, TODO state cycling, checkbox toggling with `[n/m]` and `[n%]` progress cookies, UTF-8 pipe table alignment, and safe navigation for internal, workspace, and web links (with code blocks, formulas, `shell:`, and `elisp:` execution disabled by default).
 - Upgraded the existing chord-hint popup into a unified `Keybindings -> Which-Key` editor and live popup supporting custom leader keys (including modifier-only leaders), arbitrary-depth key sequences, automatic prefix categories, drag-and-drop reorganization, `Editor Emacs` overrides, conflict resolution, import/export, and configurable popup behavior.
 - Added Preferences options to colorize Build raw log output (with ANSI color support), Build diagnostics table severity indicators, and GDB output using theme-aware colors.
 - Added a choice to open projects and workspaces in the current window or a new window, with a "Do not ask again" option and matching Preferences setting (`Ask`, `This Window`, `New Window`).

@@ -79,6 +79,7 @@ class ShortcutManager : public QObject {
     std::function<void()> typeHierarchy;
     std::function<void()> runWithoutDebugger;
     std::function<void()> toggleGitBlame;
+    std::function<void(const QString&)> invokeOrgAction;
     std::function<bool(QObject*, const QKeySequence&)> shouldYieldToEditorMode;
   };
 

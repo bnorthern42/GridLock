@@ -218,6 +218,7 @@ def define_core_libs():
             "src/core/managers/DocsetManagerIndex.cpp",
             "src/core/docs/TldrProvider.cpp",
             "src/core/org/OrgDocumentParser.cpp",
+            "src/core/org/OrgActions.cpp",
             "src/core/text/AnsiColorParser.cpp",
             "src/core/utils/CliParser.cpp",
             "src/core/utils/SafeFileLoader.cpp",

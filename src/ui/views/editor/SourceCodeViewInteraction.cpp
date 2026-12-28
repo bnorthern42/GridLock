@@ -316,6 +316,7 @@ QMenu* SourceCodeView::createEditorContextMenuAt(const QPoint& editorPos) {
     }
 
     (void)populateGitContextSubmenu(menu, clickedLine, clickGlobalPos);
+    (void)populateOrgContextSubmenu(menu, clickedLine, clickedCol);
 
     if (m_editorPluginMenuHook) {
         auto* pluginSub = new QMenu(tr("Plugin Actions"), menu);

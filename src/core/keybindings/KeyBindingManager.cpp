@@ -57,6 +57,14 @@ constexpr BuiltinChordCmdMeta kBuiltinChordCommands[] = {
     {"emacs.switch_buffer", "Switch Buffer", "Navigation & Search", "Switch open buffer via Search Everywhere (Emacs C-x b)", "Editor Emacs"},
     {"emacs.kill_buffer", "Kill Buffer", "File & Project", "Close active editor tab (Emacs C-x k)", "Editor Emacs"},
     {"emacs.mark_whole_buffer", "Select All", "Edit & Selection", "Select entire buffer (Emacs C-x h)", "Editor Emacs"},
+    {"org.cycle_todo", "Org: Cycle TODO State", "Org", "Cycle the current Org heading TODO keyword forward", "Editor Org"},
+    {"org.cycle_todo_backward", "Org: Cycle TODO State (Backward)", "Org", "Cycle the current Org heading TODO keyword backward", "Editor Org"},
+    {"org.toggle_checkbox", "Org: Toggle Checkbox", "Org", "Toggle Org checkbox and recalculate ancestor progress cookies", "Editor Org"},
+    {"org.align_table", "Org: Align Table", "Org", "Align columns and separators of the Org pipe table at cursor", "Editor Org"},
+    {"org.open_link", "Org: Open Link", "Org", "Open internal, local workspace, or safe web Org link at cursor", "Editor Org"},
+    {"org.next_heading", "Org: Next Heading", "Org", "Jump to the next Org heading", "Editor Org"},
+    {"org.prev_heading", "Org: Previous Heading", "Org", "Jump to the previous Org heading", "Editor Org"},
+    {"org.toggle_fold", "Org: Toggle Fold", "Org", "Toggle folding on the current Org heading, drawer, or block", "Editor Org"},
 };
 
 KeyStroke pickFreeChildStroke(const KeyBindingNode* parent,

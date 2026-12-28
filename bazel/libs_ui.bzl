@@ -412,6 +412,7 @@ def define_ui_libs():
             "src/ui/views/editor/LspSignaturePopup.cpp",
             "src/ui/views/editor/GitGutterPopovers.cpp",
             "src/ui/views/editor/SourceCodeViewGitMenu.cpp",
+            "src/ui/views/editor/SourceCodeViewOrgActions.cpp",
             "src/ui/views/editor/SnippetHoverCard.cpp",
             "src/ui/views/editor/SnippetSyntaxHighlighter.cpp",
             "src/ui/widgets/WhichKeyPopup.cpp",
