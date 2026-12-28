@@ -7,6 +7,7 @@
 #include "../../input/KeyChordDispatcher.hpp"
 #include "../../mainwindow/MainWindow.hpp"
 #include "../../../core/FileColorHighlightService.hpp"
+#include "../../../core/keybindings/KeyBindingManager.hpp"
 #include "../../../core/lsp/ClangdLspClient.hpp"
 #include "../../../core/managers/ConfigManager.hpp"
 #include "../../../core/managers/DocsetManager.hpp"
@@ -42,6 +43,7 @@
 #include <QSet>
 #include <QSettings>
 #include <QShowEvent>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
@@ -49,7 +51,7 @@
 namespace gridlock::ui {
 
 PreferencesDialog::PreferencesDialog(QWidget* parent, bool lazyPages, int initialPage)
-    : QDialog(parent), m_lazyPages(lazyPages), m_initialPage(std::clamp(initialPage, 0, 14)) {
+    : QDialog(parent), m_lazyPages(lazyPages), m_initialPage(std::clamp(initialPage, 0, 15)) {
     setObjectName(QStringLiteral("PreferencesDialog"));
     setWindowTitle(tr("Preferences - GridLock"));
     int minW = 1080, minH = 640, targetW = 1200, targetH = 720;
@@ -203,7 +205,13 @@ void PreferencesDialog::setupSidebar() {
                           TopEntry{tr("Terminal"), 7, QStringLiteral("\uf120")}, TopEntry{tr("Docsets"), 8, QStringLiteral("\uf02d")},
                           TopEntry{tr("Plugins"), 10, QStringLiteral("\uf1e6")}}) {
         if (e.pageIdx == 8 && !sqlDocsetsAvailable) continue;
-        m_categoryTree->addTopLevelItem(makeNode(e.label, e.pageIdx, e.iconGlyph));
+        auto* node = makeNode(e.label, e.pageIdx, e.iconGlyph);
+        if (e.pageIdx == 3) {
+            auto* whichKeyChild = makeNode(tr("Which-Key"), 15, QStringLiteral("\uf542"));
+            whichKeyChild->setSizeHint(0, QSize(0, childRowH));
+            node->addChild(whichKeyChild);
+        }
+        m_categoryTree->addTopLevelItem(node);
     }
     const int snugSideW = computeSnugSidebarWidth(sideFont);
     applySidebarWidth(snugSideW);
@@ -225,7 +233,7 @@ void PreferencesDialog::setupPages() {
     m_stack = new QStackedWidget(this);
     m_stack->setAttribute(Qt::WA_StyledBackground, true); m_stack->setAutoFillBackground(true);
 
-    constexpr int kPageCount = 15;
+    constexpr int kPageCount = 16;
     for (int i = 0; i < kPageCount; ++i) {
         auto* scroll = new QScrollArea(m_stack);
         scroll->setObjectName(QStringLiteral("preferencesPageScrollArea"));
@@ -320,6 +328,39 @@ void PreferencesDialog::ensurePageCreated(int pageIdx) {
         }
     };
 
+    auto wireKeybindingsWhichKeyDelaySync = [this]() {
+        auto* kbDelay = m_keybindingsPage
+                            ? m_keybindingsPage->findChild<QSpinBox*>(QStringLiteral("whatKeyDelaySpin"))
+                            : nullptr;
+        if (kbDelay && !kbDelay->property("gl_wk_delay_tracked").toBool()) {
+            kbDelay->setProperty("gl_wk_delay_tracked", true);
+            connect(kbDelay, qOverload<int>(&QSpinBox::valueChanged), this, [this](int val) {
+                m_delayEditedFromKeybindings = true;
+                m_syncedDelayMs = val;
+                if (m_whichKeyPage) m_whichKeyPage->setPopupDelayMsFromSync(val);
+            });
+        }
+        if (m_whichKeyPage && !m_whichKeyPage->property("gl_wk_delay_tracked").toBool()) {
+            m_whichKeyPage->setProperty("gl_wk_delay_tracked", true);
+            connect(m_whichKeyPage, &KeyBindingPreferencesPage::popupDelayChanged, this, [this](int val) {
+                m_delayEditedFromWhichKey = true;
+                m_syncedDelayMs = val;
+                if (m_keybindingsPage) {
+                    if (auto* spin = m_keybindingsPage->findChild<QSpinBox*>(QStringLiteral("whatKeyDelaySpin"))) {
+                        const QSignalBlocker b(spin);
+                        spin->setValue(val);
+                    }
+                }
+            });
+        }
+        if (kbDelay && m_syncedDelayMs >= 0 && m_delayEditedFromWhichKey) {
+            const QSignalBlocker b(kbDelay);
+            kbDelay->setValue(m_syncedDelayMs);
+        } else if (m_whichKeyPage && m_syncedDelayMs >= 0 && m_delayEditedFromKeybindings) {
+            m_whichKeyPage->setPopupDelayMsFromSync(m_syncedDelayMs);
+        }
+    };
+
     switch (pageIdx) {
         case 0: {
             m_appearancePage = new AppearanceSettingsPage(scroll);
@@ -347,7 +388,7 @@ void PreferencesDialog::ensurePageCreated(int pageIdx) {
         }
         case 1: m_editingPage = new EditingSettingsPage(scroll); wireEditingRefactorSync(); page = m_editingPage; break;
         case 2: m_behaviorPage = new BehaviorSettingsPage(scroll); wireBehaviorGitSync(); page = m_behaviorPage; break;
-        case 3: m_keybindingsPage = new KeybindingsSettingsPage(scroll); page = m_keybindingsPage; break;
+        case 3: m_keybindingsPage = new KeybindingsSettingsPage(scroll); wireKeybindingsWhichKeyDelaySync(); page = m_keybindingsPage; break;
         case 4: m_debuggerPage = new DebuggerSettingsPage(scroll); page = m_debuggerPage; break;
         case 5: {
             m_hpcPage = new HpcSettingsPage(scroll);
@@ -403,6 +444,13 @@ void PreferencesDialog::ensurePageCreated(int pageIdx) {
             m_gitPage = new PreferencesGitPage(wsDir, scroll);
             wireBehaviorGitSync();
             page = m_gitPage;
+            break;
+        }
+        case 15: {
+            KeySequenceDispatcher* disp = hostMainWin ? hostMainWin->keySequenceDispatcher() : nullptr;
+            m_whichKeyPage = new KeyBindingPreferencesPage(scroll, nullptr, disp);
+            wireKeybindingsWhichKeyDelaySync();
+            page = m_whichKeyPage;
             break;
         }
         default: return;
@@ -592,12 +640,28 @@ void PreferencesDialog::apply() {
                                   m_terminalPage->fontSize(), m_terminalPage->colorSchemeOverride()});
         m_terminalPage->setShellRestartNoticeVisible(prevShell != nextShell);
     }
+    const QString prevLeader = cfg.leaderKeyNotation();
     if (m_keybindingsPage) {
         m_keybindingsPage->applyPendingChanges();
-        if (auto* mw = qobject_cast<MainWindow*>(parentWidget()); mw && mw->keyChordDispatcher()) {
-            mw->keyChordDispatcher()->reloadBindings();
+        if (!m_whichKeyPage || !m_whichKeyPage->isDirty()) {
+            if (prevLeader != cfg.leaderKeyNotation()) {
+                if (auto* mw = qobject_cast<MainWindow*>(parentWidget()); mw && mw->keySequenceDispatcher()) {
+                    mw->keySequenceDispatcher()->reloadBindings();
+                }
+            }
+            if (!m_whichKeyPage && m_delayEditedFromKeybindings) {
+                auto& kbm = gridlock::core::keybindings::KeyBindingManager::instance();
+                auto wkPrefs = kbm.preferences();
+                wkPrefs.popupDelayMs = cfg.whatKeyDelayMs();
+                kbm.setPreferences(wkPrefs, true);
+            }
         }
     }
+    if (m_whichKeyPage && (m_whichKeyPage->isDirty() || m_delayEditedFromKeybindings || m_delayEditedFromWhichKey)) {
+        m_whichKeyPage->applySettings();
+    }
+    m_delayEditedFromKeybindings = false;
+    m_delayEditedFromWhichKey = false;
     if (m_toolbarPage) m_toolbarPage->applySettings();
     if (m_docksPanelsPage) m_docksPanelsPage->applySettings();
     if (m_snippetPage) m_snippetPage->applySettings();
@@ -656,136 +720,12 @@ void PreferencesDialog::showEvent(QShowEvent* event) {
 
 void PreferencesDialog::reject() {
     if (m_keybindingsPage) m_keybindingsPage->stopWhatKeyCapture();
+    if (m_whichKeyPage) m_whichKeyPage->revertChanges();
     if (m_appearancePage) m_appearancePage->revertThemePreview();
     if (m_toolbarPage) m_toolbarPage->revertExecutionToolbarPreview();
     if (m_docksPanelsPage) m_docksPanelsPage->revertChanges();
     if (m_snippetPage) m_snippetPage->revertChanges();
     QDialog::reject();
-}
-
-int PreferencesDialog::computeSnugSidebarWidth(const QFont& sideFont) const {
-    QFont boldFont = sideFont;
-    boldFont.setWeight(QFont::DemiBold);
-    const QFontMetrics boldFm(boldFont);
-    const int indent = m_categoryTree ? m_categoryTree->indentation() : 14;
-    const int iconW = m_categoryTree ? m_categoryTree->iconSize().width() : 16;
-    constexpr int kIconGapAndPaddingPx = 30;  // 6px icon-text gap + 16px item L/R padding + 8px breathing room
-    int maxRowW = indent + iconW + boldFm.horizontalAdvance(tr("HPC Integration")) + kIconGapAndPaddingPx;
-    if (m_categoryTree) {
-        std::function<void(QTreeWidgetItem*, int)> measure = [&](QTreeWidgetItem* item, int depth) {
-            if (!item) return;
-            const int rowW = (depth + 1) * indent + iconW + boldFm.horizontalAdvance(item->text(0)) + kIconGapAndPaddingPx;
-            maxRowW = (std::max)(maxRowW, rowW);
-            for (int c = 0; c < item->childCount(); ++c) measure(item->child(c), depth + 1);
-        };
-        for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
-            measure(m_categoryTree->topLevelItem(i), 0);
-        }
-    }
-    return std::clamp(maxRowW, 136, 260);
-}
-
-void PreferencesDialog::applySidebarWidth(int snugW) {
-    if (!m_categoryTree) return;
-    m_categoryTree->setMinimumWidth(snugW);
-    m_categoryTree->setMaximumWidth(snugW + 72);
-    if (m_splitter) {
-        const int totalW = (std::max)(width(), snugW + 720);
-        m_splitter->setSizes({snugW, (std::max)(720, totalW - snugW)});
-    }
-}
-
-void PreferencesDialog::syncCategoryTreeChrome() {
-    const auto pal = gridlock::core::managers::ThemeManager::activePalette();
-    const QColor accentCol(pal.accentHex);
-    const QString selFg = pal.accentTextHex;
-    const QString hoverBg = pal.isDark ? pal.hoverHex : pal.canvasHex;
-    const QString hoverFg = pal.isDark ? pal.contrastLightTextHex : pal.textHex;
-
-    if (m_toolbarPage) m_toolbarPage->syncThemeChrome(pal);
-    if (m_docksPanelsPage) m_docksPanelsPage->reloadTheme();
-    if (m_editingPage) m_editingPage->refreshEdgeColumnLineSwatch();
-    if (m_refactorPage) m_refactorPage->reloadStyle();
-    if (m_gitPage) m_gitPage->reloadStyle();
-    if (!m_categoryTree) return;
-
-    const QFont uiF = gridlock::core::ThemeManager::uiFont();
-    m_categoryTree->setFont(uiF);
-    const QFontMetrics sideFm(uiF);
-    const int itemMinH = (std::max)(22, sideFm.height() + 8);
-    const int topRowH = (std::max)(30, sideFm.height() + 14);
-    const int childRowH = (std::max)(26, sideFm.height() + 10);
-    for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
-        if (auto* it = m_categoryTree->topLevelItem(i)) {
-            it->setSizeHint(0, QSize(0, topRowH));
-            for (int c = 0; c < it->childCount(); ++c) {
-                if (auto* ch = it->child(c)) ch->setSizeHint(0, QSize(0, childRowH));
-            }
-        }
-    }
-    applySidebarWidth(computeSnugSidebarWidth(uiF));
-
-    const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
-    const QString treeCss = QStringLiteral(
-        "QTreeWidget, QTreeView, QTreeWidget#preferencesCategoryTree { background-color: %1; color: %4; selection-background-color: %3; selection-color: %7; "
-        "padding: 0px; margin: 0px; border: 1px solid transparent; border-right: 1px solid %2; border-radius: 0px; font-size: %8pt; }"
-        "QTreeWidget#preferencesCategoryTree:focus { border: 1.5px solid %3; }"
-        "QTreeWidget::item, QTreeView::item { padding: 5px 8px; min-height: %9px; background-color: %1; color: %4; }"
-        "QTreeWidget::item:hover, QTreeView::item:hover { background-color: %5; color: %6; }"
-        "QTreeWidget::item:selected, QTreeWidget::item:selected:active, QTreeWidget::item:selected:!active, "
-        "QTreeView::item:selected, QTreeView::item:selected:active, QTreeView::item:selected:!active { "
-        "background-color: %3; selection-background-color: %3; color: %7; selection-color: %7; font-weight: 600; }")
-        .arg(pal.headerHex, pal.borderHex, pal.accentHex, pal.textHex, hoverBg, hoverFg, selFg,
-             uiPt, QString::number(itemMinH));
-    if (m_categoryTree->styleSheet() != treeCss) {
-        m_categoryTree->setStyleSheet(treeCss);
-        m_categoryTree->ensurePolished();
-    }
-
-    QPalette sidePal = m_categoryTree->palette();
-    for (auto cg : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
-        sidePal.setColor(cg, QPalette::Window, QColor(pal.headerHex)); sidePal.setColor(cg, QPalette::Base, QColor(pal.headerHex));
-        sidePal.setColor(cg, QPalette::WindowText, QColor(pal.textHex)); sidePal.setColor(cg, QPalette::Text, QColor(pal.textHex));
-        sidePal.setColor(cg, QPalette::Highlight, accentCol); sidePal.setColor(cg, QPalette::HighlightedText, QColor(selFg));
-    }
-    m_categoryTree->setPalette(sidePal);
-    if (m_categoryTree->viewport()) { m_categoryTree->viewport()->setPalette(sidePal); m_categoryTree->viewport()->setAutoFillBackground(true); }
-
-    QTreeWidgetItem* activeItem = m_categoryTree->currentItem();
-    auto paintIcon = [&](auto& self, QTreeWidgetItem* item) -> void {
-        if (!item) return;
-        updateCategoryItemIcon(item, item == activeItem);
-        for (int c = 0; c < item->childCount(); ++c) self(self, item->child(c));
-    };
-    for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) paintIcon(paintIcon, m_categoryTree->topLevelItem(i));
-    refreshSidebarIcons();
-}
-
-void PreferencesDialog::updateCategoryItemIcon(QTreeWidgetItem* item, bool selected) {
-    if (!item) return;
-    const auto pal = gridlock::core::managers::ThemeManager::activePalette();
-    const QColor fg(selected ? pal.accentTextHex : pal.textHex);
-    const int pageIdx = item->data(0, Qt::UserRole).toInt();
-    QStringView role = u"pref_plugins";
-    switch (pageIdx) {
-        case 0:  role = u"pref_appearance"; break;
-        case 1:  role = u"pref_editor"; break;
-        case 2:  role = u"pref_behavior"; break;
-        case 3:  role = u"pref_keybindings"; break;
-        case 4:  role = u"pref_debugger"; break;
-        case 5:  role = u"pref_hpc"; break;
-        case 6:  role = u"pref_hpc_integration"; break;
-        case 7:  role = u"pref_terminal"; break;
-        case 8:  role = u"pref_docsets"; break;
-        case 9:  role = u"pref_toolbar"; break;
-        case 10: role = u"pref_plugins"; break;
-        case 11: role = u"pref_docks"; break;
-        case 12: role = u"pref_snippets"; break;
-        case 13: role = u"pref_refactor"; break;
-        case 14: role = u"pref_git"; break;
-        default: break;
-    }
-    item->setIcon(0, gridlock::core::ThemeManager::iconForRole(role, fg));
 }
 
 void PreferencesDialog::setWindowStateCaptureCallback(

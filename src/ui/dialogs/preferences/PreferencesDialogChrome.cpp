@@ -7,6 +7,7 @@
 #include "../../../core/managers/ThemeManager.hpp"
 
 #include <algorithm>
+#include <functional>
 
 #include <QAbstractButton>
 #include <QFont>
@@ -291,6 +292,133 @@ void PreferencesDialog::paintEvent(QPaintEvent* event) {
     const auto pal = gridlock::core::managers::ThemeManager::paletteForTheme(tm.activeThemeId());
     painter.fillRect(rect(), QColor(pal.canvasHex));
     QDialog::paintEvent(event);
+}
+
+int PreferencesDialog::computeSnugSidebarWidth(const QFont& sideFont) const {
+    QFont boldFont = sideFont;
+    boldFont.setWeight(QFont::DemiBold);
+    const QFontMetrics boldFm(boldFont);
+    const int indent = m_categoryTree ? m_categoryTree->indentation() : 14;
+    const int iconW = m_categoryTree ? m_categoryTree->iconSize().width() : 16;
+    constexpr int kIconGapAndPaddingPx = 30;  // 6px icon-text gap + 16px item L/R padding + 8px breathing room
+    int maxRowW = indent + iconW + boldFm.horizontalAdvance(tr("HPC Integration")) + kIconGapAndPaddingPx;
+    if (m_categoryTree) {
+        std::function<void(QTreeWidgetItem*, int)> measure = [&](QTreeWidgetItem* item, int depth) {
+            if (!item) return;
+            const int rowW = (depth + 1) * indent + iconW + boldFm.horizontalAdvance(item->text(0)) + kIconGapAndPaddingPx;
+            maxRowW = (std::max)(maxRowW, rowW);
+            for (int c = 0; c < item->childCount(); ++c) measure(item->child(c), depth + 1);
+        };
+        for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
+            measure(m_categoryTree->topLevelItem(i), 0);
+        }
+    }
+    return std::clamp(maxRowW, 136, 260);
+}
+
+void PreferencesDialog::applySidebarWidth(int snugW) {
+    if (!m_categoryTree) return;
+    m_categoryTree->setMinimumWidth(snugW);
+    m_categoryTree->setMaximumWidth(snugW + 72);
+    if (m_splitter) {
+        const int totalW = (std::max)(width(), snugW + 720);
+        m_splitter->setSizes({snugW, (std::max)(720, totalW - snugW)});
+    }
+}
+
+void PreferencesDialog::syncCategoryTreeChrome() {
+    const auto pal = gridlock::core::managers::ThemeManager::activePalette();
+    const QColor accentCol(pal.accentHex);
+    const QString selFg = pal.accentTextHex;
+    const QString hoverBg = pal.isDark ? pal.hoverHex : pal.canvasHex;
+    const QString hoverFg = pal.isDark ? pal.contrastLightTextHex : pal.textHex;
+
+    if (m_toolbarPage) m_toolbarPage->syncThemeChrome(pal);
+    if (m_docksPanelsPage) m_docksPanelsPage->reloadTheme();
+    if (m_editingPage) m_editingPage->refreshEdgeColumnLineSwatch();
+    if (m_refactorPage) m_refactorPage->reloadStyle();
+    if (m_gitPage) m_gitPage->reloadStyle();
+    if (m_whichKeyPage) m_whichKeyPage->reloadStyle();
+    if (!m_categoryTree) return;
+
+    const QFont uiF = gridlock::core::ThemeManager::uiFont();
+    m_categoryTree->setFont(uiF);
+    const QFontMetrics sideFm(uiF);
+    const int itemMinH = (std::max)(22, sideFm.height() + 8);
+    const int topRowH = (std::max)(30, sideFm.height() + 14);
+    const int childRowH = (std::max)(26, sideFm.height() + 10);
+    for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) {
+        if (auto* it = m_categoryTree->topLevelItem(i)) {
+            it->setSizeHint(0, QSize(0, topRowH));
+            for (int c = 0; c < it->childCount(); ++c) {
+                if (auto* ch = it->child(c)) ch->setSizeHint(0, QSize(0, childRowH));
+            }
+        }
+    }
+    applySidebarWidth(computeSnugSidebarWidth(uiF));
+
+    const QString uiPt = QString::number(uiF.pointSizeF(), 'g', 4);
+    const QString treeCss = QStringLiteral(
+        "QTreeWidget, QTreeView, QTreeWidget#preferencesCategoryTree { background-color: %1; color: %4; selection-background-color: %3; selection-color: %7; "
+        "padding: 0px; margin: 0px; border: 1px solid transparent; border-right: 1px solid %2; border-radius: 0px; font-size: %8pt; }"
+        "QTreeWidget#preferencesCategoryTree:focus { border: 1.5px solid %3; }"
+        "QTreeWidget::item, QTreeView::item { padding: 5px 8px; min-height: %9px; background-color: %1; color: %4; }"
+        "QTreeWidget::item:hover, QTreeView::item:hover { background-color: %5; color: %6; }"
+        "QTreeWidget::item:selected, QTreeWidget::item:selected:active, QTreeWidget::item:selected:!active, "
+        "QTreeView::item:selected, QTreeView::item:selected:active, QTreeView::item:selected:!active { "
+        "background-color: %3; selection-background-color: %3; color: %7; selection-color: %7; font-weight: 600; }")
+        .arg(pal.headerHex, pal.borderHex, pal.accentHex, pal.textHex, hoverBg, hoverFg, selFg,
+             uiPt, QString::number(itemMinH));
+    if (m_categoryTree->styleSheet() != treeCss) {
+        m_categoryTree->setStyleSheet(treeCss);
+        m_categoryTree->ensurePolished();
+    }
+
+    QPalette sidePal = m_categoryTree->palette();
+    for (auto cg : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+        sidePal.setColor(cg, QPalette::Window, QColor(pal.headerHex)); sidePal.setColor(cg, QPalette::Base, QColor(pal.headerHex));
+        sidePal.setColor(cg, QPalette::WindowText, QColor(pal.textHex)); sidePal.setColor(cg, QPalette::Text, QColor(pal.textHex));
+        sidePal.setColor(cg, QPalette::Highlight, accentCol); sidePal.setColor(cg, QPalette::HighlightedText, QColor(selFg));
+    }
+    m_categoryTree->setPalette(sidePal);
+    if (m_categoryTree->viewport()) { m_categoryTree->viewport()->setPalette(sidePal); m_categoryTree->viewport()->setAutoFillBackground(true); }
+
+    QTreeWidgetItem* activeItem = m_categoryTree->currentItem();
+    auto paintIcon = [&](auto& self, QTreeWidgetItem* item) -> void {
+        if (!item) return;
+        updateCategoryItemIcon(item, item == activeItem);
+        for (int c = 0; c < item->childCount(); ++c) self(self, item->child(c));
+    };
+    for (int i = 0; i < m_categoryTree->topLevelItemCount(); ++i) paintIcon(paintIcon, m_categoryTree->topLevelItem(i));
+    refreshSidebarIcons();
+}
+
+void PreferencesDialog::updateCategoryItemIcon(QTreeWidgetItem* item, bool selected) {
+    if (!item) return;
+    const auto pal = gridlock::core::managers::ThemeManager::activePalette();
+    const QColor fg(selected ? pal.accentTextHex : pal.textHex);
+    const int pageIdx = item->data(0, Qt::UserRole).toInt();
+    QStringView role = u"pref_plugins";
+    switch (pageIdx) {
+        case 0:  role = u"pref_appearance"; break;
+        case 1:  role = u"pref_editor"; break;
+        case 2:  role = u"pref_behavior"; break;
+        case 3:  role = u"pref_keybindings"; break;
+        case 4:  role = u"pref_debugger"; break;
+        case 5:  role = u"pref_hpc"; break;
+        case 6:  role = u"pref_hpc_integration"; break;
+        case 7:  role = u"pref_terminal"; break;
+        case 8:  role = u"pref_docsets"; break;
+        case 9:  role = u"pref_toolbar"; break;
+        case 10: role = u"pref_plugins"; break;
+        case 11: role = u"pref_docks"; break;
+        case 12: role = u"pref_snippets"; break;
+        case 13: role = u"pref_refactor"; break;
+        case 14: role = u"pref_git"; break;
+        case 15: role = u"pref_which_key"; break;
+        default: break;
+    }
+    item->setIcon(0, gridlock::core::ThemeManager::iconForRole(role, fg));
 }
 
 }  // namespace gridlock::ui

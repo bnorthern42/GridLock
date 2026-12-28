@@ -274,7 +274,7 @@ KeybindingsSettingsPage::KeybindingsSettingsPage(QWidget* parent) : QWidget(pare
     m_whatKeyDelaySpin = new QSpinBox(m_advancedDrawer);
     m_whatKeyDelaySpin->setObjectName(QStringLiteral("whatKeyDelaySpin"));
     m_whatKeyDelaySpin->setAccessibleName(tr("Key-Chord popup delay in milliseconds"));
-    m_whatKeyDelaySpin->setRange(50, 3000);
+    m_whatKeyDelaySpin->setRange(0, 10000);
     m_whatKeyDelaySpin->setSingleStep(50);
     m_whatKeyDelaySpin->setSuffix(tr(" ms"));
     m_whatKeyDelaySpin->setValue(core::ConfigManager::instance().whatKeyDelayMs());

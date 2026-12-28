@@ -22,6 +22,8 @@ Modular `PreferencesDialog` shell with a hierarchical `QTreeWidget` category tre
   - `HpcSettingsPage`, `HpcIntegrationSettingsPage`, and bidirectional `#SBATCH` batch script parser/generator.
 - `KeybindingsSettingsPage.hpp`, `KeybindingsSettingsPage.cpp`, `KeybindingsSettingsPageWhatKey.cpp`, `KeyCaptureDialog.hpp`, `KeyCaptureDialog.cpp`, `ShortcutItemDelegate.cpp`:
   - Categorized searchable `QTreeWidget` shortcuts page with interactive `What-Key` (`Find by Key...`) lookup, modal `KeyCaptureDialog` single-key/chord capture with live conflict resolution (`Replace Conflicting` / `Keep Both`), per-action/category/all resets, and staged `ShortcutManager` persistence.
+- `KeyBindingTreeModel.hpp`, `KeyBindingTreeModel.cpp`, `KeySequenceRecorder.hpp`, `KeySequenceRecorder.cpp`, `AddKeyBindingDialog.hpp`, `AddKeyBindingDialog.cpp`, `KeyBindingPreferencesPage.hpp`, `KeyBindingPreferencesPage.cpp`, `KeyBindingPreferencesBehaviorTab.cpp`:
+  - Nested `Keybindings -> Which-Key` hierarchical keybinding editor backed by `KeyBindingManager` / `KeyBindingTrie`: 5-column drag-and-drop `QTreeView` model with cycle/conflict checks, arbitrary-depth `KeySequenceRecorder` (supporting modifier-only leaders on release while pausing `ShortcutManager` and `KeySequenceDispatcher`), `AddKeyBindingDialog` with inherited prefix preview, searchable built-in + plugin commands, `Editor Emacs` notes, and 5 ambiguous-prefix policies, plus `Behavior & Defaults` tab exposing all 15 Which-Key settings synced bidirectionally with `whatKeyDelaySpin`.
 - `PreferencesGitPage.hpp`, `PreferencesGitPage.cpp`:
   - VCS preferences and safe `.git/info/exclude` pattern editor.
 - `PreferencesRefactorPage.hpp`, `PreferencesRefactorPage.cpp`:
@@ -35,7 +37,7 @@ Modular `PreferencesDialog` shell with a hierarchical `QTreeWidget` category tre
 
 ## Expected Behavior & Invariants
 
-- **Hierarchical Category Tree (`Appearance -> Toolbar`)**:
+- **Hierarchical Category Tree (`Appearance -> Toolbar`, `Keybindings -> Which-Key`)**:
   - Top-level categories expand by default in `#preferencesCategoryTree`, switching `QStackedWidget` pages cleanly via `Qt::UserRole`.
 - **Selector & Persistence Parity**:
   - Preserves stable `QWidget::objectName()` strings, `QScrollArea` wrappers, `preferencesChanged` signals, and `ConfigManager`/`ShortcutManager`/`ThemeManager` round-trips.

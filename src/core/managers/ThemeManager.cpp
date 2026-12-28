@@ -392,6 +392,7 @@ QIcon ThemeManager::iconForRole(QStringView role, const QColor& overrideColor) {
         {u"pref_editor",          fa::fa_solid,   fa::fa_pen_to_square},
         {u"pref_behavior",        fa::fa_solid,   fa::fa_gears},
         {u"pref_keybindings",     fa::fa_solid,   fa::fa_keyboard},
+        {u"pref_which_key",       fa::fa_solid,   fa::fa_diagram_project},
         {u"pref_debugger",        fa::fa_solid,   fa::fa_bug},
         {u"pref_hpc",             fa::fa_solid,   fa::fa_server},
         {u"pref_hpc_integration", fa::fa_solid,   fa::fa_network_wired},

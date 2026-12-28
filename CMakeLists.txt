@@ -1159,6 +1159,11 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/preferences/KeyCaptureDialog.cpp
   src/ui/dialogs/preferences/KeybindingsSettingsPage.cpp
   src/ui/dialogs/preferences/KeybindingsSettingsPageWhatKey.cpp
+  src/ui/dialogs/preferences/KeyBindingTreeModel.cpp
+  src/ui/dialogs/preferences/KeySequenceRecorder.cpp
+  src/ui/dialogs/preferences/AddKeyBindingDialog.cpp
+  src/ui/dialogs/preferences/KeyBindingPreferencesPage.cpp
+  src/ui/dialogs/preferences/KeyBindingPreferencesBehaviorTab.cpp
   src/ui/dialogs/preferences/DebuggerSettingsPage.cpp
   src/ui/dialogs/preferences/HpcSettingsPages.cpp
   src/ui/dialogs/preferences/SlurmBatchParser.cpp
@@ -1306,6 +1311,10 @@ set(GRIDLOCK_UI_SOURCES
   src/ui/dialogs/preferences/EditingBehaviorPages.hpp
   src/ui/dialogs/preferences/KeybindingsSettingsPage.hpp
   src/ui/dialogs/preferences/KeyCaptureDialog.hpp
+  src/ui/dialogs/preferences/KeyBindingTreeModel.hpp
+  src/ui/dialogs/preferences/KeySequenceRecorder.hpp
+  src/ui/dialogs/preferences/AddKeyBindingDialog.hpp
+  src/ui/dialogs/preferences/KeyBindingPreferencesPage.hpp
   src/ui/dialogs/preferences/DebuggerSettingsPage.hpp
   src/ui/dialogs/preferences/HpcSettingsPages.hpp
   src/ui/dialogs/preferences/TerminalDocsetsPages.hpp
@@ -1726,6 +1735,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   )
   target_link_libraries(test_which_key_dispatcher PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_which_key_dispatcher test_which_key_dispatcher)
+
+  add_executable(test_which_key_preferences_page
+    tests/ui/test_which_key_preferences_page.cpp
+    ${GRIDLOCK_QRC_FILES}
+  )
+  target_link_libraries(test_which_key_preferences_page PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_which_key_preferences_page test_which_key_preferences_page)
 
   add_executable(test_menu_bar_submenus
     tests/ui/test_menu_bar_submenus.cpp

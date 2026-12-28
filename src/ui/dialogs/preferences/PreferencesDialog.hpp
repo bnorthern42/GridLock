@@ -10,6 +10,7 @@
 #include "DocksPanelsSettingsPage.hpp"
 #include "EditingBehaviorPages.hpp"
 #include "HpcSettingsPages.hpp"
+#include "KeyBindingPreferencesPage.hpp"
 #include "KeybindingsSettingsPage.hpp"
 #include "PluginSettingsPage.hpp"
 #include "PreferencesGitPage.hpp"
@@ -44,6 +45,9 @@ public:
     /// Returns the editable Keybindings settings page.
     KeybindingsSettingsPage* keybindingsPage() { ensurePageCreated(3); return m_keybindingsPage; }
     const KeybindingsSettingsPage* keybindingsPage() const noexcept { return m_keybindingsPage; }
+    /// Returns the hierarchical Which-Key settings page nested under Keybindings.
+    KeyBindingPreferencesPage* whichKeyPage() { ensurePageCreated(15); return m_whichKeyPage; }
+    const KeyBindingPreferencesPage* whichKeyPage() const noexcept { return m_whichKeyPage; }
     /// Returns the native C99 Plugins settings page.
     PluginSettingsPage* pluginPage() { ensurePageCreated(10); return m_pluginPage; }
     const PluginSettingsPage* pluginPage() const noexcept { return m_pluginPage; }
@@ -115,6 +119,9 @@ private:
     bool m_lazyPages = false;
     bool m_appliedInitialSidebarSize = false;
     int m_initialPage = 0;
+    bool m_delayEditedFromKeybindings = false;
+    bool m_delayEditedFromWhichKey = false;
+    int m_syncedDelayMs = -1;
 
     QSplitter* m_splitter = nullptr;
     QListWidget* m_sidebar = nullptr;
@@ -126,6 +133,7 @@ private:
     EditingSettingsPage* m_editingPage = nullptr;
     BehaviorSettingsPage* m_behaviorPage = nullptr;
     KeybindingsSettingsPage* m_keybindingsPage = nullptr;
+    KeyBindingPreferencesPage* m_whichKeyPage = nullptr;
     DebuggerSettingsPage* m_debuggerPage = nullptr;
     HpcSettingsPage* m_hpcPage = nullptr;
     HpcIntegrationSettingsPage* m_hpcIntegrationPage = nullptr;

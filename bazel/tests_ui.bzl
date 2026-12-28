@@ -459,6 +459,23 @@ def define_ui_tests():
     )
 
     qt_moc_cpp(
+        name = "test_which_key_preferences_page_moc",
+        src = "tests/ui/test_which_key_preferences_page.cpp",
+    )
+
+    cc_test(
+        name = "test_which_key_preferences_page",
+        srcs = [
+            "tests/ui/test_which_key_preferences_page.cpp",
+            "tests/ui/ScopedEnvGuard.hpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        linkopts = QT6_TEST_LINKOPTS,
+        deps = [":gridlock_ui", ":test_which_key_preferences_page_moc"],
+    )
+
+    qt_moc_cpp(
         name = "test_menu_bar_submenus_moc",
         src = "tests/ui/test_menu_bar_submenus.cpp",
     )
