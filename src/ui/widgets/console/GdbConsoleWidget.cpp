@@ -206,7 +206,7 @@ void GdbConsoleWidget::reloadStyle() {
         m_headerBar->setMinimumHeight(ctrlH + 4);
         m_headerBar->setStyleSheet(QStringLiteral(
             "#gdbConsoleHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %4; }"
-            "#gdbConsoleHeaderBar QLabel { color: %3; font-family: %4; font-size: %5pt; font-weight: 700; }")
+            "#gdbConsoleHeaderBar QLabel { color: %3; font-family: %4; font-size: %5pt; font-weight: 600; }")
                                        .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack, uiPt));
     }
     for (QWidget* w : {static_cast<QWidget*>(m_rankCombo), static_cast<QWidget*>(m_filterEdit),
@@ -243,7 +243,7 @@ void GdbConsoleWidget::reloadStyle() {
     }
     if (m_promptLabel) {
         m_promptLabel->setStyleSheet(QStringLiteral(
-            "color: %1; font-family: %2; font-size: %3pt; font-weight: 700;")
+            "color: %1; font-family: %2; font-size: %3pt; font-weight: 600;")
                                          .arg(pal.accentHex, codeStack, codePt));
     }
 }

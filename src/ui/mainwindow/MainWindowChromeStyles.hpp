@@ -70,7 +70,7 @@ inline QString customDockHeaderStyle(const core::ThemeManager::ThemePalette& pal
              "#customDockHeader[collapsed=\"true\"] { background-color: transparent; border: none; margin: 0px; padding: 0px; } "
              "#customDockHeader QLabel { color: %3; font-family: %4; font-size: %5pt; font-weight: 700; padding-left: 4px; } "
              "#dockFloatBtn, #dockCloseBtn { background-color: transparent; color: %3; border: none; "
-             "font-family: %4; font-size: %5pt; font-weight: 700; min-width: %6px; max-width: %6px; "
+             "font-family: %4; font-size: %5pt; font-weight: 500; min-width: %6px; max-width: %6px; "
              "min-height: %6px; max-height: %6px; padding: 0px; } "
              "#dockFloatBtn:hover, #dockCloseBtn:hover { background: %2; color: %3; border-radius: 2px; } "
              "#dockFloatBtn:focus, #dockCloseBtn:focus { border: 1.5px solid %7; outline: none; border-radius: 2px; }")
@@ -83,7 +83,7 @@ inline QString hpcConsoleDockStyle(const core::ThemeManager::ThemePalette& pal,
                                    const QString& uiPtStr, const QString& codePtStr) {
   return QStringLiteral(
              "#HpcConsoleDock { background-color: %1; font-family: %5; } "
-             "#HpcConsoleDock QLabel { color: %2; font-family: %5; font-size: %7pt; font-weight: 700; padding: 0px 4px; } "
+             "#HpcConsoleDock QLabel { color: %2; font-family: %5; font-size: %7pt; font-weight: 600; padding: 0px 4px; } "
              "#HpcConsoleDock QTableWidget { background-color: %3; alternate-background-color: %1; color: %2; "
              "border: none; border-top: 1px solid %4; border-bottom: 1px solid %4; font-family: %5; font-size: %7pt; padding: 2px 4px; } "
              "#HpcConsoleDock QTextBrowser, #HpcConsoleDock QPlainTextEdit { background-color: %3; alternate-background-color: %1; "

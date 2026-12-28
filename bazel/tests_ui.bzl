@@ -1824,3 +1824,22 @@ def define_ui_tests():
         deps = [":gridlock_ui", ":test_explorer_build_reg_and_highlight_root_moc"],
     )
 
+    qt_moc_cpp(
+        name = "test_chrome_button_weights_moc",
+        src = "tests/ui/test_chrome_button_weights.cpp",
+    )
+
+    cc_test(
+        name = "test_chrome_button_weights",
+        srcs = [
+            "tests/ui/test_chrome_button_weights.cpp",
+            "tests/ui/ScopedEnvGuard.hpp",
+            ":gridlock_resources_cpp",
+        ],
+        copts = QT_WIDGET_TEST_COPTS,
+        env = {"QT_QPA_PLATFORM": "offscreen"},
+        linkopts = QT6_TEST_LINKOPTS,
+        tags = ["exclusive"],
+        deps = [":gridlock_ui", ":test_chrome_button_weights_moc"],
+    )
+

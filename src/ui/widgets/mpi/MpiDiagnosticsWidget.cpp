@@ -373,10 +373,10 @@ void MpiDiagnosticsWidget::reloadStyle() {
         m_headerBar->setStyleSheet(QStringLiteral(
             "#mpiDiagnosticsHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %6; }"
             "#mpiDiagnosticsHeaderBar QLabel { color: %3; font-family: %6; font-size: %7pt; font-weight: 600; }"
-            "#mpiDiagnosticsHeaderBar QPushButton { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 2px 8px; font-family: %6; font-size: %7pt; font-weight: 600; min-height: %8px; text-transform: none; }"
+            "#mpiDiagnosticsHeaderBar QPushButton { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 2px 8px; font-family: %6; font-size: %7pt; font-weight: 400; min-height: %8px; text-transform: none; }"
             "#mpiDiagnosticsHeaderBar QPushButton:hover { background-color: %2; color: %3; border-color: %5; }"
             "#mpiDiagnosticsHeaderBar QPushButton:focus { border: 1.5px solid %5; outline: none; }"
-            "#mpiDiagnosticsHeaderBar QPushButton:checked { background-color: %4; color: %5; border: 1px solid %5; }")
+            "#mpiDiagnosticsHeaderBar QPushButton:checked { background-color: %4; color: %5; border: 1px solid %5; font-weight: 600; }")
                                        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex, uiStack, uiPtStr)
                                        .arg(ctrlMinH));
     }

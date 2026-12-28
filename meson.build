@@ -2217,6 +2217,17 @@ test_explorer_build_reg_and_highlight_root = executable('test_explorer_build_reg
 )
 test('test_explorer_build_reg_and_highlight_root', test_explorer_build_reg_and_highlight_root, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
 
+test_chrome_button_weights = executable('test_chrome_button_weights',
+  ['tests/ui/test_chrome_button_weights.cpp'],
+  qt6.compile_moc(sources : 'tests/ui/test_chrome_button_weights.cpp', dependencies : qt6_dep),
+  compiled_resources,
+  include_directories : inc,
+  dependencies : [gridlock_ui_dep, qt6_test_dep],
+  build_rpath : '$ORIGIN/../lib:' + meson.current_source_dir() + '/external/Qt-Advanced-Stylesheets/build/lib',
+  build_by_default : false,
+)
+test('test_chrome_button_weights', test_chrome_button_weights, env : ['QT_QPA_PLATFORM=offscreen'], is_parallel : false)
+
 test_plugin_settings_page = executable('test_plugin_settings_page',
   ['tests/ui/test_plugin_settings_page.cpp'],
   qt6.compile_moc(sources : 'tests/ui/test_plugin_settings_page.cpp', dependencies : qt6_dep),

@@ -145,10 +145,10 @@ void ReferenceManualWidget::reloadStyle() {
             "#refManualHeaderBar QLabel { color: %3; font-family: %6; font-size: %7pt; font-weight: 600; }"
             "#refManualHeaderBar QPushButton { min-height: %8px; padding: 1px 8px; "
             "background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; "
-            "font-family: %6; font-size: %7pt; font-weight: 600; }"
+            "font-family: %6; font-size: %7pt; font-weight: 400; }"
             "#refManualHeaderBar QPushButton:hover { background-color: %2; border: 1px solid %5; color: %3; }"
             "#refManualHeaderBar QPushButton:focus { border: 1.5px solid %5; outline: none; }"
-            "#refManualHeaderBar QPushButton:checked { background-color: %4; border: 1px solid %5; color: %5; }")
+            "#refManualHeaderBar QPushButton:checked { background-color: %4; border: 1px solid %5; color: %5; font-weight: 600; }")
                                        .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, pal.accentHex,
                                             uiStack, uiPt)
                                        .arg(ctrlH));

@@ -607,8 +607,9 @@ void MpiMessageQueueWidget::reloadStyle() {
     m_summaryStrip->setMinimumHeight(ctrlH + 4);
     m_summaryStrip->setStyleSheet(QStringLiteral(
         "#mpiQueueSummaryStrip { background-color: %1; border-bottom: 1px solid %2; font-family: %5; }"
-        "#mpiQueueSummaryStrip QPushButton { background-color: %3; color: %4; border: 1px solid %2; border-radius: 2px; padding: 2px 7px; font-family: %5; font-size: %6pt; font-weight: 600; min-height: %8px; }"
-        "#mpiQueueSummaryStrip QPushButton:checked { color: %7; border-color: %7; }")
+        "#mpiQueueSummaryStrip QPushButton { background-color: %3; color: %4; border: 1px solid %2; border-radius: 2px; padding: 2px 7px; font-family: %5; font-size: %6pt; font-weight: 400; min-height: %8px; }"
+        "#mpiQueueSummaryStrip QPushButton:focus { border: 1.5px solid %7; outline: none; }"
+        "#mpiQueueSummaryStrip QPushButton:checked { color: %7; border-color: %7; font-weight: 600; }")
                                       .arg(pal.headerHex, pal.borderHex, pal.canvasHex, pal.textHex, uiStack, uiPtStr, pal.accentHex)
                                       .arg(ctrlH));
   }

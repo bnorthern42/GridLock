@@ -213,12 +213,13 @@ void ExpressionEvaluatorWidget::reloadStyle() {
         m_headerBar->setMinimumHeight(ctrlH + 4);
         m_headerBar->setStyleSheet(QStringLiteral(
             "#evaluatorHeaderBar { background-color: %1; border-bottom: 1px solid %2; font-family: %4; }"
-            "#evaluatorHeaderBar QLabel { color: %3; font-family: %4; font-size: %5pt; font-weight: 700; }"
+            "#evaluatorHeaderBar QLabel { color: %3; font-family: %4; font-size: %5pt; font-weight: 600; }"
             "#evaluatorHeaderBar QComboBox { background-color: %6; color: %3; border: 1px solid %2; border-radius: 3px; "
             "padding: 1px 6px; font-family: %4; font-size: %5pt; }"
             "#evaluatorHeaderBar QPushButton { background-color: %6; color: %3; border: 1px solid %2; border-radius: 3px; "
-            "padding: 1px 8px; font-family: %4; font-size: %5pt; font-weight: 600; }"
+            "padding: 1px 8px; font-family: %4; font-size: %5pt; font-weight: 400; }"
             "#evaluatorHeaderBar QPushButton:hover { background-color: %7; border-color: %8; }"
+            "#evaluatorHeaderBar QPushButton:focus { border: 1.5px solid %8; outline: none; }"
             "#evaluatorHeaderBar QPushButton:disabled { background-color: %9; color: %10; border-color: %2; }")
                                        .arg(pal.headerHex, pal.borderHex, pal.textHex, uiStack, uiPt,
                                             pal.surfaceHex, pal.hoverHex, pal.accentHex,
@@ -247,8 +248,9 @@ void ExpressionEvaluatorWidget::reloadStyle() {
             "padding: 1px 6px; font-family: %5; font-size: %6pt; }"
             "#evaluatorPromptBar QLineEdit:focus { border-color: %7; }"
             "#evaluatorPromptBar QPushButton { background-color: %8; color: %4; border: 1px solid %2; border-radius: 3px; "
-            "padding: 1px 10px; font-family: %9; font-size: %10pt; font-weight: 600; }"
+            "padding: 1px 10px; font-family: %9; font-size: %10pt; font-weight: 500; }"
             "#evaluatorPromptBar QPushButton:hover { background-color: %11; border-color: %7; }"
+            "#evaluatorPromptBar QPushButton:focus { border: 1.5px solid %7; outline: none; }"
             "#evaluatorPromptBar QPushButton:disabled { background-color: %12; color: %13; border-color: %2; }")
                                        .arg(pal.headerHex, pal.borderHex, pal.canvasHex, pal.textHex,
                                             codeStack, codePt, pal.accentHex, pal.surfaceHex,
@@ -256,7 +258,7 @@ void ExpressionEvaluatorWidget::reloadStyle() {
     }
     if (m_promptLabel) {
         m_promptLabel->setStyleSheet(QStringLiteral(
-            "color: %1; font-family: %2; font-size: %3pt; font-weight: 700;")
+            "color: %1; font-family: %2; font-size: %3pt; font-weight: 600;")
                                          .arg(pal.accentHex, codeStack, codePt));
     }
     rerenderHistory();

@@ -606,10 +606,10 @@ void MemView::reloadStyle() {
         "#cutterMemHexToolbar QLineEdit:disabled, #cutterMemHexToolbar QSpinBox:disabled, #cutterMemHexToolbar QComboBox:disabled { "
         "background-color: %10; color: %11; border: 1px solid %2; } "
         "#cutterMemHeader QPushButton, #cutterMemHexToolbar QPushButton { padding: 1px 8px; min-height: %7px; "
-        "background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; font-size: %8pt; font-weight: 600; } "
+        "background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; font-size: %8pt; font-weight: 400; } "
         "#cutterMemHeader QPushButton:hover, #cutterMemHexToolbar QPushButton:hover { background-color: %9; color: %3; } "
         "#cutterMemHeader QPushButton:focus, #cutterMemHexToolbar QPushButton:focus { border: 1.5px solid %5; outline: none; } "
-        "#cutterMemHeader QPushButton:checked, #cutterMemHexToolbar QPushButton:checked { background-color: %5; color: %6; border: 1px solid %5; } "
+        "#cutterMemHeader QPushButton:checked, #cutterMemHexToolbar QPushButton:checked { background-color: %5; color: %6; border: 1px solid %5; font-weight: 600; } "
         "#cutterMemHeader QPushButton:disabled, #cutterMemHexToolbar QPushButton:disabled { background-color: %10; color: %11; border: 1px solid %2; } "
         "#cutterMemHeader QToolButton#memPopOutBtn { background-color: transparent; color: %3; border: 1px solid transparent; border-radius: 3px; min-height: %7px; min-width: %7px; padding: 1px 4px; } "
         "#cutterMemHeader QToolButton#memPopOutBtn:hover { background-color: %9; border-color: %5; } "
@@ -630,8 +630,8 @@ void MemView::reloadStyle() {
             "QTabWidget#memDiffTabWidget::pane { background-color: %1; border: none; border-top: 1px solid %2; } "
             "QTabWidget#memDiffTabWidget QTabBar { background-color: %3; } "
             "QTabWidget#memDiffTabWidget QTabBar::tab { background-color: %3; color: %4; border: none; "
-            "border-right: 1px solid %2; padding: 4px 10px; min-height: %7px; font-size: %8pt; font-weight: 600; } "
-            "QTabWidget#memDiffTabWidget QTabBar::tab:selected { background-color: %1; color: %5; border-bottom: 2px solid %6; } "
+            "border-right: 1px solid %2; padding: 4px 10px; min-height: %7px; font-size: %8pt; font-weight: 400; } "
+            "QTabWidget#memDiffTabWidget QTabBar::tab:selected { background-color: %1; color: %5; border-bottom: 2px solid %6; font-weight: 600; } "
             "QTabWidget#memDiffTabWidget QTabBar::tab:hover:!selected { background-color: %9; color: %5; } "
             "QTabWidget#memDiffTabWidget QTabBar::tab:focus { border: 1.5px solid %6; outline: none; }")
             .arg(pal.canvasHex, pal.borderHex, pal.headerHex, pal.mutedTextHex, pal.textHex, pal.accentHex)

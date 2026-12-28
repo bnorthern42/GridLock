@@ -463,9 +463,9 @@ void MemoryProfilerWidget::reloadStyle() {
   if (auto* bar = findChild<QWidget*>(QStringLiteral("memProfileControlBar"))) {
     bar->setStyleSheet(QStringLiteral(
         "#memProfileControlBar { background-color: %1; border-bottom: 1px solid %2; font-family: %5; } "
-        "#memProfileControlBar QLabel, #memProfileControlBar QCheckBox { color: %3; font-family: %5; font-size: %6pt; font-weight: 600; } "
+        "#memProfileControlBar QLabel, #memProfileControlBar QCheckBox { color: %3; font-family: %5; font-size: %6pt; font-weight: 400; } "
         "#memProfileControlBar QLineEdit, #memProfileControlBar QComboBox { background-color: %4; color: %3; border: 1px solid %2; border-radius: 2px; padding: 1px 5px; min-height: %7px; font-family: %5; font-size: %6pt; } "
-        "#memProfileControlBar QPushButton { background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; padding: 1px 8px; min-height: %7px; font-family: %5; font-size: %6pt; font-weight: 600; text-transform: none; } "
+        "#memProfileControlBar QPushButton { background-color: %1; color: %3; border: 1px solid %2; border-radius: 2px; padding: 1px 8px; min-height: %7px; font-family: %5; font-size: %6pt; font-weight: 400; text-transform: none; } "
         "#memProfileControlBar QPushButton:hover { background-color: %8; } "
         "#memProfileControlBar QPushButton:disabled { background-color: %9; color: %10; border: 1px solid %2; }")
         .arg(pal.headerHex, pal.borderHex, pal.textHex, pal.canvasHex, uiStack, uiPtStr)

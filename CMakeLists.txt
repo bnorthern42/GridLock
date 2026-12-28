@@ -2197,6 +2197,13 @@ if(GRIDLOCK_BUILD_TESTS AND HAVE_QT6_TEST)
   gridlock_register_offscreen_test(test_explorer_build_reg_and_highlight_root test_explorer_build_reg_and_highlight_root)
   set_tests_properties(test_explorer_build_reg_and_highlight_root PROPERTIES RUN_SERIAL TRUE)
 
+  add_executable(test_chrome_button_weights
+    tests/ui/test_chrome_button_weights.cpp
+    ${GRIDLOCK_QRC_FILES})
+  target_link_libraries(test_chrome_button_weights PRIVATE gridlock_ui Qt6::Test)
+  gridlock_register_offscreen_test(test_chrome_button_weights test_chrome_button_weights)
+  set_tests_properties(test_chrome_button_weights PROPERTIES RUN_SERIAL TRUE)
+
   add_executable(test_plugin_settings_page tests/ui/test_plugin_settings_page.cpp ${GRIDLOCK_QRC_FILES})
   target_link_libraries(test_plugin_settings_page PRIVATE gridlock_ui Qt6::Test)
   gridlock_register_offscreen_test(test_plugin_settings_page test_plugin_settings_page)

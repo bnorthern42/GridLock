@@ -411,11 +411,11 @@ void HpcConsoleWidget::reloadStyle() {
 
     const QString modeBtnQss = QStringLiteral(
         "QPushButton#packageModeBtn { background: %1; color: %2; border: 1px solid %3; "
-        "border-radius: 2px; padding: 1px 8px; font-family: %9; font-size: %10pt; font-weight: 700; min-height: %11px; }"
+        "border-radius: 2px; padding: 1px 8px; font-family: %9; font-size: %10pt; font-weight: 400; min-height: %11px; }"
         "QPushButton#packageModeBtn:hover { background: %4; color: %5; border-color: %6; }"
         "QPushButton#packageModeBtn:pressed { background: %3; color: %5; border-color: %6; }"
         "QPushButton#packageModeBtn:focus { border: 1.5px solid %6; outline: none; }"
-        "QPushButton#packageModeBtn:checked { background: %7; color: %8; border: 1px solid %6; }"
+        "QPushButton#packageModeBtn:checked { background: %7; color: %8; border: 1px solid %6; font-weight: 600; }"
         "QPushButton#packageModeBtn:disabled { background: %12; color: %13; border-color: %3; }")
                                    .arg(pal.headerHex, pal.mutedTextHex, pal.borderHex, pal.hoverHex,
                                         pal.textHex, pal.accentHex, pal.selectionBgHex, pal.selectionTextHex,
@@ -431,7 +431,7 @@ void HpcConsoleWidget::reloadStyle() {
     if (m_searchSubmitBtn) {
         const QString submitBtnQss = QStringLiteral(
             "QPushButton#packageSearchSubmitBtn { background: %1; color: %2; border: 1px solid %3; "
-            "border-radius: 3px; padding: 1px 10px; font-family: %8; font-size: %9pt; font-weight: 700; min-height: %10px; }"
+            "border-radius: 3px; padding: 1px 10px; font-family: %8; font-size: %9pt; font-weight: 600; min-height: %10px; }"
             "QPushButton#packageSearchSubmitBtn:hover { background: %4; color: %5; border-color: %3; }"
             "QPushButton#packageSearchSubmitBtn:pressed { background: %6; color: %7; border-color: %3; }"
             "QPushButton#packageSearchSubmitBtn:focus { border: 1.5px solid %3; outline: none; }"
